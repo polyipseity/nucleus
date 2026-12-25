@@ -17,11 +17,12 @@ its bare name. The registry splits that id in two: ``taskPath`` is the folder an
 """
 
 import os
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, users
+from nucleus.core import jsonio, process, stream, users
 from nucleus.core.jsonio import JSON
 from nucleus_svc import entries
 
@@ -185,7 +186,7 @@ def scheduled_tasks() -> tuple[tuple[str, str], ...]:
     # WHY a PowerShell child: Get-ScheduledTask is the only live enumeration of
     # the task scheduler, and keeping it behind this function leaves the rules
     # testable off Windows.
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("powershell"),
             "-NoProfile",
@@ -195,6 +196,11 @@ def scheduled_tasks() -> tuple[tuple[str, str], ...]:
                 "| ConvertTo-Json -Compress"
             ),
         ),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=True,
     )
     text = completed.stdout.strip()
     if not text:

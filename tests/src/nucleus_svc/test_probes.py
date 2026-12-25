@@ -8,7 +8,7 @@ from typing import override
 
 import pytest
 
-from nucleus.core import jsonio, process, services
+from nucleus.core import jsonio, process, services, stream
 from nucleus_svc import (
     context,
     entries,
@@ -72,13 +72,13 @@ def test_http_probe_honours_the_declared_status_and_subset(
         "protocol": "http",
         "health": {"path": "/health", "expect": {"bodyJsonSubset": {"ok": True}}},
     }
-    monkeypatch.setattr(process, "run", reply("200", '{"ok": true, "extra": 1}'))
+    monkeypatch.setattr(stream, "run", reply("200", '{"ok": true, "extra": 1}'))
     assert liveness._http("http://127.0.0.1:9000/health", 5, endpoint["health"]) is True
-    monkeypatch.setattr(process, "run", reply("200", '{"ok": false}'))
+    monkeypatch.setattr(stream, "run", reply("200", '{"ok": false}'))
     assert (
         liveness._http("http://127.0.0.1:9000/health", 5, endpoint["health"]) is False
     )
-    monkeypatch.setattr(process, "run", reply("503", "{}"))
+    monkeypatch.setattr(stream, "run", reply("503", "{}"))
     assert (
         liveness._http("http://127.0.0.1:9000/health", 5, endpoint["health"]) is False
     )
@@ -95,7 +95,7 @@ def test_http_probe_timeout_is_unknown_not_dead(
             argv=tuple(argv), returncode=28, stdout="000", stderr=""
         )
 
-    monkeypatch.setattr(process, "run", timeout)
+    monkeypatch.setattr(stream, "run", timeout)
     assert (
         liveness._http("http://127.0.0.1:9000/health", 5, {"path": "/health"}) is None
     )
@@ -122,7 +122,7 @@ def test_mount_table_timeout_is_unknown(
         """Refuse to answer within the bound."""
         raise TimeoutError
 
-    monkeypatch.setattr(process, "run", expire)
+    monkeypatch.setattr(stream, "run", expire)
     assert mounts.state("/mnt/clouds") == "unknown:probe-bound"
     assert mounts.contains("/mnt/clouds") is True
 
@@ -144,7 +144,7 @@ def test_wait_released_returns_once_the_volume_leaves(
 ) -> None:
     """The wait polls until the table stops listing the mount."""
     answers = iter([True, True, False])
-    monkeypatch.setattr(mounts, "contains", lambda _mount: next(answers))
+    monkeypatch.setattr(mounts, "contains", lambda _mount, **_options: next(answers))
     assert mounts.wait_released("/mnt/clouds") is True
 
 
@@ -152,7 +152,7 @@ def test_wait_released_stops_at_its_bound(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A volume that never leaves is reported, not waited on forever."""
-    monkeypatch.setattr(mounts, "contains", lambda _mount: True)
+    monkeypatch.setattr(mounts, "contains", lambda _mount, **_options: True)
     assert mounts.wait_released("/mnt/clouds", timeout=0.002) is False
 
 
@@ -173,7 +173,7 @@ def test_terminate_escalates_and_reports_the_port_clear(
             )
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     monkeypatch.setattr("nucleus_svc.ports.shutil.which", lambda _name: "/usr/bin/lsof")
     assert ports.terminate("9000") is True
     assert calls[1] == ("kill", "-TERM", "12")
@@ -234,7 +234,7 @@ def test_bootstrap_retries_the_asynchronous_unload_race(
             return process.Completed(argv=key, returncode=0, stdout="", stderr="")
 
     sequenced = Sequenced()
-    monkeypatch.setattr(process, "run", sequenced)
+    monkeypatch.setattr(stream, "run", sequenced)
     loaded, output = supervisor.bootstrap_plist(
         "gui/501", "/tmp/x.plist", "gui/501/local.demo-agent", ()
     )
@@ -242,7 +242,7 @@ def test_bootstrap_retries_the_asynchronous_unload_race(
     assert output == ""
     assert sequenced.attempts == 2
 
-    monkeypatch.setattr(process, "run", runner)
+    monkeypatch.setattr(stream, "run", runner)
     runner.rule(("launchctl", "bootstrap"), code=1, out="Bootstrap failed: 5: x")
     loaded, output = supervisor.bootstrap_plist(
         "gui/501", "/tmp/x.plist", "gui/501/local.demo-agent", ()
@@ -288,7 +288,7 @@ def test_registry_reports_an_unknown_instance_with_the_prefix(
 ) -> None:
     """The error names the prefix the caller could have used."""
     runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n")
-    loaded = registry.Registry.load("MacBook")
+    loaded = registry.Registry.load("MacBook", sudo_prefix=())
     row = loaded.resolve(("local.cloud-mount.Nope",))[0]
     assert row.is_error
     assert row.error == (

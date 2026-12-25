@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import process
 from nucleus.core.command import command_argv
 from nucleus_gc import artifacts, console
 from tests.src.nucleus_gc.stub import Recorder
@@ -147,7 +148,12 @@ def test_vm_step_removes_leftovers_and_delegates(
     """Packer leftovers go first, then the VM command owns the rest."""
     recorded: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        artifacts.runner, "forward", lambda argv: recorded.append(tuple(argv)) or 0
+        artifacts.stream,
+        "run",
+        lambda argv, **_options: (
+            recorded.append(tuple(argv))
+            or process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+        ),
     )
     assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=True) == 0
     names = {path.name for path in removal.paths}
@@ -164,7 +170,12 @@ def test_vm_step_dry_run_passes_the_flag(
     """A dry run removes nothing and forwards ``--dry-run``."""
     recorded: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        artifacts.runner, "forward", lambda argv: recorded.append(tuple(argv)) or 0
+        artifacts.stream,
+        "run",
+        lambda argv, **_options: (
+            recorded.append(tuple(argv))
+            or process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+        ),
     )
     assert artifacts.vm_artifacts(vm_repo, dry_run=True, data=False) == 0
     assert removal.calls == []
@@ -180,7 +191,12 @@ def test_vm_step_runs_the_local_removals_and_vm_gc(
     """The local removals and VM GC run with no script tree in the checkout."""
     recorded: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        artifacts.runner, "forward", lambda argv: recorded.append(tuple(argv)) or 0
+        artifacts.stream,
+        "run",
+        lambda argv, **_options: (
+            recorded.append(tuple(argv))
+            or process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+        ),
     )
     assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=False) == 0
     names = {path.name for path in removal.paths}

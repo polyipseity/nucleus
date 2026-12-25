@@ -49,7 +49,6 @@ import os
 import re
 import shutil
 import socket
-import subprocess
 import sys
 import time
 import uuid
@@ -59,6 +58,8 @@ from pathlib import Path
 from typing import Any, cast
 
 import yaml
+
+from nucleus.core import stream
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -732,13 +733,18 @@ def _run(command: list[str]) -> str | None:
     if shutil.which(command[0]) is None:
         return None
     try:
-        result = subprocess.run(
-            command, capture_output=True, text=True, timeout=10, check=False
+        completed = stream.run(
+            command,
+            display=stream.Display.HIDDEN,
+            label="camilladsp-heartbeat",
+            reason=stream.HiddenReason.BACKGROUND,
+            timeout=10,
+            check=False,
         )
-    except (OSError, subprocess.SubprocessError) as error:
+    except (OSError, TimeoutError) as error:
         _warn(f"{command[0]} failed: {error}")
         return None
-    return result.stdout
+    return completed.stdout
 
 
 # `aplay -l` prints one line per playback device:

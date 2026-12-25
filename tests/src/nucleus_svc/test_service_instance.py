@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, services, users
+from nucleus.core import process, services, stream, users
 from nucleus.core.jsonio import JSON
 from nucleus_svc import entries
 from nucleus_svc.service_instance import (
@@ -309,7 +309,7 @@ def _fake_run(monkeypatch: pytest.MonkeyPatch, stdout: str) -> None:
             argv=tuple(argv), returncode=0, stdout=stdout, stderr=""
         )
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
 
 
 def test_the_scheduler_query_reports_each_task_folder_and_name(
@@ -529,4 +529,4 @@ def _fake_run(monkeypatch: pytest.MonkeyPatch, stdout: str) -> None:
             argv=tuple(argv), returncode=0, stdout=stdout, stderr=""
         )
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)

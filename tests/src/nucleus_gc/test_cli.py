@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import process
 from nucleus.core.command import command_argv
 from nucleus_gc import artifacts, cli, console, context, graveyard
 
@@ -19,14 +20,14 @@ def _invocation(*args: str) -> Invocation:
 
 
 def _recorder(recorded: list[tuple[str, ...]]):
-    """Return a ``runner.forward`` stand-in that records its argv."""
+    """Return a ``stream.run`` stand-in that records its argv."""
 
-    def forward(argv: tuple[str, ...], **_options: object) -> int:
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
         """Stand in for the real child and record the call."""
         recorded.append(argv)
-        return 0
+        return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
 
-    return forward
+    return run
 
 
 @pytest.mark.parametrize("token", ("-h", "--help"))
@@ -74,7 +75,7 @@ def test_logs_delegation(
 ) -> None:
     """The logs entry point receives the command and its forwarded arguments."""
     recorded: list[tuple[str, ...]] = []
-    monkeypatch.setattr(cli.runner, "forward", _recorder(recorded))
+    monkeypatch.setattr(cli.stream, "run", _recorder(recorded))
     assert cli.main(_invocation(*arguments)) == 0
     assert recorded == [command_argv(repo / "src", "logs", *expected)]
 
@@ -85,7 +86,7 @@ def test_logs_delegation_ignores_the_retired_bin_variable(
     """The retired ``NUCLEUS_LOGS_BIN`` override cannot redirect the delegation."""
     monkeypatch.setenv("NUCLEUS_LOGS_BIN", "/stub/logs")
     recorded: list[tuple[str, ...]] = []
-    monkeypatch.setattr(cli.runner, "forward", _recorder(recorded))
+    monkeypatch.setattr(cli.stream, "run", _recorder(recorded))
     assert cli.main(_invocation("logs")) == 0
     assert recorded == [command_argv(repo / "src", "logs", "gc")]
     assert "/stub/logs" not in recorded[0]

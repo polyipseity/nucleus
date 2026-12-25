@@ -60,10 +60,13 @@ def placeholder(row_class: str) -> dict[str, jsonio.JSON]:
 
 
 def status_json(
-    registry: registry_module.Registry, row: registry_module.Row
+    registry: registry_module.Registry,
+    row: registry_module.Row,
+    *,
+    sudo_prefix: Sequence[str],
 ) -> dict[str, jsonio.JSON]:
     """Return one live row's supervisor status with the health and liveness cells."""
-    status = supervisor.status(row.instance, row.entry)
+    status = supervisor.status(row.instance, row.entry, sudo_prefix)
     status["crashLoop"] = health.status(row.instance, quiet=True)
     status["liveness"] = liveness.column(registry.document, row.key, row.row_class)
     return status
@@ -77,11 +80,19 @@ def render_list(
     domain_filter: str,
     elevated: bool,
     sudo_available: bool,
+    sudo_prefix: Sequence[str],
     warning: str,
 ) -> int:
     """Print the list table and return 1 when any name failed to resolve."""
     if as_json:
-        return _render_json(registry, rows, domain_filter, elevated, sudo_available)
+        return _render_json(
+            registry,
+            rows,
+            domain_filter,
+            elevated,
+            sudo_available,
+            sudo_prefix,
+        )
     print(
         f"{'ID':<20} {'Name':<24} {'Status':<10} {'Running':<8} "
         f"{'PID':<10} {'CrashLoop':<10} Liveness"
@@ -110,7 +121,7 @@ def render_list(
                 )
             )
             continue
-        status = status_json(registry, row)
+        status = status_json(registry, row, sudo_prefix=sudo_prefix)
         print(_live_line(row, status))
         _print_blocked_note(status)
     if warning:
@@ -127,10 +138,18 @@ def render_status(
     domain_filter: str,
     elevated: bool,
     sudo_available: bool,
+    sudo_prefix: Sequence[str],
 ) -> int:
     """Print the per-service status lines and return 1 when any name failed to resolve."""
     if as_json:
-        return _render_json(registry, rows, domain_filter, elevated, sudo_available)
+        return _render_json(
+            registry,
+            rows,
+            domain_filter,
+            elevated,
+            sudo_available,
+            sudo_prefix,
+        )
     has_error = False
     for row in rows:
         if row.is_error:
@@ -154,7 +173,7 @@ def render_status(
                 )
             )
             continue
-        status = status_json(registry, row)
+        status = status_json(registry, row, sudo_prefix=sudo_prefix)
         print(_live_line(row, status))
         _print_blocked_note(status)
     return 1 if has_error else 0
@@ -166,6 +185,7 @@ def render_verify(
     domain_filter: str,
     elevated: bool,
     sudo_available: bool,
+    sudo_prefix: Sequence[str],
 ) -> int:
     """Report every inactive instance and return non-zero so cron or CI can alert."""
     any_inactive = False
@@ -202,12 +222,13 @@ def render_verify(
             any_inactive = True
             changed += 1
             continue
-        status = supervisor.status(row.instance, row.entry)
+        status = supervisor.status(row.instance, row.entry, sudo_prefix)
         if status.get("running") is not True:
             any_inactive = True
             changed += 1
             console.warn(
-                f"{row.instance} — inactive ({supervisor.diagnostic(row.entry)}); "
+                f"{row.instance} — inactive "
+                f"({supervisor.diagnostic(row.entry, sudo_prefix)}); "
                 f"check 'nucleus svc logs {row.instance}'"
             )
         else:
@@ -225,6 +246,7 @@ def _render_json(
     domain_filter: str,
     elevated: bool,
     sudo_available: bool,
+    sudo_prefix: Sequence[str],
 ) -> int:
     """Print the one-line ``{version, services}`` document."""
     has_error = False
@@ -237,7 +259,7 @@ def _render_json(
             continue
         _refuse_unqueryable(row, domain_filter, elevated, sudo_available)
         if row.row_class == "live":
-            services[row.instance] = status_json(registry, row)
+            services[row.instance] = status_json(registry, row, sudo_prefix=sudo_prefix)
         else:
             services[row.instance] = placeholder(row.row_class)
     document: dict[str, jsonio.JSON] = {"version": 1, "services": services}

@@ -22,10 +22,11 @@ generation rules stay testable on a host where the ``ScheduledTasks`` cmdlets
 cannot be resolved.
 """
 
+import sys
 import time
 from dataclasses import dataclass
 
-from nucleus.core import process
+from nucleus.core import process, stream
 
 """Public API of this module."""
 __all__ = (
@@ -248,8 +249,12 @@ def _powershell(script: str, *, check: bool = True) -> str:
     ``check`` raises :class:`nucleus.core.process.CommandFailed` on a non-zero
     exit, so a start the scheduler refuses fails the repair.
     """
-    completed = process.run(
+    completed = stream.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
         check=check,
     )
     return completed.stdout

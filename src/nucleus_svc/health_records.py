@@ -22,12 +22,13 @@ pass reports the setter calls only.
 """
 
 import re
+import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process
+from nucleus.core import fs, jsonio, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_svc import context, health
 
@@ -108,7 +109,7 @@ def boot_id() -> str:
     # identity, and keeping it behind this one function leaves the block verdict
     # and every classification rule testable off Windows.
     try:
-        completed = process.run(
+        completed = stream.run(
             (
                 process.executable("powershell"),
                 "-NoProfile",
@@ -118,6 +119,11 @@ def boot_id() -> str:
                     ".LastBootUpTime.ToString('o')"
                 ),
             ),
+            display=stream.Display.LIVE,
+            label="svc",
+            out=sys.stderr,
+            err=sys.stderr,
+            check=True,
         )
     except OSError, process.CommandFailed:
         return _BOOT_UNKNOWN

@@ -37,7 +37,7 @@ PROXY_PLIST = "/Library/LaunchDaemons/org.nixos.httpsProxy.plist"
 _FALLBACK = "127.0.0.1:2019"
 
 
-def run(argv: Sequence[str], *, sudo_prefix: Sequence[str] = ()) -> int:
+def run(argv: Sequence[str], *, sudo_prefix: Sequence[str]) -> int:
     """Trust the CA for ``user`` or ``sudo``, reporting rather than failing."""
     if len(argv) != 1 or argv[0] in ("-h", "--help") or argv[0] not in ("sudo", "user"):
         console.say(
@@ -109,7 +109,7 @@ def trust(
     address: str,
     *,
     label: str,
-    sudo_prefix: Sequence[str] = (),
+    sudo_prefix: Sequence[str],
 ) -> bool:
     """Retry ``caddy trust`` until it succeeds or the budget runs out."""
     for _ in range(ATTEMPTS):

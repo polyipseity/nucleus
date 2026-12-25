@@ -44,7 +44,7 @@ def git_children(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
         calls.append(tuple(argv))
         return _completed(tuple(argv))
 
-    monkeypatch.setattr(gitcache.process, "run", run)
+    monkeypatch.setattr(gitcache.stream, "run", run)
     return calls
 
 
@@ -123,7 +123,7 @@ def test_original_refs_are_dropped(
             return _completed(tuple(argv), stdout="refs/original/refs/heads/main\n")
         return _completed(tuple(argv))
 
-    monkeypatch.setattr(gitcache.process, "run", run)
+    monkeypatch.setattr(gitcache.stream, "run", run)
     (checkout / ".git" / "refs" / "original" / "refs" / "heads").mkdir(parents=True)
     gitcache.sweep(home, dry_run=False)
     assert ("git", "update-ref", "-d", "refs/original/refs/heads/main") in calls
@@ -141,7 +141,7 @@ def test_original_refs_dry_run(
 ) -> None:
     """A dry run names the ref namespace instead of deleting it."""
     monkeypatch.setattr(
-        gitcache.process,
+        gitcache.stream,
         "run",
         lambda argv, **_options: _completed(
             tuple(argv), stdout="refs/original/refs/heads/main\n"
@@ -162,7 +162,7 @@ def test_missing_development_root_is_a_no_op(
     """A host without ``~/dev`` has nothing to sweep."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        gitcache.process,
+        gitcache.stream,
         "run",
         lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
     )

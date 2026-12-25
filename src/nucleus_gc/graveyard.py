@@ -6,9 +6,10 @@ operator's decision.
 """
 
 import os
+import sys
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_gc import console, context
 
 """Public API of this module."""
@@ -44,7 +45,14 @@ def report() -> None:
 
 def _kilobytes(path: Path) -> int:
     """Return the disk usage ``du -sk`` reports for ``path``, in kibibytes."""
-    completed = process.run(("du", "-sk", str(path)), check=False)
+    completed = stream.run(
+        ("du", "-sk", str(path)),
+        display=stream.Display.LIVE,
+        label="gc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     if not completed.ok:
         console.error(f"du failed for the graveyard at '{path}'")
     field = completed.stdout.split(maxsplit=1)[0] if completed.stdout.strip() else ""

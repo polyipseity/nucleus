@@ -7,9 +7,10 @@ run.
 """
 
 import os
+import sys
 from collections.abc import Mapping, Sequence
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_svc import (
     console,
     context,
@@ -69,6 +70,7 @@ def perform(
     entry: Mapping[str, jsonio.JSON],
     prefix_entry: Mapping[str, jsonio.JSON] | None,
     *,
+    sudo_prefix: Sequence[str],
     stop_disable: bool = False,
 ) -> bool:
     """Run ``action`` on ``name`` and return whether it succeeded."""
@@ -78,9 +80,9 @@ def perform(
     )
     match entries.text(entry, "type"):
         case "macos-launchctl":
-            return _launchd(action, name, entry, mount, stop_disable)
+            return _launchd(action, name, entry, mount, stop_disable, sudo_prefix)
         case "nixos-systemctl":
-            return _systemd(action, name, entry, stop_disable)
+            return _systemd(action, name, entry, stop_disable, sudo_prefix)
         case "windows-native" | "windows-schtask" | "windows-user-autostart":
             return host_services.action(entry, action)
         case other:
@@ -89,12 +91,15 @@ def perform(
 
 
 def poll_status(
-    name: str, entry: Mapping[str, jsonio.JSON]
+    name: str,
+    entry: Mapping[str, jsonio.JSON],
+    *,
+    sudo_prefix: Sequence[str],
 ) -> tuple[dict[str, jsonio.JSON], bool]:
     """Return the first status that reports running, or the last one after the budget."""
-    status: dict[str, jsonio.JSON] = supervisor.status(name, entry)
+    status: dict[str, jsonio.JSON] = supervisor.status(name, entry, sudo_prefix)
     for _ in range(_STATUS_POLLS):
-        status = supervisor.status(name, entry)
+        status = supervisor.status(name, entry, sudo_prefix)
         if status.get("running") is True:
             return status, True
         timing.sleep(_STATUS_INTERVAL)
@@ -102,10 +107,13 @@ def poll_status(
 
 
 def poll_ready(
-    name: str, entry: Mapping[str, jsonio.JSON]
+    name: str,
+    entry: Mapping[str, jsonio.JSON],
+    *,
+    sudo_prefix: Sequence[str],
 ) -> tuple[dict[str, jsonio.JSON], bool]:
     """Wait for the process, then for every declared port, before calling a start good."""
-    status, running = poll_status(name, entry)
+    status, running = poll_status(name, entry, sudo_prefix=sudo_prefix)
     if not running:
         return status, False
     for host, port in ports.extract(entry):
@@ -123,6 +131,7 @@ def _launchd(
     entry: Mapping[str, jsonio.JSON],
     mount: str,
     stop_disable: bool,
+    sudo_prefix: Sequence[str],
 ) -> bool:
     """Run one launchd arm."""
     scope = entries.text(entry, "scope", "system")
@@ -132,7 +141,7 @@ def _launchd(
         domain = "system"
     svc_id = entries.text(entry, "service") or entries.text(entry, "taskPath")
     uid = context.real_uid()
-    prefix = supervisor.SUDO_ACTION if scope == "system" else ()
+    prefix = sudo_prefix if scope == "system" else ()
     service_target = supervisor.resolve_target(scope, domain, svc_id)
     if scope == "system":
         plist = f"/Library/LaunchDaemons/{svc_id}.plist"
@@ -141,7 +150,7 @@ def _launchd(
 
     match action:
         case "status":
-            supervisor.status(name, entry)
+            supervisor.status(name, entry, sudo_prefix)
             return True
         case "start":
             enabled = _launchd_enabled(
@@ -154,11 +163,21 @@ def _launchd(
             if not supervisor.recover(domain, svc_id, prefix, uid):
                 start_domain = supervisor.bootstrap_domain(domain, uid)
                 if supervisor.job_loaded(service_target, prefix):
-                    process.run(
-                        (*prefix, "launchctl", "enable", service_target), check=False
+                    stream.run(
+                        (*prefix, "launchctl", "enable", service_target),
+                        display=stream.Display.LIVE,
+                        label="svc",
+                        out=sys.stderr,
+                        err=sys.stderr,
+                        check=False,
                     )
-                    started = process.run(
-                        (*prefix, "launchctl", "start", svc_id), check=False
+                    started = stream.run(
+                        (*prefix, "launchctl", "start", svc_id),
+                        display=stream.Display.LIVE,
+                        label="svc",
+                        out=sys.stderr,
+                        err=sys.stderr,
+                        check=False,
                     )
                     if not started.ok:
                         console.error_line(
@@ -176,14 +195,19 @@ def _launchd(
                         return False
             if mount:
                 return _wait_attached(name, mount, service_target, prefix)
-            return _ready(name, entry, "started")
+            return _ready(name, entry, "started", sudo_prefix=sudo_prefix)
         case "stop":
             if not stop_disable:
                 note = warning("stop", entry, None)
                 if note:
                     console.warn(note)
-            stopped = process.run(
-                (*prefix, "launchctl", "kill", "SIGTERM", service_target), check=False
+            stopped = stream.run(
+                (*prefix, "launchctl", "kill", "SIGTERM", service_target),
+                display=stream.Display.LIVE,
+                label="svc",
+                out=sys.stderr,
+                err=sys.stderr,
+                check=False,
             )
             if not _wait_released(name, mount):
                 return False
@@ -191,15 +215,23 @@ def _launchd(
         case "restart":
             ports.cleanup(entry)
             if mount:
-                process.run(
+                stream.run(
                     (*prefix, "launchctl", "kill", "SIGTERM", service_target),
+                    display=stream.Display.LIVE,
+                    label="svc",
+                    out=sys.stderr,
+                    err=sys.stderr,
                     check=False,
                 )
                 if not _wait_released(name, mount):
                     return False
             if not supervisor.recover(domain, svc_id, prefix, uid):
-                process.run(
+                stream.run(
                     (*prefix, "launchctl", "kill", "SIGTERM", service_target),
+                    display=stream.Display.LIVE,
+                    label="svc",
+                    out=sys.stderr,
+                    err=sys.stderr,
                     check=False,
                 )
                 for _ in range(5):
@@ -226,11 +258,21 @@ def _launchd(
                         break
                     timing.sleep(0.5)
                 if "state = running" not in _print(prefix, service_target):
-                    process.run(
-                        (*prefix, "launchctl", "enable", service_target), check=False
+                    stream.run(
+                        (*prefix, "launchctl", "enable", service_target),
+                        display=stream.Display.LIVE,
+                        label="svc",
+                        out=sys.stderr,
+                        err=sys.stderr,
+                        check=False,
                     )
-                    started = process.run(
-                        (*prefix, "launchctl", "start", svc_id), check=False
+                    started = stream.run(
+                        (*prefix, "launchctl", "start", svc_id),
+                        display=stream.Display.LIVE,
+                        label="svc",
+                        out=sys.stderr,
+                        err=sys.stderr,
+                        check=False,
                     )
                     if not started.ok:
                         console.error_line(
@@ -238,7 +280,7 @@ def _launchd(
                         )
             if mount:
                 return _wait_attached(name, mount, service_target, prefix)
-            return _ready(name, entry, "restarted")
+            return _ready(name, entry, "restarted", sudo_prefix=sudo_prefix)
         case "enable":
             enabled, output = supervisor.service_enable(service_target, prefix)
             if not enabled:
@@ -262,13 +304,14 @@ def _systemd(
     name: str,
     entry: Mapping[str, jsonio.JSON],
     stop_disable: bool,
+    sudo_prefix: Sequence[str],
 ) -> bool:
     """Run one systemd arm."""
     scope_flag = ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
     svc_id = entries.text(entry, "service") or entries.text(entry, "taskPath")
     match action:
         case "status":
-            supervisor.status(name, entry)
+            supervisor.status(name, entry, sudo_prefix)
             return True
         case "start":
             enabled_text = supervisor.systemd_state(scope_flag, "is-enabled", svc_id)
@@ -280,7 +323,7 @@ def _systemd(
                 console.warn(note)
             ports.cleanup(entry)
             supervisor.systemd_run(scope_flag, "start", svc_id)
-            return _ready(name, entry, "started")
+            return _ready(name, entry, "started", sudo_prefix=sudo_prefix)
         case "stop":
             if not stop_disable:
                 note = warning("stop", entry, None)
@@ -291,7 +334,7 @@ def _systemd(
         case "restart":
             ports.cleanup(entry)
             supervisor.systemd_run(scope_flag, "restart", svc_id)
-            return _ready(name, entry, "restarted")
+            return _ready(name, entry, "restarted", sudo_prefix=sudo_prefix)
         case "enable":
             supervisor.systemd_run(scope_flag, "enable", svc_id)
             return True
@@ -302,13 +345,20 @@ def _systemd(
             return False
 
 
-def _ready(name: str, entry: Mapping[str, jsonio.JSON], verb: str) -> bool:
+def _ready(
+    name: str,
+    entry: Mapping[str, jsonio.JSON],
+    verb: str,
+    *,
+    sudo_prefix: Sequence[str],
+) -> bool:
     """Report a start or restart that never became ready."""
-    _status, ready = poll_ready(name, entry)
+    _status, ready = poll_ready(name, entry, sudo_prefix=sudo_prefix)
     if ready:
         return True
     console.warn(
-        f"{name} — {verb} but not running ({supervisor.diagnostic(entry)}); "
+        f"{name} — {verb} but not running "
+        f"({supervisor.diagnostic(entry, sudo_prefix)}); "
         f"check 'nucleus svc logs {name}'"
     )
     return False
@@ -379,8 +429,13 @@ def _launchd_enabled(
 
 def _print(prefix: Sequence[str], service_target: str) -> str:
     """Return a launchctl print reply, stderr dropped."""
-    completed = process.run(
-        (*prefix, "launchctl", "print", service_target), check=False
+    completed = stream.run(
+        (*prefix, "launchctl", "print", service_target),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
     )
     return completed.stdout
 

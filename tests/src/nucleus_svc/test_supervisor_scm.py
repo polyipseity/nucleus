@@ -37,7 +37,7 @@ def scripts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         seen.append(argv[-1])
         return _completed()
 
-    monkeypatch.setattr(supervisor_scm.process, "run", _run)
+    monkeypatch.setattr(supervisor_scm.stream, "run", _run)
     return seen
 
 
@@ -53,7 +53,7 @@ def answer(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             return _completed(stdout=value[0])
         return _completed()
 
-    monkeypatch.setattr(supervisor_scm.process, "run", _run)
+    monkeypatch.setattr(supervisor_scm.stream, "run", _run)
     return value
 
 
@@ -109,7 +109,7 @@ def test_generation_reports_the_service_process_id(
         del kwargs
         return _completed(stdout="4242\n")
 
-    monkeypatch.setattr(supervisor_scm.process, "run", _run)
+    monkeypatch.setattr(supervisor_scm.stream, "run", _run)
 
     assert supervisor_scm.generation("ollama") == 4242
 
@@ -124,7 +124,7 @@ def test_generation_is_zero_when_the_service_has_no_process(
         del kwargs
         return _completed(stdout="\n")
 
-    monkeypatch.setattr(supervisor_scm.process, "run", _run)
+    monkeypatch.setattr(supervisor_scm.stream, "run", _run)
 
     assert supervisor_scm.generation("ghost") == 0
 
@@ -146,7 +146,7 @@ def test_generation_quotes_the_filter_name(monkeypatch: pytest.MonkeyPatch) -> N
         seen.append(argv[-1])
         return _completed(stdout="7\n")
 
-    monkeypatch.setattr(supervisor_scm.process, "run", _run)
+    monkeypatch.setattr(supervisor_scm.stream, "run", _run)
     supervisor_scm.generation("it's")
 
     assert "Name='it''s'" in seen[0]
@@ -180,7 +180,7 @@ def test_start_raises_when_scm_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
             raise _COMMAND_FAILED(_completed(returncode=1, argv=("powershell",)))
         return _completed()
 
-    monkeypatch.setattr(supervisor_scm.process, "run", _run)
+    monkeypatch.setattr(supervisor_scm.stream, "run", _run)
 
     with pytest.raises(process.CommandFailed):
         supervisor_scm.start("nucleus-caddy")
@@ -204,7 +204,7 @@ def test_stop_ignores_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
         seen.append(bool(kwargs.get("check")))
         return _completed(returncode=1)
 
-    monkeypatch.setattr(supervisor_scm.process, "run", _run)
+    monkeypatch.setattr(supervisor_scm.stream, "run", _run)
 
     supervisor_scm.stop("nucleus-caddy")
 
@@ -221,7 +221,7 @@ def test_repair_stops_then_starts(monkeypatch: pytest.MonkeyPatch) -> None:
         calls.append(argv[-1])
         return _completed()
 
-    monkeypatch.setattr(supervisor_scm.process, "run", _run)
+    monkeypatch.setattr(supervisor_scm.stream, "run", _run)
     monkeypatch.setattr(supervisor_scm.time, "sleep", lambda _s: calls.append("sleep"))
 
     supervisor_scm.repair("nucleus-caddy")
@@ -236,7 +236,7 @@ def test_repair_stops_then_starts(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_repair_waits_one_second(monkeypatch: pytest.MonkeyPatch) -> None:
     """The wait between the stop and the start is one second."""
     waits: list[float] = []
-    monkeypatch.setattr(supervisor_scm.process, "run", lambda *_a, **_k: _completed())
+    monkeypatch.setattr(supervisor_scm.stream, "run", lambda *_a, **_k: _completed())
     monkeypatch.setattr(supervisor_scm.time, "sleep", waits.append)
 
     supervisor_scm.repair("nucleus-caddy")

@@ -260,7 +260,7 @@ def test_expire_generations_dry_run(
     monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        nixgc.process,
+        nixgc.stream,
         "run",
         lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
     )
@@ -286,7 +286,7 @@ def test_expire_generations_runs_the_two_calls(
         calls.append(tuple(argv))
         return _completed(tuple(argv))
 
-    monkeypatch.setattr(nixgc.process, "run", run)
+    monkeypatch.setattr(nixgc.stream, "run", run)
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
     assert calls == [
         ("/bin/nix-env", "-p", str(profile), "--delete-generations", "7d"),
@@ -303,7 +303,7 @@ def test_expire_generations_escalates(
     monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        nixgc.process,
+        nixgc.stream,
         "run",
         lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
     )
@@ -321,7 +321,7 @@ def test_expire_generations_switches_to_the_target_user(
     monkeypatch.setenv("NIX_CONFIG", "min-free = 0")
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        nixgc.process,
+        nixgc.stream,
         "run",
         lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
     )
@@ -354,7 +354,7 @@ def test_expire_generations_stops_at_the_first_failure(
         calls.append(tuple(argv))
         return _completed(tuple(argv), 4)
 
-    monkeypatch.setattr(nixgc.process, "run", run)
+    monkeypatch.setattr(nixgc.stream, "run", run)
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 4
     assert len(calls) == 1
 
@@ -437,17 +437,12 @@ def test_duperemove_dry_run_reports_instead_of_running(
     store = tmp_path / "store"
     recorded: list[tuple[str, ...]] = []
 
-    def forward(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path | None = None,
-        env: dict[str, str] | None = None,
-    ) -> int:
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
         """Stand in for the child and record its argv."""
         recorded.append(argv)
-        return 0
+        return _completed(tuple(argv))
 
-    monkeypatch.setattr(nixgc.runner, "forward", forward)
+    monkeypatch.setattr(nixgc.stream, "run", run)
     assert nixgc.duperemove(dry_run=dry_run) == 0
     out = capsys.readouterr().out
     if runs:
@@ -455,11 +450,11 @@ def test_duperemove_dry_run_reports_instead_of_running(
             ("/bin/duperemove", "-dr", f"--hashfile={hashfile}", str(store))
         ]
         assert hashfile.parent.is_dir()
-        assert out == f"duperemove-store: running duperemove on {store}\n"
+        assert out == f"duperemove: running duperemove on {store}\n"
     else:
         assert recorded == []
         assert out == (
-            "duperemove-store: [dry-run] would run duperemove -dr "
+            "duperemove: [dry-run] would run duperemove -dr "
             f"--hashfile={hashfile} {store}\n"
         )
 

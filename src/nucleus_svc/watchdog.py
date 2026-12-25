@@ -458,7 +458,7 @@ def _adapter_or_none(host_entry: Mapping[str, jsonio.JSON]) -> _Supervisor | Non
     if owned is not None:
         return owned
     try:
-        posix = supervisors.adapter(host_entry)
+        posix = supervisors.adapter(host_entry, sudo_prefix=())
     except supervisors.SupervisorError:
         return None
     return _Supervisor(

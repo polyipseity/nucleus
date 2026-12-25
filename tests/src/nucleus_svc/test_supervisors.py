@@ -2,7 +2,7 @@
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_svc import supervisors
 
 """Public API of this test module."""
@@ -31,9 +31,7 @@ class Recording:
         self.answers = answers
         self.calls: list[tuple[str, ...]] = []
 
-    def __call__(
-        self, argv: tuple[str, ...], *, check: bool = True
-    ) -> process.Completed:
+    def __call__(self, argv: tuple[str, ...], **_options: object) -> process.Completed:
         """Record the call and return ``argv``'s scripted answer."""
         self.calls.append(tuple(argv))
         return process.Completed(tuple(argv), 0, self.answers.get(tuple(argv), ""), "")
@@ -51,7 +49,7 @@ def launchd(monkeypatch: pytest.MonkeyPatch) -> Recording:
         ): 'disabled services = {\n\t"local.redis" => enabled\n}',
     }
     recorder = Recording(answers)
-    monkeypatch.setattr(process, "run", recorder)
+    monkeypatch.setattr(stream, "run", recorder)
     monkeypatch.setattr(supervisors, "_launchd_plist", lambda _scope, _label: _Plist())
     monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda: 501)
     return recorder
@@ -68,7 +66,8 @@ class _Plist:
 def test_launchd_binds_the_domain_target(launchd: Recording) -> None:
     """The per-user gui job resolves to ``gui/<uid>/<label>``."""
     backend = supervisors.adapter(
-        {"type": "macos-launchctl", "service": "local.redis", "scope": "user"}
+        {"type": "macos-launchctl", "service": "local.redis", "scope": "user"},
+        sudo_prefix=(),
     )
 
     assert backend.kind == "launchd"
@@ -79,7 +78,8 @@ def test_launchd_binds_the_domain_target(launchd: Recording) -> None:
 def test_launchd_reports_the_run_count(launchd: Recording) -> None:
     """``runs =`` is read as the generation token."""
     backend = supervisors.adapter(
-        {"type": "macos-launchctl", "service": "local.redis", "scope": "user"}
+        {"type": "macos-launchctl", "service": "local.redis", "scope": "user"},
+        sudo_prefix=(),
     )
 
     assert backend.generation("local.redis") == 4
@@ -88,7 +88,8 @@ def test_launchd_reports_the_run_count(launchd: Recording) -> None:
 def test_launchd_reads_the_leading_exit_integer(launchd: Recording) -> None:
     """``78: EX_CONFIG`` reads as 78, which is what makes the repair reachable."""
     backend = supervisors.adapter(
-        {"type": "macos-launchctl", "service": "local.redis", "scope": "user"}
+        {"type": "macos-launchctl", "service": "local.redis", "scope": "user"},
+        sudo_prefix=(),
     )
 
     assert backend.last_exit("local.redis") == 78
@@ -101,10 +102,11 @@ def test_launchd_reads_a_never_exited_job_as_zero(
     answers: dict[tuple[str, ...], str] = {
         ("launchctl", "print", "gui/501/local.redis"): _NEVER
     }
-    monkeypatch.setattr(process, "run", Recording(answers))
+    monkeypatch.setattr(stream, "run", Recording(answers))
     monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda: 501)
     backend = supervisors.adapter(
-        {"type": "macos-launchctl", "service": "local.redis", "scope": "user"}
+        {"type": "macos-launchctl", "service": "local.redis", "scope": "user"},
+        sudo_prefix=(),
     )
 
     assert backend.last_exit("local.redis") == 0
@@ -119,7 +121,8 @@ def test_launchd_enabled_requires_the_plist(
     )
 
     backend = supervisors.adapter(
-        {"type": "macos-launchctl", "service": "local.redis", "scope": "user"}
+        {"type": "macos-launchctl", "service": "local.redis", "scope": "user"},
+        sudo_prefix=(),
     )
 
     assert backend.enabled("local.redis") is False
@@ -138,9 +141,10 @@ def test_systemd_reads_the_restart_counter(monkeypatch: pytest.MonkeyPatch) -> N
     answers: dict[tuple[str, ...], str] = {
         ("systemctl", "--user", "show", "-p", "NRestarts", "redis.service"): "7\n",
     }
-    monkeypatch.setattr(process, "run", Recording(answers))
+    monkeypatch.setattr(stream, "run", Recording(answers))
     backend = supervisors.adapter(
-        {"type": "nixos-systemctl", "service": "redis.service"}
+        {"type": "nixos-systemctl", "service": "redis.service"},
+        sudo_prefix=(),
     )
 
     assert backend.kind == "systemd"
@@ -152,9 +156,10 @@ def test_systemd_treats_masked_as_disabled(monkeypatch: pytest.MonkeyPatch) -> N
     answers: dict[tuple[str, ...], str] = {
         ("systemctl", "--user", "is-enabled", "redis.service"): "masked\n",
     }
-    monkeypatch.setattr(process, "run", Recording(answers))
+    monkeypatch.setattr(stream, "run", Recording(answers))
     backend = supervisors.adapter(
-        {"type": "nixos-systemctl", "service": "redis.service"}
+        {"type": "nixos-systemctl", "service": "redis.service"},
+        sudo_prefix=(),
     )
 
     assert backend.enabled("redis.service") is False
@@ -176,9 +181,10 @@ def test_systemd_system_scope_uses_the_system_flag(
             ): "1\n"
         }
     )
-    monkeypatch.setattr(process, "run", recorder)
+    monkeypatch.setattr(stream, "run", recorder)
     backend = supervisors.adapter(
-        {"type": "nixos-systemctl", "service": "redis.service", "scope": "system"}
+        {"type": "nixos-systemctl", "service": "redis.service", "scope": "system"},
+        sudo_prefix=(),
     )
 
     assert backend.last_exit("redis.service") == 1
@@ -195,4 +201,4 @@ def test_systemd_system_scope_uses_the_system_flag(
 def test_unknown_type_has_no_backend() -> None:
     """A type neither host owns raises instead of resolving to a guess."""
     with pytest.raises(supervisors.SupervisorError):
-        supervisors.adapter({"type": "windows-schtask"})
+        supervisors.adapter({"type": "windows-schtask"}, sudo_prefix=())

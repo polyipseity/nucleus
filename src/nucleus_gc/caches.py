@@ -4,9 +4,9 @@ import os
 import shutil
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.command import command_argv
-from nucleus_gc import console, context, deletion, runner
+from nucleus_gc import console, context, deletion
 
 """Public API of this module."""
 __all__ = ("journald", "ollama", "sccache", "scoop", "tool_caches")
@@ -49,7 +49,15 @@ def tool_caches() -> None:
         console.say(
             f"cargo cache directory '{cargo_home}' is missing; skipping cargo cache gc"
         )
-    elif process.run(("cargo-cache", "-r", "all"), check=False).returncode != 0:
+    elif (
+        stream.run(
+            ("cargo-cache", "-r", "all"),
+            display=stream.Display.LIVE,
+            label="gc",
+            check=False,
+        ).returncode
+        != 0
+    ):
         console.warn("cargo-cache gc failed; continuing GC workflow")
     _clear(platform_root / _UV, "uv cache")
 
@@ -80,7 +88,12 @@ def sccache() -> None:
         return
     console.say("sccache: clearing cache")
     # WHY best effort: sccache has no --clear flag and its server may not run.
-    process.run(("sccache", "--stop-server"), check=False)
+    stream.run(
+        ("sccache", "--stop-server"),
+        display=stream.Display.LIVE,
+        label="gc",
+        check=False,
+    )
     cache = _sccache_dir()
     if not cache.is_dir():
         return
@@ -96,7 +109,12 @@ def ollama(root: Path) -> int:
     if shutil.which("ollama") is None:
         console.say("ollama unavailable; skipping ollama model gc")
         return 0
-    return runner.forward(command_argv(root / "src", "ai", "sync", "--gc-only"))
+    return stream.run(
+        command_argv(root / "src", "ai", "sync", "--gc-only"),
+        display=stream.Display.LIVE,
+        label="gc",
+        check=False,
+    ).returncode
 
 
 def journald(expiry: str) -> None:
@@ -106,7 +124,12 @@ def journald(expiry: str) -> None:
         return
     # WHY best effort: a container or a non-systemd host has no journal to vacuum,
     # and that is a skip rather than a GC failure.
-    process.run(("journalctl", f"--vacuum-time={expiry}"), check=False)
+    stream.run(
+        ("journalctl", f"--vacuum-time={expiry}"),
+        display=stream.Display.LIVE,
+        label="gc",
+        check=False,
+    )
 
 
 def _clear(directory: Path, label: str) -> None:
@@ -161,8 +184,10 @@ def scoop() -> int:
         console.say("scoop not installed; skipping scoop gc")
         return 0
     console.say("running scoop cleanup...")
-    completed = process.run(
+    completed = stream.run(
         (str(shims / "scoop.cmd"), "cleanup", "*"),
+        display=stream.Display.LIVE,
+        label="gc",
         check=False,
         env={**os.environ, "PATH": f"{shims}{os.pathsep}{os.environ.get('PATH', '')}"},
     )

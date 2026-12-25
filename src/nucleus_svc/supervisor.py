@@ -1,16 +1,17 @@
 """The supervisor probes: launchd and systemd state, plus the launchctl verbs.
 
-Every read passes ``sudo -n`` and every action ``sudo`` for a system-scope
-entry, because a read must fail fast rather than prompt inside a status table.
+A system-scope launchd probe or action receives the active session prefix from
+its caller, so a read fails fast instead of prompting inside a status table.
 """
 
 import os
 import platform
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_svc import console, context, entries, health, host_services, timing
 
 """Public API of this module."""
@@ -29,12 +30,6 @@ __all__ = (
     "session_uid",
     "status",
 )
-
-"""The prefix a read-only system probe carries so sudo never prompts."""
-SUDO_READ = ("sudo", "-n")
-
-"""The prefix a state-changing system action carries."""
-SUDO_ACTION = ("sudo",)
 
 """The launchctl print replies that settle loaded-ness in either direction."""
 _DEFINITIVE = (
@@ -55,7 +50,14 @@ def session_uid() -> int:
     uid = context.uid()
     if uid != 0:
         return uid
-    completed = process.run(("/usr/bin/stat", "-f%u", "/dev/console"), check=False)
+    completed = stream.run(
+        ("/usr/bin/stat", "-f%u", "/dev/console"),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     answer = completed.stdout.strip()
     return int(answer) if answer.isdigit() else 0
 
@@ -91,16 +93,26 @@ def bootstrap_domain(domain: str, uid: int) -> str:
 
 def job_loaded(service_target: str, prefix: Sequence[str] = ()) -> bool:
     """Return whether launchd holds ``service_target``, telling absence from a failed read."""
-    completed = process.run(
-        (*prefix, "launchctl", "print", service_target), check=False
+    completed = stream.run(
+        (*prefix, "launchctl", "print", service_target),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
     )
     return completed.ok
 
 
 def service_enabled(domain_target: str, label: str, prefix: Sequence[str]) -> str:
     """Return ``enabled``, ``disabled``, or ``unknown``, reading only that exact pair of lines."""
-    completed = process.run(
-        (*prefix, "launchctl", "print-disabled", domain_target), check=False
+    completed = stream.run(
+        (*prefix, "launchctl", "print-disabled", domain_target),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
     )
     if not completed.ok:
         return "unknown"
@@ -118,16 +130,26 @@ def service_enabled(domain_target: str, label: str, prefix: Sequence[str]) -> st
 
 def service_enable(service_target: str, prefix: Sequence[str]) -> tuple[bool, str]:
     """Clear the disabled gate, leaving loading to ``start``."""
-    completed = process.run(
-        (*prefix, "launchctl", "enable", service_target), check=False
+    completed = stream.run(
+        (*prefix, "launchctl", "enable", service_target),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
     )
     return completed.ok, (completed.stdout + completed.stderr).strip()
 
 
 def service_disable(service_target: str, prefix: Sequence[str]) -> tuple[bool, str]:
     """Set the disabled gate, then unload the job and wait for it to be absent."""
-    completed = process.run(
-        (*prefix, "launchctl", "disable", service_target), check=False
+    completed = stream.run(
+        (*prefix, "launchctl", "disable", service_target),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
     )
     if not completed.ok:
         return False, (completed.stdout + completed.stderr).strip()
@@ -151,11 +173,23 @@ def bootout_wait(service_target: str, prefix: Sequence[str]) -> bool:
     """
     major = platform.mac_ver()[0].split(".", 1)[0]
     if major.isdigit() and int(major) >= 26:
-        process.run(
-            (*prefix, "launchctl", "bootout", "--wait", service_target), check=False
+        stream.run(
+            (*prefix, "launchctl", "bootout", "--wait", service_target),
+            display=stream.Display.LIVE,
+            label="svc",
+            out=sys.stderr,
+            err=sys.stderr,
+            check=False,
         )
     else:
-        process.run((*prefix, "launchctl", "bootout", service_target), check=False)
+        stream.run(
+            (*prefix, "launchctl", "bootout", service_target),
+            display=stream.Display.LIVE,
+            label="svc",
+            out=sys.stderr,
+            err=sys.stderr,
+            check=False,
+        )
     interval = _poll_interval(0.5)
     for _ in range(_attempts(5.0, interval)):
         if not job_loaded(service_target, prefix):
@@ -172,8 +206,13 @@ def bootstrap_plist(
         return True, ""
     output = ""
     for _ in range(3):
-        completed = process.run(
-            (*prefix, "launchctl", "bootstrap", domain, plist), check=False
+        completed = stream.run(
+            (*prefix, "launchctl", "bootstrap", domain, plist),
+            display=stream.Display.LIVE,
+            label="svc",
+            out=sys.stderr,
+            err=sys.stderr,
+            check=False,
         )
         if completed.ok:
             return True, ""
@@ -192,8 +231,13 @@ def recover(domain: str, label: str, prefix: Sequence[str], uid: int) -> bool:
     retry) all need a full bootout and bootstrap to clear the exit memory.
     """
     service_target = target(domain, uid, label)
-    completed = process.run(
-        (*prefix, "launchctl", "print", service_target), check=False
+    completed = stream.run(
+        (*prefix, "launchctl", "print", service_target),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
     )
     output = completed.stdout
     if not any(
@@ -223,7 +267,10 @@ def recover(domain: str, label: str, prefix: Sequence[str], uid: int) -> bool:
     return False
 
 
-def live_instances(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+def live_instances(
+    entry: Mapping[str, jsonio.JSON],
+    sudo_prefix: Sequence[str] = (),
+) -> tuple[str, ...]:
     """Return the live runtime ids ``entry`` stands for, sorted as ``LC_ALL=C`` sorts."""
     if entry.get("prefixMatch") is not True:
         return ()
@@ -232,7 +279,7 @@ def live_instances(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
         return ()
     match entry.get("type"):
         case "macos-launchctl":
-            matches = _launchd_instances(entry, prefix)
+            matches = _launchd_instances(entry, prefix, sudo_prefix)
         case "nixos-systemctl":
             matches = _systemd_instances(entry, prefix)
         case _:
@@ -242,14 +289,18 @@ def live_instances(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
     return tuple(sorted(set(matches)))
 
 
-def status(name: str, entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON]:
+def status(
+    name: str,
+    entry: Mapping[str, jsonio.JSON],
+    sudo_prefix: Sequence[str] = (),
+) -> dict[str, jsonio.JSON]:
     """Return the supervisor state of ``name`` in a stable key order."""
     svc_type = entries.text(entry, "type")
     svc_id = entries.text(entry, "service") or entries.text(entry, "taskPath")
     platform: dict[str, jsonio.JSON]
     match svc_type:
         case "macos-launchctl":
-            platform = _macos_status(entry, svc_id)
+            platform = _macos_status(entry, svc_id, sudo_prefix)
         case "nixos-systemctl":
             platform = _systemd_status(entry, svc_id)
         case "windows-native" | "windows-schtask" | "windows-user-autostart":
@@ -274,7 +325,10 @@ def status(name: str, entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON
     return platform
 
 
-def diagnostic(entry: Mapping[str, jsonio.JSON]) -> str:
+def diagnostic(
+    entry: Mapping[str, jsonio.JSON],
+    sudo_prefix: Sequence[str] = (),
+) -> str:
     """Return one short supervisor state line, or ``unreadable`` when nothing answered."""
     svc_type = entries.text(entry, "type")
     svc_id = entries.text(entry, "service")
@@ -282,10 +336,15 @@ def diagnostic(entry: Mapping[str, jsonio.JSON]) -> str:
         case "macos-launchctl":
             scope = entries.text(entry, "scope", "system")
             domain = entries.text(entry, "launchdDomain", "gui")
-            prefix = SUDO_READ if scope == "system" else ()
+            prefix = sudo_prefix if scope == "system" else ()
             service_target = resolve_target(scope, domain, svc_id)
-            completed = process.run(
-                (*prefix, "launchctl", "print", service_target), check=False
+            completed = stream.run(
+                (*prefix, "launchctl", "print", service_target),
+                display=stream.Display.LIVE,
+                label="svc",
+                out=sys.stderr,
+                err=sys.stderr,
+                check=False,
             )
             output = completed.stdout + completed.stderr
             state = _last_state_of(output)
@@ -298,8 +357,12 @@ def diagnostic(entry: Mapping[str, jsonio.JSON]) -> str:
             scope_flag = (
                 ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
             )
-            completed = process.run(
+            completed = stream.run(
                 ("systemctl", *scope_flag, "--no-pager", "-l", "status", svc_id),
+                display=stream.Display.LIVE,
+                label="svc",
+                out=sys.stderr,
+                err=sys.stderr,
                 check=False,
             )
             output = completed.stdout + completed.stderr
@@ -318,14 +381,26 @@ def diagnostic(entry: Mapping[str, jsonio.JSON]) -> str:
 
 def systemd_state(scope_flag: Sequence[str], verb: str, unit: str) -> str:
     """Return one ``systemctl is-`` answer, empty when the unit does not exist."""
-    completed = process.run(("systemctl", *scope_flag, verb, unit), check=False)
+    completed = stream.run(
+        ("systemctl", *scope_flag, verb, unit),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     return completed.stdout.strip()
 
 
 def systemd_show(scope_flag: Sequence[str], unit: str, prop: str) -> str:
     """Return one ``systemctl show -p`` value, empty when the unit does not exist."""
-    completed = process.run(
-        ("systemctl", *scope_flag, "show", "-p", prop, unit), check=False
+    completed = stream.run(
+        ("systemctl", *scope_flag, "show", "-p", prop, unit),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
     )
     value = completed.stdout.strip()
     return value.removeprefix(f"{prop}=")
@@ -333,16 +408,25 @@ def systemd_show(scope_flag: Sequence[str], unit: str, prop: str) -> str:
 
 def systemd_run(scope_flag: Sequence[str], verb: str, unit: str) -> process.Completed:
     """Run one ``systemctl`` verb without raising on a non-zero status."""
-    return process.run(("systemctl", *scope_flag, verb, unit), check=False)
+    return stream.run(
+        ("systemctl", *scope_flag, verb, unit),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
 
 
 def _macos_status(
-    entry: Mapping[str, jsonio.JSON], svc_id: str
+    entry: Mapping[str, jsonio.JSON],
+    svc_id: str,
+    sudo_prefix: Sequence[str] = (),
 ) -> dict[str, jsonio.JSON]:
     """Probe one launchd job, telling an unreadable probe from a stopped job."""
     scope = entries.text(entry, "scope", "system")
     domain = entries.text(entry, "launchdDomain", "gui")
-    domain_prefix = SUDO_READ if scope == "system" else ()
+    domain_prefix = sudo_prefix if scope == "system" else ()
     socket_activated = entry.get("socketActivated") is True
     list_line = ""
     running = True
@@ -357,25 +441,26 @@ def _macos_status(
         )
     elif scope == "system":
         service_target = resolve_target(scope, domain, svc_id)
-        definitive = False
-        for prefix in ((), SUDO_READ):
-            completed = process.run(
-                (*prefix, "launchctl", "print", service_target), check=False
-            )
-            output = completed.stdout + completed.stderr
-            settled = completed.ok or any(marker in output for marker in _DEFINITIVE)
-            if not settled:
-                continue
+        completed = stream.run(
+            (*domain_prefix, "launchctl", "print", service_target),
+            display=stream.Display.LIVE,
+            label="svc",
+            out=sys.stderr,
+            err=sys.stderr,
+            check=False,
+        )
+        output = completed.stdout + completed.stderr
+        definitive = completed.ok or any(marker in output for marker in _DEFINITIVE)
+        if definitive:
             print_output = output
-            definitive = True
             if "state = running" in output:
                 running = True
                 pid = _pid_of(output)
             else:
                 running = False
-            if prefix:
-                list_line = _launchctl_list_line((*prefix, "launchctl", "list"), svc_id)
-            break
+            list_line = _launchctl_list_line(
+                (*domain_prefix, "launchctl", "list"), svc_id
+            )
         if definitive and not pid and list_line:
             pid = _first_field(list_line)
     else:
@@ -390,13 +475,17 @@ def _macos_status(
             if not pid and last_exit != "0":
                 running = False
         if not running:
-            completed = process.run(
+            completed = stream.run(
                 (
                     *domain_prefix,
                     "launchctl",
                     "print",
                     resolve_target(scope, domain, svc_id),
                 ),
+                display=stream.Display.LIVE,
+                label="svc",
+                out=sys.stderr,
+                err=sys.stderr,
                 check=False,
             )
             output = completed.stdout + completed.stderr
@@ -409,14 +498,7 @@ def _macos_status(
         domain_target = bootstrap_domain("system", 0)
     else:
         domain_target = bootstrap_domain(domain or "gui", session_uid())
-    enabled_text = service_enabled(domain_target, svc_id, ())
-    if (
-        enabled_text == "unknown"
-        and scope == "system"
-        or enabled_text == "unknown"
-        and domain_prefix
-    ):
-        enabled_text = service_enabled(domain_target, svc_id, domain_prefix)
+    enabled_text = service_enabled(domain_target, svc_id, domain_prefix)
     enabled: jsonio.JSON = None
     if enabled_text == "enabled":
         enabled = True
@@ -476,7 +558,9 @@ def _systemd_status(
 
 
 def _launchd_instances(
-    entry: Mapping[str, jsonio.JSON], prefix: str
+    entry: Mapping[str, jsonio.JSON],
+    prefix: str,
+    sudo_prefix: Sequence[str] = (),
 ) -> tuple[str, ...]:
     """Return the launchd labels that start with ``prefix``."""
     scope = entries.text(entry, "scope", "system")
@@ -489,9 +573,16 @@ def _launchd_instances(
             "list",
         )
     else:
-        sudo = SUDO_ACTION if scope == "system" else ()
-        argv = (*sudo, "launchctl", "list")
-    completed = process.run(argv, check=False)
+        privilege = sudo_prefix if scope == "system" else ()
+        argv = (*privilege, "launchctl", "list")
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     if not completed.ok:
         return ()
     matches: list[str] = []
@@ -507,7 +598,7 @@ def _systemd_instances(
 ) -> tuple[str, ...]:
     """Return the systemd units that start with ``prefix``."""
     scope_flag = ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
-    completed = process.run(
+    completed = stream.run(
         (
             "systemctl",
             *scope_flag,
@@ -517,6 +608,10 @@ def _systemd_instances(
             f"{prefix}*",
             "--no-legend",
         ),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
     if not completed.ok:
@@ -531,7 +626,14 @@ def _systemd_instances(
 
 def _launchctl_list_line(argv: Sequence[str], label: str) -> str:
     """Return the first ``launchctl list`` row for ``label``."""
-    completed = process.run(argv, check=False)
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     if not completed.ok:
         return ""
     for line in completed.stdout.splitlines()[1:]:

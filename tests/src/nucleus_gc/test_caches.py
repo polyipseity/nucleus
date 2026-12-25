@@ -41,7 +41,7 @@ def test_tool_caches_clear_every_present_directory(
     )
     monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/cargo-cache")
     monkeypatch.setattr(
-        caches.process, "run", lambda argv, **_options: _completed(tuple(argv))
+        caches.stream, "run", lambda argv, **_options: _completed(tuple(argv))
     )
     caches.tool_caches()
     assert removal.paths == list(seeded)
@@ -85,7 +85,7 @@ def test_cargo_cache_failure_warns_and_continues(
     (home / ".cargo").mkdir()
     monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/cargo-cache")
     monkeypatch.setattr(
-        caches.process, "run", lambda argv, **_options: _completed(tuple(argv), 2)
+        caches.stream, "run", lambda argv, **_options: _completed(tuple(argv), 2)
     )
     caches.tool_caches()
     assert "cargo-cache gc failed; continuing GC workflow" in capsys.readouterr().err
@@ -131,7 +131,7 @@ def test_sccache_clears_visible_entries_only(
     stopped: list[tuple[str, ...]] = []
     monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
     monkeypatch.setattr(
-        caches.process,
+        caches.stream,
         "run",
         lambda argv, **_options: stopped.append(tuple(argv)) or _completed(tuple(argv)),
     )
@@ -157,7 +157,7 @@ def test_journald_is_best_effort(
         caches.shutil, "which", lambda _name: "/bin/journalctl" if present else None
     )
     monkeypatch.setattr(
-        caches.process,
+        caches.stream,
         "run",
         lambda argv, **_options: (
             calls.append(tuple(argv)) or _completed(tuple(argv), 1)
@@ -189,7 +189,9 @@ def test_ollama_delegates_to_the_ai_command(
     monkeypatch.setattr(caches.shutil, "which", lambda name: f"/bin/{name}")
     recorded: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        caches.runner, "forward", lambda argv: recorded.append(argv) or 6
+        caches.stream,
+        "run",
+        lambda argv, **_options: recorded.append(argv) or _completed(argv, 6),
     )
     assert caches.ollama(tmp_path) == 6
     assert recorded == [command_argv(tmp_path / "src", "ai", "sync", "--gc-only")]
@@ -225,7 +227,7 @@ def test_scoop_reports_an_absent_install_without_running_anything(
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr(caches.context, "is_windows", lambda: True)
     monkeypatch.setattr(
-        caches.process,
+        caches.stream,
         "run",
         lambda *_a, **_k: pytest.fail("nothing should run without a shim"),
     )
@@ -251,14 +253,18 @@ def test_scoop_runs_the_shim_cleanup_and_returns_its_status(
         returncode = 0
 
     def _run(
-        argv: tuple[str, ...], *, env: Mapping[str, str], check: bool
+        argv: tuple[str, ...],
+        *,
+        env: Mapping[str, str],
+        check: bool = False,
+        **_options: object,
     ) -> _Completed:
         """Record the invocation and report the stand-in child."""
         assert check is False
         recorded.append((argv, env))
         return _Completed()
 
-    monkeypatch.setattr(caches.process, "run", _run)
+    monkeypatch.setattr(caches.stream, "run", _run)
     assert caches.scoop() == 0
     assert recorded[0][0] == (str(shims / "scoop.cmd"), "cleanup", "*")
     assert recorded[0][1]["PATH"].startswith(str(shims))

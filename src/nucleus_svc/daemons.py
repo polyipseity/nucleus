@@ -10,14 +10,13 @@ branch runs the retry loop the task expects.
 import os
 import shutil
 import socket
-import subprocess
 import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus import Invocation
-from nucleus.core import output, process, stream
+from nucleus.core import output, stream
 from nucleus.core.output import Level
 from nucleus_cloud import main as cloud_main
 from nucleus_svc import camilladsp_heartbeat as heartbeat
@@ -34,6 +33,12 @@ __all__ = (
     "replica_sync",
     "run",
 )
+
+"""The label caddy lines carry."""
+_CADDY = "caddy"
+
+"""The label jellyfin lines carry."""
+_JELLYFIN = "jellyfin"
 
 """The Caddyfile an unset ``CADDYFILE_PATH`` leaves to caddy's own default."""
 _JELLYFIN_STATE_DEFAULT = "/Users/Shared/Jellyfin"
@@ -96,7 +101,10 @@ def caddy(argv: Sequence[str]) -> int:
     os.environ["XDG_CONFIG_HOME"] = str(config_dir)
     os.environ["XDG_DATA_HOME"] = str(data_dir)
     caddyfile = os.environ.get("CADDYFILE_PATH") or (argv[0] if argv else "")
-    return _exec(("caddy", "run", "--config", caddyfile, "--adapter", "caddyfile"))
+    return _exec(
+        ("caddy", "run", "--config", caddyfile, "--adapter", "caddyfile"),
+        _CADDY,
+    )
 
 
 def camilladsp_heartbeat(argv: Sequence[str]) -> int:
@@ -299,7 +307,8 @@ def jellyfin(argv: Sequence[str]) -> int:
             str(cache_dir),
             "--logdir",
             str(log_dir),
-        )
+        ),
+        _JELLYFIN,
     )
 
 
@@ -474,7 +483,14 @@ def _posix_tools() -> bool:
 
 def _mounted(mount_point: str) -> bool:
     """Return whether the mount table carries an entry for ``mount_point``."""
-    listing = process.run(("mount",), check=False).stdout
+    listing = stream.run(
+        ("mount",),
+        display=stream.Display.LIVE,
+        label=_RCLONE,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    ).stdout
     return f" on {mount_point} (" in listing
 
 
@@ -486,8 +502,15 @@ def _clean_mount_point(mount_point: str) -> None:
     real failure itself.
     """
     if _mounted(mount_point):
-        # WHY silent: a stale unmount is best effort and the poll below re-checks.
-        process.run(("umount", "-f", mount_point), check=False)
+        # WHY best effort: a stale unmount is best effort and the poll below re-checks.
+        stream.run(
+            ("umount", "-f", mount_point),
+            display=stream.Display.LIVE,
+            label=_RCLONE,
+            out=sys.stderr,
+            err=sys.stderr,
+            check=False,
+        )
         interval_text = os.environ.get("NUCLEUS_TEST_POLL_INTERVAL") or "1"
         interval = float(interval_text)
         for _ in range(5):
@@ -497,9 +520,16 @@ def _clean_mount_point(mount_point: str) -> None:
     # WHY rmdir before mkdir: a mount torn down uncleanly can leave an inode the
     # kernel refuses to traverse; recreating the directory clears it. rmdir
     # fails harmlessly on a non-empty directory, which then stays put.
-    # WHY silent: the recreate is best effort and rclone fails loudly if the path
-    # stays bad.
-    process.run(("rmdir", mount_point), check=False)
+    # WHY best effort: the recreate is best effort and rclone fails loudly if the
+    # path stays bad.
+    stream.run(
+        ("rmdir", mount_point),
+        display=stream.Display.LIVE,
+        label=_RCLONE,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     Path(mount_point).mkdir(parents=True, exist_ok=True)
 
 
@@ -539,29 +569,16 @@ def _stream(argv: tuple[str, ...], log_file: Path) -> int:
 
     WHY merged and live: this is the design's single failure surface per
     instance, and a manual run still shows rclone's output while the file keeps
-    it.
-
-    Raises:
-        RuntimeError: When the child's output pipe could not be opened.
+    it. The child status is returned unchanged.
     """
-    with log_file.open("a", encoding="utf-8", errors="replace") as log:
-        handle = subprocess.Popen(
-            list(argv),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        if handle.stdout is None:
-            handle.terminate()
-            handle.wait()
-            raise RuntimeError(
-                f"{_RCLONE}: process output pipe could not be opened for '{argv[0]}'"
-            )
-        for line in handle.stdout:
-            log.write(line)
-            log.flush()
-            stream.forward_text(sys.stdout, line)
-        return handle.wait()
+    return stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_RCLONE,
+        merge=True,
+        log=log_file,
+        check=False,
+    ).returncode
 
 
 def _rclone_usage() -> None:
@@ -585,10 +602,15 @@ def _error(label: str, message: str) -> None:
     )
 
 
-def _exec(argv: tuple[str, ...]) -> int:
-    """Run ``argv`` with the supervisor's streams and return its status."""
+def _exec(argv: tuple[str, ...], label: str) -> int:
+    """Run ``argv`` live under ``label`` and return its status."""
     try:
-        return process.run(argv, check=False).returncode
+        return stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label=label,
+            check=False,
+        ).returncode
     except OSError as error:
         console.error_line(f"{argv[0]} could not be started: {error}")
         return 1

@@ -6,11 +6,12 @@ false negative.
 """
 
 import socket
+import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_svc import context
 
 """Public API of this module."""
@@ -119,7 +120,7 @@ def _http(url: str, timeout: int, health: Mapping[str, jsonio.JSON]) -> bool | N
             ) as handle:
                 body = Path(handle.name)
         target = str(body) if body is not None else "/dev/null"
-        completed = process.run(
+        completed = stream.run(
             (
                 "curl",
                 "-sS",
@@ -133,6 +134,10 @@ def _http(url: str, timeout: int, health: Mapping[str, jsonio.JSON]) -> bool | N
                 "%{http_code}",
                 url,
             ),
+            display=stream.Display.LIVE,
+            label="svc",
+            out=sys.stderr,
+            err=sys.stderr,
             check=False,
         )
         if not completed.ok:

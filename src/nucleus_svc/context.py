@@ -5,11 +5,12 @@ roots from :mod:`nucleus.core.services`, and the boot identity.
 """
 
 import os
+import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, platform_, process, repo, roots, services
+from nucleus.core import jsonio, platform_, repo, roots, services, stream
 from nucleus_svc import console
 
 """Public API of this module."""
@@ -170,13 +171,27 @@ def _proc_boot_time() -> str:
 
 def _uptime_boot_time() -> str:
     """Return ``uptime -s``, which macOS does not carry."""
-    completed = process.run(("uptime", "-s"), check=False)
+    completed = stream.run(
+        ("uptime", "-s"),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     return completed.stdout.strip() if completed.ok else ""
 
 
 def _sysctl_boot_time() -> str:
     """Return the ``sec = <n>`` field of ``sysctl kern.boottime``."""
-    completed = process.run(("sysctl", "-n", "kern.boottime"), check=False)
+    completed = stream.run(
+        ("sysctl", "-n", "kern.boottime"),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     if not completed.ok:
         return ""
     for part in completed.stdout.replace(",", " ").split():
@@ -187,7 +202,14 @@ def _sysctl_boot_time() -> str:
 
 def _who_boot_time() -> str:
     """Return the boot stamp ``who -b`` prints, which carries no year."""
-    completed = process.run(("who", "-b"), check=False)
+    completed = stream.run(
+        ("who", "-b"),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     if not completed.ok:
         return ""
     # WHY rpartition: `who -b` spells the stamp after the last `boot`, exactly

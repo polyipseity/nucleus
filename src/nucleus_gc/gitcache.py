@@ -6,10 +6,11 @@ in-flight merge, rebase, bisect, cherry-pick, or revert is never touched.
 """
 
 import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_gc import console, deletion
 
 """Public API of this module."""
@@ -99,15 +100,25 @@ def _clean_repository(repo: Path, *, dry_run: bool) -> None:
     if dry_run:
         console.dry_run(f"would run 'git gc --auto' in '{repo}'")
     else:
-        # WHY silent: the checkout may be mid-operation or read-only, and a
-        # repository that cannot be packed must not fail the GC run.
-        process.run(("git", "gc", "--auto"), cwd=repo, check=False)
+        # WHY best effort: the checkout may be mid-operation or read-only, and
+        # a repository that cannot be packed must not fail the GC run.
+        stream.run(
+            ("git", "gc", "--auto"),
+            display=stream.Display.LIVE,
+            label="gc",
+            cwd=repo,
+            check=False,
+        )
 
 
 def _drop_original_refs(repo: Path, *, dry_run: bool) -> None:
     """Drop ``refs/original/`` and its now-empty directory when it has refs."""
-    listed = process.run(
+    listed = stream.run(
         ("git", "for-each-ref", "--format=%(refname)", _ORIGINAL_REFS),
+        display=stream.Display.LIVE,
+        label="gc",
+        out=sys.stderr,
+        err=sys.stderr,
         cwd=repo,
         check=False,
     )
@@ -119,8 +130,14 @@ def _drop_original_refs(repo: Path, *, dry_run: bool) -> None:
         return
     for ref in refs:
         if ref.startswith(_ORIGINAL_REFS):
-            # WHY silent: a concurrent collector may have dropped the same ref.
-            process.run(("git", "update-ref", "-d", ref), cwd=repo, check=False)
+            # WHY best effort: a concurrent collector may have dropped the same ref.
+            stream.run(
+                ("git", "update-ref", "-d", ref),
+                display=stream.Display.LIVE,
+                label="gc",
+                cwd=repo,
+                check=False,
+            )
     directory = repo / ".git" / "refs" / "original"
     if not directory.is_dir() or any(directory.iterdir()):
         return

@@ -6,9 +6,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio
+from nucleus.core import jsonio, stream
 from nucleus.core.command import command_argv
-from nucleus_gc import console, context, runner
+from nucleus_gc import console, context
 from nucleus_gc.options import Options
 
 """Public API of this module."""
@@ -82,7 +82,7 @@ def _rotate(
     root: Path, scope: str, *, max_size: str, max_files: str, compress: str
 ) -> int:
     """Rotate one scope through the logs command, returning its status."""
-    return runner.forward(
+    return stream.run(
         command_argv(
             root / "src",
             "logs",
@@ -95,24 +95,30 @@ def _rotate(
             max_files,
             "--compress",
             compress,
-        )
-    )
+        ),
+        display=stream.Display.LIVE,
+        label="gc",
+        check=False,
+    ).returncode
 
 
 def _expire(root: Path, scope: str, *, expiry: str) -> int:
     """Expire one scope through the logs command, returning its status."""
-    return runner.forward(
+    return stream.run(
         command_argv(
             root / "src", "logs", "expire", "--scope", scope, "--expiry", expiry
-        )
-    )
+        ),
+        display=stream.Display.LIVE,
+        label="gc",
+        check=False,
+    ).returncode
 
 
 def _escalate(
     root: Path, *, max_size: str, max_files: str, compress: str, expiry: str
 ) -> int:
     """Rotate and expire the SYSTEM scope as root through the logs command."""
-    return runner.forward(
+    return stream.run(
         (
             "sudo",
             *command_argv(
@@ -130,8 +136,11 @@ def _escalate(
                 "--expiry",
                 expiry,
             ),
-        )
-    )
+        ),
+        display=stream.Display.LIVE,
+        label="gc",
+        check=False,
+    ).returncode
 
 
 def _default(schema: Path, field: str) -> str:

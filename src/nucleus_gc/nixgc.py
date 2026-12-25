@@ -8,13 +8,14 @@ child's output passes through under the ``gc`` label.
 
 import os
 import shutil
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
 from nucleus.core import fs, process, stream
 from nucleus.core.platform_ import Host, current_host
-from nucleus_gc import console, context, runner
+from nucleus_gc import console, context
 
 """Public API of this module."""
 __all__ = ("collect_garbage", "duperemove", "expire_generations")
@@ -32,7 +33,10 @@ _LOCK_MARKER = "waiting for the big garbage collector lock"
 _ROOTS_MARKER = "finding garbage collector roots"
 
 """The command label for the duperemove step."""
-_DUPEREMOVE_LABEL = "duperemove-store"
+_DUPEREMOVE_LABEL = "duperemove"
+
+"""The command label for generation expiry."""
+_GENERATIONS_LABEL = "generations"
 
 """The hash database a repeated duperemove run extends instead of rebuilding."""
 _HASHFILE = Path("/var/lib/duperemove/hashfile")
@@ -125,8 +129,10 @@ def expire_generations(
         )
         return 0
     for selector in (age, f"+{keep}"):
-        status = process.run(
+        status = stream.run(
             _nix_env_argv(nix_env, profile, selector, sudo=sudo, as_user=as_user),
+            display=stream.Display.LIVE,
+            label=_GENERATIONS_LABEL,
             check=False,
         ).returncode
         if status != 0:
@@ -178,16 +184,24 @@ def duperemove(*, dry_run: bool) -> int:
         return 0
     fs.ensure_dir(_HASHFILE.parent)
     console.say(f"running duperemove on {_STORE}", label=_DUPEREMOVE_LABEL)
-    return runner.forward(
+    return stream.run(
         (binary, "-dr", f"--hashfile={_HASHFILE}", str(_STORE)),
-    )
+        display=stream.Display.LIVE,
+        label=_DUPEREMOVE_LABEL,
+        check=False,
+    ).returncode
 
 
 def _filesystem(path: Path) -> str:
     """Return the filesystem type ``path`` is on, or ``""`` when it is undeterminable."""
     try:
-        completed = process.run(
-            ("findmnt", "-n", "-o", "FSTYPE", "-T", str(path)), check=False
+        completed = stream.run(
+            ("findmnt", "-n", "-o", "FSTYPE", "-T", str(path)),
+            display=stream.Display.LIVE,
+            label="gc",
+            out=sys.stderr,
+            err=sys.stderr,
+            check=False,
         )
     except OSError:
         return ""

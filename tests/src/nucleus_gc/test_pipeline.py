@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import process
 from nucleus.core.command import command_argv
 from nucleus_gc import (
     artifacts,
@@ -310,12 +311,12 @@ def test_root_scheduler_forwards_its_flags_to_the_user_pass(
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
     recorded: list[tuple[str, ...]] = []
 
-    def forward(argv: Sequence[str], **_options: object) -> int:
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record the dispatched argv instead of running it."""
         recorded.append(tuple(argv))
-        return 0
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(cli.runner, "forward", forward)
+    monkeypatch.setattr(cli.stream, "run", run)
     arguments = (*DISABLE, "--dry-run")
     assert _run(*arguments) == 0
     (dispatch,) = recorded
@@ -340,12 +341,12 @@ def test_dispatched_pass_keeps_a_spaced_argument_whole(
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
     recorded: list[tuple[str, ...]] = []
 
-    def forward(argv: Sequence[str], **_options: object) -> int:
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record the dispatched argv instead of running it."""
         recorded.append(tuple(argv))
-        return 0
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(cli.runner, "forward", forward)
+    monkeypatch.setattr(cli.stream, "run", run)
     assert cli._dispatch_user(repo, ("--note", "two words")) == 0
     assert recorded[0][-2:] == ("--note", "two words")
 
@@ -429,5 +430,5 @@ def test_duperemove_failure_is_summarised(
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 1
     assert capsys.readouterr().err.splitlines()[-1] == (
-        "gc: error: failed steps: duperemove-store"
+        "gc: error: failed steps: duperemove"
     )

@@ -6,10 +6,11 @@ Every bounded probe and the two waits live here.
 """
 
 import os
+import sys
 import time
 from collections.abc import Sequence
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_svc import console, timing
 
 """Public API of this module."""
@@ -24,7 +25,12 @@ __all__ = (
 _MOUNT_BOUND_SECONDS = 10.0
 
 
-def state(mount_point: str, bound: float = _MOUNT_BOUND_SECONDS) -> str:
+def state(
+    mount_point: str,
+    bound: float = _MOUNT_BOUND_SECONDS,
+    *,
+    announce: bool = True,
+) -> str:
     """Classify the mount table for ``mount_point``, keeping the undeterminable case apart.
 
     WHY the bound: a hung mount blocks the mount table inside the kernel, and
@@ -36,9 +42,27 @@ def state(mount_point: str, bound: float = _MOUNT_BOUND_SECONDS) -> str:
     :func:`contains`.
     """
     try:
-        completed = process.run(
-            ("mount",), timeout=bound, check=False, new_session=True
-        )
+        if announce:
+            completed = stream.run(
+                ("mount",),
+                display=stream.Display.LIVE,
+                label="svc",
+                timeout=bound,
+                check=False,
+                out=sys.stderr,
+                err=sys.stderr,
+            )
+        else:
+            completed = stream.run(
+                ("mount",),
+                display=stream.Display.HIDDEN,
+                label="svc",
+                reason=stream.HiddenReason.BACKGROUND,
+                timeout=bound,
+                check=False,
+                out=sys.stderr,
+                err=sys.stderr,
+            )
     except TimeoutError:
         return "unknown:probe-bound"
     if not completed.ok:
@@ -50,13 +74,13 @@ def state(mount_point: str, bound: float = _MOUNT_BOUND_SECONDS) -> str:
     return "absent:not-listed"
 
 
-def contains(mount_point: str) -> bool:
+def contains(mount_point: str, *, announce: bool = True) -> bool:
     """Return whether ``mount_point`` may be mounted, warning on the two unknowable reads.
 
     Callers act on a "not mounted" answer by starting a mount on top of the
     volume, so an undeterminable table must keep reading as present.
     """
-    kind = state(mount_point)
+    kind = state(mount_point, announce=announce)
     match kind:
         case "present":
             return True
@@ -86,7 +110,9 @@ def wait_released(mount_point: str, timeout: float = 30.0) -> bool:
     interval = _poll_interval(0.5)
     attempts = int(timeout / interval + 0.999999)
     ticks = 0
-    while contains(mount_point):
+    announce = True
+    while contains(mount_point, announce=announce):
+        announce = False
         if ticks >= attempts:
             return False
         timing.sleep(interval)
@@ -121,8 +147,10 @@ def remount_until(
     slept = 0.0
     launches = 1
     announced = False
+    first = True
     while True:
-        current = state(mount_point)
+        current = state(mount_point, announce=first)
+        first = False
         if current == "present":
             return True
         if (
@@ -141,12 +169,22 @@ def remount_until(
                 )
                 announced = True
         else:
-            completed = process.run(
-                (*prefix, "launchctl", "print", target), check=False
+            completed = stream.run(
+                (*prefix, "launchctl", "print", target),
+                display=stream.Display.LIVE,
+                label="svc",
+                out=sys.stderr,
+                err=sys.stderr,
+                check=False,
             )
             if "state = running" not in completed.stdout:
-                process.run(
-                    (*prefix, "launchctl", "kickstart", "-k", target), check=False
+                stream.run(
+                    (*prefix, "launchctl", "kickstart", "-k", target),
+                    display=stream.Display.LIVE,
+                    label="svc",
+                    out=sys.stderr,
+                    err=sys.stderr,
+                    check=False,
                 )
                 launches += 1
         timing.sleep(interval)

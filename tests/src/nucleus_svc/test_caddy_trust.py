@@ -120,7 +120,9 @@ def test_the_retry_budget_is_spent_before_reporting_failure(
 
     monkeypatch.setattr(caddy_trust.stream, "run", run)
 
-    assert not caddy_trust.trust("user", "127.0.0.1:2019", label="caddy-trust")
+    assert not caddy_trust.trust(
+        "user", "127.0.0.1:2019", label="caddy-trust", sudo_prefix=()
+    )
     assert len(calls) == caddy_trust.ATTEMPTS
 
 
@@ -196,7 +198,7 @@ def test_a_missing_caddy_is_a_notice_not_a_failure(
     """A host without the proxy installed should not report an error."""
     monkeypatch.setattr(caddy_trust.shutil, "which", lambda _name: None)
 
-    assert caddy_trust.run(("user",)) == 1
+    assert caddy_trust.run(("user",), sudo_prefix=()) == 1
     assert "skipping local CA trust" in capsys.readouterr().out
 
 
@@ -208,5 +210,5 @@ def test_an_untrusted_user_ca_warns_and_does_not_fail_apply(
     monkeypatch.setattr(caddy_trust, "admin_address", lambda: "127.0.0.1:2019")
     monkeypatch.setattr(caddy_trust, "trust", lambda *a, **k: False)
 
-    assert caddy_trust.run(("user",)) == 2
+    assert caddy_trust.run(("user",), sudo_prefix=()) == 2
     assert "continuing without failing apply" in capsys.readouterr().err
