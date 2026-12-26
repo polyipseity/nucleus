@@ -13,7 +13,7 @@ still owes the declaration, which the presence rule enforces.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from fnmatch import fnmatch
 from os.path import relpath
 from pathlib import Path
@@ -21,8 +21,9 @@ from typing import cast
 
 import yaml
 
-from nucleus.core import jsonio, process, yamlio
+from nucleus.core import jsonio, yamlio
 from nucleus.core.jsonio import JSON
+from nucleus.core.steps import child
 from nucleus_check import report
 from nucleus_check.registration import StepContext
 
@@ -268,23 +269,10 @@ def _github_errors(context: StepContext) -> int:
 def _validator(context: StepContext, arguments: tuple[str, ...]) -> int:
     """Run ``check-jsonschema`` with ``arguments`` and return 1 when the batch failed.
 
-    The validator's own report goes out as it wrote it, and each diagnostic line
-    is reported as this step's error, so a failure reads as one F1 line per
-    finding rather than as an unprefixed block.
+    The validator's own report and diagnostics stream live under the step's
+    label, on the stream the child wrote them to.
     """
-    completed = process.run(
-        ("check-jsonschema", *arguments),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        # WHY: the validator leads its own process group, so the deadline takes
-        # anything it started along with it instead of leaking the pipes.
-        new_session=True,
-    )
-    report.print_step_output(context, replace(completed, stderr=""))
-    for line in completed.stderr.splitlines():
-        report.print_step_error(context, line)
+    completed = child.run(context, ("check-jsonschema", *arguments))
     return 0 if completed.ok else 1
 
 

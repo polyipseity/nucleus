@@ -8,9 +8,10 @@ the answers live here once and only the hypervisor-specific tail differs.
 
 import platform
 import shutil
+import sys
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_vm import (
     console,
     context,
@@ -25,6 +26,9 @@ from nucleus_vm.options import Options
 
 """Public API of this module."""
 __all__ = ("setup",)
+
+"""The label every VM child line carries."""
+_LABEL = "vm"
 
 """Where the applied macOS config renders each guest's ``config.plist``."""
 _UTM_TEMPLATE_DIR = sync._UTM_TEMPLATE_DIR
@@ -217,8 +221,10 @@ def _ensure_android_userdata(
     target.parent.mkdir(parents=True, exist_ok=True)
     if not target.is_file():
         console.say(f"creating Android userdata disk for {vm.id!r} ({wanted} bytes)")
-        process.run(
+        stream.run(
             ["qemu-img", "create", "-f", "qcow2", str(target), str(wanted)],
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=True,
         )
         return
@@ -236,7 +242,14 @@ def _tart_names() -> tuple[str, ...]:
     """Return the guests Tart has registered, or none when Tart is unavailable."""
     if shutil.which("tart") is None:
         return ()
-    completed = process.run(["tart", "list"], check=False)
+    completed = stream.run(
+        ["tart", "list"],
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     if not completed.ok:
         return ()
     lines = completed.stdout.splitlines()[1:]

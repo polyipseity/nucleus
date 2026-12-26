@@ -27,15 +27,14 @@ import json
 import os
 import shlex
 import shutil
-import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
-from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import BinaryIO, TextIO
+from typing import TextIO
 
+from nucleus.core import stream
 from nucleus_macos import _support
 
 """Public API of this module."""
@@ -459,23 +458,25 @@ def _stages(
             build.fuse_provider_patch,
         )
         for patch in patches:
-            if code := _exec(("patch", "-p1"), tree, environment, log, stdin=patch):
+            if code := _exec(
+                ("patch", "-p1"), tree, environment, LOG_FILE, stdin=patch
+            ):
                 return code
         _status(log, "running autotools...")
         for argv in _AUTOTOOLS:
-            if code := _exec(argv, tree, environment, log):
+            if code := _exec(argv, tree, environment, LOG_FILE):
                 return code
         _status(log, "configuring...")
         configure = ("configure", *shlex.split(build.configure_flags))
-        if code := _exec(configure, tree, {**environment, "LDFLAGS": ""}, log):
+        if code := _exec(configure, tree, {**environment, "LDFLAGS": ""}, LOG_FILE):
             return code
         _status(log, "building...")
         link_environment = {**environment, "LDFLAGS": build.link_flags}
         flags = f"LDFLAGS={build.link_flags}"
-        if code := _exec(("make", _jobs(), flags), tree, link_environment, log):
+        if code := _exec(("make", _jobs(), flags), tree, link_environment, LOG_FILE):
             return code
         _status(log, "installing...")
-        code = _exec(("make", "install", flags), tree, link_environment, log)
+        code = _exec(("make", "install", flags), tree, link_environment, LOG_FILE)
         if not code:
             _status(log, "build finished")
         return code
@@ -485,26 +486,30 @@ def _exec(
     argv: Sequence[str],
     cwd: Path,
     environment: Mapping[str, str],
-    log: TextIO,
+    log: Path,
     *,
     stdin: Path | None = None,
 ) -> int:
-    """Run one stage in ``cwd`` with both streams appended to the log."""
-    with ExitStack() as stack:
-        source: int | BinaryIO = (
-            subprocess.DEVNULL
-            if stdin is None
-            else stack.enter_context(stdin.open("rb"))
-        )
-        completed = subprocess.run(
-            list(argv),
-            cwd=cwd,
-            env=dict(environment),
-            stdin=source,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            check=False,
-        )
+    """Run one stage live, teeing its ordered prefixed lines into ``log``."""
+    if stdin is None:
+        # WHY input="": every stage without a patch used DEVNULL stdin before
+        # live streaming; an inherited activation tty would let patch/make wait
+        # for input.
+        input_text = ""
+    else:
+        input_text = stdin.read_text(encoding="utf-8")
+    completed = stream.run(
+        tuple(argv),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        cwd=cwd,
+        env=environment,
+        unset_env=("DEVELOPER_DIR",),
+        input=input_text,
+        log=log,
+        merge=True,
+        check=False,
+    )
     return completed.returncode
 
 

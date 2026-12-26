@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import NoReturn, TextIO
 
 from nucleus import Invocation
-from nucleus.core import jsonio
+from nucleus.core import jsonio, sudo
 from nucleus_svc import (
     actions,
     console,
@@ -136,6 +136,9 @@ def main(invocation: Invocation) -> int:
         if not error.reported:
             console.error_line(str(error))
         return error.code
+    except sudo.SudoAuthError as error:
+        console.error_line(str(error))
+        return 1
 
 
 def _run(arguments: Sequence[str]) -> int:
@@ -161,12 +164,30 @@ def _run(arguments: Sequence[str]) -> int:
     if options.domain_filter == "system" and not elevated and not sudo_available:
         console.error("--system requires sudo; run as root or with sudo")
     options = _resolve_domain(options, elevated, sudo_available)
-    if not options.action:
-        if options.list_services:
-            return _list_services(host, options.domain_filter)
+    if not options.action and not options.list_services:
         _usage_failure(f"missing action ({_ACTION_LIST})")
-    registry = registry_module.Registry.load(host)
-    return _dispatch(options, registry, elevated, sudo_available)
+    registry = registry_module.Registry.load(host, sudo_prefix=())
+    session = sudo.SudoSession(interactive=sudo.is_interactive())
+    started = False
+    try:
+        if _needs_session(options, registry, elevated, sudo_available):
+            session.start()
+            started = True
+        sudo_prefix = session.prefix if started else ()
+        if not options.action:
+            return _list_services(host, options.domain_filter, sudo_prefix)
+        registry = replace(registry, sudo_prefix=tuple(sudo_prefix))
+        return _dispatch(
+            options,
+            registry,
+            elevated,
+            sudo_available,
+            sudo_prefix=sudo_prefix,
+            session=session if started else None,
+        )
+    finally:
+        if started:
+            session.stop()
 
 
 def _parse(arguments: Sequence[str]) -> _Options | None:
@@ -249,6 +270,33 @@ def _resolve_domain(
     return replace(options, domain_filter=domain)
 
 
+def _needs_session(
+    options: _Options,
+    registry: registry_module.Registry,
+    elevated: bool,
+    sudo_available: bool,
+) -> bool:
+    """Return whether this invocation needs a system sudo session."""
+    if elevated or not sudo_available or options.domain_filter == "user":
+        return False
+    if options.list_services:
+        names: tuple[str, ...] = ()
+    elif options.action in (
+        "list",
+        "status",
+        "verify",
+        "start",
+        "stop",
+        "restart",
+        "enable",
+        "disable",
+    ):
+        names = options.names
+    else:
+        return False
+    return registry_module.uses_system_launchd(registry, names)
+
+
 def _domain_warning(domain_filter: str) -> str:
     """Return the note the list footer carries for a narrowed domain."""
     if domain_filter == "user":
@@ -263,6 +311,9 @@ def _dispatch(
     registry: registry_module.Registry,
     elevated: bool,
     sudo_available: bool,
+    *,
+    sudo_prefix: Sequence[str],
+    session: sudo.SudoSession | None,
 ) -> int:
     """Run the action and return its exit code."""
     match options.action:
@@ -274,6 +325,7 @@ def _dispatch(
                 domain_filter=options.domain_filter,
                 elevated=elevated,
                 sudo_available=sudo_available,
+                sudo_prefix=sudo_prefix,
                 warning=_domain_warning(options.domain_filter),
             )
         case "status":
@@ -284,6 +336,7 @@ def _dispatch(
                 domain_filter=options.domain_filter,
                 elevated=elevated,
                 sudo_available=sudo_available,
+                sudo_prefix=sudo_prefix,
             )
         case "reset-health":
             # WHY every record and not one: the apply-time re-arm wipes stale
@@ -297,6 +350,7 @@ def _dispatch(
                 domain_filter=options.domain_filter,
                 elevated=elevated,
                 sudo_available=sudo_available,
+                sudo_prefix=sudo_prefix,
             )
         case "endpoint":
             return endpoint.run(registry.document, options.names)
@@ -323,6 +377,8 @@ def _dispatch(
                 options,
                 elevated=elevated,
                 sudo_available=sudo_available,
+                sudo_prefix=sudo_prefix,
+                session=session,
             )
 
 
@@ -333,10 +389,14 @@ def _act(
     *,
     elevated: bool,
     sudo_available: bool,
+    sudo_prefix: Sequence[str],
+    session: sudo.SudoSession | None,
 ) -> int:
     """Run a state-changing action over every resolved row."""
     if not options.names:
         raise console.SvcError(f"missing service name for {action}")
+    if action in ("start", "stop", "restart") and session is not None:
+        session.verify()
     overall = 0
     for row in registry.resolve(options.names):
         if row.is_error:
@@ -385,7 +445,12 @@ def _act(
             action == "start"
             and options.start_enable
             and not actions.perform(
-                registry, "enable", row.instance, row.entry, prefix_entry
+                registry,
+                "enable",
+                row.instance,
+                row.entry,
+                prefix_entry,
+                sudo_prefix=sudo_prefix,
             )
         ):
             console.warn(f"{row.instance} — enable before start failed")
@@ -397,6 +462,7 @@ def _act(
             row.instance,
             row.entry,
             prefix_entry,
+            sudo_prefix=sudo_prefix,
             stop_disable=options.stop_disable,
         ):
             console.warn(f"{row.instance} — action {action} failed")
@@ -405,13 +471,18 @@ def _act(
             action == "stop"
             and options.stop_disable
             and not actions.perform(
-                registry, "disable", row.instance, row.entry, prefix_entry
+                registry,
+                "disable",
+                row.instance,
+                row.entry,
+                prefix_entry,
+                sudo_prefix=sudo_prefix,
             )
         ):
             console.warn(f"{row.instance} — disable after stop failed")
             overall = 1
         if options.verbose and action in ("start", "restart"):
-            status = supervisor.status(row.instance, row.entry)
+            status = supervisor.status(row.instance, row.entry, sudo_prefix)
             if status.get("running") is True:
                 pid = status.get("pid")
                 console.say(
@@ -435,14 +506,14 @@ def _prefix_entry(
     return host_entry
 
 
-def _list_services(host: str, domain_filter: str) -> int:
+def _list_services(host: str, domain_filter: str, sudo_prefix: Sequence[str]) -> int:
     """Print the target ids of every service, optionally narrowed by scope."""
-    targets = registry_module.live_targets(host)
+    targets = registry_module.live_targets(host, sudo_prefix=sudo_prefix)
     if domain_filter == "all":
         for target in targets:
             print(target)
         return 0
-    registry = registry_module.Registry.load(host)
+    registry = registry_module.Registry.load(host, sudo_prefix=sudo_prefix)
     for target in targets:
         if registry_module.scope_of(registry, target) == domain_filter:
             print(target)

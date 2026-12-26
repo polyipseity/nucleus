@@ -103,7 +103,7 @@ def _record(
     """Replace ``_execute`` with a recorder, failing any argv naming ``failing``."""
     ran: list[list[str]] = []
 
-    def fake_execute(argv: list[str]) -> process.Completed:
+    def fake_execute(argv: list[str], **_options: object) -> process.Completed:
         """Record ``argv`` and answer as a child that exits zero."""
         ran.append(list(argv))
         code = 1 if failing and failing[0] in argv else 0

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import process
 from nucleus.core.command import command_argv
 from nucleus_gc import console, context, logs, options
 
@@ -37,12 +38,12 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     """Record every logs child and answer with status zero."""
     recorded: list[tuple[str, ...]] = []
 
-    def forward(argv: tuple[str, ...], **_options: object) -> int:
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
         """Stand in for the real child and record the call."""
         recorded.append(tuple(argv))
-        return 0
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(logs.runner, "forward", forward)
+    monkeypatch.setattr(logs.stream, "run", run)
     return recorded
 
 
@@ -178,11 +179,13 @@ def test_last_failure_is_returned(
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "logs"))
     statuses = iter((2, 3))
 
-    def forward(argv: tuple[str, ...], **_options: object) -> int:
-        """Stand in for the real child and record the call."""
-        return next(statuses)
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Stand in for the real child and answer its scripted status."""
+        return process.Completed(
+            argv=tuple(argv), returncode=next(statuses), stdout="", stderr=""
+        )
 
-    monkeypatch.setattr(logs.runner, "forward", forward)
+    monkeypatch.setattr(logs.stream, "run", run)
     assert logs.rotate_and_expire(checkout, options.Options()) == 3
 
 

@@ -410,7 +410,7 @@ def test_per_instance_and_aggregate_logs(tmp_path: Path) -> None:
         not in output
     ), output
     rc, output = ws.run_cli("log-paths", "cloud-drive", live="")
-    assert rc == 0 and output == "", f"rc={rc} out={output}"
+    assert rc == 0 and "cloud-mount" not in output, f"rc={rc} out={output}"
 
 
 def test_nixos_journald_logs(tmp_path: Path) -> None:

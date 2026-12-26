@@ -11,7 +11,6 @@ shared checkout driver and runs the test suite through
 """
 
 import importlib.util
-import subprocess
 import sys
 import tomllib
 from collections.abc import Mapping, Sequence
@@ -20,6 +19,7 @@ from types import ModuleType
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus.core.command import command_argv, command_driver
 from nucleus_check.checks import registered as registered_check_steps
 from nucleus_test.checks import registered as registered_test_steps
@@ -118,17 +118,15 @@ def captured(
     """
     runs: list[tuple[Sequence[str], Mapping[str, str] | None]] = []
 
-    def fake_run(
-        cmd: Sequence[str],
-        env: Mapping[str, str] | None = None,
-        **kwargs: object,
-    ) -> subprocess.CompletedProcess[str]:
+    def fake_run(cmd: Sequence[str], **options: object) -> process.Completed:
         """Record one run and answer success."""
-        del kwargs
+        env = options.get("env")
+        if env is not None and not isinstance(env, Mapping):
+            raise TypeError(f"unexpected env: {env!r}")
         runs.append((list(cmd), env))
-        return subprocess.CompletedProcess(cmd, 0)
+        return process.Completed(argv=tuple(cmd), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
     return runs
 
 

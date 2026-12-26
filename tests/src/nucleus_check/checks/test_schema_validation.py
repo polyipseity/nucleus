@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import stream
 from nucleus.core.jsonio import JSON
 from nucleus_check.checks import schema_validation
 from tests.src.nucleus_check.checks._steps import completed, make_context, stub_run
@@ -100,9 +101,12 @@ def test_step_07_validates_one_batch_per_distinct_schema(
         "vendor.dependabot",
         str(tmp_path / ".github" / "dependabot.yml"),
     )
-    assert options[0]["new_session"] is True
+    assert options[0]["display"] == stream.Display.LIVE
+    assert options[0]["label"] == "check[07 Schema validation (JSON/YAML)]"
     assert captured.out.count("ok -- validation done") == 4
-    assert captured.out.endswith("[step 07] check: schema validation passed.\n")
+    assert captured.out.endswith(
+        "check[07 Schema validation (JSON/YAML)]: schema validation passed.\n"
+    )
     assert captured.err == ""
 
 
@@ -120,9 +124,9 @@ def test_step_07_names_the_file_without_a_schema(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        f"[step 07] check: error: Missing $schema in "
+        f"check[07 Schema validation (JSON/YAML)]: error: Missing $schema in "
         f"{Path('src/nucleus/broken.json')}\n"
-        "[step 07] check: error: schema validation failed with 1 error(s)\n"
+        "check[07 Schema validation (JSON/YAML)]: error: schema validation failed with 1 error(s)\n"
     )
 
 
@@ -140,9 +144,9 @@ def test_step_07_rejects_an_empty_schema_value(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        f"[step 07] check: error: Invalid $schema in "
+        f"check[07 Schema validation (JSON/YAML)]: error: Invalid $schema in "
         f"{Path('src/nucleus/empty.json')}: must be a non-empty string\n"
-        "[step 07] check: error: schema validation failed with 1 error(s)\n"
+        "check[07 Schema validation (JSON/YAML)]: error: schema validation failed with 1 error(s)\n"
     )
 
 
@@ -168,7 +172,7 @@ def test_step_07_names_a_whole_tree_file_relative_to_the_checkout(
 def test_step_07_counts_a_failed_validator_batch_and_reports_its_stderr(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A non-zero validator is one error, and its own diagnostics become F2 lines.
+    """A non-zero validator is one error, and its own diagnostics stream as lines.
 
     The two builtin runs happen on every invocation, so a ``.github`` fixture with
     no data files makes the first of them the batch that fails.
@@ -192,8 +196,8 @@ def test_step_07_counts_a_failed_validator_batch_and_reports_its_stderr(
         "vendor.github-workflows",
     )
     assert captured.err == (
-        "[step 07] check: error: ::error::Schema validation failed\n"
-        "[step 07] check: error: schema validation failed with 1 error(s)\n"
+        "check[07 Schema validation (JSON/YAML)]: ::error::Schema validation failed\n"
+        "check[07 Schema validation (JSON/YAML)]: error: schema validation failed with 1 error(s)\n"
     )
     assert "ok -- validation done\n" in captured.out
     assert "schema validation passed." not in captured.out

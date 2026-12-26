@@ -38,7 +38,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_apply import console
 
 """Public API of this module."""
@@ -74,6 +74,9 @@ _DERIVER_QUERY = "SELECT drvPath FROM Attributes LIMIT 1;"
 
 """The process listing the report captures."""
 _PROCESS_LISTING = ("ps", "-axo", "pid=,etime=,time=,command=")
+
+"""The label every diagnostics probe child carries."""
+_STREAM_LABEL = "diagnostics"
 
 """The usage line a caller mistake repeats on stderr."""
 _USAGE = (
@@ -267,7 +270,14 @@ def _query(database: Path) -> tuple[str, str | None]:
 def _output(argv: Sequence[str]) -> tuple[str, bool]:
     """Return the combined output of ``argv`` and whether it exited zero."""
     try:
-        completed = process.run(argv, check=False)
+        completed = stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label=_STREAM_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        )
     except OSError as error:
         return str(error), False
     return (completed.stdout + completed.stderr).strip("\n"), completed.ok

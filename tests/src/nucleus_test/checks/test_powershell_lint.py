@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus_test.checks import powershell_lint
 from nucleus_test.registration import RunContext
@@ -19,6 +19,7 @@ def _context(root: Path) -> RunContext:
     """Return the run's context for ``root``."""
     return RunContext(
         number=2,
+        label="test[02 powershell-lint-test]",
         repo_root=root,
         wave=root,
         nix_config="",
@@ -31,7 +32,7 @@ def _context(root: Path) -> RunContext:
 def _stub_run(
     monkeypatch: pytest.MonkeyPatch, *results: Completed
 ) -> list[tuple[str, ...]]:
-    """Replace ``process.run`` with a recorder that replays ``results`` in order."""
+    """Replace ``stream.run`` with a recorder that replays ``results`` in order."""
     calls: list[tuple[str, ...]] = []
     queue = list(results)
 
@@ -50,7 +51,7 @@ def _stub_run(
             stderr=result.stderr,
         )
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
     return calls
 
 
@@ -168,10 +169,10 @@ def test_a_malformed_payload_fails_the_step(
     assert powershell_lint.run(_context(tmp_path), ()) == 1
 
 
-def test_the_section_lines_frame_the_findings(
+def test_the_step_reports_without_section_markers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The step opens and closes a section, so a long finding list is attributable."""
+    """The step has no section markers; its lines carry the step source label."""
     (tmp_path / "a.ps1").write_text("", encoding="utf-8")
     _stub_run(
         monkeypatch,
@@ -182,8 +183,7 @@ def test_the_section_lines_frame_the_findings(
     powershell_lint.run(_context(tmp_path), ())
 
     out = capsys.readouterr().out
-    assert out.startswith("test: --- PSScriptAnalyzer lint")
-    assert out.endswith(
-        "test: PowerShell lint check passed for 1 files.\n"
-        "test: --- end PSScriptAnalyzer lint ---\n"
+    assert "---" not in out
+    assert out == (
+        "test[02 powershell-lint-test]: PowerShell lint check passed for 1 files.\n"
     )

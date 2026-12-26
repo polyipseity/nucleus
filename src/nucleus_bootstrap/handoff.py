@@ -6,10 +6,11 @@ returns the child's exit status.
 """
 
 import os
-import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+
+from nucleus.core import stream
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -18,11 +19,15 @@ __all__ = ("run",)
 def run(root: Path, apply_arguments: Sequence[str]) -> int:
     """Run ``scripts/apply.py`` with ``apply_arguments`` and return its exit status."""
     command = (sys.executable, str(root / "scripts" / "apply.py"), *apply_arguments)
-    completed = subprocess.run(
+    completed = stream.run(
         command,
+        display=stream.Display.LIVE,
+        label="bootstrap",
         cwd=root,
         env=os.environ.copy(),
+        # WHY inherited console: apply passes the operator's terminal through so
+        # the nested apply sees a tty for interactive sudo prompts.
+        stdio=stream.Stdio.INHERIT,
         check=False,
-        shell=False,
     )
     return completed.returncode

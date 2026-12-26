@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_svc import health_records
 
 """Public API of this test module (empty)."""
@@ -233,7 +233,7 @@ def test_boot_id_reads_the_os_and_reports_differing_boots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The boot identity is asked for on every call, never cached."""
-    monkeypatch.setattr(health_records, "process", _Process(["first", "second"]))
+    monkeypatch.setattr(stream, "run", _Process(["first", "second"]).run)
 
     assert health_records.boot_id() == "first"
     assert health_records.boot_id() == "second"
@@ -250,7 +250,7 @@ def test_boot_id_reports_unknown_when_the_probe_fails(
             process.Completed(argv=("powershell",), returncode=1, stdout="", stderr="")
         )
 
-    monkeypatch.setattr(health_records.process, "run", refuse)
+    monkeypatch.setattr(health_records.stream, "run", refuse)
 
     assert health_records.boot_id() == "unknown"
 
@@ -260,7 +260,7 @@ def test_boot_id_reports_unknown_for_blank_output(
 ) -> None:
     """An empty probe answer is an unavailable boot, not an empty identity."""
     monkeypatch.setattr(
-        health_records.process,
+        health_records.stream,
         "run",
         lambda *_args, **_kwargs: process.Completed(
             argv=(), returncode=0, stdout="  \n", stderr=""

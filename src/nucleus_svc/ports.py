@@ -6,9 +6,10 @@ new instance from binding.
 """
 
 import shutil
+import sys
 from collections.abc import Mapping
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_svc import console, context, timing
 
 """Public API of this module."""
@@ -55,13 +56,27 @@ def terminate(port: str) -> bool:
     pids = _listeners(port)
     if not pids:
         return True
-    process.run(("kill", "-TERM", *pids), check=False)
+    stream.run(
+        ("kill", "-TERM", *pids),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     for _ in range(_TERM_POLLS):
         pids = _listeners(port)
         if not pids:
             return True
         timing.sleep(_POLL_SECONDS)
-    process.run(("kill", "-KILL", *pids), check=False)
+    stream.run(
+        ("kill", "-KILL", *pids),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     timing.sleep(_POLL_SECONDS)
     return not _listeners(port)
 
@@ -71,7 +86,14 @@ def wait_for_port(port: str, timeout: float = 5.0) -> bool:
     require_lsof()
     attempts = int(timeout * 2)
     for _ in range(attempts):
-        completed = process.run(("lsof", "-i", f":{port}"), check=False)
+        completed = stream.run(
+            ("lsof", "-i", f":{port}"),
+            display=stream.Display.LIVE,
+            label="svc",
+            out=sys.stderr,
+            err=sys.stderr,
+            check=False,
+        )
         if "LISTEN" in completed.stdout:
             return True
         timing.sleep(_POLL_SECONDS)
@@ -86,7 +108,14 @@ def require_lsof() -> None:
 
 def _listeners(port: str) -> tuple[str, ...]:
     """Return the pids listening on ``port``."""
-    completed = process.run(("lsof", "-ti", f":{port}"), check=False)
+    completed = stream.run(
+        ("lsof", "-ti", f":{port}"),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     if not completed.ok:
         return ()
     return tuple(line.strip() for line in completed.stdout.splitlines() if line.strip())

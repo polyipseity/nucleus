@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_svc import context, liveness, registry, timing
 
 """Public API of this test configuration module (empty)."""
@@ -19,7 +19,7 @@ __all__ = ()
 
 
 class Runner:
-    """A ``process.run`` replacement that records argv and replays canned replies."""
+    """A ``stream.run`` replacement that records argv and replays canned replies."""
 
     def __init__(self) -> None:
         """Start with no calls, no rules, and a failing default."""
@@ -164,7 +164,9 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 def runner(monkeypatch: pytest.MonkeyPatch) -> Runner:
     """Replace every child process with a recorder."""
     fake = Runner()
-    monkeypatch.setattr(process, "run", fake)
+    fake.rule(("sudo", "-v"), code=0)
+    fake.rule(("sudo", "-n", "-v"), code=0)
+    monkeypatch.setattr(stream, "run", fake)
     return fake
 
 

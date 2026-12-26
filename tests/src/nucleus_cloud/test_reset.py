@@ -207,7 +207,6 @@ def test_reset_counts_failures_and_exits_non_zero(
     runner.rule(("rm", "-rf", "--"), code=1, err="rm: cannot remove\n")
     assert _run("reset") == 1
     captured = capsys.readouterr()
-    assert "cloud: error: rm: cannot remove\n" in captured.err
     assert "cloud: error: completed with 1 failure(s)\n" in captured.err
     assert "completed successfully" not in captured.out
 

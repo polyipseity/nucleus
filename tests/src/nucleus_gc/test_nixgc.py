@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.platform_ import Host
 from nucleus_gc import console, nixgc
 
@@ -44,7 +44,7 @@ def _stub(directory: Path, name: str, body: str) -> Path:
 def test_collect_garbage_passes_output_through(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The child's merged output reaches stdout unchanged."""
+    """The child's merged output reaches stdout under the gc label."""
     stub = _stub(
         tmp_path,
         "nix-collect-garbage",
@@ -53,13 +53,18 @@ def test_collect_garbage_passes_output_through(
         'echo "123 store paths deleted"\n',
     )
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
-    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL", "1")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "1")
     assert nixgc.collect_garbage("7d") == 0
     assert stub.exists()
-    assert capsys.readouterr().out.splitlines() == [
-        "waiting for the big garbage collector lock",
-        "finding garbage collector roots",
-        "123 store paths deleted",
+    out = capsys.readouterr().out.splitlines()
+    assert [
+        line
+        for line in out
+        if not line.startswith("gc: waiting for the Nix garbage collector lock")
+    ] == [
+        "gc: waiting for the big garbage collector lock",
+        "gc: finding garbage collector roots",
+        "gc: 123 store paths deleted",
     ]
 
 
@@ -74,27 +79,36 @@ def test_collect_garbage_exits_with_the_child_status(
 
 
 @_nix_gc
-def test_collect_garbage_reports_the_lock_wait(
+def test_gc_prints_immediate_wait_notice_and_repeats_at_interval(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A child blocked on the lock gets a heartbeat naming the wait."""
-    _stub(
+    """The lock wait reports elapsed zero at the marker and repeats each interval."""
+    stub = _stub(
         tmp_path,
         "nix-collect-garbage",
         'echo "waiting for the big garbage collector lock"\nsleep 1.6',
     )
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
-    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL", "1")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "30")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "1")
     assert nixgc.collect_garbage("7d") == 0
+    assert stub.exists()
     out = capsys.readouterr().out
-    assert "waiting for the Nix garbage collector lock (elapsed " in out
+    assert (
+        "gc: waiting for the Nix garbage collector lock "
+        "(elapsed 0s, deadline 30s)" in out
+    )
+    assert (
+        "gc: waiting for the Nix garbage collector lock "
+        "(elapsed 1s, deadline 30s)" in out
+    )
 
 
 @_nix_gc
-def test_collect_garbage_enforces_the_deadline(
+def test_gc_expires_only_after_lock_marker(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A child stuck past the deadline is stopped, reaped, and the step fails."""
+    """A marker followed by silence expires the wait and stops the child."""
     pid_file = tmp_path / "pid"
     _stub(
         tmp_path,
@@ -103,37 +117,52 @@ def test_collect_garbage_enforces_the_deadline(
         'echo "waiting for the big garbage collector lock"\nsleep 30',
     )
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
-    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_DEADLINE", "1")
-    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL", "30")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "1")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "30")
     started = time.monotonic()
     assert nixgc.collect_garbage("7d") == 1
     assert time.monotonic() - started < 10
-    assert "timed out waiting for nix-collect-garbage" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert (
+        "timed out waiting for the Nix store lock after 1s "
+        "(deadline 1s, last output " in err
+    )
     child = int(pid_file.read_text())
     with pytest.raises(ProcessLookupError):
         os.kill(child, 0)
 
 
 @_nix_gc
-def test_collect_garbage_stops_a_child_that_never_spoke(
+def test_gc_does_not_expire_without_the_lock_marker(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A silent child is stopped by the deadline even without a lock line."""
-    pid_file = tmp_path / "pid"
+    """A child that never prints the marker runs past the deadline to its own status."""
+    _stub(tmp_path, "nix-collect-garbage", "sleep 1.3\nexit 4")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "1")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "1")
+    assert nixgc.collect_garbage("7d") == 4
+    assert "timed out waiting for the Nix store lock" not in capsys.readouterr().err
+
+
+@_nix_gc
+def test_gc_end_marker_ends_the_wait_without_expiry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The roots marker ends the lock wait, so a long sleep does not expire."""
     _stub(
         tmp_path,
         "nix-collect-garbage",
-        f"echo $$ > {pid_file}\nsleep 30",
+        'echo "waiting for the big garbage collector lock"\n'
+        'echo "finding garbage collector roots"\nsleep 1.5',
     )
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
-    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_DEADLINE", "1")
-    assert nixgc.collect_garbage("7d") == 1
-    assert "waiting for the Nix garbage collector lock (elapsed" not in (
-        capsys.readouterr().out
-    )
-    child = int(pid_file.read_text())
-    with pytest.raises(ProcessLookupError):
-        os.kill(child, 0)
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "1")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "1")
+    assert nixgc.collect_garbage("7d") == 0
+    captured = capsys.readouterr()
+    assert "finding garbage collector roots" in captured.out
+    assert "timed out waiting for the Nix store lock" not in captured.err
 
 
 @_nix_gc
@@ -143,7 +172,7 @@ def test_collect_garbage_zero_deadline_waits_for_the_child(
     """A zero deadline disables the bound, so the child runs to completion."""
     _stub(tmp_path, "nix-collect-garbage", "sleep 1")
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
-    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_DEADLINE", "0")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "0")
     started = time.monotonic()
     assert nixgc.collect_garbage("7d") == 0
     assert time.monotonic() - started >= 0.9
@@ -176,11 +205,11 @@ def test_collect_garbage_stops_progress_after_finding_roots(
         'echo "finding garbage collector roots"\nsleep 1.5',
     )
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
-    monkeypatch.setenv("NUCLEUS_GC_LOCK_WAIT_PROGRESS_INTERVAL", "1")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "1")
     assert nixgc.collect_garbage("7d") == 0
     out = capsys.readouterr().out
-    assert "finding garbage collector roots" in out
-    assert "waiting for the Nix garbage collector lock (elapsed" not in out
+    assert "gc: waiting for the Nix garbage collector lock (elapsed 0s" in out
+    assert "(elapsed 1s" not in out
 
 
 @_nix_gc
@@ -231,7 +260,7 @@ def test_expire_generations_dry_run(
     monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        nixgc.process,
+        nixgc.stream,
         "run",
         lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
     )
@@ -257,7 +286,7 @@ def test_expire_generations_runs_the_two_calls(
         calls.append(tuple(argv))
         return _completed(tuple(argv))
 
-    monkeypatch.setattr(nixgc.process, "run", run)
+    monkeypatch.setattr(nixgc.stream, "run", run)
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
     assert calls == [
         ("/bin/nix-env", "-p", str(profile), "--delete-generations", "7d"),
@@ -274,7 +303,7 @@ def test_expire_generations_escalates(
     monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        nixgc.process,
+        nixgc.stream,
         "run",
         lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
     )
@@ -292,7 +321,7 @@ def test_expire_generations_switches_to_the_target_user(
     monkeypatch.setenv("NIX_CONFIG", "min-free = 0")
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        nixgc.process,
+        nixgc.stream,
         "run",
         lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
     )
@@ -325,7 +354,7 @@ def test_expire_generations_stops_at_the_first_failure(
         calls.append(tuple(argv))
         return _completed(tuple(argv), 4)
 
-    monkeypatch.setattr(nixgc.process, "run", run)
+    monkeypatch.setattr(nixgc.stream, "run", run)
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 4
     assert len(calls) == 1
 
@@ -408,17 +437,12 @@ def test_duperemove_dry_run_reports_instead_of_running(
     store = tmp_path / "store"
     recorded: list[tuple[str, ...]] = []
 
-    def forward(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path | None = None,
-        env: dict[str, str] | None = None,
-    ) -> int:
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
         """Stand in for the child and record its argv."""
         recorded.append(argv)
-        return 0
+        return _completed(tuple(argv))
 
-    monkeypatch.setattr(nixgc.runner, "forward", forward)
+    monkeypatch.setattr(nixgc.stream, "run", run)
     assert nixgc.duperemove(dry_run=dry_run) == 0
     out = capsys.readouterr().out
     if runs:
@@ -426,11 +450,11 @@ def test_duperemove_dry_run_reports_instead_of_running(
             ("/bin/duperemove", "-dr", f"--hashfile={hashfile}", str(store))
         ]
         assert hashfile.parent.is_dir()
-        assert out == f"duperemove-store: running duperemove on {store}\n"
+        assert out == f"duperemove: running duperemove on {store}\n"
     else:
         assert recorded == []
         assert out == (
-            "duperemove-store: [dry-run] would run duperemove -dr "
+            "duperemove: [dry-run] would run duperemove -dr "
             f"--hashfile={hashfile} {store}\n"
         )
 
@@ -453,6 +477,40 @@ def test_deadline_and_interval_parsing(
     """A non-number falls back to the default instead of failing the run."""
     assert nixgc._whole_seconds(raw, 600) == seconds
     assert nixgc._interval(raw) == interval
+
+
+@_nix_gc
+def test_gc_malformed_env_values_keep_the_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Malformed deadline and interval fall back to the scheduled GC defaults."""
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "soon")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "banana")
+    watched: list[stream.LockWatch] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Capture the watch and finish the child without spawning anything."""
+        watch = options["watch"]
+        assert isinstance(watch, stream.LockWatch)
+        watched.append(watch)
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(nixgc.stream, "run", fake_run)
+    assert nixgc.collect_garbage("7d") == 0
+    assert watched[0].deadline == 600
+    assert watched[0].interval == 30
+
+
+@_nix_gc
+def test_gc_negative_deadline_disables_the_bound(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A negative deadline disables the bound instead of failing the watch."""
+    _stub(tmp_path, "nix-collect-garbage", "sleep 1.3\nexit 4")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "-5")
+    assert nixgc.collect_garbage("7d") == 4
+    assert "timed out waiting for the Nix store lock" not in capsys.readouterr().err
 
 
 def test_missing_collect_garbage_binary_is_reported(

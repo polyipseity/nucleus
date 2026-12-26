@@ -7,9 +7,10 @@ commands, their argument shapes, and their failure classification.
 """
 
 import re
+import sys
 from collections.abc import Mapping, Sequence
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 
 """Public API of this module."""
 __all__ = (
@@ -72,7 +73,7 @@ def autostart_command(name: str) -> str:
     on every profile, so a read failure here is the same answer as no value: this
     is a probe, not an assertion about the machine.
     """
-    completed = process.run(
+    completed = stream.run(
         (
             "reg",
             "query",
@@ -80,6 +81,10 @@ def autostart_command(name: str) -> str:
             "/v",
             name,
         ),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
     if completed.returncode != 0:
@@ -163,7 +168,14 @@ def _task_parts(entry: Mapping[str, jsonio.JSON]) -> tuple[str, str]:
 def _native_status(entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON]:
     """Read a native service's SCM state, distinguishing absence from a read failure."""
     service = _service_name(entry)
-    completed = process.run(("sc.exe", "queryex", service), check=False)
+    completed = stream.run(
+        ("sc.exe", "queryex", service),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     output = completed.stdout + completed.stderr
     if completed.returncode != 0:
         return _failure(output)
@@ -184,7 +196,7 @@ def _native_status(entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON]:
 def _schtask_status(entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON]:
     """Read a scheduled task's state, distinguishing absence from a read failure."""
     folder, leaf = _task_parts(entry)
-    completed = process.run(
+    completed = stream.run(
         (
             "schtasks.exe",
             "/query",
@@ -193,6 +205,10 @@ def _schtask_status(entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON]:
             "/fo",
             "list",
         ),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
     output = completed.stdout + completed.stderr
@@ -319,7 +335,14 @@ def _sc_pid(output: str) -> int | None:
 
 def _sc_enabled(service: str) -> bool | None:
     """Return whether the service's StartType is an enabled one."""
-    completed = process.run(("sc.exe", "qc", service), check=False)
+    completed = stream.run(
+        ("sc.exe", "qc", service),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     output = completed.stdout + completed.stderr
     if completed.returncode != 0:
         return None
@@ -343,13 +366,27 @@ def _sc_accepted(program: Sequence[str]) -> bool:
     with an error that says so, and the caller asked for the stopped state either
     way. Every other verb's failure is a real failure.
     """
-    completed = process.run(tuple(program), check=False)
+    completed = stream.run(
+        tuple(program),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     return completed.returncode == 0
 
 
 def _accepted(program: Sequence[str]) -> bool:
     """Return whether ``program`` exited zero."""
-    completed = process.run(tuple(program), check=False)
+    completed = stream.run(
+        tuple(program),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     return completed.returncode == 0
 
 

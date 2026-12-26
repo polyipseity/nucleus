@@ -73,7 +73,10 @@ def test_step_08_passes_a_registry_the_hosts_and_users_agree_with(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert captured.out == "[step 08] check: services.json validation passed\n"
+    assert (
+        captured.out
+        == "check[08 Service registry validation]: services.json validation passed\n"
+    )
     assert captured.err == ""
 
 
@@ -104,11 +107,11 @@ def test_step_08_rejects_an_unknown_service_type(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "[step 08] check: error: services.json: 'caddy' host 'Windows' has invalid "
+        "check[08 Service registry validation]: error: services.json: 'caddy' host 'Windows' has invalid "
         "type 'not-a-service-type'\n"
-        "[step 08] check: error: services.json: 'caddy' host 'Windows' missing "
+        "check[08 Service registry validation]: error: services.json: 'caddy' host 'Windows' missing "
         "required fields for type 'not-a-service-type'\n"
-        "[step 08] check: error: services.json validation failed with 2 error(s)\n"
+        "check[08 Service registry validation]: error: services.json validation failed with 2 error(s)\n"
     )
 
 
@@ -140,9 +143,9 @@ def test_step_08_requires_the_carrier_name_an_autostart_needs(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "[step 08] check: error: services.json: 'hermes-agent' host 'Windows' "
+        "check[08 Service registry validation]: error: services.json: 'hermes-agent' host 'Windows' "
         "missing required fields for type 'windows-user-autostart'\n"
-        "[step 08] check: error: services.json validation failed with 1 error(s)\n"
+        "check[08 Service registry validation]: error: services.json validation failed with 1 error(s)\n"
     )
 
 
@@ -174,7 +177,10 @@ def test_step_08_accepts_an_autostart_with_its_carrier_name(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert captured.out == "[step 08] check: services.json validation passed\n"
+    assert (
+        captured.out
+        == "check[08 Service registry validation]: services.json validation passed\n"
+    )
     assert captured.err == ""
 
 
@@ -200,9 +206,9 @@ def test_step_08_rejects_the_retired_platforms_key(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "[step 08] check: error: services.json: legacy 'platforms' key found — use "
+        "check[08 Service registry validation]: error: services.json: legacy 'platforms' key found — use "
         "'hosts' with platform ref\n"
-        "[step 08] check: error: services.json validation failed with 1 error(s)\n"
+        "check[08 Service registry validation]: error: services.json validation failed with 1 error(s)\n"
     )
 
 
@@ -227,9 +233,9 @@ def test_step_08_requires_a_justification_for_a_user_scoped_host(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "[step 08] check: error: services.json: 'caddy' host 'MacBook' is "
+        "check[08 Service registry validation]: error: services.json: 'caddy' host 'MacBook' is "
         "user-scoped but missing justification\n"
-        "[step 08] check: error: services.json validation failed with 1 error(s)\n"
+        "check[08 Service registry validation]: error: services.json validation failed with 1 error(s)\n"
     )
 
 
@@ -282,7 +288,7 @@ def test_step_08_names_the_user_file_that_references_an_unknown_service(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "[step 08] check: error: src/users/me/services.json: user 'me' "
+        "check[08 Service registry validation]: error: src/users/me/services.json: user 'me' "
         "references unknown service 'ghost'\n"
-        "[step 08] check: error: services.json validation failed with 1 error(s)\n"
+        "check[08 Service registry validation]: error: services.json validation failed with 1 error(s)\n"
     )

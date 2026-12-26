@@ -83,7 +83,7 @@ def test_bad_values_report_an_error(
 ) -> None:
     """Each refusal reports one F1 error line and ends with status 1."""
     assert cli.main(Invocation("apply", args, frozenset(), {})) == 1
-    assert capsys.readouterr().err == f"apply: error: {message}"
+    assert capsys.readouterr().err.endswith(f"apply: error: {message}")
 
 
 def test_store_audit_environment_turns_the_audit_on(

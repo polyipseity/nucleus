@@ -3,13 +3,15 @@
 import json
 import pathlib
 import sys
+import threading
+import time
 from collections.abc import Callable
 from typing import NoReturn
 
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_vm import cli, context, lifecycle, manifest, sizes
 
 from .conftest import Tree, child, posix_double, running_probe
@@ -280,7 +282,7 @@ def test_a_utm_guest_is_started_by_its_display_name(
     ran: list[tuple[str, ...]] = []
     monkeypatch.setattr(lifecycle.tools, "which", lambda name: True)
     monkeypatch.setattr(
-        lifecycle.process,
+        lifecycle.stream,
         "run",
         lambda argv, **_: (ran.append(tuple(argv)), _completed(tuple(argv)))[1],
     )
@@ -301,7 +303,7 @@ def test_a_failed_utm_start_opens_the_bundle_instead(
     ran: list[tuple[str, ...]] = []
     monkeypatch.setattr(lifecycle.tools, "which", lambda name: True)
     monkeypatch.setattr(
-        lifecycle.process,
+        lifecycle.stream,
         "run",
         lambda argv, **_: _completed(tuple(argv), returncode=1),
     )
@@ -321,7 +323,7 @@ def test_a_libvirt_start_opens_a_console_when_virt_viewer_exists(
     monkeypatch.setattr(lifecycle.tools, "require", lambda name: None)
     monkeypatch.setattr(lifecycle.tools, "which", lambda name: True)
     monkeypatch.setattr(
-        lifecycle.process, "run", lambda argv, **_: _completed(tuple(argv))
+        lifecycle.stream, "run", lambda argv, **_: _completed(tuple(argv))
     )
     monkeypatch.setattr(lifecycle, "_exec", _exec_stub(ran))
     with pytest.raises(SystemExit):
@@ -339,7 +341,7 @@ def test_a_libvirt_start_without_virt_viewer_prints_the_hint(
     monkeypatch.setattr(lifecycle.tools, "require", lambda name: None)
     monkeypatch.setattr(lifecycle.tools, "which", lambda name: False)
     monkeypatch.setattr(
-        lifecycle.process, "run", lambda argv, **_: _completed(tuple(argv))
+        lifecycle.stream, "run", lambda argv, **_: _completed(tuple(argv))
     )
     lifecycle._start_linux(vm)
     assert "install virt-viewer to open a console automatically" in (
@@ -372,7 +374,7 @@ def test_a_windows_stop_terminates_the_process_the_pipe_names(
             stderr="",
         )
 
-    monkeypatch.setattr(lifecycle.process, "run", fake_run)
+    monkeypatch.setattr(lifecycle.stream, "run", fake_run)
     lifecycle._stop_windows(vm)
     assert ran[1][-1] == "Stop-Process -Id 123 -Force"
     assert len(ran) == 2
@@ -387,7 +389,90 @@ def test_a_windows_stop_without_a_qemu_process_warns(
     """Stopping a guest that is not running is reported, never a silent success."""
     vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
     monkeypatch.setattr(
-        lifecycle.process, "run", lambda argv, **_: _completed(tuple(argv))
+        lifecycle.stream, "run", lambda argv, **_: _completed(tuple(argv))
     )
     lifecycle._stop_windows(vm)
     assert "no running QEMU process found for VM: nv" in capsys.readouterr().err
+
+
+def test_vm_lifecycle_announces_commands(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A lifecycle command is announced and its output streamed before exit."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    script = (
+        "import pathlib, sys, time\n"
+        'print("lifecycle-marker", flush=True)\n'
+        f"pathlib.Path({str(ready)!r}).touch()\n"
+        f"while not pathlib.Path({str(gate)!r}).exists():\n"
+        "    time.sleep(0.02)\n"
+        'print("lifecycle-error", file=sys.stderr, flush=True)\n'
+        "raise SystemExit(0)\n"
+    )
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    real_run = stream.run
+
+    def fake_run(command, **options):
+        """Record the lifecycle options and run a real child process."""
+        observed.append((tuple(command), dict(options)))
+        return real_run(
+            (sys.executable, "-c", script),
+            display=options["display"],
+            label=options["label"],
+            shown_argv=tuple(command),
+            check=False,
+        )
+
+    monkeypatch.setattr(lifecycle.tools, "require", lambda name: None)
+    monkeypatch.setattr(lifecycle.tools, "which", lambda name: False)
+    monkeypatch.setattr(lifecycle.stream, "run", fake_run)
+    monkeypatch.setenv("NUCLEUS_TEST_SECRET", "must-not-appear")
+    vm = manifest.Vm(id="nv", type="NixOS", document={"enabled": True})
+    errors: list[BaseException] = []
+
+    def start() -> None:
+        """Start the real libvirt guest and record any exception."""
+        try:
+            lifecycle._start_linux(vm)
+        except BaseException as error:  # noqa: BLE001 -- asserted below
+            errors.append(error)
+
+    thread = threading.Thread(target=start)
+    thread.start()
+    output = ""
+    error = ""
+    deadline = time.monotonic() + 5
+    try:
+        while time.monotonic() < deadline:
+            captured = capsys.readouterr()
+            output += captured.out
+            error += captured.err
+            if ready.exists() and "lifecycle-marker" in output:
+                break
+            time.sleep(0.02)
+        assert thread.is_alive()
+        assert ready.exists()
+        assert "lifecycle-marker" in output
+        assert "vm: running virsh start nv" in error
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    captured = capsys.readouterr()
+    output += captured.out
+    error += captured.err
+    assert not thread.is_alive()
+    assert errors == []
+    assert "vm: lifecycle-marker" in output
+    assert "vm: lifecycle-error" in error
+    assert observed
+    assert observed[0][0] == ("virsh", "start", "nv")
+    assert observed[0][1]["display"] is stream.Display.LIVE
+    assert observed[0][1]["label"] == "vm"
+    assert "must-not-appear" not in output
+    assert "must-not-appear" not in error
+    assert "VM started: nv" in output

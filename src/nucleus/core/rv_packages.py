@@ -18,7 +18,7 @@ from collections.abc import Callable, Sequence
 from contextlib import chdir
 from pathlib import Path
 
-from nucleus.core import output, process, roots
+from nucleus.core import output, roots, stream
 from nucleus.core.output import Level
 from nucleus.core.platform_ import current_host
 
@@ -122,8 +122,13 @@ def _sync(
 
 
 def _run(argv: Sequence[str]) -> int:
-    """Run one rv command in the inherited environment and answer its status."""
-    return process.run(argv, check=False).returncode
+    """Run one rv command live in the inherited environment and answer its status."""
+    return stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    ).returncode
 
 
 def _fail(message: str) -> None:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import setup_pi
 from nucleus_windows.managed_paths import managed_bin_dir
 
@@ -127,7 +127,7 @@ def _fake_children(
             return _binary("pi") if pi else None
         return None
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     monkeypatch.setattr(setup_pi.shutil, "which", which)
     return calls
 
@@ -157,7 +157,7 @@ def test_a_missing_lockfile_is_reported(
 ) -> None:
     """A checkout without a lockfile cannot resolve a version, so it stops."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(process, "run", lambda *_a, **_o: pytest.fail("nothing runs"))
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing runs"))
     root = _repo(tmp_path, lockfile=False)
     with pytest.raises(setup_pi.PiSetupError) as raised:
         setup_pi.setup_pi(repo_root=root)
@@ -174,7 +174,7 @@ def test_a_missing_desired_registry_is_reported(
 ) -> None:
     """A registry that was never compiled stops the convergence."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(process, "run", lambda *_a, **_o: pytest.fail("nothing runs"))
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing runs"))
     root = tmp_path / "repo"
     (root / "src" / "lockfiles").mkdir(parents=True)
     (root / "src" / "lockfiles" / "lockfile.json").write_text("{}", encoding="utf-8")
@@ -191,7 +191,7 @@ def test_an_unparseable_registry_is_reported(
 ) -> None:
     """A malformed registry is a hard error naming it, not an empty set."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(process, "run", lambda *_a, **_o: pytest.fail("nothing runs"))
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing runs"))
     root = _repo(tmp_path, registry_text="{not json")
     with pytest.raises(setup_pi.PiSetupError):
         setup_pi.setup_pi(repo_root=root)
@@ -209,7 +209,7 @@ def test_a_registry_without_this_host_is_reported(
 ) -> None:
     """A registry carrying no list for this host stops before any install."""
     _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(process, "run", lambda *_a, **_o: pytest.fail("nothing runs"))
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing runs"))
     with pytest.raises(setup_pi.PiSetupError):
         setup_pi.setup_pi(repo_root=_repo(tmp_path, host_list=False))
     assert capsys.readouterr().err == (
@@ -226,9 +226,7 @@ def test_a_malformed_desired_package_list_is_reported(
 ) -> None:
     """A string or object host value is a hard error, not an iterated or empty set."""
     home = _home(tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     monkeypatch.setattr(
         setup_pi.shutil, "which", lambda *_a, **_o: pytest.fail("nothing may probe")
     )
@@ -289,7 +287,7 @@ def test_bun_on_disk_is_found_when_the_process_path_lacks_it(
         calls.append(tuple(argv))
         return _completed(0)
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     monkeypatch.setattr(setup_pi.shutil, "which", which)
     setup_pi.setup_pi(repo_root=_repo(tmp_path))
     assert _actions(calls) == ["install npm:@scope/pi-plan-mode@0.63.3 --no-approve"]
@@ -529,7 +527,7 @@ def test_the_session_path_gains_bun_and_the_managed_bin_dir(
         observed.append(os.environ["PATH"])
         return _completed(0)
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     monkeypatch.setattr(
         setup_pi.shutil,
         "which",

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_packages import locks, main, pi
 
 """Public API of this test module (empty)."""
@@ -27,31 +27,24 @@ _HEADER = "// Only Pi 0.85.0's missing server exports may come from this extensi
 
 
 class _Runner:
-    """A ``process.run`` stand-in that records argv and answers with canned results."""
+    """A ``stream.run`` stand-in that records argv and answers with canned results."""
 
     def __init__(self) -> None:
         """Start with no recorded calls and no canned answers."""
         self.calls: list[tuple[str, ...]] = []
         self.answers: dict[tuple[str, ...], process.Completed] = {}
 
-    def run(
-        self,
-        argv: Sequence[str],
-        *,
-        env: Mapping[str, str] | None = None,
-        check: bool = True,
-    ) -> process.Completed:
+    def run(self, argv: Sequence[str], **_options: object) -> process.Completed:
         """Record the call and answer with the canned result for its argv."""
-        del env, check
         call = tuple(argv)
         self.calls.append(call)
         return self.answers.get(call, process.Completed(call, 0, "", ""))
 
 
 def _runner(monkeypatch: pytest.MonkeyPatch) -> _Runner:
-    """Replace ``process.run`` with the recorder and return it."""
+    """Replace ``stream.run`` with the recorder and return it."""
     runner = _Runner()
-    monkeypatch.setattr(process, "run", runner.run)
+    monkeypatch.setattr(stream, "run", runner.run)
     return runner
 
 

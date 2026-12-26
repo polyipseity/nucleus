@@ -25,7 +25,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -320,7 +320,7 @@ def _elevated() -> bool:
 
 def _developer_mode() -> bool:
     """Return whether Windows Developer Mode grants unprivileged symlink creation."""
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("reg"),
             "query",
@@ -328,6 +328,10 @@ def _developer_mode() -> bool:
             "/v",
             _DEVELOPER_MODE_VALUE,
         ),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
     return completed.ok and "0x1" in completed.stdout
@@ -362,7 +366,12 @@ def _set_delete_protection(path: Path, *, remove: bool) -> None:
             f"{principal}:(D)",
         )
         failure = f"could not apply delete-protection ACL to {path}"
-    completed = process.run(argv, check=False)
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
     if completed.ok:
         return
     # WHY both streams: combine stdout and stderr so the failure names all `icacls` output.

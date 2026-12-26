@@ -6,13 +6,15 @@ touched.
 """
 
 import os
-import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TextIO
 
 import pytest
 
-from nucleus_utils import completions
+from nucleus.core import process, stream
+from nucleus_utils import clipboard, completions
 from tests.src.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
@@ -62,17 +64,18 @@ def _invoke(
     calls: list[tuple[str, ...]] = []
     outputs = {} if stdout is None else dict(stdout)
 
-    def fake(
-        argv: Sequence[str], **_kwargs: object
-    ) -> subprocess.CompletedProcess[str]:
+    def fake(argv: Sequence[str], **_kwargs: object) -> process.Completed:
         """Record one child and answer it."""
         call = tuple(argv)
         calls.append(call)
-        return subprocess.CompletedProcess(
-            list(call), returncode, outputs.get(Path(call[0]).name, ""), stderr
+        return process.Completed(
+            argv=call,
+            returncode=returncode,
+            stdout=outputs.get(Path(call[0]).name, ""),
+            stderr=stderr,
         )
 
-    monkeypatch.setattr(completions.subprocess, "run", fake)
+    monkeypatch.setattr(completions.stream, "run", fake)
     assert completions.run((*(str(path) for path in binaries), str(source))) == 0
     return calls
 
@@ -180,9 +183,11 @@ def test_a_missing_binary_fails_the_step(
     source = _source(tmp_path, ("_nucleus",))
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(
-        completions.subprocess,
+        completions.stream,
         "run",
-        lambda argv, **_kwargs: subprocess.CompletedProcess(list(argv), 0, "", ""),
+        lambda argv, **_kwargs: process.Completed(
+            argv=tuple(argv), returncode=0, stdout="", stderr=""
+        ),
     )
     argv = (*(str(path) for path in binaries), str(missing), str(source))
     assert completions.run(argv) == 1
@@ -217,9 +222,11 @@ def test_an_empty_completions_source_fails_the_step(
     source.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(
-        completions.subprocess,
+        completions.stream,
         "run",
-        lambda argv, **_kwargs: subprocess.CompletedProcess(list(argv), 0, "", ""),
+        lambda argv, **_kwargs: process.Completed(
+            argv=tuple(argv), returncode=0, stdout="", stderr=""
+        ),
     )
     assert completions.run((*(str(path) for path in binaries), str(source))) == 1
     assert f"utils: error: no committed completions under {source}" in (
@@ -239,3 +246,92 @@ def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
     """``--help`` is harmless and prints the argument contract."""
     assert completions.run(("--help",)) == 0
     assert "install-zsh-completions" in capsys.readouterr().out
+
+
+def test_clipboard_and_completions_announce_without_polluting_stdout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Both waits stream to stderr, leaving their machine stdout clean."""
+    child = (
+        "import sys; sys.stdin.read(); "
+        "sys.stdout.write('CLIP-OUT\\n'); sys.stderr.write('CLIP-ERR\\n')"
+    )
+    monkeypatch.setattr(
+        clipboard, "backend", lambda _environ: (sys.executable, "-c", child)
+    )
+    clipboard.copy("clip-body", environ={})
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "copy-to-clipboard: running " in captured.err
+    assert "copy-to-clipboard: CLIP-OUT" in captured.err
+    assert "copy-to-clipboard: CLIP-ERR" in captured.err
+
+    real_run = stream.run
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(
+        argv: Sequence[str],
+        *,
+        display: stream.Display,
+        label: str,
+        check: bool,
+        out: TextIO | None,
+        err: TextIO | None,
+    ) -> process.Completed:
+        """Record the completion argv and run a portable stand-in with its options."""
+        calls.append(
+            (
+                tuple(argv),
+                {
+                    "display": display,
+                    "label": label,
+                    "check": check,
+                    "out": out,
+                    "err": err,
+                },
+            )
+        )
+        return real_run(
+            (
+                sys.executable,
+                "-c",
+                (
+                    "import sys; sys.stdout.write('completion-body'); "
+                    "sys.stderr.write('completion-error\\n')"
+                ),
+            ),
+            display=display,
+            label=label,
+            check=check,
+            out=out,
+            err=err,
+        )
+
+    monkeypatch.setattr(completions.stream, "run", run)
+    target = tmp_path / "completions"
+    target.mkdir()
+    binary = tmp_path / "tool"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    assert completions._generate_if_stale(
+        binary, target, completions.Generation("tool", ("--flags",))
+    )
+    captured = capsys.readouterr()
+    assert "completion-body" not in captured.out
+    assert "install-zsh-completions: running " in captured.err
+    assert "install-zsh-completions: completion-body" in captured.err
+    assert "install-zsh-completions: completion-error" in captured.err
+    assert calls == [
+        (
+            (str(binary), "--flags"),
+            {
+                "display": stream.Display.LIVE,
+                "label": "install-zsh-completions",
+                "check": False,
+                "out": sys.stderr,
+                "err": sys.stderr,
+            },
+        )
+    ]
+    assert (target / "_tool").read_text(encoding="utf-8") == "completion-body"

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, pssa
+from nucleus.core import jsonio, pssa, stream
 from nucleus.core.jsonio import JSON
 from nucleus_check import report
 from nucleus_check.registration import StepContext
@@ -181,7 +181,7 @@ def _check_syntax(context: StepContext, resolved: tuple[Path, ...]) -> int:
                 context, f"cannot write the PowerShell parser to {parser}: {error}"
             )
             return 1
-        completed = process.run(
+        completed = stream.run(
             (
                 "pwsh",
                 "-NoLogo",
@@ -191,13 +191,13 @@ def _check_syntax(context: StepContext, resolved: tuple[Path, ...]) -> int:
                 str(parser),
                 *(str(path) for path in resolved),
             ),
+            display=stream.Display.HIDDEN,
+            label=context.label,
+            reason=stream.HiddenReason.PROTOCOL,
             cwd=context.repo_root,
             env=context.environment(),
             timeout=context.remaining(),
             check=False,
-            # WHY: the parser leads its own process group, so the deadline takes a
-            # pwsh grandchild with it instead of waiting on the pipes it holds.
-            new_session=True,
         )
     if not completed.ok:
         report.print_step_output(context, completed)

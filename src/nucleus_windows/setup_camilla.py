@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -255,7 +255,14 @@ def _reported_version(binary_path: Path) -> str | None:
     if not binary_path.is_file():
         return None
     try:
-        completed = process.run((str(binary_path), "--version"), check=False)
+        completed = stream.run(
+            (str(binary_path), "--version"),
+            display=stream.Display.LIVE,
+            label=_DSP_COMMAND,
+            out=sys.stderr,
+            err=sys.stderr,
+            check=False,
+        )
     except OSError:
         return None
     if not completed.ok:

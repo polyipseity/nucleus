@@ -6,6 +6,7 @@ import types
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus_utils import shell, usage
 
 """Public API of this test module (empty)."""
@@ -97,3 +98,23 @@ def test_the_verb_refuses_arguments(capsys: pytest.CaptureFixture[str]) -> None:
 def test_usage_lists_the_verb() -> None:
     """The help text names the verb a direnv hook calls."""
     assert "filter-nix-dev-env" in usage.SHELL
+
+
+def test_run_nix_uses_the_live_runner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """run-nix hands the command to the live runner with its label and env."""
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the delegation and succeed."""
+        calls.append((argv, options))
+        return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(shell.stream, "run", fake_run)
+    assert shell.run(("run-nix", "nix", "--version")) == 0
+    argv, options = calls[0]
+    assert argv == ("nix", "--version")
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "run-nix"
+    assert isinstance(options["env"], dict)

@@ -9,11 +9,14 @@ behind it. Those two exceptions are the whole of the logic.
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_cloud import console, context, registry, usage
 
 """Public API of this module."""
 __all__ = ("run",)
+
+"""The label every cloud probe line carries."""
+_LABEL = "cloud"
 
 """The rclone cache families ``reset`` clears, relative to the home directory."""
 _CACHE_DIRS: tuple[str, ...] = (
@@ -153,10 +156,12 @@ def _run(arguments: Sequence[str], dry_run: bool, *, quiet: bool = False) -> boo
     if dry_run:
         console.dry_run(f"would run: {' '.join(arguments)}")
         return True
-    completed = process.run(arguments, check=False)
-    if not completed.ok and not quiet and completed.stderr.strip():
-        # WHY forward stderr: `rm`'s own line names the path it refused.
-        console.error_line(completed.stderr.rstrip("\n"))
+    completed = stream.run(
+        arguments,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     return completed.ok
 
 

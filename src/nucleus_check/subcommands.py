@@ -11,10 +11,11 @@ import os
 import time
 from pathlib import Path
 
-from nucleus.core import process
-from nucleus.core.steps import nix_config, wave
+from nucleus.core import stream
+from nucleus.core.steps import nix_config, step_label, wave
 from nucleus_check import report
 from nucleus_check.checks import code_formatting
+from nucleus_check.checks import registered as registered_steps
 from nucleus_check.registration import StepContext
 
 """Public API of this module."""
@@ -81,8 +82,11 @@ def _tracked_shell(repo_root: Path, context: StepContext) -> tuple[str, ...] | N
     is already out and this repeats no ignore state. A submodule's files are not
     listed either, which is why the vendored trees need no exclusion here.
     """
-    completed = process.run(
+    completed = stream.run(
         ("git", "-C", str(repo_root), "ls-files", "*.sh"),
+        display=stream.Display.HIDDEN,
+        label=context.label,
+        reason=stream.HiddenReason.PROTOCOL,
         cwd=repo_root,
         env=context.environment(),
         timeout=context.remaining(),
@@ -112,8 +116,10 @@ def _context(
     the body it runs takes its own scope or finds its own files.
     """
     started = time.monotonic()
+    name = next(step.name for step in registered_steps() if step.number == number)
     return StepContext(
         number=number,
+        label=step_label("check", number, name),
         repo_root=repo_root,
         wave=wave(run_dir),
         nix_config=nix_config(os.environ.get("NIX_CONFIG")),

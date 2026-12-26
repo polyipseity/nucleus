@@ -6,13 +6,16 @@ touched.
 """
 
 import importlib.util
-import subprocess
 import sys
+import threading
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from nucleus.core import process, stream
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -39,18 +42,15 @@ def fixture_captured(
     """Record the child command, environment, and options and answer failure."""
     runs: list[tuple[tuple[str, ...], Mapping[str, str], Mapping[str, object]]] = []
 
-    def fake_run(
-        cmd: Sequence[str],
-        env: Mapping[str, str] | None = None,
-        **kwargs: object,
-    ) -> subprocess.CompletedProcess[str]:
+    def fake_run(cmd: Sequence[str], **options: object) -> process.Completed:
         """Record one child run and answer with a non-zero exit code."""
-        if env is None:
+        env = options.get("env")
+        if not isinstance(env, Mapping):
             raise TypeError("the launcher must hand the child an environment")
-        runs.append((tuple(cmd), env, dict(kwargs)))
-        return subprocess.CompletedProcess(cmd, 3)
+        runs.append((tuple(cmd), env, options))
+        return process.Completed(argv=tuple(cmd), returncode=3, stdout="", stderr="")
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
     return runs
 
 
@@ -86,7 +86,13 @@ def test_main_runs_the_checkout_apply_through_locked_uv(
     assert "sys.path.insert(0, sys.argv[1])" in launcher._DRIVER
     assert "VIRTUAL_ENV" not in environment
     assert environment["NUCLEUS_KEEP_ME"] == "kept"
-    assert options == {"check": False, "shell": False}
+    assert options == {
+        "display": stream.Display.LIVE,
+        "label": "apply",
+        "env": environment,
+        "stdio": stream.Stdio.INHERIT,
+        "check": False,
+    }
 
 
 @pytest.mark.parametrize(
@@ -133,3 +139,106 @@ def test_main_on_windows_forwards_status_help_to_uv(
 
     command, _, _ = captured[-1]
     assert command[-3:] == ("apply", "status", "--help")
+
+
+def test_scripts_apply_and_prek_child_output_streams(
+    launcher: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The apply launcher and prek hook stream their child output live."""
+    hook_path = _APPLY_PATH.with_name("prek_hooks.py")
+    spec = importlib.util.spec_from_file_location("prek_hooks_entry", hook_path)
+    assert spec is not None
+    assert spec.loader is not None
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    monkeypatch.setenv("NUCLEUS_TEST_SECRET", "must-not-appear")
+    root = _APPLY_PATH.parents[1]
+    real_run = stream.run
+
+    def phase(marker: str, invoke) -> tuple[list[int], str, str]:
+        """Run one real child behind the script's stream and verify it live."""
+        ready = tmp_path / f"{marker}-ready"
+        gate = tmp_path / f"{marker}-gate"
+        script = (
+            "import pathlib, sys, time\n"
+            f"print({marker!r}, flush=True)\n"
+            f"pathlib.Path({str(ready)!r}).touch()\n"
+            f"while not pathlib.Path({str(gate)!r}).exists():\n"
+            "    time.sleep(0.02)\n"
+            f"print({(marker + '-error')!r}, file=sys.stderr, flush=True)\n"
+            "raise SystemExit(4)\n"
+        )
+        observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+        def fake_run(command, **options):
+            """Record the script options and run a real child process."""
+            observed.append((tuple(command), dict(options)))
+            return real_run(
+                (sys.executable, "-c", script),
+                display=options["display"],
+                label=options["label"],
+                shown_argv=tuple(command),
+                cwd=options.get("cwd"),
+                env=options.get("env"),
+                check=False,
+            )
+
+        monkeypatch.setattr(stream, "run", fake_run)
+        results: list[int] = []
+        errors: list[BaseException] = []
+
+        def run() -> None:
+            """Run the production call and record its status or error."""
+            try:
+                results.append(invoke())
+            except BaseException as error:  # noqa: BLE001 -- asserted below
+                errors.append(error)
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        output = ""
+        error = ""
+        deadline = time.monotonic() + 5
+        try:
+            while time.monotonic() < deadline:
+                captured = capsys.readouterr()
+                output += captured.out
+                error += captured.err
+                if ready.exists() and marker in output:
+                    break
+                time.sleep(0.02)
+            assert thread.is_alive()
+            assert ready.exists()
+            assert marker in output
+            gate.write_text("release", encoding="utf-8")
+        finally:
+            if thread.is_alive():
+                gate.write_text("release", encoding="utf-8")
+            thread.join(timeout=5)
+        captured = capsys.readouterr()
+        output += captured.out
+        error += captured.err
+        assert not thread.is_alive()
+        assert errors == []
+        assert f"{marker}-error" in error
+        assert "must-not-appear" not in output
+        assert "must-not-appear" not in error
+        return results, output, error
+
+    applied, apply_output, apply_error = phase(
+        "apply-marker", lambda: launcher.main(("status",))
+    )
+    assert applied == [4]
+    assert "apply: apply-marker" in apply_output
+    assert "apply: running" in apply_error
+
+    checked, check_output, check_error = phase(
+        "check-marker",
+        lambda: hook.run_check(["src/a.py"], root, scoped=True),
+    )
+    assert checked == [4]
+    assert "check: check-marker" in check_output
+    assert "check: running" in check_error

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus import Invocation
-from nucleus.core import output, process, users
+from nucleus.core import output, stream, users
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_apply import history
@@ -564,7 +564,12 @@ def _resize_application_log() -> None:
     WHY the failure is ignored: a log that already carries the size exits
     non-zero, and the size is a ceiling rather than a state to converge.
     """
-    process.run(("wevtutil", "sl", "Application", "/ms:209715200"), check=False)
+    stream.run(
+        ("wevtutil", "sl", "Application", "/ms:209715200"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
 
 
 def _toolchains(paths: _Paths, options: _Options) -> None:

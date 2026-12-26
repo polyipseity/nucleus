@@ -2,6 +2,9 @@
 
 import json
 import re
+import sys
+import threading
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import MappingProxyType
@@ -9,7 +12,7 @@ from types import MappingProxyType
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.platform_ import Host
 from nucleus_apply import activation, cli
 
@@ -109,6 +112,63 @@ def _assert_trampoline_returns(text: str, hook: str) -> None:
 _PATHS_JSON_BLOCK = re.compile(
     r"pathsJson\s*=\s*builtins\.toJSON\s*\{(?P<body>.*?)\};", re.DOTALL
 )
+
+
+class _Sink:
+    """A thread-safe text sink for observing streamed output mid-run."""
+
+    def __init__(self) -> None:
+        """Start empty with a lock around appends."""
+        self._parts: list[str] = []
+        self._lock = threading.Lock()
+        self.encoding = "utf-8"
+
+    def write(self, text: str) -> None:
+        """Append one streamed chunk."""
+        with self._lock:
+            self._parts.append(text)
+
+    def flush(self) -> None:
+        """Keep the sink interface complete."""
+
+    def getvalue(self) -> str:
+        """Return everything written so far."""
+        with self._lock:
+            return "".join(self._parts)
+
+
+def _delegate_to_child(
+    monkeypatch: pytest.MonkeyPatch,
+    observed: list[tuple[tuple[str, ...], dict[str, object]]],
+    code: str,
+) -> None:
+    """Replace the stream runner with a child driver that records each call."""
+    real_run = stream.run
+
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the argv and options, then run the scripted child live."""
+        observed.append((tuple(argv), options))
+        display = options["display"]
+        label = options["label"]
+        if not isinstance(display, stream.Display):
+            raise TypeError(f"unexpected display: {display!r}")
+        if not isinstance(label, str):
+            raise TypeError(f"unexpected label: {label!r}")
+        return real_run((sys.executable, "-c", code), display=display, label=label)
+
+    monkeypatch.setattr(activation.stream, "run", fake_run)
+
+
+def _wait_for_sink(
+    sink: _Sink, expected: str, ready: Path, timeout: float = 5.0
+) -> None:
+    """Wait until the child printed ``expected`` and touched ``ready``."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if ready.exists() and expected in sink.getvalue():
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"expected {expected!r} before the child exited")
 
 
 def _activate_paths_file(tmp_path: Path) -> Path:
@@ -351,7 +411,7 @@ def test_a_step_os_error_fails_the_hook(
         """Raise the spawn failure a missing binary produces."""
         raise FileNotFoundError(argv[0])
 
-    monkeypatch.setattr(activation.process, "run", run)
+    monkeypatch.setattr(activation.stream, "run", run)
     monkeypatch.setattr(
         activation,
         "_STEPS",
@@ -479,18 +539,23 @@ def test_configure_xcode_select_switches_to_the_enhanced_sdk(
 ) -> None:
     """The step runs xcode-select with --switch and the enhanced SDK path."""
     paths = _paths(tmp_path)
-    calls: list[tuple[str, ...]] = []
-
-    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
-        """Record the child argv and answer success."""
-        calls.append(argv)
-        return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
-
-    monkeypatch.setattr(activation.process, "run", run)
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    _delegate_to_child(
+        monkeypatch,
+        observed,
+        "import sys; sys.stdout.write('selected\\n'); raise SystemExit(0)",
+    )
     assert activation.configure_xcode_select(paths) == 0
-    assert calls == [
-        ("/usr/bin/xcode-select", "--switch", str(paths.apple_sdk_enhanced))
-    ]
+    assert len(observed) == 1
+    argv, options = observed[0]
+    assert argv == (
+        "/usr/bin/xcode-select",
+        "--switch",
+        str(paths.apple_sdk_enhanced),
+    )
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "activation"
+    assert options["check"] is False
 
 
 def test_converge_toolchain_links_runs_the_utils_command(
@@ -659,23 +724,19 @@ def test_configure_ssh_access_reports_removal_on_success(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A successful delete prints the Nix success line on stdout."""
-    calls: list[tuple[str, ...]] = []
-
-    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
-        """Record the child argv and answer success with hidden stderr."""
-        calls.append(argv)
-        return process.Completed(argv=argv, returncode=0, stdout="", stderr="hidden")
-
-    monkeypatch.setattr(activation.process, "run", run)
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    _delegate_to_child(monkeypatch, observed, "raise SystemExit(0)")
     assert activation.configure_ssh_access(_paths(tmp_path)) == 0
     captured = capsys.readouterr()
-    assert calls == [
+    assert [argv for argv, _ in observed] == [
         ("/usr/sbin/dseditgroup", "-o", "delete", "-q", "com.apple.access_ssh")
     ]
+    assert observed[0][1]["display"] is stream.Display.LIVE
+    assert observed[0][1]["label"] == "activation"
     assert captured.out == (
         "ssh: removed com.apple.access_ssh group; all users can now connect via SSH.\n"
     )
-    assert captured.err == ""
+    assert captured.err.count("already allowing all users") == 0
 
 
 @pytest.mark.parametrize(
@@ -690,18 +751,23 @@ def test_configure_ssh_access_reports_absence_on_group_not_found(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The exact absent-group result prints the Nix already-absent line on stderr."""
-
-    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
-        """Answer the absent-group result to the delete probe."""
-        return process.Completed(argv=argv, returncode=64, stdout="", stderr=stderr)
-
-    monkeypatch.setattr(activation.process, "run", run)
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    _delegate_to_child(
+        monkeypatch,
+        observed,
+        "import sys; sys.stderr.write('Group not found.\\n'); raise SystemExit(64)",
+    )
     assert activation.configure_ssh_access(_paths(tmp_path)) == 0
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == (
+    assert "activation: Group not found.\n" in captured.err
+    assert (
         "ssh: com.apple.access_ssh group does not exist (already allowing all users).\n"
+        in captured.err
     )
+    assert len(observed) == 1
+    assert observed[0][1]["display"] is stream.Display.LIVE
+    assert observed[0][1]["label"] == "activation"
 
 
 @pytest.mark.parametrize(
@@ -732,18 +798,22 @@ def test_configure_ssh_access_propagates_other_dseditgroup_failures(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Every non-zero result other than the exact absent one propagates its status."""
-
-    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
-        """Answer the scripted failed delete probe."""
-        return process.Completed(
-            argv=argv, returncode=returncode, stdout=stdout, stderr=stderr
-        )
-
-    monkeypatch.setattr(activation.process, "run", run)
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    code = (
+        f"import sys; sys.stdout.write({stdout!r}); sys.stderr.write({stderr!r}); "
+        f"raise SystemExit({returncode})"
+    )
+    _delegate_to_child(monkeypatch, observed, code)
     assert activation.configure_ssh_access(_paths(tmp_path)) == returncode
     captured = capsys.readouterr()
-    assert captured.out == ""
-    assert captured.err == stderr
+    assert observed[0][1]["display"] is stream.Display.LIVE
+    assert observed[0][1]["label"] == "activation"
+    if stdout:
+        assert f"activation: {stdout.splitlines()[0]}" in captured.out
+    else:
+        assert captured.out == ""
+    if stderr:
+        assert f"activation: {stderr.splitlines()[0]}" in captured.err
     assert "already allowing all users" not in captured.err
 
 
@@ -756,7 +826,7 @@ def test_configure_ssh_access_propagates_a_missing_tool(
         """Raise the spawn failure a missing binary produces."""
         raise FileNotFoundError(argv[0])
 
-    monkeypatch.setattr(activation.process, "run", run)
+    monkeypatch.setattr(activation.stream, "run", run)
     with pytest.raises(FileNotFoundError):
         activation.configure_ssh_access(_paths(tmp_path))
 
@@ -773,7 +843,7 @@ def test_configure_monitor_color_profile_skips_when_the_plist_is_absent(
         calls.append(argv)
         return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(activation.process, "run", run)
+    monkeypatch.setattr(activation.stream, "run", run)
     assert activation.configure_monitor_color_profile(_paths(tmp_path)) == 0
     assert calls == []
 
@@ -785,22 +855,18 @@ def test_configure_monitor_color_profile_deletes_when_the_plist_exists(
     plist = tmp_path / "DeviceCache.plist"
     plist.write_text("", encoding="utf-8")
     monkeypatch.setattr(activation, "_COLOR_SYNC_PLIST", plist)
-    calls: list[tuple[str, ...]] = []
-
-    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
-        """Record the child argv and answer success."""
-        calls.append(argv)
-        return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
-
-    monkeypatch.setattr(activation.process, "run", run)
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    _delegate_to_child(monkeypatch, observed, "raise SystemExit(0)")
     assert activation.configure_monitor_color_profile(_paths(tmp_path)) == 0
-    assert calls == [
+    assert [argv for argv, _ in observed] == [
         (
             "/usr/bin/defaults",
             "delete",
             "/Library/Preferences/com.apple.ColorSync.DeviceCache",
         )
     ]
+    assert observed[0][1]["display"] is stream.Display.LIVE
+    assert observed[0][1]["label"] == "activation"
 
 
 def test_launch_editors_passes_the_empty_console_user_argument(
@@ -1086,11 +1152,11 @@ def test_internal_dispatches_before_the_root_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The hook runs even as root, before the root refusal pre-flight runs."""
-    seen: list[tuple[str, Path]] = []
+    seen: list[tuple[str, Path, dict[str, object]]] = []
 
-    def run(hook: str, paths: Path) -> int:
-        """Record the hook and paths document the CLI dispatched."""
-        seen.append((hook, paths))
+    def run(hook: str, paths: Path, **options: object) -> int:
+        """Record the hook, paths document, and label option the CLI passed."""
+        seen.append((hook, paths, options))
         return 0
 
     document = tmp_path / "paths.json"
@@ -1100,4 +1166,206 @@ def test_internal_dispatches_before_the_root_refusal(
         "apply", ("internal", "extraActivation", str(document)), frozenset(), {}
     )
     assert cli.main(invocation) == 0
-    assert seen == [("extraActivation", document)]
+    assert seen == [("extraActivation", document, {"label": "activation"})]
+
+
+def test_hook_announces_each_step_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each step announcement precedes its step output in the hook order."""
+
+    def first(_paths: activation.ActivationPaths) -> int:
+        """Print one marker and succeed."""
+        print("step-first", flush=True)
+        return 0
+
+    def second(_paths: activation.ActivationPaths) -> int:
+        """Print one marker and succeed."""
+        print("step-second", flush=True)
+        return 0
+
+    monkeypatch.setattr(
+        activation, "_STEPS", MappingProxyType({"first": first, "second": second})
+    )
+    monkeypatch.setattr(
+        activation, "_HOOKS", MappingProxyType({"example": ("first", "second")})
+    )
+    assert activation.run("example", _activate_paths_file(tmp_path)) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "activation: running first...",
+        "step-first",
+        "activation: running second...",
+        "step-second",
+    ]
+
+
+def test_internal_hook_announces_its_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The internal hook announces its step under the activation command label."""
+
+    def noop(_paths: activation.ActivationPaths) -> int:
+        """Succeed without touching the host."""
+        return 0
+
+    monkeypatch.setattr(activation, "_STEPS", MappingProxyType({"noop": noop}))
+    monkeypatch.setattr(
+        activation, "_HOOKS", MappingProxyType({"extraActivation": ("noop",)})
+    )
+    invocation = Invocation(
+        "apply",
+        ("internal", "extraActivation", str(_activate_paths_file(tmp_path))),
+        frozenset(),
+        {},
+    )
+    assert cli.main(invocation) == 0
+    assert capsys.readouterr().out == "activation: running noop...\n"
+
+
+def test_xcode_select_streams_output_and_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Xcode selection output appears before the child exits and its status propagates."""
+    paths = _paths(tmp_path)
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    code = (
+        "import pathlib, sys, time\n"
+        "sys.stdout.write('selected\\n')\n"
+        "sys.stdout.flush()\n"
+        "sys.stderr.write('denied\\n')\n"
+        "sys.stderr.flush()\n"
+        f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8')\n"
+        "deadline = time.monotonic() + 5\n"
+        f"while not pathlib.Path({str(gate)!r}).exists() "
+        "and time.monotonic() < deadline:\n"
+        "    time.sleep(0.01)\n"
+        "raise SystemExit(7)\n"
+    )
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    _delegate_to_child(monkeypatch, observed, code)
+    out, err = _Sink(), _Sink()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    results: list[int] = []
+    thread = threading.Thread(
+        target=lambda: results.append(activation.configure_xcode_select(paths))
+    )
+    thread.start()
+    try:
+        _wait_for_sink(out, "activation: selected\n", ready)
+        _wait_for_sink(err, "activation: denied\n", ready)
+        assert thread.is_alive()
+        assert err.getvalue().startswith("activation: running ")
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert results == [7]
+    assert [argv for argv, _ in observed] == [
+        ("/usr/bin/xcode-select", "--switch", str(paths.apple_sdk_enhanced))
+    ]
+    assert observed[0][1]["display"] is stream.Display.LIVE
+    assert observed[0][1]["label"] == "activation"
+    assert observed[0][1]["check"] is False
+
+
+def test_ssh_access_streams_dseditgroup_and_preserves_absent_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The absent-group result streams while still reporting absence as success."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    code = (
+        "import pathlib, sys, time\n"
+        "sys.stderr.write('Group not found.\\n')\n"
+        "sys.stderr.flush()\n"
+        f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8')\n"
+        "deadline = time.monotonic() + 5\n"
+        f"while not pathlib.Path({str(gate)!r}).exists() "
+        "and time.monotonic() < deadline:\n"
+        "    time.sleep(0.01)\n"
+        "raise SystemExit(64)\n"
+    )
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    _delegate_to_child(monkeypatch, observed, code)
+    out, err = _Sink(), _Sink()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    results: list[int] = []
+    thread = threading.Thread(
+        target=lambda: results.append(activation.configure_ssh_access(_paths(tmp_path)))
+    )
+    thread.start()
+    try:
+        _wait_for_sink(err, "activation: Group not found.\n", ready)
+        assert thread.is_alive()
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    assert results == [0]
+    assert out.getvalue() == ""
+    assert (
+        "ssh: com.apple.access_ssh group does not exist (already allowing all users).\n"
+        in err.getvalue()
+    )
+    assert [argv for argv, _ in observed] == [
+        ("/usr/sbin/dseditgroup", "-o", "delete", "-q", "com.apple.access_ssh")
+    ]
+
+
+def test_defaults_color_sync_streams_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ColorSync defaults delete streams its output while the plist is present."""
+    plist = tmp_path / "DeviceCache.plist"
+    plist.write_text("", encoding="utf-8")
+    monkeypatch.setattr(activation, "_COLOR_SYNC_PLIST", plist)
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    code = (
+        "import pathlib, sys, time\n"
+        "sys.stdout.write('cache-cleared\\n')\n"
+        "sys.stdout.flush()\n"
+        f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8')\n"
+        "deadline = time.monotonic() + 5\n"
+        f"while not pathlib.Path({str(gate)!r}).exists() "
+        "and time.monotonic() < deadline:\n"
+        "    time.sleep(0.01)\n"
+        "raise SystemExit(0)\n"
+    )
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    _delegate_to_child(monkeypatch, observed, code)
+    out, err = _Sink(), _Sink()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    results: list[int] = []
+    thread = threading.Thread(
+        target=lambda: results.append(
+            activation.configure_monitor_color_profile(_paths(tmp_path))
+        )
+    )
+    thread.start()
+    try:
+        _wait_for_sink(out, "activation: cache-cleared\n", ready)
+        assert thread.is_alive()
+        assert err.getvalue().startswith("activation: running ")
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    assert results == [0]
+    assert [argv for argv, _ in observed] == [
+        (
+            "/usr/bin/defaults",
+            "delete",
+            "/Library/Preferences/com.apple.ColorSync.DeviceCache",
+        )
+    ]
+    assert observed[0][1]["display"] is stream.Display.LIVE
+    assert observed[0][1]["label"] == "activation"

@@ -164,3 +164,18 @@ def test_a_malformed_entry_is_reported(
     )
     assert status == 1
     assert "malformed farm entry" in capsys.readouterr().err
+
+
+def test_symlink_farm_reports_each_changed_link_and_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each changed link and each swept removal is announced before the summary."""
+    directory, log = farm(tmp_path, monkeypatch)
+    keep = target(tmp_path, "keep")
+    assert symlink_farm.run((f"{keep}->keep {_GONE}->stale", str(log))) == 0
+    assert f"symlink-farm: keep → {keep}\n" in capsys.readouterr().out
+    assert symlink_farm.run((f"{keep}->keep", str(log))) == 0
+    out = capsys.readouterr().out
+    assert f"symlink-farm: GC removed stale → {_GONE}\n" in out
+    assert "1 GC'd" in out
+    assert not (directory / "stale").is_symlink()

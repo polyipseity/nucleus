@@ -14,10 +14,11 @@ import platform
 import shutil
 import stat
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_vm import console, context, deletion, disk, files, manifest, scripts
 from nucleus_vm.options import Options
 
@@ -29,6 +30,9 @@ _PACKER = "Packer"
 
 """The descriptor file name pattern, which each guest owns one of."""
 _DESCRIPTOR_GLOB = "*.vm.json"
+
+"""The label every VM child line carries."""
+_LABEL = "vm"
 
 """The ``uname -s`` word for a macOS host."""
 _DARWIN = "Darwin"
@@ -430,10 +434,17 @@ def _adopt_nvram(bundle_nvram: Path, canonical: Path) -> None:
 
 def _registered_names() -> tuple[str, ...]:
     """Return the guest names UTM currently knows about."""
-    try:
-        listed = process.run((str(_UTMCTL), "list")).stdout
-    except process.CommandFailed:
+    completed = stream.run(
+        (str(_UTMCTL), "list"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
+    if not completed.ok:
         return ()
+    listed = completed.stdout
     names: list[str] = []
     for line in listed.splitlines()[1:]:
         fields = line.split()
@@ -444,11 +455,12 @@ def _registered_names() -> tuple[str, ...]:
 
 def _open_bundle(bundle: Path) -> bool:
     """Ask UTM to adopt ``bundle``, reporting whether the request was sent."""
-    try:
-        process.run(("open", str(bundle)))
-    except process.CommandFailed:
-        return False
-    return True
+    return stream.run(
+        ("open", str(bundle)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    ).ok
 
 
 def _wait_registered(name: str) -> bool:
@@ -457,18 +469,19 @@ def _wait_registered(name: str) -> bool:
     while deadline > 0:
         if name in _registered_names():
             return True
-        process.run(("/bin/sleep", "1"), check=False)
+        time.sleep(1)
         deadline -= 1
     return False
 
 
 def _virsh(*arguments: str) -> bool:
     """Run one ``virsh`` command, reporting whether it succeeded."""
-    try:
-        process.run(("virsh", *arguments))
-    except process.CommandFailed:
-        return False
-    return True
+    return stream.run(
+        ("virsh", *arguments),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    ).ok
 
 
 def _text(document: Mapping[str, jsonio.JSON], key: str) -> str:

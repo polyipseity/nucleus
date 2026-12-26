@@ -18,7 +18,6 @@ a denial, so a broken registry must not become a blocked session.
 
 import json
 import shutil
-import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -52,6 +51,9 @@ _SOURCES = ("all-timeouts", "hermes", "none", "prompt", "resolver-error")
 
 """The reason a filter cannot state a verdict."""
 _FILTER_ERROR = "filter-error"
+
+"""The label every filter child command line carries."""
+_LABEL = "harness"
 
 """The description length the gate and the audit line carry."""
 _DESCRIPTION_CHARS = 200
@@ -210,12 +212,15 @@ def _one_filter(
         "--command",
         command,
     )
+    # WHY: argv is fixed; only bun and the filter path are named. The filter's
+    # one-line verdict is protocol output, so it stays hidden and byte-exact.
     try:
-        completed = subprocess.run(  # WHY: argv is fixed; only bun and the filter path are named.
+        completed = stream.run(
             argv,
+            display=stream.Display.HIDDEN,
+            label=_LABEL,
+            reason=stream.HiddenReason.PROTOCOL,
             input=payload,
-            text=True,
-            capture_output=True,
             check=False,
         )
     except OSError:

@@ -9,11 +9,12 @@ pin, and the Ollama endpoint. ``export_environment`` exports
 import hashlib
 import os
 import shutil
+import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, nixconf, platform_, process, repo, roots
+from nucleus.core import jsonio, nixconf, platform_, repo, roots, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.platform_ import current_host
 from nucleus_update import console, document
@@ -116,9 +117,8 @@ def available(name: str) -> bool:
 def environment(**overrides: str) -> dict[str, str]:
     """Return this process's environment with ``overrides`` applied.
 
-    ``nucleus.core.process.run`` replaces the child environment rather than
-    merging into it, so a child that needs one extra variable gets the whole
-    inherited set.
+    A child that needs one extra variable gets the whole inherited set, so
+    ``nucleus.core.stream.run`` receives a complete environment.
     """
     merged = dict(os.environ)
     merged.update(overrides)
@@ -193,8 +193,13 @@ def nixpkgs_pin() -> str:
         return pinned
     if not available("nix"):
         return _PLACEHOLDER_NIXPKGS
-    completed = process.run(
-        ("nix", "eval", "--raw", "--impure", _PIN_INSTALLABLE), check=False
+    completed = stream.run(
+        ("nix", "eval", "--raw", "--impure", _PIN_INSTALLABLE),
+        display=stream.Display.LIVE,
+        label="update",
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if completed.ok and completed.stdout:
         return completed.stdout.rstrip("\n")

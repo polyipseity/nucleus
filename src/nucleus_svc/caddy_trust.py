@@ -12,7 +12,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_svc import console, context, supervisor
 
 """Public API of this module."""
@@ -37,7 +37,7 @@ PROXY_PLIST = "/Library/LaunchDaemons/org.nixos.httpsProxy.plist"
 _FALLBACK = "127.0.0.1:2019"
 
 
-def run(argv: Sequence[str]) -> int:
+def run(argv: Sequence[str], *, sudo_prefix: Sequence[str]) -> int:
     """Trust the CA for ``user`` or ``sudo``, reporting rather than failing."""
     if len(argv) != 1 or argv[0] in ("-h", "--help") or argv[0] not in ("sudo", "user"):
         console.say(
@@ -50,7 +50,7 @@ def run(argv: Sequence[str]) -> int:
         console.notice(f"{NAME}: caddy not found in PATH; skipping local CA trust")
         return 1
     address = admin_address()
-    if trust(mode, address, label=NAME):
+    if trust(mode, address, label=NAME, sudo_prefix=sudo_prefix):
         console.say("local CA trusted successfully", label=NAME)
         return 0
     if mode != "sudo":
@@ -63,10 +63,10 @@ def run(argv: Sequence[str]) -> int:
     console.warn(
         "attempting launchd service recovery via bootout/bootstrap...", label=NAME
     )
-    if _recover():
+    if _recover(sudo_prefix):
         console.warn("launchd service re-bootstrapped; retrying trust...", label=NAME)
         time.sleep(SETTLE_SECONDS)
-        if trust(mode, address, label=NAME):
+        if trust(mode, address, label=NAME, sudo_prefix=sudo_prefix):
             console.say(
                 "local CA trusted successfully (after service recovery)", label=NAME
             )
@@ -104,31 +104,39 @@ def admin_address() -> str:
     return f"{host}:{port}"
 
 
-def trust(mode: str, address: str, *, label: str) -> bool:
+def trust(
+    mode: str,
+    address: str,
+    *,
+    label: str,
+    sudo_prefix: Sequence[str],
+) -> bool:
     """Retry ``caddy trust`` until it succeeds or the budget runs out."""
     for _ in range(ATTEMPTS):
-        if _attempt(mode, address):
+        if _attempt(mode, address, sudo_prefix):
             return True
         time.sleep(1)
     return False
 
 
-def _attempt(mode: str, address: str) -> bool:
+def _attempt(mode: str, address: str, sudo_prefix: Sequence[str]) -> bool:
     """Run one ``caddy trust``, elevating on the ``sudo`` path."""
     argv: tuple[str, ...] = ("caddy", "trust", "--address", address)
     if mode == "sudo":
         # WHY env: the elevated child needs the same PATH, or it cannot find caddy.
-        argv = ("sudo", "env", f"PATH={os.environ['PATH']}", *argv)
+        argv = (*sudo_prefix, "env", f"PATH={os.environ['PATH']}", *argv)
     try:
-        completed = process.run(argv, check=False)
+        completed = stream.run(
+            argv, display=stream.Display.LIVE, label=NAME, check=False
+        )
     except OSError:
         return False
     return completed.ok
 
 
-def _recover() -> bool:
+def _recover(sudo_prefix: Sequence[str]) -> bool:
     """Boot out and re-bootstrap the HTTPS proxy job."""
-    if not supervisor.bootout_wait(PROXY_TARGET, ("sudo",)):
+    if not supervisor.bootout_wait(PROXY_TARGET, sudo_prefix):
         console.warn(
             f"HTTPS proxy service could not be reloaded: launchctl bootout did not "
             f"unload {PROXY_TARGET}",
@@ -136,7 +144,7 @@ def _recover() -> bool:
         )
         return False
     loaded, output = supervisor.bootstrap_plist(
-        "system", PROXY_PLIST, PROXY_TARGET, ("sudo",)
+        "system", PROXY_PLIST, PROXY_TARGET, sudo_prefix
     )
     if not loaded:
         console.warn(f"HTTPS proxy service could not be reloaded: {output}", label=NAME)

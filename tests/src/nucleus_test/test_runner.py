@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.process import Completed
-from nucleus.core.steps import Capture, Mode, Outcome, Status, Step
+from nucleus.core.steps import Mode, Status, Step
 from nucleus.core.steps.execute import effective_timeout
 from nucleus.core.steps.files import nix_config
 from nucleus_test import runner
@@ -26,7 +26,7 @@ def _write(root: Path, name: str, text: str = "") -> None:
 
 
 def _completed(returncode: int = 0, stdout: str = "", stderr: str = "") -> Completed:
-    """Return a finished child the way ``process.run`` reports one."""
+    """Return a finished child the way ``stream.run`` reports one."""
     return Completed(argv=(), returncode=returncode, stdout=stdout, stderr=stderr)
 
 
@@ -49,7 +49,7 @@ def _git(monkeypatch: pytest.MonkeyPatch, ignored: tuple[str, ...] = ()) -> None
             )
         return _completed()
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
 
 
 def _step(
@@ -89,7 +89,6 @@ def _options(
         only=only,
         quiet=quiet,
         fail_fast=fail_fast,
-        verbose_ids=(),
         timeout=60,
     )
 
@@ -256,10 +255,10 @@ def test_nix_config_keeps_the_callers_settings() -> None:
     )
 
 
-def test_execute_captures_both_streams(
+def test_execute_streams_a_body_without_capture(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A body's stdout and stderr land in one capture under the step's header."""
+    """A body's streams pass straight through, with no capture buffer."""
 
     def body(_context: RunContext, _paths: tuple[str, ...]) -> int:
         """Write to both streams, as a step that shells out does."""
@@ -270,6 +269,7 @@ def test_execute_captures_both_streams(
     step = Step(number=7, name="Seven", run=body, id="seven")
     context = RunContext(
         number=7,
+        label="test[07 Seven]",
         repo_root=tmp_path,
         wave=tmp_path,
         nix_config="",
@@ -278,15 +278,17 @@ def test_execute_captures_both_streams(
         nix_files=(),
     )
 
-    outcome, capture = runner.execute(step, context, timeout=None)
+    outcome = runner.execute(step, context, timeout=None)
 
+    captured = capsys.readouterr()
     assert outcome.status is Status.PASS
-    assert capture.header == "=== [07] Seven ==="
-    assert capture.lines == ("out", "err")
-    assert capsys.readouterr().out == ""
+    assert captured.out == "out\n"
+    assert captured.err == "err\n"
 
 
-def test_execute_reports_a_timeout_as_a_failure(tmp_path: Path) -> None:
+def test_execute_reports_a_timeout_as_a_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """A child that overran the deadline fails the step instead of hanging it."""
 
     def body(_context: RunContext, _paths: tuple[str, ...]) -> int:
@@ -296,6 +298,7 @@ def test_execute_reports_a_timeout_as_a_failure(tmp_path: Path) -> None:
     step = Step(number=4, name="Four", run=body, id="four")
     context = RunContext(
         number=4,
+        label="test[04 Four]",
         repo_root=tmp_path,
         wave=tmp_path,
         nix_config="",
@@ -304,11 +307,13 @@ def test_execute_reports_a_timeout_as_a_failure(tmp_path: Path) -> None:
         nix_files=(),
     )
 
-    outcome, capture = runner.execute(step, context, timeout=30)
+    outcome = runner.execute(step, context, timeout=30)
 
     assert outcome.status is Status.FAIL
     assert outcome.detail == "step 04 exceeded its 30s timeout"
-    assert capture.lines == ("test: step 04 exceeded its 30s timeout",)
+    assert capsys.readouterr().err == (
+        "test[04 four]: error: step 04 exceeded its 30s timeout\n"
+    )
 
 
 def test_run_prints_the_table_and_passes(
@@ -320,71 +325,12 @@ def test_run_prints_the_table_and_passes(
     assert runner.dispatch(steps, steps, _options(), tmp_path, _files(tmp_path)) == 0
 
     out = capsys.readouterr().out
-    assert "test: [1/2] step 01 One started" in out
-    assert "test: [2/2] step 02 Two started" in out
-    assert "test: step 01 finished" in out
+    assert "test[01 one]: started" in out
+    assert "test[02 two]: started" in out
+    assert "test[01 one]: finished (0.000 s)" in out
     assert "  step  1  ✓" in out
     assert "  step  2  ✓" in out
     assert "test: all checks passed." in out
-
-
-def _outcome(
-    step: Step[RunContext], status: Status = Status.PASS
-) -> Outcome[RunContext]:
-    """Return ``step``'s verdict, which the replay rule reads."""
-    return Outcome(step=step, status=status, detail="", seconds=0.0)
-
-
-def _capture(*lines: str) -> Capture:
-    """Return one step's capture holding ``lines``."""
-    return Capture(header="=== [01] Step ===", lines=lines)
-
-
-def test_a_failed_capture_is_replayed() -> None:
-    """A failure is replayed so the reader sees why the step stopped."""
-    step = _step(1, "one")
-
-    assert runner._replay(())(_outcome(step, Status.FAIL), _capture("noise"))
-
-
-def test_a_passing_capture_is_replayed_only_when_its_id_is_streamed() -> None:
-    """A quiet run keeps a passing step's ordinary output out of the summary."""
-    step = _step(1, "one")
-    outcome = _outcome(step)
-    capture = _capture("test: ORDINARY-STEP-OUTPUT-MARKER")
-
-    assert not runner._replay(())(outcome, capture)
-    assert runner._replay(("one",))(outcome, capture)
-    assert runner._replay(("*",))(outcome, capture)
-    assert not runner._replay(("two",))(outcome, capture)
-
-
-def test_a_passing_step_that_found_nothing_in_scope_is_replayed() -> None:
-    """The no-scope report is replayed, or a step that did no work reads as a tick.
-
-    A step emitting through ``say`` prefixes its label, so this is the production
-    line shape the no-scope pattern matches.
-    """
-    step = _step(1, "one")
-
-    assert runner._replay(())(
-        _outcome(step), _capture("test: 0 Nix files in scope — nothing to validate.")
-    )
-
-
-def test_a_bare_no_scope_line_is_replayed_too() -> None:
-    """The shipped pattern keeps its ``^`` alternative, so an unlabelled line matches."""
-    step = _step(1, "one")
-
-    assert runner._replay(())(_outcome(step), _capture("0 lockfile files in scope"))
-
-
-def test_an_ordinary_labelled_line_is_not_a_no_scope_report() -> None:
-    """A line carrying no count is not a no-scope report, labelled or not."""
-    step = _step(1, "one")
-
-    assert not runner._replay(())(_outcome(step), _capture("check: all checks passed."))
-    assert not runner._replay(())(_outcome(step), _capture("test: 3 files in scope"))
 
 
 def test_run_fails_and_lists_the_failed_step(
@@ -396,8 +342,8 @@ def test_run_fails_and_lists_the_failed_step(
     assert runner.dispatch(steps, steps, _options(), tmp_path, _files(tmp_path)) == 1
 
     captured = capsys.readouterr()
-    assert "test: error: some checks failed: steps 2" in captured.err
-    assert "  Failed steps: 2" in captured.out
+    assert "test: error: some checks failed: steps 02 two" in captured.err
+    assert "  Failed steps: 02 two" in captured.out
 
 
 def test_fail_fast_stops_at_the_first_failure(
@@ -421,7 +367,7 @@ def test_fail_fast_stops_at_the_first_failure(
     assert runner.dispatch(steps, steps, _options(), tmp_path, _files(tmp_path)) == 1
     captured = capsys.readouterr()
     assert started == [1]
-    assert "test: error: some checks failed: steps 1" in captured.err
+    assert "test: error: some checks failed: steps 01 s1" in captured.err
 
 
 def test_no_fail_fast_runs_every_step(
@@ -441,5 +387,5 @@ def test_no_fail_fast_runs_every_step(
         == 1
     )
     captured = capsys.readouterr()
-    assert "test: error: some checks failed: steps 1 2" in captured.err
-    assert "  Failed steps: 1 2" in captured.out
+    assert ("test: error: some checks failed: steps 01 one, 02 two") in captured.err
+    assert "  Failed steps: 01 one, 02 two" in captured.out

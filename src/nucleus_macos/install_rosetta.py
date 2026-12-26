@@ -9,15 +9,15 @@ pre-installed on all Apple Silicon Macs. Homebrew casks declare
 ``requires_rosetta`` for x86_64 apps, but Rosetta itself is OS-managed and cannot
 be installed that way.
 
-WHY the probe suppresses both streams: ``pkgutil`` prints "No receipt for '...'
-found" to stderr when absent, which would read as a spurious warning during
-apply. The exit code alone determines presence; a real pkgutil failure surfaces
-as a failed ``softwareupdate`` call.
+WHY the probe streams: ``pkgutil`` prints "No receipt for '...' found" when the
+receipt is absent, so the output is visible for diagnosis while the exit code
+alone determines presence; a real pkgutil failure surfaces as a failed
+``softwareupdate`` call.
 """
 
-import subprocess
 from collections.abc import Sequence
 
+from nucleus.core import stream
 from nucleus_macos import _support
 
 """Public API of this module."""
@@ -47,10 +47,12 @@ def run(argv: Sequence[str]) -> int:
     installed = _support.run(("/usr/sbin/pkgutil", "--pkg-info", PACKAGE_ID))
     if installed.returncode == 0:
         return 0
-    # WHY an uncaptured child: the download prints its progress to the activation
-    # log for several minutes, and capturing it would hide that from the operator.
-    completed = subprocess.run(
+    # WHY live: the download prints its progress to the activation log for
+    # several minutes, and capturing it would hide that from the operator.
+    completed = stream.run(
         (SOFTWAREUPDATE, "--install-rosetta", "--agree-to-license"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
     if completed.returncode != 0:

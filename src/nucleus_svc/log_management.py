@@ -17,7 +17,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from nucleus.core import platform_registry, process, services
+from nucleus.core import platform_registry, process, services, stream
 
 """Public API of this module."""
 __all__ = (
@@ -272,7 +272,7 @@ def _acl_allows_write(path: Path) -> bool:
     """
     if sys.platform != "win32":
         return False
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("pwsh"),
             "-NoProfile",
@@ -280,6 +280,10 @@ def _acl_allows_write(path: Path) -> bool:
             "-Command",
             _ACL_SCRIPT.replace("__PATH__", str(path)),
         ),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
     return completed.ok and completed.stdout.strip().casefold() == "true"

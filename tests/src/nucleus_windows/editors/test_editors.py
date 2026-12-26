@@ -10,7 +10,7 @@ from typing import cast
 
 import pytest
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_utils import trust_vscode
 from nucleus_windows.editors import (
     cursor_manifest,
@@ -610,7 +610,7 @@ def _record(
         calls.append(list(argv))
         return result
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     return calls
 
 
@@ -898,7 +898,7 @@ def _icacls_and_reg(
             stderr="" if icacls_ok else "denied",
         )
 
-    monkeypatch.setattr(vscode_config.process, "run", run)
+    monkeypatch.setattr(vscode_config.stream, "run", run)
     return calls
 
 
@@ -1391,7 +1391,7 @@ def _cursor_record(
         calls.append(list(argv))
         return result
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     return calls
 
 

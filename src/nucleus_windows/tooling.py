@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from pathlib import Path, PureWindowsPath
 from typing import Literal, cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -209,13 +209,17 @@ def _module_available(name: str) -> bool:
     which a Python process cannot read, so the listing is a child and this is the
     only place that spawns one.
     """
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("pwsh"),
             "-NoProfile",
             "-Command",
             _MODULE_PROBE.replace("__NAME__", _quote(name)),
         ),
+        display=stream.Display.LIVE,
+        label="tooling",
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
     return bool(completed.stdout.strip())
@@ -227,10 +231,15 @@ def _stop_server(sccache: str) -> None:
     WHY one function: the server is a per-user process holding the cache open, so
     it has to go before the delete, and every stop this module performs is here.
 
-    WHY both streams and the exit are dropped: the server need not be running and
-    a refused stop leaves the same state as no server at all.
+    WHY the exit is ignored: the server need not be running and a refused stop
+    leaves the same state as no server at all.
     """
-    process.run((sccache, "--stop-server"), check=False)
+    stream.run(
+        (sccache, "--stop-server"),
+        display=stream.Display.LIVE,
+        label=_SCCACHE,
+        check=False,
+    )
 
 
 def _clear_cache_dir(cache_dir: Path) -> None:

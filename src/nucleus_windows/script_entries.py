@@ -21,7 +21,6 @@ process is a Windows kernel API, and the key files live below ``%ProgramData%``.
 import ctypes
 import os
 import shutil
-import subprocess
 import sys
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -29,7 +28,7 @@ from pathlib import Path
 from typing import TextIO, cast
 
 from nucleus import Invocation
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus.core.jsonio import JSON
 
 """Public API of this module."""
@@ -122,8 +121,9 @@ def camilladsp_autoconfig_main(argv: Sequence[str]) -> int:
         return 1
     binary, port, log_file, state_file = bound
     Path(state_file).parent.mkdir(parents=True, exist_ok=True)
+    _enrol_in_job()
     try:
-        child = subprocess.Popen(
+        stream.run(
             (
                 binary,
                 "-p",
@@ -134,12 +134,17 @@ def camilladsp_autoconfig_main(argv: Sequence[str]) -> int:
                 "--no_config",
                 "-o",
                 log_file,
-            )
+            ),
+            display=stream.Display.LIVE,
+            label=_AUTOCONFIG_PROGRAM,
+            # WHY inherited console: the processor is a long-lived child of the
+            # task scheduler whose own streams are the task's, and capturing them
+            # here would only forward the same lines back.
+            stdio=stream.Stdio.INHERIT,
+            check=False,
         )
     except OSError:
         return 1
-    _enrol_in_job(child)
-    child.wait()
     return 0
 
 
@@ -162,7 +167,7 @@ def camilladsp_heartbeat_run_main(argv: Sequence[str]) -> int:
         return _wrong_argument_count(_HEARTBEAT_PROGRAM, _HEARTBEAT_VALUES)
     repo_root, port, config_file, stdout_log, stderr_log = argv
     with _appending(stdout_log, stderr_log) as (out, err):
-        child = subprocess.Popen(
+        stream.run(
             (
                 process.executable("pwsh"),
                 *handover_arguments(
@@ -179,10 +184,12 @@ def camilladsp_heartbeat_run_main(argv: Sequence[str]) -> int:
                     ),
                 ),
             ),
-            stdout=out,
-            stderr=err,
+            display=stream.Display.LIVE,
+            label=_HEARTBEAT_PROGRAM,
+            out=out,
+            err=err,
+            check=False,
         )
-        child.wait()
     return 0
 
 
@@ -208,7 +215,7 @@ def litellm_run_main(argv: Sequence[str]) -> int:
     environment = dict(os.environ)
     _publish_environment(environment, _key_specs(key_specs), redis_host, redis_port)
     with _appending(stdout_log, stderr_log) as (out, err):
-        child = subprocess.Popen(
+        stream.run(
             (
                 binary,
                 "--config",
@@ -219,11 +226,13 @@ def litellm_run_main(argv: Sequence[str]) -> int:
                 host,
                 "--drop_params",
             ),
-            stdout=out,
-            stderr=err,
+            display=stream.Display.LIVE,
+            label=_LITELLM_PROGRAM,
+            out=out,
+            err=err,
             env=environment,
+            check=False,
         )
-        child.wait()
     return 0
 
 
@@ -241,7 +250,12 @@ def replica_sync_task_action_main(argv: Sequence[str]) -> int:
         if _replica_command_available()
         else (_sys_executable(), *_REPLICA_FALLBACK)
     )
-    return process.run(arguments, check=False).returncode
+    return stream.run(
+        arguments,
+        display=stream.Display.LIVE,
+        label=_REPLICA_COMMAND,
+        check=False,
+    ).returncode
 
 
 def handover_arguments(
@@ -568,29 +582,51 @@ def _secrets_directory() -> Path:
     return Path(program_data) / "nucleus" / "secrets"
 
 
-def _enrol_in_job(child: subprocess.Popen[bytes]) -> None:
-    """Place ``child`` in a kill-on-close job object so it dies with this process."""
+def _enrol_in_job() -> None:
+    """Place this wrapper in a kill-on-close job object so its children die with it."""
     # WHY: a Windows job object is the only way to guarantee the audio processor
     # does not outlive its supervisor, and no other kernel API stands in for it,
     # so a host without it performs nothing rather than emulating one.
     if sys.platform != "win32":
         return
     kernel32 = ctypes.windll.kernel32  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
-    job = kernel32.CreateJobObjectW(None, None)
+    create_job = kernel32.CreateJobObjectW
+    create_job.restype = ctypes.c_void_p
+    create_job.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p)
+    set_information = kernel32.SetInformationJobObject
+    set_information.restype = ctypes.c_int
+    set_information.argtypes = (
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint,
+    )
+    assign_process = kernel32.AssignProcessToJobObject
+    assign_process.restype = ctypes.c_int
+    assign_process.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+    get_current_process = kernel32.GetCurrentProcess
+    get_current_process.restype = ctypes.c_void_p
+    get_current_process.argtypes = ()
+    close_handle = kernel32.CloseHandle
+    close_handle.restype = ctypes.c_int
+    close_handle.argtypes = (ctypes.c_void_p,)
+    job = create_job(None, None)
     if not job:
         return
     limits = ctypes.create_string_buffer(_JOB_OBJECT_LIMITS_BYTES)
     flag = _KILL_ON_JOB_CLOSE.to_bytes(4, sys.byteorder)
     limits[_JOB_OBJECT_LIMIT_FLAGS_OFFSET : _JOB_OBJECT_LIMIT_FLAGS_OFFSET + 4] = flag
-    configured = kernel32.SetInformationJobObject(
+    configured = set_information(
         job,
         _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
-        limits,
+        ctypes.cast(limits, ctypes.c_void_p),
         _JOB_OBJECT_LIMITS_BYTES,
     )
-    handle = child._handle  # ty: ignore[missing-attribute] - Windows-only Popen handle attribute
-    if not configured or not kernel32.AssignProcessToJobObject(job, handle):
-        kernel32.CloseHandle(job)
+    # WHY the current process: the stream runner does not expose the child
+    # handle, and a job assigned before the spawn covers every child it starts
+    # until this wrapper exits, closing the last handle.
+    if not configured or not assign_process(job, get_current_process()):
+        close_handle(job)
 
 
 def _replica_command_available() -> bool:

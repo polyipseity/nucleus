@@ -15,7 +15,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import fs, output, platform_, process, roots
+from nucleus.core import fs, output, platform_, process, roots, stream
 
 """Public API of this module."""
 __all__ = (
@@ -29,6 +29,9 @@ __all__ = (
     "register_machine_age_key",
     "secret_users",
 )
+
+"""The label every sops command line carries."""
+_LABEL = "sops"
 
 """A child runner: an argv sequence and a whole environment, returning the child."""
 type Runner = Callable[[Sequence[str], Mapping[str, str]], process.Completed]
@@ -149,8 +152,28 @@ def decrypt(
 
 
 def _run(argv: Sequence[str], env: Mapping[str, str]) -> process.Completed:
-    """Run one decryption child with the environment the chain resolved."""
-    return process.run(argv, env=dict(env), check=False)
+    """Run one decryption child hidden, with the environment the chain resolved."""
+    return stream.run(
+        argv,
+        display=stream.Display.HIDDEN,
+        label=_LABEL,
+        reason=stream.HiddenReason.SECRET,
+        env=dict(env),
+        unset_env=tuple(name for name in os.environ if name not in env),
+        check=False,
+    )
+
+
+def _run_register(argv: Sequence[str], env: Mapping[str, str]) -> process.Completed:
+    """Run one visible registration child with the environment it passes."""
+    return stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        env=dict(env),
+        unset_env=tuple(name for name in os.environ if name not in env),
+        check=False,
+    )
 
 
 def _attempt(argv: Sequence[str], env: Mapping[str, str], run: Runner) -> str | None:
@@ -226,7 +249,7 @@ def register_machine_age_key(
         RecipientError: When the recipient cannot be derived, inserted, or
             rewrapped into every SOPS file.
     """
-    runner = _run if run is None else run
+    runner = _run_register if run is None else run
     if not host_public_key.is_file():
         _sops_line(
             f"{host_public_key} not found; skipping machine age key auto-registration.",
@@ -368,16 +391,27 @@ def _user_home(username: str) -> Path | None:
         return None
     home: Path | None = None
     if _which("getent"):
-        completed = process.run(("getent", "passwd", username), check=False)
+        completed = stream.run(
+            ("getent", "passwd", username),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        )
         lines = completed.stdout.splitlines()
         if completed.ok and lines:
             fields = lines[0].split(":")
             if len(fields) > 5:
                 home = Path(fields[5])
     elif _which("dscl"):
-        completed = process.run(
+        completed = stream.run(
             ("dscl", ".", "-read", f"/Users/{username}", "NFSHomeDirectory"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
         words = completed.stdout.split()
         if completed.ok and len(words) > 1:
@@ -404,7 +438,14 @@ def _which(name: str) -> bool:
 def _current_login() -> str:
     """Return the invoking user's login name, as ``id -un`` reports it."""
     try:
-        return process.run(("id", "-un"), check=False).stdout.strip()
+        return stream.run(
+            ("id", "-un"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        ).stdout.strip()
     except OSError:
         return ""
 

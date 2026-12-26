@@ -28,7 +28,7 @@ def _resolved(link: Path) -> Path:
 def _recorder(
     calls: list[tuple[str, ...]], *, ok: bool, stderr: str = ""
 ) -> Callable[..., process.Completed]:
-    """Return a ``process.run`` stand-in that records the argv and answers."""
+    """Return a ``stream.run`` stand-in that records the argv and answers."""
 
     def run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record one command and answer it."""
@@ -121,7 +121,7 @@ def test_protect_symlink_runs_chflags_on_darwin(
     """The Darwin arm sets the immutable flag on the link itself."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     link = tmp_path / "link"
     link.symlink_to(tmp_path)
 
@@ -136,7 +136,7 @@ def test_unprotect_symlink_clears_the_flag_it_set(
     """The clear is the inverse flag on the same tool."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     link = tmp_path / "link"
     link.symlink_to(tmp_path)
 
@@ -151,7 +151,7 @@ def test_protect_symlink_does_nothing_off_darwin(
     """Linux has no user-scope equivalent, so the contract is detection there."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "linux")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     link = tmp_path / "link"
     link.symlink_to(tmp_path)
 
@@ -166,7 +166,7 @@ def test_protect_symlink_skips_a_path_that_is_not_there(
     """The post-link-generation seeders run before the links exist."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
 
     symlinks.protect_symlink("ctx", tmp_path / "absent")
 
@@ -179,7 +179,7 @@ def test_a_refused_flag_names_its_context_and_the_tool_output(
     """A genuine flag failure is raised, never reported as success."""
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
     monkeypatch.setattr(
-        symlinks.process,
+        symlinks.stream,
         "run",
         _recorder([], ok=False, stderr="Operation not permitted"),
     )
@@ -196,7 +196,7 @@ def test_finalize_managed_links_protects_each_link_then_writes_the_document(
     """Every declared link is hardened before the manifest is published."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     first = tmp_path / "first"
     second = tmp_path / "second"
     first.symlink_to(tmp_path)
@@ -219,7 +219,7 @@ def test_finalize_managed_links_refuses_a_path_link_generation_missed(
     """A listed path that is not a symlink aborts before the manifest is written."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     manifest = tmp_path / "symlinks.json"
     absent = tmp_path / "absent"
 
@@ -239,7 +239,7 @@ def test_unprotect_links_clears_only_the_paths_that_are_symlinks(
     """Provision runs before linkGeneration, so an absent path is not an error."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     link = tmp_path / "link"
     link.symlink_to(tmp_path)
     real = tmp_path / "real"
@@ -256,7 +256,7 @@ def test_manage_paths_protects_only_the_rows_that_are_not_writable(
     """A writable row clears a stale flag; an immutable row is hardened."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     writable = tmp_path / "writable"
     immutable = tmp_path / "immutable"
     writable.symlink_to(tmp_path)
@@ -280,7 +280,7 @@ def test_manage_paths_unprotects_every_row(
     """The unprotect pass ignores the writable flag, because both kinds block a replace."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     writable = tmp_path / "writable"
     immutable = tmp_path / "immutable"
     writable.symlink_to(tmp_path)
@@ -303,7 +303,7 @@ def test_manage_paths_verifies_a_present_link(
 ) -> None:
     """A present path passes, including one that resolves through a symlink."""
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder([], ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder([], ok=True))
     target = tmp_path / "target"
     target.write_text("x", encoding="utf-8")
     link = tmp_path / "link"
@@ -361,7 +361,7 @@ def test_seed_writable_symlink_is_idempotent(
     """A link that already names the source is left alone, flag included."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     root = tmp_path / "repo"
     source = root / "source"
     source.parent.mkdir(parents=True)
@@ -382,7 +382,7 @@ def test_seed_writable_symlink_replaces_a_stale_link_after_unprotecting_it(
     """The previous protect pass may have made the old link immutable."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     root = tmp_path / "repo"
     source = root / "source"
     source.parent.mkdir(parents=True)
@@ -445,7 +445,7 @@ def test_ensure_symlink_links_an_absolute_source_and_protects_it(
     """The editor bridge links at a resolved source and hardens the new link."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     source = tmp_path / "repo" / "settings.json"
     source.parent.mkdir(parents=True)
     source.write_text("{}", encoding="utf-8")
@@ -463,7 +463,7 @@ def test_ensure_symlink_leaves_a_correct_link_alone(
     """An unchanged apply spawns no tool and rewrites nothing."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     source = tmp_path / "source"
     source.write_text("x", encoding="utf-8")
     link = tmp_path / "link"
@@ -481,7 +481,7 @@ def test_ensure_symlink_leaves_a_relative_link_that_reaches_the_source(
     """A link is converged when it reaches the source, however it spells the target."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     source = tmp_path / "source"
     source.write_text("x", encoding="utf-8")
     link = tmp_path / "link"
@@ -497,7 +497,7 @@ def test_ensure_symlink_replaces_a_stale_link_after_unprotecting_it(
     """A link left immutable by a previous apply is cleared before it is replaced."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     source = tmp_path / "source"
     source.write_text("x", encoding="utf-8")
     link = tmp_path / "link"
@@ -522,7 +522,7 @@ def test_ensure_symlink_accepts_a_source_that_does_not_exist_yet(
     """
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     source = tmp_path / "absent.json"
     link = tmp_path / "link"
     link.symlink_to(source)
@@ -672,7 +672,7 @@ def test_converge_overlay_links_unprotects_before_replacing_and_protects_after(
     """A wrong target is cleared, replaced, and hardened in that order."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     root, target = _overlay(tmp_path)
     target.mkdir()
     link = target / "agents"
@@ -703,7 +703,7 @@ def test_remove_stale_links_drops_a_dangling_managed_link_and_reports_it(
     """A link into an overlay entry that is gone is cleared, removed, and named."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls, ok=True))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls, ok=True))
     source = tmp_path / "overlay"
     source.mkdir()
     directory = tmp_path / "home"

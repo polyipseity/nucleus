@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_windows import service_entries, wallpapers
 
@@ -344,7 +344,7 @@ def test_a_symlink_is_protected_by_icacls_on_windows(
         calls.append(tuple(argv))
         return _completed(0)
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     target = _deployed(tmp_path) / "sea.webp"
     wallpapers.sync_inventory(repo_root=repo, users=[user], decrypt=_decryptor([]))
     assert calls == [
@@ -359,7 +359,7 @@ def test_a_failed_delete_protection_raises_with_both_streams(
     user = _home(monkeypatch, tmp_path)
     repo = _repo(tmp_path, user, images=("sea.webp",))
     monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(process, "run", lambda *_a, **_o: _completed(5, "denied\n"))
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: _completed(5, "denied\n"))
     target = _deployed(tmp_path) / "sea.webp"
     with pytest.raises(wallpapers.WallpaperError) as raised:
         wallpapers.sync_inventory(repo_root=repo, users=[user], decrypt=_decryptor([]))
@@ -380,7 +380,7 @@ def test_no_protection_command_runs_off_windows(
         """Fail the test: no child may be spawned here."""
         raise AssertionError(f"unexpected command: {argv}")
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     active = wallpapers.sync_inventory(
         repo_root=repo, users=[user], decrypt=_decryptor([])
     )

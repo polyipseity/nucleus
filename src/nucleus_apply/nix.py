@@ -1,14 +1,15 @@
 """Nix invocations for ``nucleus apply``, including the one-shot eval-cache repair.
 
 Every child here is built as an argv sequence and run through
-:func:`nucleus.core.stream.forward`, so a long build keeps printing while its
+:func:`nucleus.core.stream.run`, so a long build keeps printing while its
 stderr stays available for the signature check. The repair's ordering is
 :func:`nucleus.core.nix.run_repairing_eval_cache`, shared with the script-facing
 ``nucleus utils shell run-nix``.
 """
 
 import os
-import subprocess
+import shlex
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
@@ -16,13 +17,11 @@ from typing import NoReturn
 from nucleus.core import nix as eval_cache
 from nucleus.core import process, stream
 from nucleus_apply import env
-from nucleus_apply.console import error, notice, warn
+from nucleus_apply.console import error, warn
 
 """Public API of this module."""
 __all__ = (
-    "SudoKeepalive",
     "argv",
-    "keepalive",
     "run",
 )
 
@@ -41,10 +40,7 @@ def run(
     arguments: Sequence[str],
     *,
     as_root: bool,
-    deadline: int = 0,
-    interval: int = 30,
-    marker: str | None = None,
-    seen: Path | None = None,
+    watch: stream.LockWatch | None = None,
 ) -> int:
     """Run ``nix arguments`` and return its status, repairing the eval cache once.
 
@@ -59,10 +55,7 @@ def run(
             arguments,
             as_root=as_root,
             repair=repair,
-            deadline=deadline,
-            interval=interval,
-            marker=marker,
-            seen=seen,
+            watch=watch,
         )
 
     return eval_cache.run_repairing_eval_cache(attempt, warn=warn)
@@ -90,6 +83,7 @@ def argv(
     escalated.extend(f"{name}={os.environ.get(name, '')}" for name in _COLOR_VARIABLES)
     return (
         "sudo",
+        "-n",
         "-H",
         "env",
         *escalated,
@@ -99,46 +93,6 @@ def argv(
         "false",
         *arguments,
     )
-
-
-def keepalive() -> SudoKeepalive:
-    """Prompt for the sudo password once and start the timestamp refresher."""
-    return SudoKeepalive().start()
-
-
-class SudoKeepalive:
-    """The background ``sudo -n true`` loop that keeps a long build authenticated."""
-
-    def __init__(self) -> None:
-        """Hold no child until :meth:`start` runs."""
-        self._child: subprocess.Popen[str] | None = None
-
-    def start(self) -> SudoKeepalive:
-        """Refresh the sudo timestamp now, then every 55 seconds until stopped."""
-        process.run(("sudo", "-v"), check=False)
-        script = (
-            f"while kill -0 {os.getpid()} 2>/dev/null; do sleep 55; sudo -n true; done"
-        )
-        self._child = subprocess.Popen[str](
-            ("/bin/sh", "-c", script),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        return self
-
-    def stop(self) -> None:
-        """End the refresher; a child that already exited is not an error."""
-        if self._child is None:
-            return
-        self._child.terminate()
-        try:
-            self._child.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            self._child.kill()
-            self._child.wait()
-        self._child = None
 
 
 def _nixpkgs(as_root: bool) -> str:
@@ -153,7 +107,14 @@ def _nixpkgs(as_root: bool) -> str:
     evaluation = ["eval", "--raw", "--impure", _PIN_INSTALLABLE]
     if as_root:
         evaluation.extend(("--apply", "p: p"))
-    completed = process.run(("nix", *evaluation), check=False)
+    completed = stream.run(
+        ("nix", *evaluation),
+        display=stream.Display.LIVE,
+        label="apply",
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     if completed.ok and completed.stdout:
         return completed.stdout.rstrip("\n")
     return _PLACEHOLDER_NIXPKGS
@@ -165,10 +126,7 @@ def _attempt(
     *,
     as_root: bool,
     repair: bool,
-    deadline: int = 0,
-    interval: int = 30,
-    marker: str | None = None,
-    seen: Path | None = None,
+    watch: stream.LockWatch | None = None,
 ) -> process.Completed:
     """Run one attempt with the configuration that attempt needs.
 
@@ -180,15 +138,13 @@ def _attempt(
     environment["NIX_CONFIG"] = config
     if not as_root:
         environment["NIX_PATH"] = f"nixpkgs={_nixpkgs(as_root=False)}"
-    return stream.forward(
+    return stream.run(
         argv(root, arguments, as_root=as_root, config=config),
+        display=stream.Display.LIVE,
+        label="apply",
         env=environment,
-        deadline=deadline,
-        interval=interval,
-        marker=marker,
-        seen=seen,
-        notice=notice,
-        expired=_expired,
+        watch=watch,
+        check=False,
     )
 
 
@@ -197,10 +153,11 @@ def _config() -> str:
     return os.environ.get("NIX_CONFIG", "")
 
 
-def _expired(deadline: int) -> NoReturn:
-    """Report the store-lock deadline and end the run with status 124."""
+def _expired(wait: stream.WaitExpired) -> NoReturn:
+    """Report the observed store-lock wait and end the run with status 124."""
     error(
-        f"store lock wait exceeded {deadline}s; aborting the command "
-        "(NUCLEUS_STORE_LOCK_DEADLINE)",
+        f"Nix store lock wait exceeded {wait.deadline}s after {wait.waited}s "
+        f"for {shlex.join(wait.argv)}; last output {wait.last_output_age:.0f}s ago; "
+        "aborting the command (NUCLEUS_STORE_LOCK_DEADLINE)",
         code=124,
     )

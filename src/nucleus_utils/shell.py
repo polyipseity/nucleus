@@ -166,7 +166,12 @@ def _run_nix(args: tuple[str, ...]) -> int:
             environment["NIX_CONFIG"] = nix.repair_config(
                 environment.get("NIX_CONFIG", "")
             )
-        return stream.forward(command, env=environment)
+        return stream.run(
+            command,
+            display=stream.Display.LIVE,
+            label="run-nix",
+            env=environment,
+        )
 
     return nix.run_repairing_eval_cache(attempt, warn=_printer().warn)
 

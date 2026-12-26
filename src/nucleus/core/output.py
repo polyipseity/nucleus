@@ -28,8 +28,6 @@ __all__ = (
     "emit",
     "format_done",
     "format_message",
-    "format_section",
-    "format_step_marker",
     "format_usage",
     "palette",
     "write_json",
@@ -196,28 +194,6 @@ def format_message(
     return "".join(parts)
 
 
-def format_section(title: str, *, paint: Palette | None = None) -> str:
-    """Return one F3 header: a bold cyan ``=== <title> ===`` with no prefix.
-
-    Bold and cyan open the line as two escapes, and one reset closes it.
-    """
-    active = paint if paint is not None else palette()
-    return _paint_emphatic(active.stdout_enabled, Style.CYAN, f"=== {title} ===")
-
-
-def format_step_marker(
-    number: int, content: str, *, paint: Palette | None = None
-) -> str:
-    """Return one F2 line: a dim ``[step NN]`` marker then a space and ``content``.
-
-    The number is zero-padded to two digits, and the content stays plain, as the
-    step runner in ``nucleus.core.steps`` writes its marker prefix.
-    """
-    active = paint if paint is not None else palette()
-    marker = _paint(active.stdout_enabled, Style.DIM, f"[step {number:02d}]")
-    return f"{marker} {content}"
-
-
 def emit(
     command: str,
     message: str,
@@ -230,6 +206,7 @@ def emit(
     """Write one F1 line to stderr for errors and warnings, and to stdout otherwise."""
     stream = stderr if level in _STDERR_LEVELS else stdout
     stream.write(format_message(command, message, level=level, paint=palette) + "\n")
+    stream.flush()
 
 
 def format_done(command: str, *, paint: Palette | None = None) -> str:
@@ -315,6 +292,7 @@ class Printer:
         """
         resolved, _message = _parse_call(words, label)
         self.stdout.write(format_done(self._label(resolved), paint=self.palette) + "\n")
+        self.stdout.flush()
 
     def die(self, *words: str, label: str | None = None) -> NoReturn:
         """Write one ``error`` line to stderr and exit with status 1.

@@ -14,7 +14,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import output, process
+from nucleus.core import output, process, stream
 from nucleus_windows.secrets import decrypt, sync
 
 """Public API of this module."""
@@ -243,7 +243,7 @@ def _profile_record(username: str) -> str:
     the conventional directory, so it is probed without a check and an absent
     record is an expected empty answer.
     """
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("powershell"),
             "-NoProfile",
@@ -254,6 +254,10 @@ def _profile_record(username: str) -> str:
                 "Select-Object -First 1 -ExpandProperty LocalPath"
             ),
         ),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
     return completed.stdout.strip()

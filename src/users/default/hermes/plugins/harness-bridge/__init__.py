@@ -34,11 +34,12 @@ requests unanswered and the adapter falls back to asking locally.
 import json
 import os
 import platform
-import subprocess
 import time
 import uuid
 from pathlib import Path
 from typing import Any
+
+from nucleus.core import stream
 
 """Public API of this module."""
 __all__ = (
@@ -56,6 +57,9 @@ COMMAND_NAME = "harness"
 # than here: request-approval sweeps entries older than four times its approval
 # window and removes its own request once it is answered or times out, so the
 # plugin has nothing to expire and must not grow a second, drifting lifetime.
+
+"""The label every bridge helper command line carries."""
+_LABEL = "hermes-bridge"
 
 """Help text listing the harness slash commands."""
 _HELP_TEXT = """Harness bridge
@@ -347,18 +351,18 @@ def _format_prompts(prompts: list[dict[str, Any]]) -> str:
 def _copy_to_clipboard(text: str) -> bool:
     """Copy text through nucleus utils, returning False when the command cannot run."""
     try:
-        subprocess.run(
+        completed = stream.run(
             ["nucleus", "utils", "copy-to-clipboard"],
+            display=stream.Display.HIDDEN,
+            label=_LABEL,
+            reason=stream.HiddenReason.SECRET,
             input=text,
-            text=True,
-            check=True,
             timeout=5,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            check=False,
         )
-        return True
-    except OSError, subprocess.SubprocessError:
+    except OSError:
         return False
+    return completed.ok
 
 
 def _cmd_prompts(args: list[str]) -> str:
@@ -397,7 +401,7 @@ def _record_sandbox_context_best_effort() -> None:
     are reported when Hermes is next used. Never raises and never affects command
     handling."""
     try:
-        subprocess.run(
+        stream.run(
             [
                 "nucleus",
                 "utils",
@@ -407,12 +411,15 @@ def _record_sandbox_context_best_effort() -> None:
                 "--format",
                 "check",
             ],
-            check=False,
+            display=stream.Display.HIDDEN,
+            label=_LABEL,
+            reason=stream.HiddenReason.BACKGROUND,
             timeout=5,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            check=False,
+            stdio=stream.Stdio.DEVNULL,
         )
-    except OSError, subprocess.SubprocessError:
+    except OSError:
+        # WHY: best-effort sandbox-state recording never affects command handling.
         pass
 
 

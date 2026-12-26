@@ -1,13 +1,11 @@
 """Tests for the graveyard report and the recoverable deletion transport."""
 
-import io
 import os
-import sys
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_gc import console, deletion, graveyard
 
 """Public API of this test module (empty)."""
@@ -62,7 +60,7 @@ def test_graveyard_reports_count_bytes_and_oldest(
         os.utime(entry, (mtime, mtime))
     monkeypatch.setenv("RIP_GRAVEYARD", str(grave))
     monkeypatch.setattr(
-        graveyard.process,
+        graveyard.stream,
         "run",
         lambda argv, **_options: _completed(tuple(argv), stdout="12\t/stub\n"),
     )
@@ -157,7 +155,7 @@ def test_graveyard_du_failure_is_an_error(
     grave.mkdir()
     monkeypatch.setenv("RIP_GRAVEYARD", str(grave))
     monkeypatch.setattr(
-        graveyard.process,
+        graveyard.stream,
         "run",
         lambda argv, **_options: _completed(
             tuple(argv), status=1, stderr="du: denied\n"
@@ -175,7 +173,7 @@ def test_du_output_without_a_number_is_an_error(
     grave.mkdir()
     monkeypatch.setenv("RIP_GRAVEYARD", str(grave))
     monkeypatch.setattr(
-        graveyard.process,
+        graveyard.stream,
         "run",
         lambda argv, **_options: _completed(tuple(argv), stdout="not a number\n"),
     )
@@ -200,7 +198,7 @@ def test_safe_rm_is_preferred(
         lambda name: f"/bin/{name}",
     )
     monkeypatch.setattr(
-        deletion.process,
+        deletion.stream,
         "run",
         lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
     )
@@ -218,7 +216,7 @@ def test_rip_is_the_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         lambda name: "/bin/rip" if name == "rip" else None,
     )
     monkeypatch.setattr(
-        deletion.process,
+        deletion.stream,
         "run",
         lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
     )
@@ -237,35 +235,20 @@ def test_no_transport_refuses_to_delete(
     assert "no recoverable deletion tool is available" in capsys.readouterr().err
 
 
-def test_failed_removal_writes_the_transport_stderr(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A refused removal keeps the transport's own reason on stderr."""
-    monkeypatch.setattr(deletion.shutil, "which", lambda name: f"/bin/{name}")
-    monkeypatch.setattr(
-        deletion.process,
-        "run",
-        lambda argv, **_options: _completed(tuple(argv), status=1, stderr="denied\n"),
-    )
-    assert deletion.remove(tmp_path / "entry") is False
-    assert capsys.readouterr().err == "denied\n"
-
-
-def test_failed_removal_replaces_what_the_console_cannot_encode(
+def test_failed_removal_uses_the_live_stream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A transport check mark reaches an ascii stderr as ``?`` instead of raising."""
+    """A refused removal streams the transport live and reports its failure."""
     monkeypatch.setattr(deletion.shutil, "which", lambda name: f"/bin/{name}")
-    monkeypatch.setattr(
-        deletion.process,
-        "run",
-        lambda argv, **_options: _completed(
-            tuple(argv), status=1, stderr="done \u2713\n"
-        ),
-    )
-    buffer = io.BytesIO()
-    console = io.TextIOWrapper(buffer, encoding="ascii", newline="")
-    monkeypatch.setattr(sys, "stderr", console)
+    recorded: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Return the failed transport result and record its stream options."""
+        recorded.append((tuple(argv), options))
+        return _completed(tuple(argv), status=1, stderr="denied\n")
+
+    monkeypatch.setattr(deletion.stream, "run", run)
     assert deletion.remove(tmp_path / "entry") is False
-    console.flush()
-    assert buffer.getvalue() == b"done ?\n"
+    assert recorded[0][0] == ("/bin/safe-rm", "-f", "--", str(tmp_path / "entry"))
+    assert recorded[0][1]["display"] == stream.Display.LIVE
+    assert recorded[0][1]["label"] == "gc"

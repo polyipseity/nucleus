@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from nucleus import Invocation
+from nucleus.core import stream
 from nucleus.core.command import command_argv
 from nucleus_gc import (
     artifacts,
@@ -23,7 +24,6 @@ from nucleus_gc import (
     logs,
     nixgc,
     options,
-    runner,
     wallpapers,
 )
 from nucleus_gc.options import Options, Schedule
@@ -146,7 +146,12 @@ def _dispatch(arguments: Sequence[str]) -> int:
 def _delegate_logs(arguments: Sequence[str]) -> int:
     """Hand ``arguments`` to the logs command and return its status."""
     root = context.repository_root()
-    return runner.forward(command_argv(root / "src", "logs", *arguments))
+    return stream.run(
+        command_argv(root / "src", "logs", *arguments),
+        display=stream.Display.LIVE,
+        label="gc",
+        check=False,
+    ).returncode
 
 
 def _nix_store() -> int:
@@ -263,8 +268,8 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
     if root_scheduler and flags.duperemove_gc:
         status = nixgc.duperemove(dry_run=flags.dry_run)
         if status:
-            console.warn(f"duperemove-store exited {status}")
-            failures.append("duperemove-store")
+            console.warn(f"duperemove exited {status}")
+            failures.append("duperemove")
     skip_user = root_scheduler
     if root_scheduler:
         status = _dispatch_user(root, arguments)
@@ -390,7 +395,7 @@ def _hm_profile(home: Path, username: str) -> Path | None:
 def _dispatch_user(root: Path, arguments: Sequence[str]) -> int:
     """Run the user-scope pass as the recorded user after the root-only steps."""
     username = os.environ["NUCLEUS_USERNAME"]
-    return runner.forward(
+    return stream.run(
         (
             "sudo",
             "-u",
@@ -402,5 +407,8 @@ def _dispatch_user(root: Path, arguments: Sequence[str]) -> int:
             f"REPO_ROOT={root}",
             f"NIX_CONFIG={os.environ.get('NIX_CONFIG', '')}",
             *command_argv(root / "src", "gc", *arguments),
-        )
-    )
+        ),
+        display=stream.Display.LIVE,
+        label="gc",
+        check=False,
+    ).returncode

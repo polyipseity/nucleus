@@ -17,7 +17,7 @@ from pathlib import Path
 from types import FrameType
 
 from nucleus import Invocation
-from nucleus.core import jsonio, output, platform_
+from nucleus.core import jsonio, output, platform_, sudo
 from nucleus.core.output import Level
 from nucleus_apply import (
     activation,
@@ -27,7 +27,6 @@ from nucleus_apply import (
     gates,
     health,
     history,
-    nix,
     post_apply,
     preflight,
     prek,
@@ -54,6 +53,15 @@ _SUBCOMMANDS = ("health-check", "audit-store", "record", "status")
 
 """The exit code for a caller mistake, which retrying correctly can fix."""
 _USAGE_EXIT = 2
+
+"""The phase announcement the pre-flight portion opens with."""
+_PREFLIGHT_MESSAGE = "checking pre-flight prerequisites..."
+
+"""The phase announcement the rebuild portion opens with."""
+_REBUILD_MESSAGE = "switching host configuration..."
+
+"""The phase announcement the post-apply portion opens with."""
+_POST_APPLY_MESSAGE = "running post-apply steps..."
 
 """The status a SIGINT reports."""
 _SIGINT_STATUS = 130
@@ -154,7 +162,7 @@ def _internal(arguments: Sequence[str]) -> int:
     if len(arguments) != 2:
         console.error("internal requires <hook> <paths-json>")
     hook, document = arguments
-    return activation.run(hook, Path(document))
+    return activation.run(hook, Path(document), label="activation")
 
 
 def _dispatch(invocation: Invocation) -> int:
@@ -229,7 +237,15 @@ def _health_check(arguments: Sequence[str]) -> int:
 
 def _audit_store() -> int:
     """Report the Nix store baseline without touching anything."""
-    store.audit(env.repository_root())
+    root = env.repository_root()
+    if platform.system() == "Darwin":
+        session = _sudo_session()
+        try:
+            store.audit(root, sudo_prefix=session.prefix)
+        finally:
+            session.stop()
+    else:
+        store.audit(root, sudo_prefix=())
     console.done()
     return 0
 
@@ -400,24 +416,28 @@ def _darwin(run: _HistoryState, options: _Options) -> None:
             "--target-user is ignored on Darwin system rebuilds (host-level "
             "configuration selects the Home Manager user)."
         )
-    keepalive: nix.SudoKeepalive | None = _keepalive()
+    session = _sudo_session()
     started = False
     try:
+        console.say(_PREFLIGHT_MESSAGE, label="preflight")
         preflight.install_host_keys(run.root)
         _pre_rebuild(run, options)
         started = preflight.linux_builder(run.root)
         rebuild.install_repo_root(run.root, run.host)
         cleared = gates.clear(run.root, run.host)
         run.phase = "rebuild"
+        console.say(_REBUILD_MESSAGE, label="rebuild")
+        session.verify()
         rebuild.rebuild(run.root, as_root=True, app="darwin-rebuild", flake="MacBook")
         gates.repair(run.root, run.host, cleared)
         run.phase = "post-apply"
-        _post_rebuild(run, options, "sudo", "MacBook")
+        console.say(_POST_APPLY_MESSAGE, label="post-apply")
+        session.verify()
+        _post_rebuild(run, options, "sudo", "MacBook", session.prefix)
     finally:
         if started:
             preflight.stop_linux_builder(run.root)
-        if keepalive is not None:
-            keepalive.stop()
+        session.stop()
 
 
 def _linux(run: _HistoryState, options: _Options) -> None:
@@ -428,29 +448,41 @@ def _linux(run: _HistoryState, options: _Options) -> None:
                 "--target-user is ignored on NixOS system rebuilds (host-level "
                 "configuration selects the Home Manager user)."
             )
-        keepalive: nix.SudoKeepalive | None = _keepalive()
+        session = _sudo_session()
         try:
+            console.say(_PREFLIGHT_MESSAGE, label="preflight")
             preflight.install_host_keys(run.root)
             _pre_rebuild(run, options)
             rebuild.install_repo_root(run.root, run.host)
             cleared = gates.clear(run.root, run.host)
             run.phase = "rebuild"
+            console.say(_REBUILD_MESSAGE, label="rebuild")
+            session.verify()
             rebuild.rebuild(run.root, as_root=True, app="nixos-rebuild", flake="NixOS")
             gates.repair(run.root, run.host, cleared)
             run.phase = "post-apply"
-            _post_rebuild(run, options, "sudo", "NixOS")
+            console.say(_POST_APPLY_MESSAGE, label="post-apply")
+            session.verify()
+            _post_rebuild(run, options, "sudo", "NixOS", session.prefix)
         finally:
-            if keepalive is not None:
-                keepalive.stop()
+            session.stop()
         return
     user = options.target_user or os.environ.get("NUCLEUS_USERNAME") or run.user
-    _pre_rebuild(run, options)
-    cleared = gates.clear(run.root, run.host)
-    run.phase = "rebuild"
-    rebuild.switch(run.root, as_root=False, app="home-manager", flake=user)
-    gates.repair(run.root, run.host, cleared)
-    run.phase = "post-apply"
-    _post_rebuild(run, options, "user", "NixOS")
+    session = _sudo_session()
+    try:
+        console.say(_PREFLIGHT_MESSAGE, label="preflight")
+        _pre_rebuild(run, options)
+        cleared = gates.clear(run.root, run.host)
+        run.phase = "rebuild"
+        console.say(_REBUILD_MESSAGE, label="rebuild")
+        rebuild.switch(run.root, as_root=False, app="home-manager", flake=user)
+        gates.repair(run.root, run.host, cleared)
+        run.phase = "post-apply"
+        console.say(_POST_APPLY_MESSAGE, label="post-apply")
+        session.verify()
+        _post_rebuild(run, options, "user", "NixOS", session.prefix)
+    finally:
+        session.stop()
 
 
 def _pre_rebuild(run: _HistoryState, options: _Options) -> None:
@@ -467,13 +499,17 @@ def _pre_rebuild(run: _HistoryState, options: _Options) -> None:
 
 
 def _post_rebuild(
-    run: _HistoryState, options: _Options, trust: str, manual_host: str
+    run: _HistoryState,
+    options: _Options,
+    trust: str,
+    manual_host: str,
+    sudo_prefix: tuple[str, ...],
 ) -> None:
     """Run the phases that follow the rebuild, ending with the success record."""
     rebuild.install_repo_root(run.root, run.host)
     terminal.run(env.user_root())
     _prek_hooks(run.root)
-    _caddy_trust(trust)
+    _caddy_trust(trust, sudo_prefix)
     outcome = post_apply.run(
         run.root,
         ai_sync=options.ai_sync,
@@ -493,9 +529,9 @@ def _prek_hooks(root: Path) -> None:
     prek.install_hooks(root)
 
 
-def _caddy_trust(mode: str) -> None:
+def _caddy_trust(mode: str, sudo_prefix: tuple[str, ...]) -> None:
     """Trust the local CA, warning rather than failing when it does not take."""
-    if caddy_trust.run((mode,)) != 0:
+    if caddy_trust.run((mode,), sudo_prefix=sudo_prefix) != 0:
         # WHY a warning: apply succeeds without local CA trust.
         console.warn(
             "local CA trust did not take (continuing without failing apply)",
@@ -503,9 +539,12 @@ def _caddy_trust(mode: str) -> None:
         )
 
 
-def _keepalive() -> nix.SudoKeepalive | None:
-    """Start the sudo keepalive that keeps a long rebuild authenticated."""
-    return nix.keepalive()
+def _sudo_session() -> sudo.SudoSession:
+    """Start the apply's one sudo session, reporting authentication failure."""
+    try:
+        return sudo.SudoSession(interactive=sudo.is_interactive()).start()
+    except sudo.SudoAuthError as cause:
+        console.error(str(cause))
 
 
 def _nixos() -> bool:

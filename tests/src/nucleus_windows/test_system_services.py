@@ -1,11 +1,12 @@
 """Tests for the three managed service steps."""
 
 import pathlib
-from collections.abc import Mapping
+import sys
+from collections.abc import Mapping, Sequence
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import misc, system_services
 
 """Public API of this module."""
@@ -187,6 +188,13 @@ def test_postgres_initialises_once_and_writes_both_configs(
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(system_services, "_run", run)
+    monkeypatch.setattr(
+        system_services.stream,
+        "run",
+        lambda argv, **_options: process.Completed(
+            argv=tuple(argv), returncode=0, stdout="", stderr=""
+        ),
+    )
     assert (
         system_services.sync_postgres_service(repo, program_data, enabled=True) is True
     )
@@ -204,6 +212,91 @@ def test_postgres_initialises_once_and_writes_both_configs(
         "--pwfile=" + str(program_data / "nucleus" / "postgres" / "initdb.pwfile"),
     )
     assert services[0][0] == "nucleus-postgres"
+
+
+def test_postgres_bootstrap_psql_is_hidden_secret(
+    repo: pathlib.Path,
+    services: list[tuple[str, ...]],
+    binaries: list[str],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Bootstrap SQL output stays hidden, keeps no password, and leaks nothing."""
+    program_data = _program_data(tmp_path)
+    secrets = program_data / "nucleus" / "secrets"
+    secrets.mkdir(parents=True)
+    password = "pg-plaintext-password"
+    (secrets / "env_postgres_password").write_text(password + "\n")
+    data = program_data / "nucleus" / "postgres" / "data"
+    data.mkdir(parents=True)
+    (data / "PG_VERSION").write_text("18\n")
+    monkeypatch.setattr(system_services.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(
+        system_services,
+        "_run",
+        lambda argv, **_o: process.Completed(
+            argv=tuple(argv), returncode=0, stdout="", stderr=""
+        ),
+    )
+    real_run = stream.run
+    seen: list[
+        tuple[tuple[str, ...], stream.Display, str, stream.HiddenReason | None, bool]
+    ] = []
+    completed: list[process.Completed] = []
+
+    def run(
+        argv: Sequence[str],
+        *,
+        display: stream.Display,
+        label: str,
+        reason: stream.HiddenReason | None = None,
+        check: bool = False,
+    ) -> process.Completed:
+        """Record the psql options and run a child that echoes the password."""
+        seen.append((tuple(argv), display, label, reason, check))
+        script = (
+            "import sys\n"
+            f"print({password!r}, flush=True)\n"
+            f"sys.stderr.write({(password + chr(10))!r})\n"
+            "sys.stderr.flush()\n"
+            "raise SystemExit(1)\n"
+        )
+        result = real_run(
+            (sys.executable, "-u", "-c", script),
+            display=display,
+            label=label,
+            reason=reason,
+            check=check,
+        )
+        completed.append(result)
+        return result
+
+    monkeypatch.setattr(system_services.stream, "run", run)
+    with pytest.raises(
+        RuntimeError, match="PostgreSQL bootstrap SQL failed with exit code 1"
+    ) as caught:
+        system_services.sync_postgres_service(repo, program_data, enabled=True)
+    assert seen[0][0][0] == "/bin/psql.exe"
+    assert seen[0][0][-4:] == (
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-f",
+        str(program_data / "nucleus" / "postgres" / "bootstrap.sql"),
+    )
+    assert seen[0][1] is stream.Display.HIDDEN
+    assert seen[0][2] == system_services._LABEL
+    assert seen[0][3] is stream.HiddenReason.SECRET
+    assert seen[0][4] is False
+    assert completed[0].stdout == password + "\n"
+    assert completed[0].stderr == password + "\n"
+    assert password in completed[0].stdout
+    assert password not in str(caught.value)
+    captured = capsys.readouterr()
+    assert password not in captured.out + captured.err
+    assert password not in caplog.text
+    assert not (program_data / "nucleus" / "postgres" / "bootstrap.sql").exists()
 
 
 def test_postgres_skips_initdb_when_the_data_directory_exists(
@@ -229,6 +322,13 @@ def test_postgres_skips_initdb_when_the_data_directory_exists(
             launched.append(tuple(argv)),
             process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr=""),
         )[1],
+    )
+    monkeypatch.setattr(
+        system_services.stream,
+        "run",
+        lambda argv, **_options: process.Completed(
+            argv=tuple(argv), returncode=0, stdout="", stderr=""
+        ),
     )
     system_services.sync_postgres_service(repo, program_data, enabled=True)
     assert not any("initdb" in argv[0] for argv in launched)

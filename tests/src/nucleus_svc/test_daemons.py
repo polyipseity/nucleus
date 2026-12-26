@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 import pytest
 
+from nucleus.core import stream
 from nucleus_svc import daemons, watchdog_cli
 
 """Public API of this test module (empty)."""
@@ -15,12 +16,16 @@ class _Completed:
 
     returncode = 0
 
+    def __init__(self, returncode: int = 0) -> None:
+        """Keep the scripted exit status."""
+        self.returncode = returncode
+
 
 def _record(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     """Capture the argv and report success."""
     seen: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        daemons.process, "run", lambda argv, **_k: seen.append(argv) or _Completed()
+        daemons.stream, "run", lambda argv, **_k: seen.append(argv) or _Completed()
     )
     return seen
 
@@ -128,7 +133,7 @@ def test_a_missing_binary_is_reported_not_raised(
         """Simulate a missing executable."""
         raise FileNotFoundError("caddy")
 
-    monkeypatch.setattr(daemons.process, "run", run)
+    monkeypatch.setattr(daemons.stream, "run", run)
     monkeypatch.setattr(daemons.context, "user_root", lambda: daemons.Path())
     monkeypatch.setattr(daemons.Path, "mkdir", lambda _self, **_k: None)
 
@@ -368,7 +373,7 @@ def test_rclone_clean_skips_the_unmount_when_not_mounted(
     monkeypatch.setattr(daemons, "_posix_tools", lambda: True)
     monkeypatch.setattr(daemons, "_mounted", lambda _point: False)
     monkeypatch.setattr(
-        daemons.process,
+        daemons.stream,
         "run",
         lambda argv, **_k: calls.append(argv) or _Completed(),
     )
@@ -391,7 +396,7 @@ def test_rclone_clean_force_unmounts_and_polls(
     monkeypatch.setattr(daemons, "_mounted", lambda _point: next(answers))
     monkeypatch.setenv("NUCLEUS_TEST_POLL_INTERVAL", "1")
     monkeypatch.setattr(
-        daemons.process,
+        daemons.stream,
         "run",
         lambda argv, **_k: calls.append(argv) or _Completed(),
     )
@@ -465,36 +470,25 @@ def test_rclone_windows_mount_retries_after_each_exit(
     assert log.is_file()
 
 
-def test_stream_rejects_a_child_without_an_output_pipe(
+def test_stream_uses_the_live_logging_runner(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    """A child launched without its stdout pipe fails loudly and is cleaned up."""
-    events: list[str] = []
-
-    class _Handle:
-        """A fake child whose stdout pipe is missing."""
-
-        stdout: None = None
-
-        def terminate(self) -> None:
-            """Record the termination request."""
-            events.append("terminate")
-
-        def wait(self) -> int:
-            """Record the reap and report success."""
-            events.append("wait")
-            return 0
-
-    def popen(argv: Sequence[str], **_options: object) -> object:
-        """Record the launch and answer the pipeless child."""
-        events.append("popen")
-        return _Handle()
-
-    monkeypatch.setattr(daemons.subprocess, "Popen", popen)
+    """The stream hands rclone to the live engine with the log and status."""
+    options_seen: list[dict[str, object]] = []
     log = tmp_path / "mount.log"
-    with pytest.raises(RuntimeError, match="output pipe could not be opened"):
-        daemons._stream(("rclone", "mount", "remote:", "/mnt"), log)
-    assert events == ["popen", "terminate", "wait"]
+
+    def run(_argv: Sequence[str], **options: object) -> _Completed:
+        """Record the stream options and answer a failed exit."""
+        options_seen.append(options)
+        return _Completed(7)
+
+    monkeypatch.setattr(daemons.stream, "run", run)
+    assert daemons._stream(("rclone", "mount", "remote:", "/mnt"), log) == 7
+    assert options_seen[0]["display"] is stream.Display.LIVE
+    assert options_seen[0]["label"] == daemons._RCLONE
+    assert options_seen[0]["merge"] is True
+    assert options_seen[0]["log"] == log
+    assert options_seen[0]["check"] is False
 
 
 def test_a_keyfile_path_with_a_colon_still_names_its_variable(

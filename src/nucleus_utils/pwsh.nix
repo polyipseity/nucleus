@@ -33,8 +33,9 @@ let
   #   /usr/bin/sudo, which is already on a user session's PATH.
   # WHY it is passed at all: the Home Manager activation runs as this user, so
   #   the installer needs the command to escalate through for a copy it cannot
-  #   remove itself. nucleus apply keeps the sudo timestamp alive, so this never
-  #   prompts during an apply.
+  #   remove itself. Interactive nucleus apply and standalone nucleus svc share
+  #   one sudo.SudoSession: one prompt, noninteractive refresh on a daemon
+  #   thread, and no prompt in noninteractive invocations.
   sudoCommand = if pkgs.stdenv.hostPlatform.isLinux then "${pkgs.sudo}/bin/sudo" else "/usr/bin/sudo";
 
   # A single-host key resolves to null on other hosts, so the consumer guards on

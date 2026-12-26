@@ -8,7 +8,7 @@ operator's terminal, then removes the list so a stale command never re-runs.
 
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_apply import console
 
 """Public API of this module."""
@@ -35,7 +35,12 @@ def run(user_root: Path) -> None:
         if not line or line.startswith("#"):
             continue
         console.say(line, label=_LABEL)
-        completed = process.run(("bash", "-c", line), check=False)
+        completed = stream.run(
+            ("bash", "-c", line),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
         if not completed.ok:
             console.warn("command exited with error (continuing)", label=_LABEL)
     manifest.unlink()

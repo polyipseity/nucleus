@@ -13,11 +13,12 @@ recorded as a successful one.
 """
 
 import os
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_svc import entries, supervisor
 
 """Public API of this module."""
@@ -86,7 +87,11 @@ class Supervisor:
         self.repair = repair
 
 
-def adapter(entry: Mapping[str, jsonio.JSON]) -> Supervisor:
+def adapter(
+    entry: Mapping[str, jsonio.JSON],
+    *,
+    sudo_prefix: Sequence[str],
+) -> Supervisor:
     """Return the backend that owns ``entry``, chosen by its service type.
 
     The Windows service types have no backend here; :mod:`nucleus_svc.watchdog`
@@ -98,21 +103,32 @@ def adapter(entry: Mapping[str, jsonio.JSON]) -> Supervisor:
     service = entries.text(entry, "service")
     match kind:
         case "macos-launchctl":
-            return launchd(scope, service, entries.text(entry, "launchdDomain", "gui"))
+            return launchd(
+                scope,
+                service,
+                entries.text(entry, "launchdDomain", "gui"),
+                sudo_prefix=sudo_prefix,
+            )
         case "nixos-systemctl":
             return systemd(scope, service)
         case _:
             raise SupervisorError(f"no POSIX supervisor for service type {kind!r}")
 
 
-def launchd(scope: str, label: str, domain: str) -> Supervisor:
+def launchd(
+    scope: str,
+    label: str,
+    domain: str,
+    *,
+    sudo_prefix: Sequence[str],
+) -> Supervisor:
     """Return the launchd backend for one declared job."""
     uid = supervisor.session_uid()
     bound = _Target(
         scope=scope,
         unit=label,
         target=supervisor.resolve_target(scope, domain, label),
-        prefix=() if scope == "user" else ("sudo",),
+        prefix=tuple(sudo_prefix) if scope == "system" else (),
         uid=uid,
         domain=supervisor.bootstrap_domain(domain, uid),
     )
@@ -197,7 +213,14 @@ def _systemd_enabled(flag: Sequence[str], unit: str) -> bool:
 
 def _launchctl_print(bound: _Target) -> str:
     """Return ``launchctl print`` output for the bound job."""
-    return process.run(("launchctl", "print", bound.target), check=False).stdout
+    return stream.run(
+        (*bound.prefix, "launchctl", "print", bound.target),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    ).stdout
 
 
 def _launchd_plist(scope: str, label: str) -> Path:

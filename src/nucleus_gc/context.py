@@ -6,11 +6,12 @@ The log-root templates and registry errors come from
 
 import os
 import shutil
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, nixconf, platform_, process, repo, roots, services
+from nucleus.core import jsonio, nixconf, platform_, repo, roots, services, stream
 from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import console
 
@@ -68,7 +69,14 @@ def login_name() -> str:
 
 def _login_from_child() -> str:
     """Return the login name from ``id -un`` when ``USER`` is unset."""
-    return process.run(("id", "-un"), check=True).stdout.strip()
+    return stream.run(
+        ("id", "-un"),
+        display=stream.Display.LIVE,
+        label="gc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=True,
+    ).stdout.strip()
 
 
 def user_root() -> Path:

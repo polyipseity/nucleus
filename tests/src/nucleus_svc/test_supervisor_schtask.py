@@ -40,7 +40,7 @@ def scripts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         seen.append(argv[-1])
         return _completed()
 
-    monkeypatch.setattr(supervisor_schtask.process, "run", _run)
+    monkeypatch.setattr(supervisor_schtask.stream, "run", _run)
     return seen
 
 
@@ -56,7 +56,7 @@ def answer(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             return _completed(stdout=value[0])
         return _completed()
 
-    monkeypatch.setattr(supervisor_schtask.process, "run", _run)
+    monkeypatch.setattr(supervisor_schtask.stream, "run", _run)
     return value
 
 
@@ -110,7 +110,7 @@ def test_generation_reports_the_last_run_time(monkeypatch: pytest.MonkeyPatch) -
         del kwargs
         return _completed(stdout="1735689600 0\n")
 
-    monkeypatch.setattr(supervisor_schtask.process, "run", _run)
+    monkeypatch.setattr(supervisor_schtask.stream, "run", _run)
 
     assert supervisor_schtask.generation(_NESTED) == 1735689600
 
@@ -166,7 +166,7 @@ def test_start_raises_when_the_scheduler_refuses(
             raise _COMMAND_FAILED(_completed(returncode=1, argv=("powershell",)))
         return _completed()
 
-    monkeypatch.setattr(supervisor_schtask.process, "run", _run)
+    monkeypatch.setattr(supervisor_schtask.stream, "run", _run)
 
     with pytest.raises(process.CommandFailed):
         supervisor_schtask.start(_NESTED)
@@ -194,7 +194,7 @@ def test_stop_ignores_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
         seen.append(bool(kwargs.get("check")))
         return _completed(returncode=1)
 
-    monkeypatch.setattr(supervisor_schtask.process, "run", _run)
+    monkeypatch.setattr(supervisor_schtask.stream, "run", _run)
 
     supervisor_schtask.stop(_NESTED)
 
@@ -211,7 +211,7 @@ def test_repair_stops_then_starts(monkeypatch: pytest.MonkeyPatch) -> None:
         calls.append(argv[-1])
         return _completed()
 
-    monkeypatch.setattr(supervisor_schtask.process, "run", _run)
+    monkeypatch.setattr(supervisor_schtask.stream, "run", _run)
     monkeypatch.setattr(
         supervisor_schtask.time, "sleep", lambda _s: calls.append("sleep")
     )
@@ -235,7 +235,7 @@ def test_repair_waits_one_second(monkeypatch: pytest.MonkeyPatch) -> None:
     """The wait between the stop and the start is one second."""
     waits: list[float] = []
     monkeypatch.setattr(
-        supervisor_schtask.process, "run", lambda *_a, **_k: _completed()
+        supervisor_schtask.stream, "run", lambda *_a, **_k: _completed()
     )
     monkeypatch.setattr(supervisor_schtask.time, "sleep", waits.append)
 

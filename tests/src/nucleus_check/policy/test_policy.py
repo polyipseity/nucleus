@@ -205,7 +205,7 @@ def test_tree_tracked_reads_the_index_and_reports_a_git_failure(
             stderr="fatal: not a git repository\n",
         )
 
-    monkeypatch.setattr("nucleus.core.process.run", failing)
+    monkeypatch.setattr("nucleus.core.stream.run", failing)
 
     with pytest.raises(TreeError, match="not a git repository"):
         _tree(tmp_path).tracked()
@@ -230,7 +230,7 @@ def test_tree_gitignored_passes_every_path_outside_a_work_tree(
             stderr="",
         )
 
-    monkeypatch.setattr("nucleus.core.process.run", outside)
+    monkeypatch.setattr("nucleus.core.stream.run", outside)
 
     assert _tree(tmp_path).gitignored(paths) == paths
 
@@ -264,11 +264,11 @@ def test_tree_gitignored_subtracts_what_check_ignore_names(
 
         return run
 
-    monkeypatch.setattr("nucleus.core.process.run", ignore(0))
+    monkeypatch.setattr("nucleus.core.stream.run", ignore(0))
 
     assert _tree(tmp_path).gitignored(("result", "one.sh")) == ("one.sh",)
 
-    monkeypatch.setattr("nucleus.core.process.run", ignore(1))
+    monkeypatch.setattr("nucleus.core.stream.run", ignore(1))
 
     assert _tree(tmp_path).gitignored(("one.sh", "result")) == ("one.sh", "result")
 

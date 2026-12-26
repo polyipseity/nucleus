@@ -23,6 +23,7 @@ __all__ = (
     "gate_targets",
     "live_targets",
     "scope_of",
+    "uses_system_launchd",
 )
 
 """Every service type the shared host filter accepts."""
@@ -66,9 +67,10 @@ class Registry:
     document: Mapping[str, jsonio.JSON]
     host: str
     mounts: tuple[jsonio.JSON, ...]
+    sudo_prefix: tuple[str, ...]
 
     @classmethod
-    def load(cls, host: str) -> Registry:
+    def load(cls, host: str, *, sudo_prefix: Sequence[str]) -> Registry:
         """Read, host-filter, and validate the registry, expanding its mounts once."""
         document = _for_host(context.services_document(), host, context.services_json())
         expands = False
@@ -77,7 +79,12 @@ class Registry:
                 expands = True
                 break
         mounts = configured_mounts(host) if expands else ()
-        return cls(document=document, host=host, mounts=mounts)
+        return cls(
+            document=document,
+            host=host,
+            mounts=mounts,
+            sudo_prefix=tuple(sudo_prefix),
+        )
 
     def resolve(self, names: Sequence[str]) -> tuple[Row, ...]:
         """Return the rows ``names`` select, or every registry row when none is named."""
@@ -118,7 +125,7 @@ class Registry:
         platform = _host_entry(value)
         if platform.get("prefixMatch") is not True:
             return (Row(key, display, platform, key, "live"),)
-        live = supervisor.live_instances(platform)
+        live = supervisor.live_instances(platform, self.sudo_prefix)
         configured = entries.configured_instance_ids(platform, self.mounts)
         rows: list[Row] = [
             _instance_row(key, display, platform, instance, "live") for instance in live
@@ -146,7 +153,7 @@ class Registry:
         if found is None:
             return _error_row(name, "service not found in registry")
         key, value, platform = found
-        if name in supervisor.live_instances(platform):
+        if name in supervisor.live_instances(platform, self.sudo_prefix):
             return _instance_row(key, _display(value), platform, name, "live")
         for expected in entries.configured_instance_ids(platform, self.mounts):
             if expected == name:
@@ -157,12 +164,12 @@ class Registry:
         )
 
 
-def live_targets(host: str) -> tuple[str, ...]:
+def live_targets(host: str, *, sudo_prefix: Sequence[str]) -> tuple[str, ...]:
     """Return every concrete target ``host`` declares, expanding live instances."""
     document = _for_host(context.services_document(), host, context.services_json())
     targets: list[str] = []
     for key, value in document.items():
-        instances = supervisor.live_instances(_host_entry(value))
+        instances = supervisor.live_instances(_host_entry(value), sudo_prefix)
         targets.extend(instances if instances else (key,))
     return tuple(targets)
 
@@ -189,6 +196,32 @@ def gate_targets(root: Path, host: str) -> tuple[str, ...]:
             continue
         targets.extend(supervisor.live_instances(entry))
     return tuple(targets)
+
+
+def uses_system_launchd(registry: Registry, names: Sequence[str]) -> bool:
+    """Return whether the selected rows need privileged launchd access."""
+    document = registry.document
+    if not names:
+        return any(_is_system_launchd(value) for value in document.values())
+    for name in names:
+        if name in document and _is_system_launchd(document[name]):
+            return True
+        for value in document.values():
+            platform = _host_entry(value)
+            if not _is_system_launchd(value) or platform.get("prefixMatch") is not True:
+                continue
+            prefix = entries.text(platform, "service")
+            if prefix and name.startswith(prefix):
+                return True
+    return False
+
+
+def _is_system_launchd(value: jsonio.JSON) -> bool:
+    """Return whether one registry value is a system-scope launchd entry."""
+    platform = _host_entry(value)
+    return platform.get("type") == "macos-launchctl" and (
+        entries.text(platform, "scope", "system") == "system"
+    )
 
 
 def scope_of(registry: Registry, target: str) -> str:

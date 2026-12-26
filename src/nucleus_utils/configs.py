@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import config_merge, fs, jsonio, libreoffice, output, process, roots
+from nucleus.core import config_merge, fs, jsonio, libreoffice, output, roots, stream
 from nucleus.core.config_merge import ConfigMergeError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Printer
@@ -37,6 +37,9 @@ __all__ = ("run",)
 class ConfigStepError(RuntimeError):
     """A config step could not finish, and the activation must stop."""
 
+
+"""The label the QtPass defaults write carries."""
+_QTPASS_LABEL = "merge-qtpass"
 
 """The ``defaults`` tool the macOS QtPass store is written through."""
 _DEFAULTS = "/usr/bin/defaults"
@@ -334,8 +337,11 @@ def _qtpass_defaults(settings: Mapping[str, JSON]) -> None:
     """
     for key, value in settings.items():
         flag, rendered = _defaults_value(key, value)
-        completed = process.run(
-            (_DEFAULTS, "write", _QTPASS_DOMAIN, key, flag, rendered), check=False
+        completed = stream.run(
+            (_DEFAULTS, "write", _QTPASS_DOMAIN, key, flag, rendered),
+            display=stream.Display.LIVE,
+            label=_QTPASS_LABEL,
+            check=False,
         )
         if not completed.ok:
             raise ConfigStepError(

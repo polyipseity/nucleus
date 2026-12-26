@@ -15,7 +15,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import output, process
+from nucleus.core import output, process, stream
 from nucleus.core.output import Level
 
 """Public API of this module."""
@@ -96,8 +96,10 @@ def _change_acl(
         return
     if sys.platform != "win32":
         return
-    completed = process.run(
+    completed = stream.run(
         (process.executable("icacls"), str(path), "/L", *arguments),
+        display=stream.Display.LIVE,
+        label=context,
         check=False,
     )
     if completed.ok:

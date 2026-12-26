@@ -33,7 +33,7 @@ def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def _recorder(
     calls: list[tuple[str, ...]], *, ok: bool = True, stderr: str = ""
 ) -> Callable[..., process.Completed]:
-    """Return a ``process.run`` stand-in that records the argv and answers."""
+    """Return a ``stream.run`` stand-in that records the argv and answers."""
 
     def run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record one command and answer it."""
@@ -169,7 +169,7 @@ def test_qtpass_writes_the_typed_defaults_on_macos(
     """A boolean, an integer, and a string each reach ``defaults write`` typed."""
     _platform(monkeypatch, "darwin")
     calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(configs.process, "run", _recorder(calls))
+    monkeypatch.setattr(configs.stream, "run", _recorder(calls))
 
     assert (
         configs.run(("merge-qtpass", _document({"hideOnClose": False, "n": 15}))) == 0
@@ -194,7 +194,7 @@ def test_a_refused_defaults_write_fails_the_step(
     """A failed ``defaults`` write fails the QtPass step."""
     _platform(monkeypatch, "darwin")
     monkeypatch.setattr(
-        configs.process, "run", _recorder([], ok=False, stderr="no such domain")
+        configs.stream, "run", _recorder([], ok=False, stderr="no such domain")
     )
 
     assert configs.run(("merge-qtpass", _document({"hideOnClose": True}))) == 1

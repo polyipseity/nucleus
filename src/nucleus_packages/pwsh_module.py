@@ -3,6 +3,7 @@
 import sys
 from collections.abc import Sequence
 
+from nucleus.core import stream
 from nucleus_packages import console, tools
 
 """Public API of this module."""
@@ -196,7 +197,12 @@ def run(argv: Sequence[str]) -> int:
         )
         return 0
     program = _fill(module, version, pwsh, privilege)
-    completed = tools.streamed((pwsh, "-NoProfile", "-Command", program))
+    completed = stream.run(
+        (pwsh, "-NoProfile", "-Command", program),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     return completed.returncode
 
 

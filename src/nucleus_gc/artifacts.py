@@ -5,9 +5,9 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio
+from nucleus.core import jsonio, stream
 from nucleus.core.command import command_argv
-from nucleus_gc import console, deletion, runner
+from nucleus_gc import console, deletion
 
 """Public API of this module."""
 __all__ = ("nix_build_symlinks", "vm_artifacts")
@@ -106,7 +106,12 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
         arguments.append("--dry-run")
     if data:
         arguments.append("--gc-data")
-    return runner.forward(command_argv(root / "src", "vm", *arguments))
+    return stream.run(
+        command_argv(root / "src", "vm", *arguments),
+        display=stream.Display.LIVE,
+        label="gc",
+        check=False,
+    ).returncode
 
 
 def _result_candidates(root: Path) -> Iterator[Path]:

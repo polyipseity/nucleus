@@ -8,9 +8,10 @@ implementation of :class:`nucleus_windows.user_services.Tasks`.
 """
 
 import shutil
+import sys
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import user_services
 
 """Public API of this module."""
@@ -28,6 +29,9 @@ __all__ = (
     "state",
     "unregister",
 )
+
+"""The label every Task Scheduler child line carries."""
+_LABEL = "scheduled-tasks"
 
 
 class ScheduledTaskError(RuntimeError):
@@ -118,14 +122,28 @@ def run(script: str) -> None:
     Raises:
         ScheduledTaskError: When PowerShell exits non-zero.
     """
-    completed = process.run(_command(script), check=False)
+    completed = stream.run(
+        _command(script),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     if not completed.ok:
         raise ScheduledTaskError(completed.returncode, completed.stderr)
 
 
 def _probe(script: str) -> process.Completed:
     """Run one read-only Task Scheduler probe without raising on a non-zero exit."""
-    return process.run(_command(script), check=False)
+    return stream.run(
+        _command(script),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
 
 
 def _available() -> bool:

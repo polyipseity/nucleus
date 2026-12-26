@@ -11,14 +11,14 @@ import re
 import shutil
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, process, stream
 from nucleus.core.command import command_argv
-from nucleus_apply import console, env, nix
+from nucleus_apply import console, env
 from nucleus_apply.console import ApplyError
 
 """Public API of this module."""
@@ -51,6 +51,9 @@ _STORE_NAME = re.compile(r"/nix/store/[^-]+-(?P<name>[^/]+)")
 """The directories the stale-result scan ignores."""
 _SCAN_IGNORED = frozenset({".git", ".direnv", "vendor"})
 
+"""The label every store audit child and report line carries."""
+_LABEL = "store"
+
 """The remote command that lists the builder store as JSON."""
 _BUILDER_REMOTE = (
     'command -v nix >/dev/null 2>&1 || { printf "%s\\n" "linux-builder guest: '
@@ -60,28 +63,14 @@ _BUILDER_REMOTE = (
 )
 
 
-def audit(root: Path) -> None:
+def audit(root: Path, *, sudo_prefix: Sequence[str]) -> None:
     """Print the whole store baseline report, stopping at the first failed section."""
-    keepalive = _acquire_privileges()
-    try:
-        _closures()
-        _generations()
-        _reclaim_hint()
-        _gc_roots()
-        _stale_results(root)
-        _builder_store(root)
-    finally:
-        if keepalive is not None:
-            keepalive.stop()
-
-
-def _acquire_privileges() -> nix.SudoKeepalive | None:
-    """Refresh sudo before the privileged sections."""
-    if platform.system() != "Darwin" or env.is_root():
-        return None
-    if process.run(("sudo", "-n", "true"), check=False).ok:
-        return None
-    return nix.keepalive()
+    _closures()
+    _generations(sudo_prefix)
+    _reclaim_hint(sudo_prefix)
+    _gc_roots()
+    _stale_results(root)
+    _builder_store(root, sudo_prefix)
 
 
 def _closures() -> None:
@@ -89,9 +78,13 @@ def _closures() -> None:
     console.say("nix store closures (top 20 by closure size)")
     if shutil.which("nix") is None:
         console.error("nix unavailable; cannot audit store closures")
-    listing = process.run(
+    listing = stream.run(
         ("nix", "path-info", "--json-format", "1", "--json", "--all", "--closure-size"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if not listing.ok:
         _fail_with_output(
@@ -173,10 +166,10 @@ def _human_size(size: int) -> str:
     return f"{size // 1000000000} GB"
 
 
-def _generations() -> None:
+def _generations(sudo_prefix: Sequence[str]) -> None:
     """Print the system profile's generations and count them."""
     console.say("system profile generations")
-    listing = _capture_generations()
+    listing = _capture_generations(sudo_prefix)
     if listing is None:
         console.error(
             "no system profile listing command available for generation audit"
@@ -186,11 +179,16 @@ def _generations() -> None:
     console.say(f"generation count: {count}")
 
 
-def _capture_generations() -> tuple[str, int] | None:
+def _capture_generations(sudo_prefix: Sequence[str]) -> tuple[str, int] | None:
     """Return the generation listing and its line count, or none when nothing can list it."""
     if shutil.which("darwin-rebuild") is not None:
-        listing = process.run(
-            _privileged(("darwin-rebuild", "--list-generations")), check=False
+        listing = stream.run(
+            _privileged(("darwin-rebuild", "--list-generations"), sudo_prefix),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
         if not listing.ok:
             _fail_with_output("", listing.stdout + listing.stderr)
@@ -199,20 +197,25 @@ def _capture_generations() -> tuple[str, int] | None:
     if shutil.which("nix-env") is not None:
         for profile in ("/nix/var/nix/profiles/system", "/run/current-system"):
             if os.path.exists(profile):
-                listing = process.run(
-                    ("nix-env", "-p", profile, "--list-generations"), check=False
+                listing = stream.run(
+                    ("nix-env", "-p", profile, "--list-generations"),
+                    display=stream.Display.LIVE,
+                    label=_LABEL,
+                    check=False,
+                    out=sys.stderr,
+                    err=sys.stderr,
                 )
                 text = listing.stdout
                 return text, len(text.splitlines())
     return None
 
 
-def _reclaim_hint() -> None:
+def _reclaim_hint(sudo_prefix: Sequence[str]) -> None:
     """Print how many generations the intersection retention policy could reclaim."""
     console.say("generation reclaim hint (intersection retention)")
     keep = _whole(os.environ.get("NUCLEUS_GC_GENERATIONS_KEEP"), 7)
     age = os.environ.get("NUCLEUS_GC_EXPIRY") or "7d"
-    captured = _capture_generations()
+    captured = _capture_generations(sudo_prefix)
     if captured is None:
         console.error(
             "no system profile listing command available for generation audit"
@@ -279,7 +282,14 @@ def _gc_roots() -> None:
     console.say("gc roots by category")
     if shutil.which("nix-store") is None:
         console.error("nix-store unavailable; cannot audit gc roots")
-    listing = process.run(("nix-store", "--gc", "--print-roots"), check=False)
+    listing = stream.run(
+        ("nix-store", "--gc", "--print-roots"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     if not listing.ok:
         _fail_with_output(
             "nix-store --gc --print-roots failed; see output below",
@@ -338,7 +348,7 @@ def _results(root: Path) -> list[Path]:
     return found
 
 
-def _builder_store(root: Path) -> None:
+def _builder_store(root: Path, sudo_prefix: Sequence[str]) -> None:
     """Report the linux-builder's own store on macOS, starting the builder when needed."""
     console.say("linux-builder vm store (MacBook only)")
     if platform.system() != "Darwin":
@@ -348,7 +358,7 @@ def _builder_store(root: Path) -> None:
         console.error("ssh unavailable; cannot audit linux-builder store")
     started = _start_builder(root)
     try:
-        if not _builder_ready(root):
+        if not _builder_ready(root, sudo_prefix):
             raise ApplyError("", 1)
         parsed = _parsed(_ssh_store())
         for path, size in _top(_sizes(parsed), _TOP_BUILDER_CLOSURES):
@@ -376,17 +386,25 @@ def _start_builder(root: Path) -> bool:
 
 def _builder(root: Path, action: str) -> process.Completed:
     """Run one ``svc`` action against the linux-builder instance."""
-    return process.run(
-        command_argv(root / "src", "svc", action, "linux-builder"), check=False
+    return stream.run(
+        command_argv(root / "src", "svc", action, "linux-builder"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
     )
 
 
-def _builder_ready(root: Path) -> bool:
+def _builder_ready(root: Path, sudo_prefix: Sequence[str]) -> bool:
     """Return whether the launchd job is loaded, kickstarting it once when it is not."""
     if _builder(root, "status").ok:
         return True
-    loaded = process.run(
-        ("launchctl", "print", f"system/{_BUILDER_LABEL}"), check=False
+    loaded = stream.run(
+        ("launchctl", "print", f"system/{_BUILDER_LABEL}"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if loaded.ok:
         return True
@@ -394,8 +412,13 @@ def _builder_ready(root: Path) -> bool:
         "linux-builder launchd job not running; attempting: sudo launchctl "
         f"kickstart -k system/{_BUILDER_LABEL}"
     )
-    kicked = process.run(
-        ("sudo", "launchctl", "kickstart", "-k", f"system/{_BUILDER_LABEL}"),
+    kicked = stream.run(
+        _privileged(
+            ("launchctl", "kickstart", "-k", f"system/{_BUILDER_LABEL}"),
+            sudo_prefix,
+        ),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
     if not kicked.ok:
@@ -410,7 +433,7 @@ def _ssh_store() -> str:
     """Return the builder's store listing, making three attempts."""
     captured = ""
     for attempt in range(1, 4):
-        listing = process.run(
+        listing = stream.run(
             (
                 "ssh",
                 "-o",
@@ -420,7 +443,11 @@ def _ssh_store() -> str:
                 "builder@linux-builder",
                 _BUILDER_REMOTE,
             ),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
         if listing.ok:
             return listing.stdout
@@ -434,11 +461,11 @@ def _ssh_store() -> str:
     return ""
 
 
-def _privileged(argv: tuple[str, ...]) -> tuple[str, ...]:
-    """Return ``argv`` prefixed with sudo unless this process is already root."""
+def _privileged(argv: tuple[str, ...], sudo_prefix: Sequence[str]) -> tuple[str, ...]:
+    """Return ``argv`` prefixed with ``sudo_prefix`` unless already root."""
     if env.is_root():
         return argv
-    return ("sudo", *argv)
+    return (*sudo_prefix, *argv)
 
 
 def _fail_with_output(message: str, output: str) -> None:

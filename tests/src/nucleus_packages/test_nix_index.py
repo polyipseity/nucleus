@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_packages import main, nix_index
 
@@ -47,25 +47,19 @@ def _capture(
     results: Mapping[tuple[str, ...], process.Completed] | None = None,
     effect: Callable[[tuple[str, ...]], None] | None = None,
 ) -> list[tuple[str, ...]]:
-    """Replace ``process.run`` with a recorder and return its call log."""
+    """Replace ``stream.run`` with a recorder and return its call log."""
     calls: list[tuple[str, ...]] = []
     answers = {} if results is None else dict(results)
 
-    def fake(
-        argv: Sequence[str],
-        *,
-        env: Mapping[str, str] | None = None,
-        check: bool = True,
-    ) -> process.Completed:
+    def fake(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record one call, apply ``effect``, and answer with the canned result."""
-        del env, check
         call = tuple(argv)
         calls.append(call)
         if effect is not None:
             effect(call)
         return answers.get(call, process.Completed(call, 0, "", ""))
 
-    monkeypatch.setattr(process, "run", fake)
+    monkeypatch.setattr(stream, "run", fake)
     return calls
 
 
@@ -165,14 +159,8 @@ def test_a_matching_download_is_installed(
     curl = ("curl", "-fsSL", "https://example/db", "-o", str(temporary))
     calls: list[tuple[str, ...]] = []
 
-    def fake(
-        argv: Sequence[str],
-        *,
-        env: Mapping[str, str] | None = None,
-        check: bool = True,
-    ) -> process.Completed:
+    def fake(argv: Sequence[str], **_options: object) -> process.Completed:
         """Write content for the download and report the pinned digest."""
-        del env, check
         call = tuple(argv)
         calls.append(call)
         if call == curl:
@@ -181,7 +169,7 @@ def test_a_matching_download_is_installed(
             return process.Completed(call, 0, f"{_DIGEST}  {call[1]}\n", "")
         return process.Completed(call, 0, "", "")
 
-    monkeypatch.setattr(process, "run", fake)
+    monkeypatch.setattr(stream, "run", fake)
 
     assert _invoke(("update-nix-index", str(model), sha, "jq", str(lockfile))) == 0
     assert calls == [curl, (sha, str(temporary))]
@@ -227,20 +215,14 @@ def test_a_substituted_download_is_refused(
     temporary = _temporary(monkeypatch, tmp_path)
     sha = "/bin/sha256sum"
 
-    def fake(
-        argv: Sequence[str],
-        *,
-        env: Mapping[str, str] | None = None,
-        check: bool = True,
-    ) -> process.Completed:
+    def fake(argv: Sequence[str], **_options: object) -> process.Completed:
         """Answer every hash probe with a digest the pin does not name."""
-        del env, check
         call = tuple(argv)
         if call[0] == sha:
             return process.Completed(call, 0, f"{_OTHER}  {call[1]}\n", "")
         return process.Completed(call, 0, "", "")
 
-    monkeypatch.setattr(process, "run", fake)
+    monkeypatch.setattr(stream, "run", fake)
 
     status = _invoke(("update-nix-index", str(model), sha, "jq", str(lockfile)))
     assert status == 1

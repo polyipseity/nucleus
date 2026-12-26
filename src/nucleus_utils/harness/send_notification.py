@@ -17,7 +17,6 @@ a stop hook's stdout is its own protocol channel.
 
 import json
 import shutil
-import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -25,6 +24,7 @@ from typing import cast
 
 from nucleus.core import stream
 from nucleus.core.jsonio import JSON, loads
+from nucleus_svc import console, context
 from nucleus_utils import harness_audit
 
 """Public API of this module."""
@@ -50,6 +50,9 @@ _DEFAULTS: dict[str, JSON] = {
 
 """The channel that uses the OS notifier instead of Hermes."""
 _DESKTOP = "desktop"
+
+"""The label every harness hook command line carries."""
+_LABEL = "harness"
 
 """The payload fields a hook body may arrive under, most specific first."""
 _BODY_FIELDS = ("message", "prompt", "text", "tool_name")
@@ -303,19 +306,24 @@ def _deliver_hermes(hermes: str, target: str, subject: str, body: str) -> bool:
 
 def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
     """Run ``argv`` with its output on stderr, and return whether it exited 0."""
+    # WHY: argv is fixed; only hermes and the notifier are named. The hook's
+    # stdout is protocol output and the body may be an approval payload, so the
+    # child stays hidden and its streams are forwarded only to stderr.
     try:
-        completed = subprocess.run(  # WHY: argv is fixed; only hermes and the notifier are named.
+        completed = stream.run(
             argv,
+            display=stream.Display.HIDDEN,
+            label=_LABEL,
+            reason=stream.HiddenReason.PROTOCOL,
             input=stdin,
-            text=True,
-            capture_output=True,
             check=False,
         )
     except OSError as cause:
         _warn(f"could not run {argv[0]} ({cause})")
         return False
-    if completed.stdout:
-        stream.forward_text(sys.stderr, completed.stdout)
+    # WHY not stdout: a hidden protocol child can print decision or approval
+    # data there, and the hook's machine output must never echo it; stderr is
+    # the one diagnostics channel a harness accepts.
     if completed.stderr:
         stream.forward_text(sys.stderr, completed.stderr)
     return completed.returncode == 0
@@ -323,11 +331,6 @@ def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
 
 def _audit(state: _State, *, label: str, started: int) -> None:
     """Record the attempt, warning rather than failing when the append fails."""
-    from nucleus_svc import (  # noqa: PLC0415 # WHY: optional at import time.
-        console,
-        context,
-    )
-
     text = (
         f"{label}: {state.message}"
         if state.delivered

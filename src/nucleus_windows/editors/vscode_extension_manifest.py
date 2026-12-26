@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -185,7 +185,12 @@ def _install(cli: str, extension_id: str, version: str | None) -> None:
     if extension_id != _STABLE_ONLY:
         argv.append("--pre-release")
     argv.append("--force")
-    completed = process.run(argv, check=False)
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
     if completed.ok:
         return
     message = (
@@ -198,7 +203,12 @@ def _install(cli: str, extension_id: str, version: str | None) -> None:
 
 def _uninstall(cli: str, extension_id: str) -> None:
     """Remove one managed extension, raising when the CLI exits non-zero."""
-    completed = process.run([cli, "--uninstall-extension", extension_id], check=False)
+    completed = stream.run(
+        [cli, "--uninstall-extension", extension_id],
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
     if completed.ok:
         return
     message = (

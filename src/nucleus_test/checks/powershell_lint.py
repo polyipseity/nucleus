@@ -3,7 +3,7 @@
 Syntax checking is ``nucleus check``'s job; this step runs the analyzer only,
 against the test settings file, which is the full-rule configuration. The
 selection, the process split, and the parse live in :mod:`nucleus.core.pssa`;
-this module frames the run with its two section lines and reports each finding.
+this module reports each finding under the step label.
 """
 
 from pathlib import Path
@@ -31,18 +31,10 @@ _SETTINGS = Path("scripts") / "test-PSScriptAnalyzerSettings.psd1"
 def run(context: RunContext, paths: tuple[str, ...]) -> int:
     """Analyze every tracked PowerShell file and return the step's verdict.
 
-    ``paths`` is unused: ``nucleus test`` takes no positional argument. A
-    selection or analyzer failure still closes the section it opened, so a run's
-    output always shows both frame lines.
+    ``paths`` is unused: ``nucleus test`` takes no positional argument.
     """
     del paths
-    report.print_step_message(
-        context,
-        "--- PSScriptAnalyzer lint (syntax runs in check step 2) ---",
-    )
-    code = _analyze(context)
-    report.print_step_message(context, "--- end PSScriptAnalyzer lint ---")
-    return code
+    return _analyze(context)
 
 
 def _analyze(context: RunContext) -> int:

@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, platform_registry, process
+from nucleus.core import jsonio, output, platform_registry, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.result import Err
@@ -141,7 +141,12 @@ def setup_uv(*, repo_root: Path | None = None) -> None:
         return
 
     for version in sorted(set(declaration.pythons.values())):
-        process.run((uv, "python", "install", version), check=False)
+        stream.run(
+            (uv, "python", "install", version),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
 
     _prime_session(uv_bin_dir)
 
@@ -154,7 +159,12 @@ def setup_uv(*, repo_root: Path | None = None) -> None:
             _emit(_COMMAND, f"skipping invalid uninstall token '{package}'", None)
             continue
         _emit(_COMMAND, f"uninstalling removed tool '{package}'", None)
-        completed = process.run((uv, "tool", "uninstall", package), check=False)
+        completed = stream.run(
+            (uv, "tool", "uninstall", package),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _emit(
                 _COMMAND,
@@ -310,7 +320,14 @@ def _installed_tools(uv: str) -> tuple[tuple[str, str], ...]:
     lines are parsed, so a header and a separator cannot become an uninstall
     candidate, and the ``v`` the version carries is stripped.
     """
-    completed = process.run((uv, "tool", "list"), check=False)
+    completed = stream.run(
+        (uv, "tool", "list"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     installed: list[tuple[str, str]] = []
     for line in (completed.stdout + completed.stderr).splitlines():
         if _LISTED_TOOL.match(line) is None:
@@ -402,7 +419,12 @@ def _install(
         _emit(_COMMAND, f"installing tool '{spec}' with Python {python}", None)
     else:
         _emit(_COMMAND, f"installing tool '{spec}'", None)
-    completed = process.run(tuple(argv), check=False)
+    completed = stream.run(
+        tuple(argv),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
     if not completed.ok:
         _emit(
             _COMMAND,

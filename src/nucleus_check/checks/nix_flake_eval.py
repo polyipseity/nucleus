@@ -6,20 +6,20 @@ evaluates without forwarded environment variables, and judge the managed
 ``nix.conf`` keys against the nix that consumes them. The artifact result is
 shared with step 10 through ``nucleus-apps-manifest.result``.
 
-Every ``nix`` call goes through :func:`nucleus.core.process.run` in its own
-process group with the run's deadline, because a stalled evaluator otherwise
+Every ``nix`` call runs through :func:`nucleus.core.stream.run` hidden as
+machine protocol with the run's deadline, because a stalled evaluator otherwise
 outlives the step that started it. The calls write a shared evaluation cache,
-and a failure must name the target it failed on.
+and a failure must name the target it failed on and show its output under the
+step label.
 """
 
 import re
-import sys
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, platform_, process, stream
+from nucleus.core import fs, jsonio, platform_, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.process import Completed
 from nucleus_check import report
@@ -78,14 +78,16 @@ class _Session:
     def call(
         self, argv: Sequence[str], *, environment: Mapping[str, str] | None = None
     ) -> Completed:
-        """Start one child in ``argv`` from the repository root, never raising."""
-        return process.run(
+        """Run one hidden protocol child in ``argv``, never raising."""
+        return stream.run(
             argv,
+            display=stream.Display.HIDDEN,
+            label=self.context.label,
+            reason=stream.HiddenReason.PROTOCOL,
             cwd=self.context.repo_root,
             env=self.environment if environment is None else environment,
             timeout=self.context.remaining(),
             check=False,
-            new_session=True,
         )
 
 
@@ -216,7 +218,7 @@ def _flake_eval(session: _Session) -> tuple[bool, str | None]:
             f"nix config show system failed (exit {shown.returncode}): cannot "
             "evaluate the package set or the dev shell without a host system:",
         )
-        _raw(shown.stderr)
+        _show(session.context, shown.stderr)
         return False, None
     if not system:
         report.print_step_error(
@@ -230,7 +232,7 @@ def _flake_eval(session: _Session) -> tuple[bool, str | None]:
     if ok:
         report.print_step_message(session.context, "nix flake evaluation passed.")
     else:
-        _raw(packages.stdout + packages.stderr)
+        _show(session.context, packages.stdout + packages.stderr)
     report.print_step_message(
         session.context,
         f"nix-flake-eval: nix eval packages.{system}: {_duration(started)}",
@@ -246,7 +248,7 @@ def _flake_eval(session: _Session) -> tuple[bool, str | None]:
             session.context,
             f"nix flake evaluation failed for devShells.{system}.default.drvPath",
         )
-        _raw(shell.stdout + shell.stderr)
+        _show(session.context, shell.stdout + shell.stderr)
         ok = False
     else:
         report.print_step_message(session.context, "nix devShell evaluation passed.")
@@ -300,7 +302,7 @@ def _build_manifest(session: _Session) -> tuple[str, str, str]:
         ("nix", "build", "--no-link", "--print-out-paths", "./src#nucleus-apps"),
     )
     if not completed.ok:
-        _raw(completed.stdout + completed.stderr)
+        _show(session.context, completed.stdout + completed.stderr)
         return "build_failed", "", "built"
     out = completed.stdout.strip()
     status = (
@@ -336,7 +338,7 @@ def _winget(session: _Session, system: str) -> bool:
             session.context,
             "failed to build ./src#winget-packages for the generated-artifact check",
         )
-        _raw(completed.stdout + completed.stderr)
+        _show(session.context, completed.stdout + completed.stderr)
         ok = False
     elif not _same_bytes(
         Path(completed.stdout.strip()),
@@ -407,7 +409,7 @@ def _hermetic(session: _Session) -> bool:
                 context,
                 f"hermetic eval failed for an unexpected reason ({target} toplevel):",
             )
-        _raw(output)
+        _show(context, output)
         ok = False
     return ok
 
@@ -435,7 +437,7 @@ def _nixf_tidy(session: _Session) -> bool:
                 context,
                 f"{relative}: nixf-tidy failed (exit {completed.returncode}):",
             )
-            _raw(completed.stdout + completed.stderr)
+            _show(session.context, completed.stdout + completed.stderr)
             failed += 1
             continue
         try:
@@ -699,14 +701,11 @@ def _same_bytes(built: Path, committed: Path) -> bool:
         return False
 
 
-def _raw(text: str) -> None:
-    """Write a child's own text to stderr unchanged.
-
-    WHY no F2 marker: this is nix's output, not a line the step composed, so it
-    passes through verbatim.
-    """
-    if text:
-        stream.forward_text(sys.stderr, text if text.endswith("\n") else text + "\n")
+def _show(context: StepContext, text: str) -> None:
+    """Report a hidden protocol child's failed output under the step's label."""
+    for line in text.splitlines():
+        if line:
+            report.print_step_error(context, line)
 
 
 def _duration(started: float) -> str:

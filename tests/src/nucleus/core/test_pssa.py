@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, pssa
+from nucleus.core import pssa, stream
 from nucleus.core.process import Completed
 
 """Public API of this test module (empty)."""
@@ -19,6 +19,7 @@ class _Context:
     """The child settings ``analyse`` and the selectors read, over one root."""
 
     repo_root: Path
+    label: str = "pssa"
 
     def environment(self) -> Mapping[str, str]:
         """Return this process's environment with the checkout named."""
@@ -34,7 +35,7 @@ class _Context:
 def _stub_run(
     monkeypatch: pytest.MonkeyPatch, *results: Completed
 ) -> list[tuple[str, ...]]:
-    """Replace ``process.run`` with a recorder that replays ``results`` in order."""
+    """Replace ``stream.run`` with a recorder that replays ``results`` in order."""
     calls: list[tuple[str, ...]] = []
     queue = list(results)
 
@@ -53,7 +54,7 @@ def _stub_run(
             stderr=result.stderr,
         )
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
     return calls
 
 
@@ -322,7 +323,7 @@ def test_the_engine_is_written_for_the_run_and_removed_afterwards(
         contents.append(engine.read_text(encoding="utf-8"))
         return Completed(argv=tuple(argv), returncode=0, stdout="[]", stderr="")
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
 
     pssa.analyse(
         _Context(tmp_path), (tmp_path / "a.ps1",), settings=tmp_path / "s.psd1"

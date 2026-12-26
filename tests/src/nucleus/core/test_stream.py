@@ -1,101 +1,820 @@
-"""Tests for the two child runners: streaming and teeing."""
+"""Tests for the observed-child runner and the text forwarder."""
 
+import ast
 import io
 import os
+import shlex
 import sys
+import threading
+import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
 import pytest
 
-from nucleus.core import stream
+from nucleus.core import (
+    dev_repos,
+    process,
+    repo,
+    rv_packages,
+    skills,
+    stream,
+    symlinks,
+    tree,
+)
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 
-def test_forward_returns_the_child_status(tmp_path: Path) -> None:
-    """A child that fails reports its own status rather than raising."""
-    completed = stream.forward((sys.executable, "-c", "import sys; sys.exit(3)"))
-    assert completed.returncode == 3
+def _python(code: str, *extra: str) -> tuple[str, ...]:
+    """Return a Python child argv running ``code``."""
+    return (sys.executable, "-c", code, *extra)
 
 
-def test_forward_keeps_a_copy_of_stderr(tmp_path: Path) -> None:
-    """Forwarded stderr is also returned, so a caller can test its signature."""
-    completed = stream.forward(
-        (sys.executable, "-c", "import sys; sys.stderr.write('a\\nb\\n')")
+def _never_expire(wait: stream.WaitExpired) -> NoReturn:
+    """Fail a test whose lock watch expires when it should not."""
+    raise AssertionError(f"unexpected lock watch expiry: {wait}")
+
+
+def _ignore_wait(_elapsed: int) -> None:
+    """Record nothing for a lock watch progress callback."""
+
+
+def _uses_removed_captured_runner(source: str, filename: str) -> bool:
+    """Return whether ``source`` imports or reaches for ``nucleus.core.process.run``."""
+    module = ast.parse(source, filename=filename)
+    bindings: dict[str, str] = {}
+    for node in ast.walk(module):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "nucleus" or alias.name.startswith("nucleus."):
+                    if alias.asname is not None:
+                        bindings[alias.asname] = alias.name
+                    else:
+                        bindings[alias.name.split(".")[0]] = "nucleus"
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "nucleus.core.process":
+                for alias in node.names:
+                    if alias.name == "*" or alias.name == "run":
+                        return True
+            elif node.module == "nucleus.core":
+                for alias in node.names:
+                    if alias.name == "*":
+                        bindings["process"] = "nucleus.core.process"
+                    elif alias.name == "process":
+                        bindings[alias.asname or alias.name] = "nucleus.core.process"
+
+    def qualified(node: ast.expr) -> str | None:
+        """Return the canonical dotted path of an expression when resolvable."""
+        if isinstance(node, ast.Name):
+            return bindings.get(node.id, node.id)
+        if isinstance(node, ast.Attribute):
+            base = qualified(node.value)
+            return None if base is None else f"{base}.{node.attr}"
+        return None
+
+    for node in ast.walk(module):
+        if (
+            isinstance(node, (ast.Attribute, ast.Name))
+            and qualified(node) == "nucleus.core.process.run"
+        ):
+            return True
+    return False
+
+
+def test_inventory_matcher_catches_removed_runner_import_forms() -> None:
+    """The removal guard recognizes every import and attribute alias form."""
+    samples = (
+        "from nucleus.core.process import run\n",
+        "from nucleus.core.process import run as r\nr()\n",
+        "from nucleus.core import process\nprocess.run([])\n",
+        "from nucleus.core import process as p\np.run([])\n",
+        "from nucleus.core import *\nprocess.run([])\n",
+        "import nucleus.core.process\nnucleus.core.process.run([])\n",
+        "import nucleus.core.process as p\np.run([])\n",
+        "import nucleus.core as c\nc.process.run([])\n",
     )
-    assert completed.stderr == "a\nb\n"
+    for source in samples:
+        assert _uses_removed_captured_runner(source, "sample.py"), source
+    assert not _uses_removed_captured_runner(
+        "import subprocess\nsubprocess.run([])\n", "sample.py"
+    )
 
 
-def test_forward_fills_the_seen_marker(tmp_path: Path) -> None:
-    """A stderr line carrying the marker fills the marker file."""
-    seen = tmp_path / "seen"
-    stream.forward(
+def test_no_production_module_imports_the_removed_captured_runner() -> None:
+    """Production and skill modules no longer reach for ``nucleus.core.process.run``."""
+    root = Path(__file__).resolve().parents[4]
+    offenders: list[str] = []
+    for folder in ("src", "scripts", ".agents"):
+        for path in sorted((root / folder).rglob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            if _uses_removed_captured_runner(source, str(path)):
+                offenders.append(str(path.relative_to(root)))
+    assert offenders == []
+    assert not hasattr(process, "run")
+
+
+def test_live_line_reaches_console_before_child_exits(tmp_path: Path) -> None:
+    """A live child's output is forwarded before the child exits."""
+    gate = tmp_path / "release"
+    ready = tmp_path / "ready"
+    child = (
+        sys.executable,
+        "-c",
         (
-            sys.executable,
-            "-c",
-            "import sys; sys.stderr.write('waiting for the big garbage collector lock\\n')",
+            "import pathlib, sys, time; "
+            "sys.stdout.write('token\\n'); sys.stdout.flush(); "
+            f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8'); "
+            "deadline = time.monotonic() + 5\n"
+            f"while not pathlib.Path({str(gate)!r}).exists() "
+            "and time.monotonic() < deadline: time.sleep(0.01)"
         ),
-        marker="waiting for the big garbage collector lock",
-        seen=seen,
-        notice=lambda line: None,
     )
-    assert seen.read_text(encoding="utf-8") == "seen\n"
+    out = io.StringIO()
+    result: list[process.Completed] = []
+    runner = threading.Thread(
+        target=lambda: result.append(
+            stream.run(child, display=stream.Display.LIVE, label="test", out=out)
+        )
+    )
+    runner.start()
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if "test: token\n" in out.getvalue() and ready.exists():
+                break
+            time.sleep(0.01)
+        assert "test: token\n" in out.getvalue()
+        assert runner.is_alive()
+        assert result == []
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if runner.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        runner.join(timeout=5)
+    assert not runner.is_alive()
+    assert result[0].stdout == "token\n"
 
 
-def test_forward_hands_an_expired_deadline_to_its_reporter() -> None:
-    """The deadline stops the child and reports the seconds the caller bounded."""
-    reported: list[int] = []
+def test_live_prefixes_every_forwarded_line_and_keeps_completed_raw() -> None:
+    """Each live line carries the label while Completed keeps the raw child text."""
+    argv = _python(
+        "import sys; sys.stdout.write('one\\ntwo\\n'); sys.stderr.write('bad\\n')"
+    )
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        argv, display=stream.Display.LIVE, label="test", out=out, err=err
+    )
+    assert out.getvalue() == "test: one\ntest: two\n"
+    err_lines = err.getvalue().splitlines()
+    assert err_lines[0].startswith("test: running ")
+    assert err_lines[1:] == ["test: bad"]
+    assert completed.stdout == "one\ntwo\n"
+    assert completed.stderr == "bad\n"
 
-    def expired(seconds: int) -> NoReturn:
-        """Record the deadline and end the run the way a command would."""
-        reported.append(seconds)
+
+def test_concurrent_streams_write_atomic_prefixed_lines() -> None:
+    """Two concurrent live children never interleave a line body."""
+    shared = io.StringIO()
+    results: list[process.Completed] = []
+
+    def run_child(tag: str) -> None:
+        """Run one child writing numbered lines under ``tag``."""
+        code = f"for i in range(30): print('{tag}' + str(i), flush=True)"
+        results.append(
+            stream.run(
+                _python(code),
+                display=stream.Display.LIVE,
+                label=tag,
+                out=shared,
+                err=io.StringIO(),
+            )
+        )
+
+    threads = [threading.Thread(target=run_child, args=(tag,)) for tag in ("a", "b")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert not any(thread.is_alive() for thread in threads)
+    lines = shared.getvalue().splitlines()
+    expected = {f"a: a{i}" for i in range(30)} | {f"b: b{i}" for i in range(30)}
+    assert len(lines) == 60
+    assert set(lines) == expected
+    assert len(results) == 2
+
+
+def test_live_partial_line_and_carriage_return_are_forwarded() -> None:
+    """A partial line buffers until its terminator and a carriage return ends a line."""
+    argv = _python(
+        "import sys, time; "
+        "out = sys.stdout; "
+        "out.write('par'); out.flush(); time.sleep(0.05); "
+        "out.write('tial\\nline1\\rline2\\r\\n'); out.flush()"
+    )
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        argv, display=stream.Display.LIVE, label="test", out=out, err=err
+    )
+    assert out.getvalue() == "test: partial\ntest: line1\ntest: line2\n"
+    assert completed.stdout == "partial\nline1\rline2\r\n"
+
+
+def test_live_unterminated_line_reaches_output_at_eof() -> None:
+    """An unterminated final line is prefixed and written when the pipe closes."""
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        _python("import sys; sys.stdout.write('tail')"),
+        display=stream.Display.LIVE,
+        label="test",
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == "test: tail\n"
+    assert completed.stdout == "tail"
+
+
+def test_live_split_utf8_chunk_keeps_the_character() -> None:
+    """A UTF-8 character split across chunks is not replaced."""
+    argv = _python(
+        "import sys, time; "
+        "raw = sys.stdout.buffer; "
+        "raw.write(b'\\xc3'); raw.flush(); time.sleep(0.05); "
+        "raw.write(b'\\xa9\\n'); raw.flush()"
+    )
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        argv, display=stream.Display.LIVE, label="test", out=out, err=err
+    )
+    assert out.getvalue() == "test: \u00e9\n"
+    assert completed.stdout == "\u00e9\n"
+
+
+def test_live_forwards_stdout_and_stderr_to_separate_sinks() -> None:
+    """Stdout lines reach the out sink and stderr lines reach the err sink."""
+    argv = _python("import sys; sys.stdout.write('out\\n'); sys.stderr.write('bad\\n')")
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        argv, display=stream.Display.LIVE, label="test", out=out, err=err
+    )
+    assert out.getvalue() == "test: out\n"
+    err_lines = err.getvalue().splitlines()
+    assert err_lines[0].startswith("test: running ")
+    assert err_lines[1:] == ["test: bad"]
+    assert completed.stdout == "out\n"
+    assert completed.stderr == "bad\n"
+
+
+def test_announcement_precedes_child_output_and_names_argv_and_input() -> None:
+    """The announcement names the command and input byte count before any output."""
+    argv = _python("import sys; sys.stdin.read(); sys.stdout.write('x\\n')")
+    shared = io.StringIO()
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        input="payload",
+        out=shared,
+        err=shared,
+    )
+    text = shared.getvalue()
+    running = f"test: running {shlex.join(argv)}\n"
+    stdin = "test: stdin 7 bytes\n"
+    assert running in text
+    assert stdin in text
+    assert text.index(running) < text.index("test: x\n")
+    assert text.index(stdin) < text.index("test: x\n")
+    assert completed.stdout == "x\n"
+
+
+def test_hidden_requires_reason_and_emits_nothing() -> None:
+    """A hidden child shows nothing but still returns its captured streams."""
+    argv = _python(
+        "import sys; sys.stdout.write('secret\\n'); sys.stderr.write('hidden\\n')"
+    )
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        argv,
+        display=stream.Display.HIDDEN,
+        label="test",
+        reason=stream.HiddenReason.SECRET,
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+    assert completed.stdout == "secret\n"
+    assert completed.stderr == "hidden\n"
+
+
+def test_hidden_reason_is_required() -> None:
+    """Hidden display without a reason is refused before spawn."""
+    with pytest.raises(ValueError, match="hidden display needs a hidden reason"):
+        stream.run(
+            _python("pass"),
+            display=stream.Display.HIDDEN,
+            label="test",
+            err=io.StringIO(),
+        )
+
+
+def test_shown_argv_redacts_real_argv_and_shown_input_shows_safe_input() -> None:
+    """The announcement replaces the real argv and input with safe previews."""
+    argv = _python("pass", "--secret-token-xyz")
+    shown_argv = ("nix", "build", "<redacted>")
+    shown_input = "<hidden-input>"
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        shown_argv=shown_argv,
+        shown_input=shown_input,
+        input="hunter2-secret",
+        out=out,
+        err=err,
+    )
+    announcement = err.getvalue()
+    assert shlex.join(shown_argv) in announcement
+    assert "secret-token-xyz" not in announcement
+    assert repr(shown_input) in announcement
+    assert "hunter2-secret" not in announcement
+
+
+def test_live_sets_pythonunbuffered_for_python_children() -> None:
+    """A live piped child gets PYTHONUNBUFFERED unless the caller set it."""
+    argv = _python(
+        "import os, sys; sys.stdout.write(os.environ.get('PYTHONUNBUFFERED', '') + '\\n')"
+    )
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(argv, display=stream.Display.LIVE, label="test", out=out, err=err)
+    assert out.getvalue() == "test: 1\n"
+    custom_out = io.StringIO()
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        env={"PYTHONUNBUFFERED": "custom"},
+        out=custom_out,
+        err=io.StringIO(),
+    )
+    assert custom_out.getvalue() == "test: custom\n"
+
+
+def test_live_unset_env_removes_inherited_variables_and_merges_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Named variables are dropped after the parent env and overrides merge."""
+    monkeypatch.setenv("INHERITED_TO_DROP", "parent-value")
+    out, err = io.StringIO(), io.StringIO()
+    argv = _python(
+        "import os; "
+        "print(os.environ.get('INHERITED_TO_DROP', '<absent>')); "
+        "print(os.environ.get('OVERRIDDEN', '<absent>'))"
+    )
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        env={"OVERRIDDEN": "merged"},
+        unset_env=("INHERITED_TO_DROP",),
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == "test: <absent>\ntest: merged\n"
+
+
+def test_live_merge_writes_one_ordered_log_and_terminal_copy(
+    tmp_path: Path,
+) -> None:
+    """A merged live child writes the same ordered prefixed lines to both sinks."""
+    log = tmp_path / "nested" / "apply.log"
+    argv = _python(
+        "import sys; "
+        "print('out', flush=True); "
+        "sys.stderr.write('err\\n'); sys.stderr.flush()"
+    )
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        log=log,
+        merge=True,
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == "test: out\ntest: err\n"
+    assert log.read_text(encoding="utf-8") == "test: out\ntest: err\n"
+    assert completed.stdout == "out\nerr\n"
+    assert completed.stderr == ""
+
+
+def test_live_merge_keeps_a_character_the_terminal_cannot_show(
+    tmp_path: Path,
+) -> None:
+    """The log keeps the child's bytes while an ascii terminal replaces the glyph.
+
+    WHY the child's own stdio encoding: this process reads the child as UTF-8,
+    but the child picks the encoding of its own stdout from the host, which is
+    the ANSI code page when that stdout is a pipe. On Windows cp1252 has no
+    U+2713, so the child died inside its own ``print`` and the forwarding this
+    test names never ran. The variable is the documented override for the
+    standard streams, so the child prints the same character on every host.
+    """
+    log = tmp_path / "apply.log"
+    buffer = io.BytesIO()
+    console = io.TextIOWrapper(buffer, encoding="ascii", newline="")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    stream.run(
+        _python("print('done \u2713', flush=True)"),
+        display=stream.Display.LIVE,
+        label="test",
+        log=log,
+        env=env,
+        merge=True,
+        out=console,
+        err=io.StringIO(),
+    )
+    console.flush()
+    assert log.read_text(encoding="utf-8") == "test: done \u2713\n"
+    assert buffer.getvalue() == b"test: done ?\n"
+
+
+def test_timeout_kills_the_tree_and_names_argv_not_the_store_lock(
+    tmp_path: Path,
+) -> None:
+    """A timeout ends the whole tree and reports the command, not a lock wait."""
+    pidfile = tmp_path / "grandchild.pid"
+    argv = _python(
+        "import pathlib, subprocess, sys, time; "
+        "p = subprocess.Popen((sys.executable, '-c', 'import time; time.sleep(30)')); "
+        f"pathlib.Path({str(pidfile)!r}).write_text(str(p.pid), encoding='utf-8'); "
+        "time.sleep(30)"
+    )
+    started = time.monotonic()
+    with pytest.raises(TimeoutError) as raised:
+        stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label="test",
+            timeout=0.5,
+            err=io.StringIO(),
+        )
+    assert time.monotonic() - started < 10
+    message = str(raised.value)
+    assert message == f"timed out after 0.5s: {argv!r}"
+    assert "store lock" not in message
+    if sys.platform != "win32":
+        # WHY POSIX only: os.kill(pid, 0) probes liveness on POSIX; the Windows
+        # arm is covered by process.end_tree's taskkill test instead.
+        pid = int(pidfile.read_text(encoding="utf-8"))
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail(f"grandchild {pid} survived the timeout")
+
+
+def test_grandchild_holding_pipe_does_not_block_return() -> None:
+    """A grandchild holding the pipe open does not block the direct child's return."""
+    argv = _python(
+        "import subprocess, sys; "
+        "subprocess.Popen((sys.executable, '-c', 'import time; time.sleep(3)')); "
+        "sys.stdout.write('bye\\n'); sys.stdout.flush()"
+    )
+    started = time.monotonic()
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        out=io.StringIO(),
+        err=io.StringIO(),
+    )
+    elapsed = time.monotonic() - started
+    assert elapsed < 2.5
+    assert completed.stdout == "bye\n"
+    assert completed.returncode == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process_group is POSIX only")
+def test_watch_child_stays_in_the_current_session_and_leads_its_own_group() -> None:
+    """A watch child keeps this session and controlling tty but leads its own group."""
+    argv = _python(
+        "import os; "
+        "print(int(os.getsid(os.getppid()) == os.getsid(0)), "
+        "int(os.getpgrp() == os.getpid()))"
+    )
+    watch = stream.LockWatch(
+        start_marker="never",
+        end_marker=None,
+        deadline=5,
+        interval=1,
+        on_wait=_ignore_wait,
+        on_expire=_never_expire,
+    )
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        watch=watch,
+        out=io.StringIO(),
+        err=io.StringIO(),
+    )
+    same_session, own_group = (int(part) for part in completed.stdout.split())
+    assert same_session == 1
+    assert own_group == 1
+
+
+def test_lock_watch_starts_only_on_marker_and_ends_on_first_line_after_marker() -> None:
+    """The clock starts at the marker and ends at the first following other line."""
+    argv = _python(
+        "import sys; "
+        "sys.stdout.write('idle\\nWAIT line\\nfinished\\n'); sys.stdout.flush()"
+    )
+    waits: list[int] = []
+    ends: list[int] = []
+    watch = stream.LockWatch(
+        start_marker="WAIT",
+        end_marker=None,
+        deadline=5,
+        interval=1,
+        on_wait=waits.append,
+        on_expire=_never_expire,
+        on_end=ends.append,
+    )
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        watch=watch,
+        out=io.StringIO(),
+        err=io.StringIO(),
+    )
+    assert waits == [0]
+    assert len(ends) == 1
+    assert ends[0] >= 0
+
+
+def test_lock_watch_never_expires_without_the_start_marker() -> None:
+    """A child that never prints the start marker never expires from the watch."""
+    waits: list[int] = []
+    watch = stream.LockWatch(
+        start_marker="ABSENT",
+        end_marker=None,
+        deadline=1,
+        interval=1,
+        on_wait=waits.append,
+        on_expire=_never_expire,
+    )
+    completed = stream.run(
+        _python("import time; time.sleep(1.3)"),
+        display=stream.Display.LIVE,
+        label="test",
+        watch=watch,
+        out=io.StringIO(),
+        err=io.StringIO(),
+    )
+    assert completed.returncode == 0
+    assert waits == []
+
+
+def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age() -> None:
+    """Expiry ends the tree and reports how long the wait and about how old output was."""
+    argv = _python("import time; print('LOCK', flush=True); time.sleep(30)")
+    waits: list[int] = []
+    expired: list[stream.WaitExpired] = []
+
+    def expire(wait: stream.WaitExpired) -> NoReturn:
+        """Record the expiry and raise the caller's verdict."""
+        expired.append(wait)
         raise SystemExit(124)
 
+    watch = stream.LockWatch(
+        start_marker="LOCK",
+        end_marker=None,
+        deadline=1,
+        interval=1,
+        on_wait=waits.append,
+        on_expire=expire,
+    )
+    started = time.monotonic()
     with pytest.raises(SystemExit) as raised:
-        stream.forward(
-            (sys.executable, "-c", "import time; time.sleep(30)"),
-            deadline=1,
-            interval=1,
-            expired=expired,
+        stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label="test",
+            watch=watch,
+            out=io.StringIO(),
+            err=io.StringIO(),
         )
     assert raised.value.code == 124
-    assert reported == [1]
+    assert time.monotonic() - started < 10
+    assert waits[0] == 0
+    assert len(expired) == 1
+    assert expired[0].argv == argv
+    assert expired[0].waited >= 1
+    assert expired[0].deadline == 1
+    assert expired[0].last_output_age >= 0.5
 
 
-def test_forward_refuses_a_deadline_without_a_reporter() -> None:
-    """A bounded child with nobody to report the verdict is a caller bug."""
-    with pytest.raises(ValueError, match="expiry reporter"):
-        stream.forward((sys.executable, "-c", "pass"), deadline=1)
+def test_lock_watch_expiry_does_not_report_acquired_from_term_output() -> None:
+    """Output during termination does not emit an end event before expiry."""
+    argv = _python(
+        "import signal, sys, time\n"
+        "sys.stdout.write('LOCK\\n'); sys.stdout.flush()\n"
+        "def stop(*_args):\n"
+        "    sys.stdout.write('released\\n'); sys.stdout.flush()\n"
+        "    raise SystemExit(0)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "time.sleep(30)\n"
+    )
+    ends: list[int] = []
+
+    def expire(_wait: stream.WaitExpired) -> NoReturn:
+        """End the run with the expiry status."""
+        raise SystemExit(124)
+
+    watch = stream.LockWatch(
+        start_marker="LOCK",
+        end_marker=None,
+        deadline=1,
+        interval=1,
+        on_wait=_ignore_wait,
+        on_expire=expire,
+        on_end=ends.append,
+    )
+    with pytest.raises(SystemExit) as raised:
+        stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label="test",
+            watch=watch,
+            out=io.StringIO(),
+            err=io.StringIO(),
+        )
+    assert raised.value.code == 124
+    assert ends == []
 
 
-def test_forward_refuses_a_marker_without_a_reporter(tmp_path: Path) -> None:
-    """A heartbeat nobody prints would hide the lock wait it exists to show."""
-    with pytest.raises(ValueError, match="notice reporter"):
-        stream.forward(
-            (sys.executable, "-c", "pass"),
-            marker="lock",
-            seen=tmp_path / "seen",
+def test_lock_watch_zero_deadline_never_expires() -> None:
+    """A zero deadline disables expiry while the wait still reports its start."""
+    argv = _python(
+        "import sys, time; "
+        "sys.stdout.write('LOCK\\n'); sys.stdout.flush(); "
+        "time.sleep(0.3); "
+        "sys.stdout.write('more\\n'); sys.stdout.flush()"
+    )
+    waits: list[int] = []
+    ends: list[int] = []
+    watch = stream.LockWatch(
+        start_marker="LOCK",
+        end_marker=None,
+        deadline=0,
+        interval=1,
+        on_wait=waits.append,
+        on_expire=_never_expire,
+        on_end=ends.append,
+    )
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        watch=watch,
+        out=io.StringIO(),
+        err=io.StringIO(),
+    )
+    assert completed.returncode == 0
+    assert waits == [0]
+    assert len(ends) == 1
+
+
+def test_lock_watch_end_marker_ends_wait() -> None:
+    """The configured end marker clears the deadline before it can expire."""
+    argv = _python(
+        "import sys, time; "
+        "sys.stdout.write('LOCK\\nROOTS\\n'); sys.stdout.flush(); "
+        "time.sleep(1.3); "
+        "sys.stdout.write('done\\n'); sys.stdout.flush()"
+    )
+    waits: list[int] = []
+    ends: list[int] = []
+    watch = stream.LockWatch(
+        start_marker="LOCK",
+        end_marker="ROOTS",
+        deadline=1,
+        interval=1,
+        on_wait=waits.append,
+        on_expire=_never_expire,
+        on_end=ends.append,
+    )
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        watch=watch,
+        out=io.StringIO(),
+        err=io.StringIO(),
+    )
+    assert completed.returncode == 0
+    assert waits[0] == 0
+    assert len(ends) == 1
+
+
+def test_empty_argv_is_refused() -> None:
+    """An empty argv is refused before spawn."""
+    with pytest.raises(ValueError, match="argv"):
+        stream.run((), display=stream.Display.LIVE, label="test")
+
+
+def test_input_requires_pipe_stdio() -> None:
+    """Input needs a piped stdio, so inherited or devnull stdin is refused."""
+    for mode in (stream.Stdio.INHERIT, stream.Stdio.DEVNULL):
+        with pytest.raises(ValueError, match="pipe"):
+            stream.run(
+                _python("pass"),
+                display=stream.Display.LIVE,
+                label="test",
+                input="payload",
+                stdio=mode,
+            )
+
+
+def test_merge_requires_pipe_stdio() -> None:
+    """Merging stderr into stdout needs the piped stdio."""
+    for mode in (stream.Stdio.INHERIT, stream.Stdio.DEVNULL):
+        with pytest.raises(ValueError, match="pipe"):
+            stream.run(
+                _python("pass"),
+                display=stream.Display.LIVE,
+                label="test",
+                merge=True,
+                stdio=mode,
+            )
+
+
+def test_lock_watch_rejects_zero_interval() -> None:
+    """A watch interval must be positive."""
+    watch = stream.LockWatch(
+        start_marker="LOCK",
+        end_marker=None,
+        deadline=1,
+        interval=0,
+        on_wait=_ignore_wait,
+        on_expire=_never_expire,
+    )
+    with pytest.raises(ValueError, match="interval"):
+        stream.run(
+            _python("pass"),
+            display=stream.Display.LIVE,
+            label="test",
+            watch=watch,
         )
 
 
-def test_tee_writes_the_same_bytes_to_the_log_and_the_terminal(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Both streams reach the log in the order the terminal printed them."""
-    log = tmp_path / "nested" / "apply.log"
-    status = stream.tee(
-        (
-            sys.executable,
-            "-c",
-            "import sys; print('out', flush=True); sys.stderr.write('err\\n')",
-        ),
-        log=log,
+def test_lock_watch_rejects_negative_deadline() -> None:
+    """A watch deadline must not be negative."""
+    watch = stream.LockWatch(
+        start_marker="LOCK",
+        end_marker=None,
+        deadline=-1,
+        interval=1,
+        on_wait=_ignore_wait,
+        on_expire=_never_expire,
     )
-    assert status == 0
-    assert capsys.readouterr().out == "out\nerr\n"
-    assert log.read_text(encoding="utf-8") == "out\nerr\n"
+    with pytest.raises(ValueError, match="deadline"):
+        stream.run(
+            _python("pass"),
+            display=stream.Display.LIVE,
+            label="test",
+            watch=watch,
+        )
+
+
+def test_stdio_inherit_announces_without_capturing(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """An inherited child prints directly while the announcement still appears."""
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        _python("import sys; sys.stdout.write('direct\\n')"),
+        display=stream.Display.LIVE,
+        label="test",
+        stdio=stream.Stdio.INHERIT,
+        out=out,
+        err=err,
+    )
+    assert err.getvalue().startswith("test: running ")
+    assert out.getvalue() == ""
+    assert capfd.readouterr().out == "direct\n"
+    assert completed.stdout == ""
+    assert completed.stderr == ""
 
 
 def test_forward_text_replaces_what_the_console_cannot_encode() -> None:
@@ -119,27 +838,86 @@ def test_forward_text_leaves_a_sink_without_an_encoding_alone() -> None:
     assert sink.getvalue() == "\u2713\n"
 
 
-def test_tee_keeps_a_character_the_terminal_cannot_show(
+def test_check_enabled_raises_with_the_completed_record() -> None:
+    """A checked failure carries the completed child through CommandFailed."""
+    command = _python("import sys; sys.exit(3)")
+    with pytest.raises(process.CommandFailed) as raised:
+        stream.run(
+            command,
+            display=stream.Display.HIDDEN,
+            label="test",
+            reason=stream.HiddenReason.PROTOCOL,
+            check=True,
+        )
+    completed = raised.value.completed
+    assert completed.argv == command
+    assert completed.returncode == 3
+    assert completed.stdout == ""
+    assert completed.stderr == ""
+    assert raised.value.args == (str(raised.value),)
+
+
+def test_core_git_tree_repo_symlink_skills_and_rv_probes_stream_live(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The log keeps the child's bytes while an ascii terminal replaces the glyph.
+    """Every core probe and git wait selects LIVE with its stable module label."""
+    checkout = tmp_path / "checkout"
+    (checkout / "src").mkdir(parents=True)
+    (checkout / "src" / "flake.nix").write_text("{}\n", encoding="utf-8")
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    WHY the child's own stdio encoding: this process reads the child as UTF-8,
-    but the child picks the encoding of its own stdout from the host, which is
-    the ANSI code page when that stdout is a pipe. On Windows cp1252 has no
-    U+2713, so the child died inside its own ``print`` and the forwarding this
-    test names never ran. The variable is the documented override for the
-    standard streams, so the child prints the same character on every host.
-    """
-    log = tmp_path / "apply.log"
-    buffer = io.BytesIO()
-    console = io.TextIOWrapper(buffer, encoding="ascii", newline="")
-    monkeypatch.setattr(stream.sys, "stdout", console)
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    status = stream.tee(
-        (sys.executable, "-c", "print('done \u2713', flush=True)"), log=log, env=env
-    )
-    console.flush()
-    assert status == 0
-    assert log.read_text(encoding="utf-8") == "done \u2713\n"
-    assert buffer.getvalue() == b"done ?\n"
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one probe and answer with its expected content."""
+        command = tuple(argv)
+        calls.append((command, options))
+        if "--show-toplevel" in command:
+            stdout = f"{checkout}\n"
+        elif "--is-inside-work-tree" in command:
+            stdout = "true\n"
+        else:
+            stdout = "probe-out\n"
+        return process.Completed(
+            argv=command, returncode=0, stdout=stdout, stderr="probe-err\n"
+        )
+
+    monkeypatch.setattr(stream, "run", fake_run)
+    monkeypatch.setattr(repo.shutil, "which", lambda _name: "git")
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    link = tmp_path / "link"
+    link.write_text("fixture\n", encoding="utf-8")
+
+    result = dev_repos.run_git("git", ("status",), env={"PATH": "/bin"})
+    assert result.ok is True
+    assert repo._git_root() == checkout
+    assert tree.Tree(checkout, {"PATH": "/bin"}, 7.0)._in_work_tree() is True
+    symlinks.protect_symlink("test", link)
+    assert skills._clawhub_install("alpha", tmp_path / "work").returncode == 0
+    assert rv_packages._run(("rv", "sync")) == 0
+
+    assert [command[0] for command, _options in calls] == [
+        "git",
+        "git",
+        "git",
+        "/usr/bin/chflags",
+        "clawhub",
+        "rv",
+    ]
+    labels = [
+        "dev-repos",
+        "repo",
+        "tree",
+        "symlinks",
+        "clawhub-skills",
+        "rv-packages",
+    ]
+    for (_command, options), label in zip(calls, labels, strict=True):
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == label
+        assert options["check"] is False
+        assert "reason" not in options
+    for index in (1, 2):
+        assert calls[index][1]["out"] is sys.stderr
+        assert calls[index][1]["err"] is sys.stderr
+    tree_options = calls[2][1]
+    assert tree_options["cwd"] == checkout
+    assert tree_options["timeout"] == 7.0

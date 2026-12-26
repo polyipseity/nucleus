@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows import managed_paths, small
@@ -137,14 +137,23 @@ def converge(
 def _default_effects() -> _Effects:
     """Return the effects bound to the real filesystem, git, and ACL pair."""
     return _Effects(
-        clone=lambda source, target: process.run(
-            ("git", "clone", "--quiet", source, str(target))
+        clone=lambda source, target: stream.run(
+            ("git", "clone", "--quiet", source, str(target)),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=True,
         ),
-        checkout=lambda target, rev: process.run(
-            ("git", "-C", str(target), "checkout", "--quiet", "--detach", rev)
+        checkout=lambda target, rev: stream.run(
+            ("git", "-C", str(target), "checkout", "--quiet", "--detach", rev),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=True,
         ),
-        fetch=lambda target: process.run(
-            ("git", "-C", str(target), "fetch", "--quiet", "origin")
+        fetch=lambda target: stream.run(
+            ("git", "-C", str(target), "fetch", "--quiet", "origin"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=True,
         ),
         head=_git_head,
         link=lambda target, source: target.symlink_to(source),
@@ -324,7 +333,14 @@ def _remove(path: Path) -> None:
 
 def _git_head(checkout: Path) -> str | None:
     """Return the checkout's current revision, or ``None`` when git says nothing."""
-    result = process.run(("git", "-C", str(checkout), "rev-parse", "HEAD"), check=False)
+    result = stream.run(
+        ("git", "-C", str(checkout), "rev-parse", "HEAD"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     if not result.ok:
         return None
     first = result.stdout.strip().splitlines()

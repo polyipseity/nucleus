@@ -1,7 +1,7 @@
 """Step 12: the pattern-based repository policy rules.
 
-Thirteen sub-checks run in ``_RULES`` order and print one F2 line per finding, a
-per-rule count, and a final verdict. Each rule keeps its own file selection and
+Thirteen sub-checks run in ``_RULES`` order and print one finding line per
+finding, a per-rule count, and a final verdict. Each rule keeps its own file selection and
 its own reading of the tree, because those differ: the config-method rule scans
 the whole repository in both modes, three rules walk the working tree, and the
 rest read ``git ls-files``. What the rules share is the policy engine,

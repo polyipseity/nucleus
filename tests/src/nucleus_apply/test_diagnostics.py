@@ -7,12 +7,13 @@ nothing.
 """
 
 import sqlite3
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_apply import diagnostics
 
 """Public API of this test module (empty)."""
@@ -90,7 +91,7 @@ def _answers(
                     argv=recorded, returncode=64, stdout="", stderr="unexpected child"
                 )
 
-    monkeypatch.setattr(diagnostics.process, "run", run)
+    monkeypatch.setattr(diagnostics.stream, "run", run)
     return calls
 
 
@@ -274,6 +275,25 @@ def test_the_collector_writes_nothing_to_stdout_and_deletes_nothing(
     assert (captured.out, captured.err) == ("", "")
     assert set(before) <= set(after)
     assert database.exists() and message.exists()
+
+
+def test_output_probe_streams_live_to_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Diagnostics probes stream live under their label without touching stdout."""
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the probe options and answer a version string."""
+        del argv
+        calls.append(options)
+        return process.Completed(argv=(), returncode=0, stdout="nix 2.99\n", stderr="")
+
+    monkeypatch.setattr(diagnostics.stream, "run", fake)
+    assert diagnostics._output(("nix", "--version")) == ("nix 2.99", True)
+    assert calls[0]["display"] is stream.Display.LIVE
+    assert calls[0]["label"] == "diagnostics"
+    assert calls[0]["check"] is False
+    assert calls[0]["out"] is sys.stderr
+    assert calls[0]["err"] is sys.stderr
 
 
 def test_run_requires_an_output_path(capsys: pytest.CaptureFixture[str]) -> None:

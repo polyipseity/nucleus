@@ -4,6 +4,7 @@ import os
 
 import pytest
 
+from nucleus.core import stream
 from nucleus_svc import caddy_trust
 
 """Public API of this test module (empty)."""
@@ -73,18 +74,26 @@ def test_the_sudo_path_elevates_with_the_live_path(
     monkeypatch.setenv("PATH", "/custom/bin")
     seen: list[tuple[str, ...]] = []
 
-    def run(argv: tuple[str, ...], *, check: bool) -> _Completed:
+    def run(argv: tuple[str, ...], **options: object) -> _Completed:
         """Record the invocation and succeed."""
-        assert not check
+        assert options["check"] is False
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == "caddy-trust"
         seen.append(argv)
         return _Completed(True)
 
-    monkeypatch.setattr(caddy_trust.process, "run", run)
+    monkeypatch.setattr(caddy_trust.stream, "run", run)
 
-    assert caddy_trust.trust("sudo", "127.0.0.1:2019", label="caddy-trust")
+    assert caddy_trust.trust(
+        "sudo",
+        "127.0.0.1:2019",
+        label="caddy-trust",
+        sudo_prefix=("sudo", "-n"),
+    )
     assert seen == [
         (
             "sudo",
+            "-n",
             "env",
             f"PATH={os.environ['PATH']}",
             "caddy",
@@ -102,15 +111,18 @@ def test_the_retry_budget_is_spent_before_reporting_failure(
     _no_sleep(monkeypatch)
     calls: list[str] = []
 
-    def run(_argv: tuple[str, ...], *, check: bool) -> _Completed:
+    def run(_argv: tuple[str, ...], **options: object) -> _Completed:
         """Fail every attempt."""
-        assert not check
+        assert options["check"] is False
+        assert options["display"] is stream.Display.LIVE
         calls.append("try")
         return _Completed(False)
 
-    monkeypatch.setattr(caddy_trust.process, "run", run)
+    monkeypatch.setattr(caddy_trust.stream, "run", run)
 
-    assert not caddy_trust.trust("user", "127.0.0.1:2019", label="caddy-trust")
+    assert not caddy_trust.trust(
+        "user", "127.0.0.1:2019", label="caddy-trust", sudo_prefix=()
+    )
     assert len(calls) == caddy_trust.ATTEMPTS
 
 
@@ -123,19 +135,61 @@ def test_a_sudo_run_recovers_the_proxy_then_retries(
     monkeypatch.setattr(caddy_trust, "admin_address", lambda: "127.0.0.1:2019")
     attempts: list[str] = []
 
-    def trust(mode: str, _address: str, *, label: str) -> bool:
+    def trust(
+        mode: str,
+        _address: str,
+        *,
+        label: str,
+        sudo_prefix: object = (),
+    ) -> bool:
         """Fail the first time, succeed once the proxy is back."""
         assert label == "caddy-trust"
+        assert sudo_prefix == ("sudo", "-n")
         attempts.append(mode)
         return len(attempts) > 1
 
+    prefixes: list[tuple[str, ...]] = []
+
+    def recover(prefix: tuple[str, ...]) -> bool:
+        """Record the prefix handed to the launchd recovery path."""
+        prefixes.append(prefix)
+        return True
+
     monkeypatch.setattr(caddy_trust, "trust", trust)
-    monkeypatch.setattr(caddy_trust, "_recover", lambda: True)
+    monkeypatch.setattr(caddy_trust, "_recover", recover)
     monkeypatch.setattr(caddy_trust, "SETTLE_SECONDS", 0)
 
-    assert caddy_trust.run(("sudo",)) == 0
+    assert caddy_trust.run(("sudo",), sudo_prefix=("sudo", "-n")) == 0
     assert attempts == ["sudo", "sudo"]
+    assert prefixes == [("sudo", "-n")]
     assert "after service recovery" in capsys.readouterr().out
+
+
+def test_the_recovery_passes_the_session_prefix_to_supervisor_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bootout and bootstrap both receive the active noninteractive prefix."""
+    seen: list[tuple[str, tuple[str, ...]]] = []
+    monkeypatch.setattr(
+        caddy_trust.supervisor,
+        "bootout_wait",
+        lambda target, prefix: seen.append((f"bootout:{target}", prefix)) or True,
+    )
+    monkeypatch.setattr(
+        caddy_trust.supervisor,
+        "bootstrap_plist",
+        lambda scope, plist, target, prefix: (
+            seen.append((f"bootstrap:{scope}:{plist}:{target}", prefix)) or (True, "")
+        ),
+    )
+    assert caddy_trust._recover(("sudo", "-n")) is True
+    assert seen == [
+        (f"bootout:{caddy_trust.PROXY_TARGET}", ("sudo", "-n")),
+        (
+            f"bootstrap:system:{caddy_trust.PROXY_PLIST}:{caddy_trust.PROXY_TARGET}",
+            ("sudo", "-n"),
+        ),
+    ]
 
 
 def test_a_missing_caddy_is_a_notice_not_a_failure(
@@ -144,7 +198,7 @@ def test_a_missing_caddy_is_a_notice_not_a_failure(
     """A host without the proxy installed should not report an error."""
     monkeypatch.setattr(caddy_trust.shutil, "which", lambda _name: None)
 
-    assert caddy_trust.run(("user",)) == 1
+    assert caddy_trust.run(("user",), sudo_prefix=()) == 1
     assert "skipping local CA trust" in capsys.readouterr().out
 
 
@@ -156,5 +210,5 @@ def test_an_untrusted_user_ca_warns_and_does_not_fail_apply(
     monkeypatch.setattr(caddy_trust, "admin_address", lambda: "127.0.0.1:2019")
     monkeypatch.setattr(caddy_trust, "trust", lambda *a, **k: False)
 
-    assert caddy_trust.run(("user",)) == 2
+    assert caddy_trust.run(("user",), sudo_prefix=()) == 2
     assert "continuing without failing apply" in capsys.readouterr().err

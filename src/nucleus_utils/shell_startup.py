@@ -11,7 +11,6 @@ import hashlib
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
@@ -20,6 +19,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import BinaryIO, TextIO, cast
 
+from nucleus.core import stream
 from nucleus_macos import icloud_hooks
 from nucleus_utils import usage
 
@@ -37,6 +37,9 @@ __all__ = (
     "scrub_environment",
     "zsh_hook",
 )
+
+"""The label every shell command line carries."""
+_LABEL = "shell"
 
 """The store prefix the stale-path check inspects."""
 _STORE_ROOT = "/nix/store/"
@@ -529,11 +532,19 @@ def _spawn(
 ) -> int:
     """Run argv with inherited streams and return its shell exit status."""
     try:
-        completed = subprocess.run(
+        completed = stream.run(
             argv,
+            display=stream.Display.LIVE,
+            label=_LABEL,
             cwd=cwd,
             env=env,
+            unset_env=(
+                ()
+                if env is None
+                else tuple(name for name in os.environ if name not in env)
+            ),
             check=False,
+            stdio=stream.Stdio.INHERIT,
         )
     except FileNotFoundError:
         _write_stream(sys.stderr, f"{argv[0]}: command not found\n")
@@ -668,14 +679,17 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
     prek = shutil.which("prek")
     if prek is None:
         return
-    probe = subprocess.run(
+    probe = stream.run(
         (git, "-C", str(pwd), "rev-parse", "--show-toplevel"),
-        capture_output=True,
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if probe.returncode != 0:
         return
-    repo_root = probe.stdout.decode("utf-8", errors="surrogateescape").rstrip("\r\n")
+    repo_root = probe.stdout.rstrip("\r\n")
     if not repo_root:
         return
     if not (Path(repo_root) / "prek.toml").is_file():
@@ -691,10 +705,13 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
     session_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
         in_progress.touch()
-        completed = subprocess.run(
+        completed = stream.run(
             (prek, "install", "--quiet"),
-            cwd=repo_root,
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            cwd=Path(repo_root),
             check=False,
+            stdio=stream.Stdio.INHERIT,
         )
         if completed.returncode == 0:
             checked.touch()

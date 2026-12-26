@@ -12,7 +12,7 @@ import platform
 import sys
 from typing import NoReturn
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_vm import android_qemu, console, context, manifest, qemu_windows, tools
 from nucleus_vm.manifest import Vm
 from nucleus_vm.options import Options
@@ -22,6 +22,9 @@ __all__ = ("start", "stop")
 
 """Where UTM installs itself, which decides whether ``utmctl`` is usable."""
 _UTMCTL = "utmctl"
+
+"""The label every VM child line carries."""
+_LABEL = "vm"
 
 """The scan ``_windows_qemu_pids`` runs: one ``pid command line`` row per QEMU."""
 _WINDOWS_SCAN = (
@@ -98,7 +101,12 @@ def _start_macos(resolved: context.Context, vm: Vm) -> None:
             )
         )
     if tools.which(_UTMCTL):
-        completed = process.run((_UTMCTL, "start", vm.name), check=False)
+        completed = stream.run(
+            (_UTMCTL, "start", vm.name),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
         if completed.ok:
             return
         console.warn(
@@ -116,7 +124,12 @@ def _start_macos(resolved: context.Context, vm: Vm) -> None:
 def _start_linux(vm: Vm) -> None:
     """Start a libvirt guest, then open a console when ``virt-viewer`` exists."""
     tools.require("virsh")
-    completed = process.run(("virsh", "start", vm.id), check=False)
+    completed = stream.run(
+        ("virsh", "start", vm.id),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     if not completed.ok:
         console.warn(f"virsh start failed (or VM already running): {vm.id}")
     if tools.which("virt-viewer"):
@@ -150,7 +163,12 @@ def _stop_linux(vm_id: str) -> None:
     tools.require("virsh")
     # WHY: the shutdown child's own stderr is discarded because the warning
     # below is the report; a failure is never silent.
-    completed = process.run(("virsh", "shutdown", vm_id), check=False)
+    completed = stream.run(
+        ("virsh", "shutdown", vm_id),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     if completed.ok:
         console.say(f"ACPI shutdown signal sent to '{vm_id}'")
         return
@@ -176,9 +194,13 @@ def _windows_qemu_pids(vm_id: str) -> tuple[str, ...]:
     the match key. Windows has no ``ps``: ``Win32_Process`` rows carry the same
     pid and command line through CIM, as ``nucleus_cloud`` reads rclone's.
     """
-    completed = process.run(
+    completed = stream.run(
         (process.executable("pwsh"), "-NoProfile", "-Command", _WINDOWS_SCAN),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     pids: list[str] = []
     for line in completed.stdout.splitlines():
@@ -194,13 +216,15 @@ def _terminate(pid: str, vm_id: str) -> None:
     Raises:
         VmError: When the process could not be stopped.
     """
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("pwsh"),
             "-NoProfile",
             "-Command",
             f"Stop-Process -Id {pid} -Force",
         ),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
     if not completed.ok:

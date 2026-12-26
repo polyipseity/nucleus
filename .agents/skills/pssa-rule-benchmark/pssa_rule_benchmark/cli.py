@@ -509,10 +509,10 @@ def _table(
         max(len(_COLUMNS[index]), *(len(row[index]) for row in rows))
         for index in range(len(_COLUMNS))
     ]
-    sys.stdout.write(output.format_section(title, paint=printer.palette) + "\n")
+    printer.say(title)
     for row in (_COLUMNS, *rows):
         cells = [
             cell.ljust(widths[index]) if index < 2 else cell.rjust(widths[index])
             for index, cell in enumerate(row)
         ]
-        sys.stdout.write("  ".join(cells).rstrip() + "\n")
+        printer.say("  ".join(cells).rstrip())

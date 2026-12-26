@@ -11,7 +11,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process, stream
+from nucleus.core import jsonio, stream
 from nucleus_svc import console, context, entries
 from nucleus_svc import registry as registry_module
 
@@ -216,7 +216,14 @@ def _show_files(
     files = _log_files(document, key, qualifier)
     if not files:
         return False
-    completed = process.run(("tail", "-n", lines, *files), check=False)
+    completed = stream.run(
+        ("tail", "-n", lines, *files),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     text = completed.stdout if raw else sanitize(completed.stdout)
     stream.forward_text(
         sys.stdout, text if text.endswith("\n") or not text else f"{text}\n"
@@ -238,7 +245,14 @@ def _show_journald(unit: str, lines: str, raw: bool, since: str) -> bool:
     ]
     if since:
         argv.extend(("--since", since))
-    completed = process.run(tuple(argv), check=False)
+    completed = stream.run(
+        tuple(argv),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     if not completed.ok:
         return False
     text = completed.stdout if raw else sanitize(completed.stdout)
@@ -257,8 +271,13 @@ def _has_logs(document: Mapping[str, jsonio.JSON], key: str, qualifier: str) -> 
     unit = _unit(document, key, qualifier)
     if not unit or shutil.which("journalctl") is None:
         return False
-    completed = process.run(
-        ("journalctl", "-u", unit, "-n", "1", "--quiet", "--no-pager"), check=False
+    completed = stream.run(
+        ("journalctl", "-u", unit, "-n", "1", "--quiet", "--no-pager"),
+        display=stream.Display.LIVE,
+        label="svc",
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
     )
     return completed.ok
 

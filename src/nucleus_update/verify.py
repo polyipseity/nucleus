@@ -10,14 +10,18 @@ Nothing here writes.
 import base64
 import binascii
 import os
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_update import console, context, document
 
 """Public API of this module."""
 __all__ = ("run",)
+
+"""The label every installed-version probe line carries."""
+_LABEL = "update"
 
 """The package registry that scopes every probe to this host."""
 _DESIRED = Path("src") / "nucleus_packages" / "desired.json"
@@ -504,5 +508,12 @@ def _suggestions(lockfile: document.Object) -> None:
 
 
 def _run(argv: Sequence[str]) -> process.Completed:
-    """Run one probe, capturing its streams and never raising on a status."""
-    return process.run(argv, check=False)
+    """Run one probe live and return its captured streams without raising."""
+    return stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )

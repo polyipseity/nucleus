@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_cloud import context
 
 """Public API of this test module (empty)."""
@@ -22,7 +22,7 @@ def test_the_username_comes_from_the_environment_not_a_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Windows carries no ``id``, and every subcommand resolves the registry user."""
-    monkeypatch.setattr(process, "run", _no_child)
+    monkeypatch.setattr(stream, "run", _no_child)
     monkeypatch.setenv("LOGNAME", "tester")
     assert context.username() == "tester"
 

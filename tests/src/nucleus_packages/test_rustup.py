@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_packages import locks, main
 
@@ -24,23 +24,17 @@ def _capture(
     monkeypatch: pytest.MonkeyPatch,
     results: Mapping[tuple[str, ...], process.Completed] | None = None,
 ) -> list[tuple[str, ...]]:
-    """Replace ``process.run`` with a recorder and return its call log."""
+    """Replace ``stream.run`` with a recorder and return its call log."""
     calls: list[tuple[str, ...]] = []
     answers = {} if results is None else dict(results)
 
-    def fake(
-        argv: Sequence[str],
-        *,
-        env: Mapping[str, str] | None = None,
-        check: bool = True,
-    ) -> process.Completed:
+    def fake(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record one call and answer with the canned result for its argv."""
-        del env, check
         call = tuple(argv)
         calls.append(call)
         return answers.get(call, process.Completed(call, 0, "", ""))
 
-    monkeypatch.setattr(process, "run", fake)
+    monkeypatch.setattr(stream, "run", fake)
     return calls
 
 

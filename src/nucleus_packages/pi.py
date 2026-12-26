@@ -2,10 +2,11 @@
 
 import os
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks, tools
 
@@ -159,8 +160,14 @@ def _require_bun(bun_dir: str, environment: Mapping[str, str]) -> None:
     """Report a bun that cannot run, which every ``npm:`` install needs."""
     completed: process.Completed | None
     try:
-        completed = process.run(
-            (str(Path(bun_dir) / "bun"), "--version"), env=environment, check=False
+        completed = stream.run(
+            (str(Path(bun_dir) / "bun"), "--version"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            env=environment,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
     except OSError:
         completed = None
@@ -269,8 +276,12 @@ def _remove(
     """
     for name in names:
         console.say(f"removing {name}", label=_LABEL)
-        completed = tools.streamed(
-            (pi_binary, "remove", f"npm:{name}"), env=environment
+        completed = stream.run(
+            (pi_binary, "remove", f"npm:{name}"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            env=environment,
+            check=False,
         )
         if not completed.ok:
             console.error(
@@ -290,8 +301,12 @@ def _install(
     for name in names:
         spec = _spec(name, document)
         console.say(f"installing {spec}", label=_LABEL)
-        completed = tools.streamed(
-            (pi_binary, "install", spec, "--no-approve"), env=environment
+        completed = stream.run(
+            (pi_binary, "install", spec, "--no-approve"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            env=environment,
+            check=False,
         )
         if not completed.ok:
             console.error(

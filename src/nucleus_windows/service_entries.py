@@ -24,6 +24,7 @@ from nucleus.core import (
     process,
     rv_packages,
     skills,
+    stream,
     user_overlay,
     users,
 )
@@ -228,8 +229,18 @@ def _warn(message: str) -> None:
 
 
 def _runner(argv: Sequence[str], env: Mapping[str, str]) -> process.Completed:
-    """Run one decryption command with the environment the chain resolved."""
-    return process.run(argv, env=dict(env), check=False)
+    """Run one decryption command hidden with the environment the chain resolved."""
+    resolved = dict(env)
+    unset = tuple(name for name in os.environ if name not in resolved)
+    return stream.run(
+        argv,
+        display=stream.Display.HIDDEN,
+        label=_COMMAND,
+        reason=stream.HiddenReason.SECRET,
+        env=resolved,
+        unset_env=unset,
+        check=False,
+    )
 
 
 def decrypted(
@@ -1814,7 +1825,13 @@ def _prek_run(
     program: str, arguments: tuple[str, ...], cwd: str | Path
 ) -> setup_misc._Result:
     """Run one prek invocation from ``cwd`` and answer its status."""
-    completed = process.run((program, *arguments), cwd=Path(cwd), check=False)
+    completed = stream.run(
+        (program, *arguments),
+        display=stream.Display.LIVE,
+        label="prek",
+        cwd=Path(cwd),
+        check=False,
+    )
     return setup_misc._Result(ok=completed.ok, returncode=completed.returncode)
 
 

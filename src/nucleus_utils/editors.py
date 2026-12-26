@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process, repo, user_overlay
+from nucleus.core import fs, jsonio, repo, stream, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.symlinks import (
     ManagedLinkSource,
@@ -56,6 +56,9 @@ _CURSOR_LABEL = "cursor-config"
 
 """The context the Cursor extension bridge's link lines carry."""
 _CURSOR_EXTENSION_LABEL = "Cursor"
+
+"""The label every launch-nvim command line carries."""
+_LAUNCH_NVIM_LABEL = "launch-nvim"
 
 """The overlay config directory the VS Code sources live under."""
 _VSCODE = "vscode"
@@ -690,7 +693,14 @@ def _launch_nvim(args: Sequence[str]) -> int:
 
 def _console_nvim() -> str:
     """Return the console user's profile nvim, or the empty string for none."""
-    completed = process.run(("/usr/bin/stat", "-f%Su", _CONSOLE_DEVICE), check=False)
+    completed = stream.run(
+        ("/usr/bin/stat", "-f%Su", _CONSOLE_DEVICE),
+        display=stream.Display.LIVE,
+        label=_LAUNCH_NVIM_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     if not completed.ok:
         return ""
     user = completed.stdout.strip()

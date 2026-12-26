@@ -12,13 +12,12 @@ change.
 """
 
 import os
-import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, platform_
+from nucleus.core import jsonio, platform_, stream
 from nucleus_integrations import console
 from nucleus_svc import context
 
@@ -147,11 +146,13 @@ def _console_user() -> tuple[str, int] | None:
         uid = os.stat("/dev/console").st_uid
     except OSError:
         return None
-    completed = subprocess.run(
+    completed = stream.run(
         ("/usr/bin/stat", "-f%Su", "/dev/console"),
-        capture_output=True,
-        text=True,
+        display=stream.Display.LIVE,
+        label="menu-bar",
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     name = completed.stdout.strip()
     if not name or name == "root":
@@ -173,12 +174,14 @@ def _asuser(argv: Sequence[str], *, root_user: bool = False) -> str | None:
     prefix: list[str] = ["/bin/launchctl", "asuser", str(uid)]
     if root_user:
         prefix += ["/usr/bin/sudo", "-H", "-u", name]
-    completed = subprocess.run(
+    completed = stream.run(
         (*prefix, *argv),
-        capture_output=True,
-        text=True,
-        stdin=subprocess.DEVNULL,
+        display=stream.Display.LIVE,
+        label="menu-bar",
+        input="",
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if completed.returncode != 0:
         return None
@@ -213,7 +216,14 @@ def _write_defaults(
     """Write one ``defaults`` value, failing when the write does not happen."""
     argv = ("/usr/bin/defaults", "write", domain, key, flag, value)
     if not root_user:
-        completed = subprocess.run(argv, capture_output=True, text=True, check=False)
+        completed = stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label="menu-bar",
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        )
         if completed.returncode != 0:
             raise RegistryError(
                 f"could not write {domain} {key}: {completed.stderr.strip()}"
@@ -227,7 +237,7 @@ def _write_defaults(
         )
         return
     name, uid = resolved
-    completed = subprocess.run(
+    completed = stream.run(
         (
             "/bin/launchctl",
             "asuser",
@@ -238,10 +248,12 @@ def _write_defaults(
             name,
             *argv,
         ),
-        capture_output=True,
-        text=True,
-        stdin=subprocess.DEVNULL,
+        display=stream.Display.LIVE,
+        label="menu-bar",
+        input="",
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if completed.returncode != 0:
         raise RegistryError(
@@ -257,13 +269,23 @@ def _restart_daemon(bundle_id: str) -> None:
     """
     if not bundle_id:
         return
-    found = subprocess.run(
-        ("/usr/bin/pgrep", "-f", bundle_id), capture_output=True, check=False
+    found = stream.run(
+        ("/usr/bin/pgrep", "-f", bundle_id),
+        display=stream.Display.LIVE,
+        label="menu-bar",
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if found.returncode != 0:
         return
-    subprocess.run(
-        ("/usr/bin/pkill", "-f", bundle_id), capture_output=True, check=False
+    stream.run(
+        ("/usr/bin/pkill", "-f", bundle_id),
+        display=stream.Display.LIVE,
+        label="menu-bar",
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
 
 

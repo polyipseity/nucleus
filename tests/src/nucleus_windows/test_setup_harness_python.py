@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import setup_harness_python
 
 """Public API of this test module (empty)."""
@@ -90,7 +90,7 @@ def _fake_uv(
             running.write_text("", encoding="utf-8")
         return _completed((failures or {}).get(action, 0))
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     return calls, _shim(tmp_path)
 
 
@@ -187,9 +187,7 @@ def test_a_missing_pyyaml_pin_reports_and_raises(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A lockfile without the pin names the pin and the file, and spawns nothing."""
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     path = _lockfile(tmp_path, pins=None)
     with pytest.raises(
         setup_harness_python.HarnessPythonSetupError,
@@ -244,9 +242,7 @@ def test_a_missing_uv_on_path_reports_and_raises(
 ) -> None:
     """No uv on PATH is a hard error, never a system interpreter fallback."""
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     with pytest.raises(
         setup_harness_python.HarnessPythonSetupError, match="uv not found on PATH"
     ):

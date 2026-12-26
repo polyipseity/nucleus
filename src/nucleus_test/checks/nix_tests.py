@@ -13,10 +13,10 @@ The rules here are pinned by the test beside this module.
 
 import os
 import re
-import sys
 from pathlib import Path
 
-from nucleus.core.steps import call
+from nucleus.core import stream
+from nucleus.core.steps import child
 from nucleus_test import report
 from nucleus_test.registration import RunContext, register_step
 
@@ -71,7 +71,7 @@ def run(context: RunContext, paths: tuple[str, ...]) -> int:
     if failed:
         report.print_step_error(context, "FAILED Nix tests:")
         for path in failed:
-            report.print_raw(f"{path}\n")
+            report.print_step_message(context, path)
         return 1
     report.print_step_message(context, "all Nix tests passed.")
     return 0
@@ -86,8 +86,7 @@ def _pin(context: RunContext) -> bool:
     """
     pinned = os.environ.get("NUCLEUS_PINNED_NIXPKGS", "")
     if not pinned:
-        completed = call(
-            context,
+        completed = stream.run(
             (
                 "nix",
                 "build",
@@ -95,6 +94,13 @@ def _pin(context: RunContext) -> bool:
                 "--print-out-paths",
                 f"{context.repo_root}/src#flakeInputs",
             ),
+            display=stream.Display.HIDDEN,
+            label=context.label,
+            reason=stream.HiddenReason.PROTOCOL,
+            cwd=context.repo_root,
+            env=context.environment(),
+            timeout=context.remaining(),
+            check=False,
         )
         out = completed.stdout.strip()
         if not completed.ok:
@@ -109,9 +115,7 @@ def _pin(context: RunContext) -> bool:
                 'rerun with NUCLEUS_PINNED_NIXPKGS="$NIX_PATH_PIN" nucleus test '
                 "(no NIX_PATH=, no nix_path prefix)",
             )
-            # WHY no body dump here: the reason the pin failed is already in the
-            # captured child streams.
-            report.print_raw(completed.stdout + completed.stderr)
+            report.print_step_output(context, completed)
             return False
         if not (Path(out) / "nixpkgs").is_dir():
             report.print_step_error(
@@ -161,19 +165,12 @@ def _evaluate(context: RunContext) -> tuple[str, ...]:
     """Evaluate each test file in order and return the ones that failed."""
     failed: list[str] = []
     for path in context.nix_files:
-        completed = call(context, ("nix-instantiate", "--eval", "--strict", path))
-        if context.quiet:
-            if not completed.ok:
-                report.print_raw(f"FAIL: {path}\n", stream=sys.stderr)
-                report.print_raw(completed.stdout + completed.stderr, stream=sys.stderr)
-                failed.append(path)
-            continue
-        report.print_raw(f"Testing: {path}\n", stream=sys.stderr)
-        report.print_raw(completed.stdout + completed.stderr)
+        report.print_step_message(context, f"Testing: {path}")
+        completed = child.run(context, ("nix-instantiate", "--eval", "--strict", path))
         if completed.ok:
-            report.print_raw(f"PASS: {path}\n", stream=sys.stderr)
+            report.print_step_message(context, f"PASS: {path}")
         else:
-            report.print_raw(f"FAIL: {path}\n", stream=sys.stderr)
+            report.print_step_message(context, f"FAIL: {path}")
             failed.append(path)
     return tuple(failed)
 

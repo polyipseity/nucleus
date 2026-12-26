@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio
+from nucleus.core import jsonio, stream
 from nucleus_integrations import menu_bar
 
 """Public API of this test module (empty)."""
@@ -93,7 +93,7 @@ def test_converge_writes_the_visible_value_as_the_console_user(
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
     recorder = _Recorder()
-    monkeypatch.setattr(menu_bar.subprocess, "run", recorder)
+    monkeypatch.setattr(menu_bar.stream, "run", recorder)
     entry = menu_bar.load(_registry(tmp_path, {"demo": _defaults_entry(visible=True)}))[
         0
     ]
@@ -115,7 +115,7 @@ def test_a_hidden_icon_writes_the_hidden_value(
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
     recorder = _Recorder()
-    monkeypatch.setattr(menu_bar.subprocess, "run", recorder)
+    monkeypatch.setattr(menu_bar.stream, "run", recorder)
     entry = menu_bar.load(
         _registry(tmp_path, {"demo": _defaults_entry(visible=False)})
     )[0]
@@ -149,10 +149,10 @@ def test_verify_reports_drift_only_when_a_value_is_readable(
     monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
     root = _registry(tmp_path, {"demo": _defaults_entry(visible=True)})
 
-    monkeypatch.setattr(menu_bar.subprocess, "run", _Recorder(current=None))
+    monkeypatch.setattr(menu_bar.stream, "run", _Recorder(current=None))
     assert menu_bar.run(("verify",), root=root) == 0
 
-    monkeypatch.setattr(menu_bar.subprocess, "run", _Recorder(current="false"))
+    monkeypatch.setattr(menu_bar.stream, "run", _Recorder(current="false"))
     assert menu_bar.run(("verify",), root=root) == 1
 
 
@@ -163,7 +163,7 @@ def test_show_overrides_the_declaration_for_one_run(
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
     recorder = _Recorder()
-    monkeypatch.setattr(menu_bar.subprocess, "run", recorder)
+    monkeypatch.setattr(menu_bar.stream, "run", recorder)
     root = _registry(tmp_path, {"demo": _defaults_entry(visible=False)})
 
     assert menu_bar.run(("show", "demo"), root=root) == 0
@@ -195,7 +195,7 @@ def test_a_plist_kind_restarts_the_declared_daemon(
         },
     }
     recorder = _Recorder()
-    monkeypatch.setattr(menu_bar.subprocess, "run", recorder)
+    monkeypatch.setattr(menu_bar.stream, "run", recorder)
     entry = menu_bar.load(_registry(tmp_path, {"lulu": plist}))[0]
 
     menu_bar.converge(entry, root=tmp_path)
@@ -364,3 +364,26 @@ def test_an_unknown_app_exits_non_zero(
     root = _registry(tmp_path, {"TestApp": manual})
 
     assert menu_bar.run(("hide", "NoSuchApp"), root=root) == 1
+
+
+def test_menu_bar_queries_do_not_hide_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Preference reads and daemon probes stay live and carry the module label."""
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> _Completed:
+        """Record one child invocation and answer plausibly."""
+        seen.append((argv, options))
+        if "read" in argv:
+            return _Completed(0, "true")
+        return _Completed(0)
+
+    monkeypatch.setattr(menu_bar.stream, "run", fake_run)
+    monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
+    menu_bar._asuser(("/usr/bin/defaults", "read", "com.example.demo", "ShowIcon"))
+    menu_bar._restart_daemon("com.example.demo")
+    assert any("read" in argv for argv, _ in seen)
+    assert any(argv[:2] == ("/usr/bin/pkill", "-f") for argv, _ in seen)
+    for _argv, options in seen:
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == "menu-bar"
+        assert options["check"] is False

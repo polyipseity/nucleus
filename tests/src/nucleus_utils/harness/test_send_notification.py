@@ -7,6 +7,7 @@ from typing import cast
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_utils.harness import send_notification
 from tests.src.nucleus_utils.support import point_home
@@ -182,7 +183,7 @@ def test_the_desktop_channel_uses_notify_send_on_linux(
         return Completed()
 
     monkeypatch.setattr(send_notification.shutil, "which", which)
-    monkeypatch.setattr(send_notification.subprocess, "run", run)
+    monkeypatch.setattr(send_notification.stream, "run", run)
 
     assert send_notification.run(("pi", "done", "body", "--json"), "") == 0
     assert _document(capsys)["delivered"] == ["desktop"]
@@ -210,3 +211,51 @@ def test_an_unresolvable_log_root_still_delivers_and_exits_0(
     captured = capsys.readouterr()
     assert json.loads(captured.out)["status"] == "dropped"
     assert "could not write the harness audit log" in captured.err
+
+
+def test_send_notification_protocol_stays_clean(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hook prints one JSON document while the hidden child stays hidden."""
+    _config(home, {"channels": ["telegram"]})
+    logs = home / "logs"
+    logs.mkdir()
+    monkeypatch.setattr("nucleus_svc.context.log_dir", lambda: logs)
+    monkeypatch.setattr(
+        send_notification.shutil,
+        "which",
+        lambda name: "/fake/hermes" if name == "hermes" else None,
+    )
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the notifier child and return its protocol and diagnostic streams."""
+        calls.append((tuple(argv), options))
+        return process.Completed(
+            argv=tuple(argv),
+            returncode=0,
+            stdout="CHILD-PROTOCOL-SENTINEL\n",
+            stderr="CHILD-DIAGNOSTIC\n",
+        )
+
+    monkeypatch.setattr(send_notification.stream, "run", run)
+
+    assert send_notification.run(("pi", "approval", "approval body", "--json"), "") == 0
+
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["status"] == "delivered"
+    assert "CHILD-PROTOCOL-SENTINEL" not in captured.out
+    assert "CHILD-PROTOCOL-SENTINEL" not in captured.err
+    assert "CHILD-DIAGNOSTIC" in captured.err
+    assert "CHILD-PROTOCOL-SENTINEL" not in (logs / "harness.log").read_text(
+        encoding="utf-8"
+    )
+    assert len(calls) == 1
+    command, options = calls[0]
+    assert command[:3] == ("/fake/hermes", "send", "--to")
+    assert options["display"] is stream.Display.HIDDEN
+    assert options["label"] == "harness"
+    assert options["reason"] is stream.HiddenReason.PROTOCOL
+    assert options["input"] == "approval body\n"

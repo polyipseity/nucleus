@@ -4,7 +4,7 @@ import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio
+from nucleus.core import jsonio, stream
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks, tools
 
@@ -167,7 +167,13 @@ def _remove(bun: str, environment: Mapping[str, str], packages: Sequence[str]) -
     """Uninstall every package the desired set no longer names."""
     for name in packages:
         console.say(f"removing {name}", label=_LABEL)
-        completed = tools.streamed((bun, "remove", "-g", name), env=environment)
+        completed = stream.run(
+            (bun, "remove", "-g", name),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            env=environment,
+            check=False,
+        )
         if not completed.ok:
             console.error(
                 f"'{bun} remove -g {name}' failed",
@@ -203,7 +209,13 @@ def _install(
         else:
             arguments.append("--ignore-scripts")
         arguments.append(spec)
-        completed = tools.streamed(arguments, env=environment)
+        completed = stream.run(
+            arguments,
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            env=environment,
+            check=False,
+        )
         if not completed.ok:
             console.error(
                 f"'{' '.join(arguments)}' failed",

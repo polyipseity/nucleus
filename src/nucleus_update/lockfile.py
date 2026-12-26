@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_update import console, context, document, sections, updaters, usage, verify
 
 """Public API of this module."""
@@ -143,7 +143,14 @@ def _differences(lockfile: Path, body: document.Object) -> str:
     with tempfile.TemporaryDirectory(prefix=".lockfile.") as tmp:
         temp_path = Path(tmp) / "lockfile.json"
         temp_path.write_text(jsonio.dumps(body), encoding="utf-8")
-        completed = process.run(("diff", str(temp_path), str(lockfile)), check=False)
+        completed = stream.run(
+            ("diff", str(temp_path), str(lockfile)),
+            display=stream.Display.LIVE,
+            label="update",
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        )
         return completed.stdout
 
 

@@ -108,7 +108,7 @@ def _record(log: list[tuple[str, ...]], answer: bool):
 
 
 def _record_argv(log: list[tuple[str, ...]]):
-    """Return a ``process.run`` stand-in that records the argv it was handed."""
+    """Return a ``stream.run`` stand-in that records the argv it was handed."""
 
     def record(argv, **_: object):
         """Append one argv and report success."""
@@ -431,7 +431,7 @@ def test_a_libvirt_domain_is_defined(
     _system_image(tree)
     (tree.vm_dir / "data" / "NixOS.qcow2").write_text("disk", encoding="utf-8")
     ran: list[tuple[str, ...]] = []
-    monkeypatch.setattr(transfer.process, "run", _record_argv(ran))
+    monkeypatch.setattr(transfer.stream, "run", _record_argv(ran))
     tree.descriptor(_nixos(), name="NixOS")
     transfer.unpack(tree.options())
     assert ran == [("virsh", "define", str(tree.domain_dir / "NixOS-domain.xml"))]

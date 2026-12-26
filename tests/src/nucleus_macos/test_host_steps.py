@@ -6,13 +6,16 @@ suite needs no preference domain, no GUI session, and no privileged tool.
 
 import json
 import re
-import subprocess
+import shlex
 import sys
+import threading
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus_apply import activation as apply_activation
 from nucleus_macos import (
     _support,
@@ -75,6 +78,29 @@ def headless(monkeypatch: pytest.MonkeyPatch) -> None:
 def exit_status(step: Callable[[], int]) -> int:
     """Return the status activation sees, which turns a reported failure into 1."""
     return _support.entry(lambda _argv: step(), ())
+
+
+class _Sink:
+    """A thread-safe text sink for observing streamed output mid-run."""
+
+    def __init__(self) -> None:
+        """Start empty with a lock around appends."""
+        self._parts: list[str] = []
+        self._lock = threading.Lock()
+        self.encoding = "utf-8"
+
+    def write(self, text: str) -> None:
+        """Append one streamed chunk."""
+        with self._lock:
+            self._parts.append(text)
+
+    def flush(self) -> None:
+        """Keep the sink interface complete."""
+
+    def getvalue(self) -> str:
+        """Return everything written so far."""
+        with self._lock:
+            return "".join(self._parts)
 
 
 def test_battery_policy_writes_every_supported_key(
@@ -324,7 +350,6 @@ def test_child_results_are_captured() -> None:
         "out",
         "err",
     )
-    assert isinstance(completed, subprocess.CompletedProcess)
 
 
 def test_clear_finder_cache_removes_the_console_users_saved_state(
@@ -537,16 +562,14 @@ def test_rosetta_is_left_alone_when_its_receipt_exists(
     """A receipt means the component is installed, so nothing runs."""
     monkeypatch.setattr(install_rosetta, "_support", install_rosetta._support)
     recorded = record(monkeypatch, {"pkgutil": answer(("pkgutil",), 0, "")})
-    calls: list[tuple[str, ...]] = []
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    def fake_run(
-        argv: Sequence[str], **_kwargs: object
-    ) -> subprocess.CompletedProcess[str]:
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
         """Record the install and report success."""
-        calls.append(tuple(argv))
-        return subprocess.CompletedProcess(list(argv), 0)
+        calls.append((tuple(argv), options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(install_rosetta.stream, "run", fake_run)
     assert install_rosetta.run(()) == 0
     assert recorded.calls == [
         ("/usr/sbin/pkgutil", "--pkg-info", "com.apple.pkg.RosettaUpdateAuto")
@@ -559,20 +582,24 @@ def test_rosetta_is_installed_non_interactively(
 ) -> None:
     """The licence flag is what keeps activation non-interactive."""
     record(monkeypatch, {"pkgutil": answer(("pkgutil",), 1, "", "No receipt")})
-    calls: list[tuple[str, ...]] = []
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    def fake_run(
-        argv: Sequence[str], **_kwargs: object
-    ) -> subprocess.CompletedProcess[str]:
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
         """Record the install and report success."""
-        calls.append(tuple(argv))
-        return subprocess.CompletedProcess(list(argv), 0)
+        calls.append((tuple(argv), options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(install_rosetta.stream, "run", fake_run)
     assert install_rosetta.run(()) == 0
-    assert calls == [
-        ("/usr/sbin/softwareupdate", "--install-rosetta", "--agree-to-license")
-    ]
+    assert len(calls) == 1
+    argv, options = calls[0]
+    assert argv == (
+        "/usr/sbin/softwareupdate",
+        "--install-rosetta",
+        "--agree-to-license",
+    )
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "rosetta"
 
 
 def test_rosetta_fails_when_the_install_fails(
@@ -581,9 +608,11 @@ def test_rosetta_fails_when_the_install_fails(
     """A failed download must abort activation, not pass silently."""
     record(monkeypatch, {"pkgutil": answer(("pkgutil",), 1, "", "No receipt")})
     monkeypatch.setattr(
-        subprocess,
+        install_rosetta.stream,
         "run",
-        lambda argv, **_kwargs: subprocess.CompletedProcess(list(argv), 1),
+        lambda argv, **_options: process.Completed(
+            argv=tuple(argv), returncode=1, stdout="", stderr=""
+        ),
     )
     assert exit_status(lambda: install_rosetta.run(())) == 1
     assert "rosetta: error: installation failed." in capsys.readouterr().err
@@ -872,3 +901,107 @@ def test_daemonize_fails_without_a_builder(
     monkeypatch.setenv("LINUX_BUILDER_WORK_DIR", str(tmp_path / "work"))
     assert exit_status(lambda: daemonize_linux_builder.run(())) == 1
     assert "create-builder not found" in capsys.readouterr().err
+
+
+def test_battery_policy_announces_each_pmset_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The capability probe and every pmset write are announced live."""
+    pmset = tmp_path / "pmset"
+    pmset.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-g" ] && [ "$2" = "cap" ]; then\n'
+        "  printf ' displaysleep lowpowermode lessbright\\n'\n"
+        "fi\n",
+        encoding="utf-8",
+    )
+    pmset.chmod(0o755)
+    monkeypatch.setattr(configure_battery_policy, "PMSET", str(pmset))
+    assert configure_battery_policy.run(()) == 0
+    captured = capsys.readouterr()
+    lines = captured.err.splitlines()
+    assert lines[0] == f"pmset: running {pmset} -g cap"
+    announced = "\n".join(lines)
+    for step in (
+        configure_battery_policy._GLOBAL_KEYS,
+        ("-a", "hibernatefile", "/var/vm/sleepimage"),
+        ("-c", "lowpowermode", "0"),
+        ("-b", "lowpowermode", "1"),
+        configure_battery_policy._AC_KEYS,
+        configure_battery_policy._BATTERY_KEYS,
+        ("-b", "lessbright", "1"),
+    ):
+        assert f"pmset: running {pmset} {' '.join(step)}" in announced
+    assert "pmset:  displaysleep" in captured.out
+
+
+def test_configure_menu_bar_announces_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every defaults entry and the Control Centre restart is announced live."""
+    console_user(monkeypatch)
+    launchctl = _fake_launchctl(monkeypatch, tmp_path, with_gate=None)
+    assert configure_menu_bar.run(()) == 0
+    captured = capsys.readouterr()
+    announced = captured.err
+    assert f"launchctl: running {launchctl} asuser 501" in announced
+    for args, _failure in configure_menu_bar._WRITES:
+        assert shlex.join(args) in announced
+    assert "/usr/bin/killall ControlCenter" in announced
+
+
+def test_menu_bar_run_streams_launchctl_and_killall(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Menu-bar output appears before launchctl exits and killall is reached."""
+    console_user(monkeypatch)
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    launchctl = _fake_launchctl(monkeypatch, tmp_path, with_gate=(ready, gate))
+    out, err = _Sink(), _Sink()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    results: list[int] = []
+    thread = threading.Thread(target=lambda: results.append(configure_menu_bar.run(())))
+    thread.start()
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if ready.exists() and "launchctl: asuser" in out.getvalue():
+                break
+            time.sleep(0.02)
+        assert ready.exists()
+        assert thread.is_alive()
+        assert f"launchctl: running {launchctl} asuser 501" in err.getvalue()
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    assert results == [0]
+    assert "/usr/bin/killall ControlCenter" in out.getvalue()
+
+
+def _fake_launchctl(
+    monkeypatch: pytest.MonkeyPatch,
+    directory: Path,
+    with_gate: tuple[Path, Path] | None,
+) -> Path:
+    """Install a fake launchctl that echoes argv and optionally waits for a gate."""
+    script = directory / "launchctl"
+    gate_block = ""
+    if with_gate is not None:
+        ready, gate = with_gate
+        gate_block = (
+            f"if [ ! -f {ready} ]; then\n"
+            f"  : > {ready}\n"
+            f"  while [ ! -f {gate} ]; do sleep 0.01; done\n"
+            "fi\n"
+        )
+    script.write_text(
+        "#!/bin/sh\nprintf 'asuser %s\\n' \"$*\"\n" + gate_block,
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(_support, "LAUNCHCTL", str(script))
+    return script

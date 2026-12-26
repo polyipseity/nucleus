@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, cast
 
-from nucleus.core import jsonio, output, process, repo
+from nucleus.core import jsonio, output, repo, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.symlinks import (
@@ -347,7 +347,12 @@ def _assign_macos(request: _Request) -> None:
             request.pictures,
             f"{_LABEL}: resolved wallpaper directory is not a folder: {resolved}",
         )
-    completed = process.run((str(request.desktoppr), "all", target), check=False)
+    completed = stream.run(
+        (str(request.desktoppr), "all", target),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     if not completed.ok:
         _fail(
             request.pictures,
@@ -357,7 +362,12 @@ def _assign_macos(request: _Request) -> None:
     # WHY: WallpaperAgent caches the folder contents in memory, so a newly
     # provisioned wallpaper is otherwise invisible until it restarts; killing a
     # process that is not running is not a failure.
-    process.run(("/usr/bin/killall", "WallpaperAgent"), check=False)
+    stream.run(
+        ("/usr/bin/killall", "WallpaperAgent"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
 
 
 def _converge_lock_screen(request: _Request, folder: Path) -> None:
@@ -385,8 +395,10 @@ def _converge_lock_screen(request: _Request, folder: Path) -> None:
     environment["PYTHONPATH"] = (
         f"{source}{os.pathsep}{existing}" if existing != "" else source
     )
-    completed = process.run(
+    completed = stream.run(
         (sys.executable, "-m", request.converge, str(store), str(folder)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         env=environment,
         check=False,
     )
@@ -425,7 +437,7 @@ def _assign_gnome(request: _Request) -> None:
     temporary.chmod(_READ_ONLY)
     os.replace(temporary, gallery)
     for key in ("picture-uri", "picture-uri-dark"):
-        completed = process.run(
+        completed = stream.run(
             (
                 "gsettings",
                 "set",
@@ -433,6 +445,8 @@ def _assign_gnome(request: _Request) -> None:
                 key,
                 f"file://{gallery}",
             ),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=False,
         )
         if not completed.ok:
@@ -532,8 +546,11 @@ def _chflags(path: Path, *, immutable: bool, message: str) -> None:
     """
     if sys.platform != "darwin":
         return
-    completed = process.run(
-        (_CHFLAGS, "uchg" if immutable else "nouchg", str(path)), check=False
+    completed = stream.run(
+        (_CHFLAGS, "uchg" if immutable else "nouchg", str(path)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
     )
     if not completed.ok:
         raise WallpaperError(f"{message} ({completed.stderr.strip()})")

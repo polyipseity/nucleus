@@ -66,7 +66,7 @@ def skip_states[ContextT](
     """Return every step's skip state, keyed by number, as a run dispatches it.
 
     This is the one answer to what a run will start: the loop reads it to decide
-    what to dispatch and to print the skip headers, and a command that must gate
+    what to dispatch and to print the skip lines, and a command that must gate
     the run on its steps' declared tools reads it rather than deriving a second
     rule that could drift from the loop's. An explicitly selected step is
     ``None``, because ``--only-steps`` runs it whatever its mode or

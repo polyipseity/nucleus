@@ -215,7 +215,12 @@ def test_annotated_none_checksum_passes(
     directories = _validated()
     calls = _calls(tmp_path)
     assert code == 0
-    assert captured.err == ""
+    err_lines = captured.err.splitlines()
+    assert all(
+        line.startswith("check[01 Code formatting and linting]: ") for line in err_lines
+    )
+    assert not any(": error: " in line for line in err_lines)
+    assert any(": running " in line for line in err_lines)
     assert "Packer template validation passed." in captured.out
     for directory in directories:
         assert f"validating {directory}..." in captured.out
@@ -357,7 +362,7 @@ def test_a_spawn_failure_names_the_program_without_the_exception(
         """Fail the way a Windows spawn of an absent program does."""
         raise FileNotFoundError(2, "No such file or directory")
 
-    monkeypatch.setattr(code_formatting.process, "run", spawn)
+    monkeypatch.setattr(code_formatting.stream, "run", spawn)
 
     code = code_formatting.run(make_context(tmp_path, repo_root=root), ())
 

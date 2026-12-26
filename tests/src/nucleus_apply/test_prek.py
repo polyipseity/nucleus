@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_apply import prek
 from nucleus_apply.console import ApplyError
 
@@ -23,7 +23,7 @@ def test_a_checkout_without_prek_toml_installs_nothing(
         calls.append(argv)
         return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(prek.process, "run", _record)
+    monkeypatch.setattr(prek.stream, "run", _record)
     prek.install_hooks(tmp_path)
     assert calls == []
 
@@ -51,7 +51,7 @@ def test_a_failing_prek_install_is_an_error(
         """Answer the status a failing ``prek install`` reports."""
         return process.Completed(argv=argv, returncode=3, stdout="", stderr="")
 
-    monkeypatch.setattr(prek.process, "run", _fail)
+    monkeypatch.setattr(prek.stream, "run", _fail)
     with pytest.raises(ApplyError):
         prek.install_hooks(tmp_path)
     assert "failed to install hooks" in capsys.readouterr().err
@@ -71,6 +71,28 @@ def test_the_install_runs_in_the_checkout(
         seen.append((argv, cwd if isinstance(cwd, Path) else None))
         return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(prek.process, "run", _record)
+    monkeypatch.setattr(prek.stream, "run", _record)
     prek.install_hooks(tmp_path)
     assert seen == [(("/usr/bin/prek", "install", "--quiet"), tmp_path)]
+
+
+def test_prek_install_is_visible(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hook installer streams live under the prek label in the checkout."""
+    (tmp_path / "prek.toml").write_text("", encoding="utf-8")
+    monkeypatch.setattr(prek.shutil, "which", lambda _name: "/usr/bin/prek")
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the install options and answer success."""
+        del argv
+        calls.append(options)
+        return process.Completed(argv=(), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(prek.stream, "run", fake)
+    prek.install_hooks(tmp_path)
+    assert calls[0]["display"] is stream.Display.LIVE
+    assert calls[0]["label"] == "prek"
+    assert calls[0]["cwd"] == tmp_path
+    assert calls[0]["check"] is False

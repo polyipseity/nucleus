@@ -17,7 +17,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import cast
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_bootstrap import console, versions
 from nucleus_bootstrap.console import BootstrapError
 
@@ -58,6 +58,9 @@ __all__ = (
     "ready_line",
     "verify_installed",
 )
+
+"""The label every bootstrap probe line carries."""
+_LABEL = "bootstrap"
 
 """A lookup that resolves a binary name to a path, or ``None`` when absent."""
 type Which = Callable[[str], str | None]
@@ -405,9 +408,22 @@ def _display_output(output: str) -> str:
     return collapsed or "no output"
 
 
-def _probe_executable(dependency: Dependency, path: Path, run: Runner) -> ProbeResult:
+def _probe_executable(
+    dependency: Dependency, path: Path, run: Runner | None
+) -> ProbeResult:
     """Run the version command at ``path`` and parse its reported version."""
-    completed = run((str(path), *dependency.version_argv), check=False)
+    argv = (str(path), *dependency.version_argv)
+    if run is None:
+        completed = stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        )
+    else:
+        completed = run(argv, check=False)
     if not completed.ok:
         return Broken(
             dependency=dependency,
@@ -443,7 +459,7 @@ def probe(
     path = _resolve(dependency, shutil.which if which is None else which)
     if path is None:
         return Missing(dependency)
-    return _probe_executable(dependency, path, process.run if run is None else run)
+    return _probe_executable(dependency, path, run)
 
 
 def probe_dependencies(
@@ -462,7 +478,7 @@ def verify_installed(
     """Verify the installed executable at ``path`` reports a version."""
     if not path.is_file():
         return Missing(dependency)
-    return _probe_executable(dependency, path, process.run if run is None else run)
+    return _probe_executable(dependency, path, run)
 
 
 def _say(message: str) -> None:

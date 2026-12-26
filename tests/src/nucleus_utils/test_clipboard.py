@@ -62,7 +62,7 @@ def test_copy_pipes_the_text_to_the_backend(monkeypatch: pytest.MonkeyPatch) -> 
         seen.append(tuple(argv))
         return Completed()
 
-    monkeypatch.setattr(clipboard.subprocess, "run", run)
+    monkeypatch.setattr(clipboard.stream, "run", run)
     clipboard.copy("hello", environ={"NUCLEUS_CLIPBOARD_BACKEND": "pbcopy"})
     assert seen == [("pbcopy",)]
 
@@ -76,7 +76,7 @@ def test_a_failing_backend_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
         returncode = 1
         stderr = "no display"
 
-    monkeypatch.setattr(clipboard.subprocess, "run", lambda *_a, **_k: Completed())
+    monkeypatch.setattr(clipboard.stream, "run", lambda *_a, **_k: Completed())
     with pytest.raises(clipboard.ClipboardError, match="pbcopy.*no display"):
         clipboard.copy("hi", environ={"NUCLEUS_CLIPBOARD_BACKEND": "pbcopy"})
 

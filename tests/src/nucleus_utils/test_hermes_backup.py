@@ -68,7 +68,9 @@ def _write_restore_stub(tmp_path: Path, bin_dir: Path, log: Path) -> None:
         "from pathlib import Path\n"
         "with Path(os.environ['HERMES_TEST_LOG']).open('a', encoding='utf-8') as f:\n"
         "    for arg in sys.argv[1:]:\n"
-        "        f.write(arg + '\\n')\n",
+        "        f.write(arg + '\\n')\n"
+        "print('hermes-stub-stdout', flush=True)\n"
+        "sys.stderr.write('hermes-stub-stderr\\n')\n",
         encoding="utf-8",
     )
     if sys.platform == "win32":
@@ -156,6 +158,35 @@ def test_restore_refuses_newer_live_state_and_force_overrides(
     _reset(log)
     forced = nucleus_command("utils", ("hermes-restore", "--force"), env=env)
     assert forced.returncode == 0, forced.stdout + forced.stderr
+
+
+def test_hermes_streams_user_commands(tmp_path: Path) -> None:
+    """Backup and restore announce their child and stream both channels live."""
+    home = tmp_path / "home"
+    hermes_home = home / ".hermes"
+    backup_dir = home / "data" / "hermes-agent" / "backups"
+    bin_dir = tmp_path / "bin"
+    log = tmp_path / "hermes-args.log"
+    for directory in (hermes_home, backup_dir, bin_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+    _reset(log)
+    _write_restore_stub(tmp_path, bin_dir, log)
+    archive = backup_dir / "hermes-backup-full-20260101-000000.zip"
+    archive.write_text("fixture\n", encoding="utf-8")
+    env = _restore_env(home, hermes_home, bin_dir, log)
+
+    restore = nucleus_command("utils", ("hermes-restore",), env=env)
+    assert restore.returncode == 0, restore.stdout + restore.stderr
+    assert "hermes-restore: running " in restore.stderr
+    assert "hermes-restore: hermes-stub-stdout" in restore.stdout
+    assert "hermes-restore: hermes-stub-stderr" in restore.stderr
+
+    _reset(log)
+    backup = nucleus_command("utils", ("hermes-backup", "quick"), env=env)
+    assert backup.returncode == 0, backup.stdout + backup.stderr
+    assert "hermes-backup: running " in backup.stderr
+    assert "hermes-backup: hermes-stub-stdout" in backup.stdout
+    assert "hermes-backup: hermes-stub-stderr" in backup.stderr
 
 
 def test_windows_manual_names_the_one_restore_implementation() -> None:

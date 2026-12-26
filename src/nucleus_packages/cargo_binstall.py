@@ -2,12 +2,13 @@
 
 import os
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.jsonio import JSON
-from nucleus_packages import console, locks, tools
+from nucleus_packages import console, locks
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -116,8 +117,14 @@ def _recorded(environment: Mapping[str, str]) -> dict[str, str]:
     same pair, so a crate at its pin is left alone rather than reinstalled on
     every activation.
     """
-    completed = process.run(
-        ("cargo", "install", "--list"), env=environment, check=False
+    completed = stream.run(
+        ("cargo", "install", "--list"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        env=environment,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     recorded: dict[str, str] = {}
     for line in completed.stdout.splitlines():
@@ -143,7 +150,13 @@ def _remove(environment: Mapping[str, str], crates: Sequence[str]) -> None:
     """Uninstall every crate the desired list no longer names."""
     for crate in crates:
         console.say(f"removing {crate}", label=_LABEL)
-        completed = tools.streamed(("cargo", "uninstall", crate), env=environment)
+        completed = stream.run(
+            ("cargo", "uninstall", crate),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            env=environment,
+            check=False,
+        )
         if not completed.ok:
             console.error(
                 f"'cargo uninstall {crate}' failed",
@@ -163,8 +176,12 @@ def _install(
     for crate in crates:
         arguments = _spec(crate, document)
         console.say(f"installing {' '.join(arguments)}", label=_LABEL)
-        completed = tools.streamed(
-            (cargo_binstall, "--no-confirm", *arguments), env=environment
+        completed = stream.run(
+            (cargo_binstall, "--no-confirm", *arguments),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            env=environment,
+            check=False,
         )
         if not completed.ok:
             console.error(

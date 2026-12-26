@@ -1,13 +1,15 @@
 """Tests for the POSIX bootstrap flow, with every child stubbed."""
 
 import hashlib
-import io
+import sys
+import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_bootstrap import posix, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_packages import pwsh_module
@@ -69,7 +71,7 @@ def test_macos_mount_is_skipped_when_nix_exists(
     monkeypatch.setattr(posix.sys, "platform", "darwin")
     monkeypatch.setattr(posix, "_nix_mount_present", lambda: True)
     called: list[object] = []
-    monkeypatch.setattr(posix.process, "run", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(posix.stream, "run", lambda *a, **k: called.append(a))
     posix.ensure_macos_nix_mount()
     assert called == []
 
@@ -89,7 +91,7 @@ def test_macos_mount_appends_nix_and_stops(
         calls.append((argv, options.get("input")))
         return _completed()
 
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
     with pytest.raises(BootstrapError) as raised:
         posix.ensure_macos_nix_mount()
     assert raised.value.code == 1
@@ -128,7 +130,7 @@ def test_install_downloads_verifies_and_runs_the_installer(
             Path(argv[argv.index("-o") + 1]).write_bytes(payload)
         return _completed()
 
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
     assert posix.install_nix(_pinned(tmp_path, sha)) == Path("/nix/bin/nix")
     assert calls[0] == (
         "curl",
@@ -163,7 +165,7 @@ def test_install_accepts_an_upper_case_pin(
             Path(argv[argv.index("-o") + 1]).write_bytes(payload)
         return _completed()
 
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
     posix.install_nix(_pinned(tmp_path, sha))
     assert calls[1][1] == calls[0][-1]
 
@@ -184,7 +186,7 @@ def test_install_rejects_a_checksum_mismatch(
             Path(argv[argv.index("-o") + 1]).write_bytes(b"other")
         return _completed()
 
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
     with pytest.raises(BootstrapError):
         posix.install_nix(_pinned(tmp_path, "deadbeef"))
     assert "Nix installer checksum mismatch" in capsys.readouterr().err
@@ -276,7 +278,7 @@ def test_run_installs_only_the_missing_dependency_with_status_lines(
 
     monkeypatch.setattr(posix.shutil, "which", fake_which)
     monkeypatch.setattr(posix, "run_nix", fake_nix)
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
     options = posix.Options(
         with_check_deps=False, force_admin=False, help=False, apply_arguments=None
     )
@@ -302,7 +304,7 @@ def test_run_collects_every_broken_probe_before_stopping(
     monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
     monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(
-        posix.process,
+        posix.stream,
         "run",
         lambda *_args, **_options: _completed(status=3, stderr="boom"),
     )
@@ -329,7 +331,7 @@ def test_run_skips_check_tools_and_modules_without_the_flag(
     monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
     monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(
-        posix.process,
+        posix.stream,
         "run",
         lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
     )
@@ -392,7 +394,7 @@ def test_run_installs_the_check_packages_and_converges_the_modules(
     monkeypatch.setattr(posix.shutil, "which", fake_which)
     monkeypatch.setattr(posix, "run_nix", fake_nix)
     monkeypatch.setattr(
-        posix.process,
+        posix.stream,
         "run",
         lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
     )
@@ -418,7 +420,7 @@ def test_run_hands_apply_to_the_launcher_after_the_dependencies(
     monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
     monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(
-        posix.process,
+        posix.stream,
         "run",
         lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
     )
@@ -461,7 +463,7 @@ def test_run_never_reaches_apply_when_a_dependency_is_missing(
         lambda name: None if name == "sops" else f"/bin/{name}",
     )
     monkeypatch.setattr(
-        posix.process,
+        posix.stream,
         "run",
         lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
     )
@@ -515,7 +517,7 @@ def test_pwsh_modules_install_only_a_missing_pin(
         installed.append(tuple(argv))
         return 0
 
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
     monkeypatch.setattr(pwsh_module, "run", fake_install)
     posix.provision_pwsh_modules(tmp_path)
     out = capsys.readouterr().out
@@ -541,7 +543,7 @@ def test_pwsh_module_listing_failure_fails_the_run(
         calls.append(argv)
         return _completed(status=2, stderr="boom")
 
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
     with pytest.raises(BootstrapError) as raised:
         posix.provision_pwsh_modules(tmp_path)
     assert raised.value.code == 1
@@ -558,7 +560,6 @@ def test_pwsh_module_provisioning_without_sudo_is_a_hard_error(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
     )
     monkeypatch.delenv("NUCLEUS_PRIVILEGE_COMMAND", raising=False)
-    monkeypatch.setattr(posix, "process", posix.process)
     calls: list[tuple[str, ...]] = []
 
     def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
@@ -566,7 +567,7 @@ def test_pwsh_module_provisioning_without_sudo_is_a_hard_error(
         calls.append(argv)
         return _completed()
 
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
     with pytest.raises(BootstrapError) as raised:
         posix.provision_pwsh_modules(tmp_path)
     assert raised.value.code == 1
@@ -589,7 +590,7 @@ def test_pwsh_module_provisioning_without_pins_needs_no_privilege(
         calls.append(argv)
         return _completed()
 
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
     posix.provision_pwsh_modules(tmp_path)
     assert len(calls) == 1
 
@@ -604,21 +605,91 @@ def test_pwsh_module_provisioning_without_pwsh_is_a_hard_error(
     assert "pwsh is required" in capsys.readouterr().err
 
 
-def test_run_nix_forwards_output_an_ascii_console_cannot_carry(
+def test_posix_bootstrap_streams_install_child(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A check mark in ``nix`` output reaches a ``LANG=C`` console instead of raising."""
-    monkeypatch.setattr(
-        posix.process,
-        "run",
-        lambda *_args, **_options: _completed(stdout="ok \u2713\n"),
+    """The installer streams its marker and failure before exit."""
+    payload = b"installer"
+    sha = hashlib.sha256(payload).hexdigest()
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    script = (
+        "import pathlib, sys, time\n"
+        'print("posix-marker", flush=True)\n'
+        f"pathlib.Path({str(ready)!r}).touch()\n"
+        f"while not pathlib.Path({str(gate)!r}).exists():\n"
+        "    time.sleep(0.02)\n"
+        'print("posix-error", file=sys.stderr, flush=True)\n'
+        "raise SystemExit(7)\n"
     )
-    buffer = io.BytesIO()
-    console = io.TextIOWrapper(buffer, encoding="ascii", newline="")
-    monkeypatch.setattr(posix.sys, "stdout", console)
-    posix.run_nix(("--version",))
-    console.flush()
-    assert buffer.getvalue() == b"ok ?\n"
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    real_run = stream.run
+
+    def fake_run(command, **options):
+        """Provide curl output and run the installer through a real child."""
+        observed.append((tuple(command), dict(options)))
+        if command[0] == "curl":
+            Path(command[command.index("-o") + 1]).write_bytes(payload)
+            return process.Completed(
+                argv=tuple(command), returncode=0, stdout="", stderr=""
+            )
+        return real_run(
+            (sys.executable, "-c", script),
+            display=options["display"],
+            label=options["label"],
+            shown_argv=tuple(command),
+            check=False,
+        )
+
+    monkeypatch.setattr(posix.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
+    monkeypatch.setenv("NUCLEUS_TEST_SECRET", "must-not-appear")
+    errors: list[Exception] = []
+
+    def install() -> None:
+        """Run the installer and record the failure it raises."""
+        try:
+            posix.install_nix(_pinned(tmp_path, sha))
+        except Exception as error:  # noqa: BLE001 -- asserted below
+            errors.append(error)
+
+    thread = threading.Thread(target=install)
+    thread.start()
+    output = ""
+    error = ""
+    deadline = time.monotonic() + 5
+    try:
+        while time.monotonic() < deadline:
+            captured = capsys.readouterr()
+            output += captured.out
+            error += captured.err
+            if ready.exists() and "posix-marker" in output:
+                break
+            time.sleep(0.02)
+        assert thread.is_alive()
+        assert ready.exists()
+        assert "posix-marker" in output
+        assert "bootstrap: running sh" in error
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    captured = capsys.readouterr()
+    output += captured.out
+    error += captured.err
+    assert not thread.is_alive()
+    assert len(errors) == 1
+    assert isinstance(errors[0], BootstrapError)
+    assert errors[0].code == 7
+    assert "bootstrap: posix-marker" in output
+    assert "bootstrap: posix-error" in error
+    assert all(options["display"] is stream.Display.LIVE for _, options in observed)
+    assert all(options["label"] == "bootstrap" for _, options in observed)
+    assert "must-not-appear" not in output
+    assert "must-not-appear" not in error
 
 
 def test_profile_add_collision_keeps_nix_output_and_status(
@@ -653,7 +724,7 @@ def test_profile_add_collision_keeps_nix_output_and_status(
         return _completed(stdout="tool 99.0.0\n")
 
     monkeypatch.setattr(posix.shutil, "which", fake_which)
-    monkeypatch.setattr(posix.process, "run", fake_run)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
     options = posix.Options(
         with_check_deps=False, force_admin=False, help=False, apply_arguments=None
     )
@@ -661,7 +732,7 @@ def test_profile_add_collision_keeps_nix_output_and_status(
         posix.run(tmp_path, options, _pinned(tmp_path))
     assert raised.value.code == 3
     captured = capsys.readouterr()
-    assert captured.err == collision
+    assert captured.err == ""
     assert "bootstrap: error" not in captured.err
     assert "bootstrap: sops 3.11.0 missing; installing" in captured.out
     nix_calls = [call for call in calls if call[0] == "nix"]

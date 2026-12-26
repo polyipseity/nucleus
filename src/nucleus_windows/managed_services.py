@@ -14,12 +14,13 @@ host where the service and scheduler cmdlets cannot be resolved.
 """
 
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, services
+from nucleus.core import jsonio, process, services, stream
 from nucleus.core.jsonio import JSON
 from nucleus_svc import entries, service_instance
 
@@ -434,8 +435,12 @@ def _powershell(script: str) -> process.Completed:
     A non-zero exit is returned rather than raised, because the probes read the
     failure text to tell a missing target from a real fault.
     """
-    return process.run(
+    return stream.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),
+        display=stream.Display.LIVE,
+        label="managed-services",
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
 

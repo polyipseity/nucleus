@@ -1,12 +1,16 @@
 """Tests for the ``nucleus apply`` entry point: help text, flags, and exit codes."""
 
+import io
 import json
+import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Self
 
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import stream
 from nucleus.core.flags import COMMAND_FLAGS, FLAGS
 from nucleus_apply import cli, history
 from nucleus_integrations.console import IntegrationError
@@ -85,7 +89,8 @@ def test_unknown_flag_reports_an_error(
 ) -> None:
     """An unsupported argument reports one error line and exit status 1."""
     assert cli.main(_invocation("--nope")) == 1
-    assert capsys.readouterr().err == "apply: error: unsupported argument '--nope'\n"
+    err = capsys.readouterr().err
+    assert err.endswith("apply: error: unsupported argument '--nope'\n")
 
 
 def test_subcommand_help_matches_the_apply_help(
@@ -217,6 +222,41 @@ def test_the_newest_history_value_wins(
     assert "phase: rebuild" in capsys.readouterr().out
 
 
+def _stub_sudo(
+    monkeypatch: pytest.MonkeyPatch, order: list[str], failure: str = ""
+) -> None:
+    """Replace the CLI sudo session with one recording its lifecycle in order."""
+
+    class _Session:
+        """A fake SudoSession recording start, verify, and stop."""
+
+        def __init__(self, *, interactive: bool, interval: float = 55.0) -> None:
+            """Keep the constructor contract without touching the host."""
+            del interactive, interval
+
+        @property
+        def prefix(self) -> tuple[str, ...]:
+            """Return the noninteractive prefix apply passes to privileged calls."""
+            return ("sudo", "-n")
+
+        def start(self) -> Self:
+            """Record the start or raise the configured authentication failure."""
+            if failure:
+                raise cli.sudo.SudoAuthError(failure)
+            order.append("sudo-start")
+            return self
+
+        def verify(self) -> None:
+            """Record one ticket verification at a phase boundary."""
+            order.append("sudo-verify")
+
+        def stop(self) -> None:
+            """Record the session shutdown."""
+            order.append("sudo-stop")
+
+    monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
+
+
 def _stub_darwin(
     monkeypatch: pytest.MonkeyPatch, root: Path, user_root: Path
 ) -> tuple[list[str], list[dict[str, object]]]:
@@ -224,7 +264,7 @@ def _stub_darwin(
     order: list[str] = []
     delivered: list[dict[str, object]] = []
     (root / "src" / "nucleus_utils" / "shell").mkdir(parents=True)
-    monkeypatch.setattr(cli, "_keepalive", lambda: None)
+    _stub_sudo(monkeypatch, order)
     monkeypatch.setattr(
         cli.preflight, "install_host_keys", lambda r: order.append("keys")
     )
@@ -253,7 +293,9 @@ def _stub_darwin(
     monkeypatch.setattr(cli.gates, "repair", lambda r, h, t: order.append("repair"))
     monkeypatch.setattr(cli.terminal, "run", lambda r: order.append("terminal"))
     monkeypatch.setattr(cli, "_prek_hooks", lambda r: order.append("prek"))
-    monkeypatch.setattr(cli, "_caddy_trust", lambda _mode: order.append("caddy"))
+    monkeypatch.setattr(
+        cli, "_caddy_trust", lambda _mode, _prefix: order.append("caddy")
+    )
 
     def fake_post_apply(r: Path, **options: object) -> cli.post_apply.PostApply:
         """Record which keywords the post-apply run received."""
@@ -277,6 +319,7 @@ def test_darwin_runs_every_phase_in_order(
     order, delivered = _stub_darwin(monkeypatch, root, empty_history)
     assert cli.main(_invocation()) == 0
     assert order == [
+        "sudo-start",
         "keys",
         "health",
         "pre-build",
@@ -285,13 +328,16 @@ def test_darwin_runs_every_phase_in_order(
         "builder",
         "repo-root",
         "clear",
+        "sudo-verify",
         "rebuild",
         "repair",
+        "sudo-verify",
         "repo-root",
         "terminal",
         "prek",
         "caddy",
         "post-apply",
+        "sudo-stop",
     ]
     assert delivered == [
         {
@@ -325,6 +371,158 @@ def test_darwin_delivers_every_sync_flag_to_the_post_apply_steps(
             "manual_host": "MacBook",
         }
     ]
+
+
+def test_plain_linux_home_manager_starts_sudo_session(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Standalone home-manager applies start one session before elevated post steps."""
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order)
+    monkeypatch.setattr(cli, "_pre_rebuild", lambda _run, _options: order.append("pre"))
+    monkeypatch.setattr(
+        cli.gates, "clear", lambda _root, _host: order.append("clear") or ()
+    )
+    monkeypatch.setattr(
+        cli.rebuild, "switch", lambda *_args, **_kwargs: order.append("switch")
+    )
+    monkeypatch.setattr(
+        cli.gates,
+        "repair",
+        lambda _root, _host, _cleared: order.append("repair"),
+    )
+
+    def fake_post(
+        _run: object,
+        _options: object,
+        trust: str,
+        host: str,
+        prefix: tuple[str, ...],
+    ) -> None:
+        """Record the post-rebuild arguments without touching the host."""
+        order.append(f"post:{trust}:{host}:{prefix}")
+
+    monkeypatch.setattr(cli, "_post_rebuild", fake_post)
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(cli, "_nixos", lambda: False)
+    monkeypatch.setattr(
+        cli.env, "repository_root", lambda: empty_history.parent / "repo"
+    )
+    monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
+    monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
+    assert cli.main(_invocation("--target-user=admin")) == 0
+    assert order == [
+        "sudo-start",
+        "pre",
+        "clear",
+        "switch",
+        "repair",
+        "sudo-verify",
+        "post:user:NixOS:('sudo', '-n')",
+        "sudo-stop",
+    ]
+
+
+def test_sudo_auth_failure_returns_an_apply_error(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A SudoAuthError at the CLI boundary becomes one apply error and status 1."""
+    root = empty_history.parent / "repo"
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order, failure="sudo authentication failed with status 1")
+    monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.env, "host_name", lambda: "MacBook")
+    assert cli.main(_invocation()) == 1
+    assert order == []
+    err = capsys.readouterr().err
+    assert err.endswith("apply: error: sudo authentication failed with status 1\n")
+
+
+def test_caddy_trust_receives_the_session_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The apply wrapper hands its active session prefix to caddy trust."""
+    seen: list[tuple[tuple[str, ...], object]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> int:
+        """Record the arguments and report success."""
+        seen.append((tuple(argv), options["sudo_prefix"]))
+        return 0
+
+    monkeypatch.setattr(cli.caddy_trust, "run", fake_run)
+    cli._caddy_trust("sudo", ("sudo", "-n"))
+    assert seen == [(("sudo",), ("sudo", "-n"))]
+
+
+def test_audit_store_uses_one_session_prefix_on_darwin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Darwin audit-store run starts one session and passes its prefix."""
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order)
+    seen: list[tuple[Path, Sequence[str]]] = []
+
+    def fake_audit(root: Path, *, sudo_prefix: Sequence[str]) -> None:
+        """Record the audit root and prefix in the session lifecycle order."""
+        seen.append((root, sudo_prefix))
+        order.append("audit")
+
+    monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.store, "audit", fake_audit)
+    assert cli._audit_store() == 0
+    assert seen == [(Path("/repo"), ("sudo", "-n"))]
+    assert order == ["sudo-start", "audit", "sudo-stop"]
+
+
+def test_audit_store_skips_the_session_on_non_darwin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-Darwin audit-store run passes an empty prefix without a session."""
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order)
+    seen: list[tuple[Path, Sequence[str]]] = []
+
+    def fake_audit(root: Path, *, sudo_prefix: Sequence[str]) -> None:
+        """Record the audit root and prefix in the session lifecycle order."""
+        seen.append((root, sudo_prefix))
+        order.append("audit")
+
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.store, "audit", fake_audit)
+    assert cli._audit_store() == 0
+    assert seen == [(Path("/repo"), ())]
+    assert order == ["audit"]
+
+
+def test_health_check_store_audit_auth_failure_is_an_apply_error(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A health-check SudoAuthError ends as the normal apply error, not a traceback."""
+    root = empty_history.parent / "repo"
+    order: list[str] = []
+    _stub_sudo(
+        monkeypatch,
+        order,
+        failure="sudo authentication failed with status 1",
+    )
+    monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.health.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cli.health.shutil, "which", lambda name: "/bin/nix")
+    monkeypatch.setattr(cli.health, "_check_disk_space", lambda *args, **options: None)
+    monkeypatch.setattr(cli.health, "_check_connectivity", lambda: None)
+    monkeypatch.setattr(cli.health, "_check_secret_health", lambda root: None)
+    assert cli.main(_invocation("health-check", "--store-audit")) == 1
+    assert order == []
+    err = capsys.readouterr().err
+    assert "Traceback" not in err
+    assert err.endswith("apply: error: sudo authentication failed with status 1\n")
 
 
 def test_an_integration_error_returns_status_one(
@@ -400,7 +598,7 @@ def test_subcommand_refusals_report_an_error(
 ) -> None:
     """Each refusal is one F1 error line and status 1."""
     assert cli.main(Invocation("apply", args, frozenset(), {})) == 1
-    assert capsys.readouterr().err == f"apply: error: {message}"
+    assert capsys.readouterr().err.endswith(f"apply: error: {message}")
 
 
 def test_record_appends_one_history_entry(
@@ -438,14 +636,77 @@ def test_internal_macos_delegates_to_the_macos_step_dispatcher(
     assert seen == [("install_rosetta",)]
 
 
+def test_apply_phase_announcements(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each long apply phase announces itself under its own label before running."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    assert cli.main(_invocation()) == 0
+    out = capsys.readouterr().out
+    preflight_at = out.index("preflight: checking pre-flight prerequisites...")
+    rebuild_at = out.index("rebuild: switching host configuration...")
+    post_apply_at = out.index("post-apply: running post-apply steps...")
+    assert preflight_at < rebuild_at < post_apply_at
+
+
+def test_apply_announces_phases_and_rebuild_argv(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rebuild phase announcement precedes the rebuild child's first line."""
+    root = empty_history.parent / "repo"
+    original = cli.rebuild.rebuild
+    _stub_darwin(monkeypatch, root, empty_history)
+    argv_seen: list[tuple[str, ...]] = []
+
+    def fake_nix(root_arg: Path, arguments: tuple[str, ...], **options: object) -> int:
+        """Record the argv and run one live child through the real runner."""
+        del root_arg, options
+        argv_seen.append(arguments)
+        completed = stream.run(
+            (sys.executable, "-c", "print('rebuild-child')"),
+            display=stream.Display.LIVE,
+            label="apply",
+            check=False,
+        )
+        return completed.returncode
+
+    monkeypatch.setattr(
+        cli.rebuild,
+        "rebuild",
+        lambda root_arg, **options: original(root_arg, **options),
+    )
+    monkeypatch.setattr(cli.rebuild.nix, "run", fake_nix)
+    sink = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", sink)
+    monkeypatch.setattr(sys, "stderr", sink)
+    assert cli.main(_invocation()) == 0
+    written = sink.getvalue()
+    assert written.index("rebuild: switching host configuration...") < written.index(
+        "apply: rebuild-child"
+    )
+    assert argv_seen[-1] == (
+        "run",
+        f"{root}/src#darwin-rebuild",
+        "--",
+        "switch",
+        "--flake",
+        f"{root}/src#MacBook",
+    )
+
+
 def test_internal_hook_still_runs_the_activation_step(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The two-argument internal contract still reaches ``activation.run``."""
     seen: list[tuple[str, Path]] = []
 
-    def activation_run(hook: str, document: Path) -> int:
+    def activation_run(hook: str, document: Path, *, label: str) -> int:
         """Record the hook and its paths document and return success."""
+        del label
         seen.append((hook, document))
         return 0
 

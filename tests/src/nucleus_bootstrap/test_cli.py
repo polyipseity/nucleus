@@ -1,12 +1,15 @@
 """Tests for the bootstrap flag parser, the elevation guard, and dispatch."""
 
 import sys
+import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import process, stream
 from nucleus.core.platform_ import Host
 from nucleus_bootstrap import cli, handoff
 from nucleus_bootstrap.console import BootstrapError
@@ -310,20 +313,22 @@ def test_handoff_runs_the_checkout_apply_launcher(
     """The handoff forwards apply args through the checkout launcher."""
     runs: list[dict[str, object]] = []
 
-    def fake_run(command, cwd=None, env=None, check=False, shell=False):
+    def fake_run(command, **options):
         """Record the launcher invocation instead of running it."""
         runs.append(
             {
                 "command": tuple(command),
-                "cwd": cwd,
-                "env": env,
-                "check": check,
-                "shell": shell,
+                "cwd": options.get("cwd"),
+                "env": options.get("env"),
+                "display": options.get("display"),
+                "label": options.get("label"),
+                "stdio": options.get("stdio"),
+                "check": options.get("check"),
             }
         )
-        return type("Completed", (), {"returncode": 7})()
+        return process.Completed(argv=(), returncode=7, stdout="", stderr="")
 
-    monkeypatch.setattr(handoff.subprocess, "run", fake_run)
+    monkeypatch.setattr(handoff.stream, "run", fake_run)
     monkeypatch.setenv("NUCLEUS_KEEP_ME", "kept")
 
     status = handoff.run(tmp_path, ("--no-ai-sync", "--target-user", "guest"))
@@ -342,8 +347,10 @@ def test_handoff_runs_the_checkout_apply_launcher(
             ),
             "cwd": tmp_path,
             "env": env,
+            "display": stream.Display.LIVE,
+            "label": "bootstrap",
+            "stdio": stream.Stdio.INHERIT,
             "check": False,
-            "shell": False,
         }
     ]
     assert env["NUCLEUS_KEEP_ME"] == "kept"
@@ -358,13 +365,92 @@ def test_handoff_preserves_empty_apply_arguments(
     """An empty apply argument tuple forwards no extra arguments."""
     runs: list[tuple[str, ...]] = []
 
-    def fake_run(command, cwd=None, env=None, check=False, shell=False):
+    def fake_run(command, **_options):
         """Record the launcher invocation instead of running it."""
         runs.append(tuple(command))
-        return type("Completed", (), {"returncode": 0})()
+        return process.Completed(argv=(), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(handoff.subprocess, "run", fake_run)
+    monkeypatch.setattr(handoff.stream, "run", fake_run)
     assert handoff.run(tmp_path, ()) == 0
     assert runs == [
         (sys.executable, str(tmp_path / "scripts" / "apply.py")),
     ]
+
+
+def test_bootstrap_handoff_announces_and_streams(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The apply handoff announces before spawn and streams the child's exit."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    script = (
+        "import pathlib, sys, time\n"
+        'print("handoff-marker", flush=True)\n'
+        f"pathlib.Path({str(ready)!r}).touch()\n"
+        f"while not pathlib.Path({str(gate)!r}).exists():\n"
+        "    time.sleep(0.02)\n"
+        'print("handoff-error", file=sys.stderr, flush=True)\n'
+        "raise SystemExit(7)\n"
+    )
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    real_run = stream.run
+
+    def fake_run(command, **options):
+        """Record the handoff options and run a real child through the pipe."""
+        observed.append((tuple(command), dict(options)))
+        return real_run(
+            (sys.executable, "-c", script),
+            display=options["display"],
+            label=options["label"],
+            shown_argv=tuple(command),
+            cwd=options.get("cwd"),
+            env=options.get("env"),
+            check=False,
+        )
+
+    monkeypatch.setattr(handoff.stream, "run", fake_run)
+    monkeypatch.setenv("NUCLEUS_TEST_SECRET", "must-not-appear")
+    result: list[int] = []
+
+    def hand_off() -> None:
+        """Run the real handoff and record its status."""
+        result.append(handoff.run(tmp_path, ()))
+
+    thread = threading.Thread(target=hand_off)
+    thread.start()
+    output = ""
+    error = ""
+    deadline = time.monotonic() + 5
+    try:
+        while time.monotonic() < deadline:
+            captured = capsys.readouterr()
+            output += captured.out
+            error += captured.err
+            if ready.exists() and "handoff-marker" in output:
+                break
+            time.sleep(0.02)
+        assert thread.is_alive()
+        assert ready.exists()
+        assert "handoff-marker" in output
+        assert "bootstrap: running" in error
+        assert "scripts/apply.py" in error
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    captured = capsys.readouterr()
+    output += captured.out
+    error += captured.err
+    assert not thread.is_alive()
+    assert result == [7]
+    assert "bootstrap: handoff-marker" in output
+    assert "bootstrap: handoff-error" in error
+    assert observed
+    assert all(options["display"] is stream.Display.LIVE for _, options in observed)
+    assert all(options["label"] == "bootstrap" for _, options in observed)
+    assert all(options["stdio"] is stream.Stdio.INHERIT for _, options in observed)
+    assert "must-not-appear" not in output
+    assert "must-not-appear" not in error

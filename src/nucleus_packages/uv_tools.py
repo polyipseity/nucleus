@@ -1,13 +1,14 @@
 """Converging the managed uv tool set."""
 
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus.core.jsonio import JSON
-from nucleus_packages import console, locks, tools
+from nucleus_packages import console, locks
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -106,7 +107,12 @@ def _install_pythons(uv: str, rows: Mapping[str, Row]) -> None:
     """
     for row in rows.values():
         if row.python:
-            tools.streamed((uv, "python", "install", row.python), stderr=False)
+            stream.run(
+                (uv, "python", "install", row.python),
+                display=stream.Display.LIVE,
+                label=_LABEL,
+                check=False,
+            )
 
 
 def _recorded(uv: str) -> dict[str, str]:
@@ -116,7 +122,14 @@ def _recorded(uv: str) -> dict[str, str]:
     any tool environment exists, and an empty set simply installs the desired
     tools.
     """
-    completed = process.run((uv, "tool", "list"), check=False)
+    completed = stream.run(
+        (uv, "tool", "list"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     recorded: dict[str, str] = {}
     for line in completed.stdout.splitlines():
         listed = _LISTED.match(line)
@@ -148,7 +161,12 @@ def _uninstall(uv: str, names: Sequence[str]) -> None:
             console.say(f"skipping invalid uninstall token '{name}'", label=_LABEL)
             continue
         console.say(f"uninstalling removed tool '{name}'", label=_LABEL)
-        completed = tools.streamed((uv, "tool", "uninstall", name))
+        completed = stream.run(
+            (uv, "tool", "uninstall", name),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
         if not completed.ok:
             console.error(
                 f"'{uv} tool uninstall {name}' failed",
@@ -185,7 +203,12 @@ def _install(
         if reinstall:
             arguments.append("--reinstall")
         arguments.append(spec)
-        completed = tools.streamed(arguments)
+        completed = stream.run(
+            arguments,
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
         if not completed.ok:
             console.error(
                 f"'{' '.join(arguments)}' failed",

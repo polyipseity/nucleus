@@ -162,7 +162,7 @@ def test_power_policy_applies_when_enabled(
         ran.append(argv[1:])
         return _completed(argv)
 
-    monkeypatch.setattr(system_posture.process, "run", run)
+    monkeypatch.setattr(system_posture.stream, "run", run)
     system_posture.power_policy(_root(tmp_path), enabled=True)
     assert len(ran) == 9
     assert ran[0] == ("/change", "monitor-timeout-ac", "1")
@@ -184,7 +184,7 @@ def test_power_policy_restores_when_disabled(
         ran.append(argv[1:])
         return _completed(argv)
 
-    monkeypatch.setattr(system_posture.process, "run", run)
+    monkeypatch.setattr(system_posture.stream, "run", run)
     system_posture.power_policy(_root(tmp_path), enabled=False)
     assert ran[0] == ("/change", "monitor-timeout-ac", "10")
     assert ran[2] == ("/setacvalueindex", scheme, "SUB_BUTTONS", "LIDACTION", "1")
@@ -201,7 +201,7 @@ def test_an_unreadable_scheme_is_an_error(
 ) -> None:
     """A query that answers without a GUID is reported, not guessed."""
     monkeypatch.setattr(
-        system_posture.process,
+        system_posture.stream,
         "run",
         lambda argv, **_o: _completed(tuple(argv), stdout="nothing useful"),
     )
@@ -221,7 +221,7 @@ def test_a_failing_powercfg_change_names_the_step(
             return _completed(argv, stdout=f"GUID: {scheme}")
         return _completed(argv, 1)
 
-    monkeypatch.setattr(system_posture.process, "run", run)
+    monkeypatch.setattr(system_posture.stream, "run", run)
     with pytest.raises(
         RuntimeError, match="Failed to set AC display timeout. Exit code: 1"
     ):
@@ -253,7 +253,7 @@ def test_caddy_trusts_the_declared_admin_endpoint(
     launched: list[tuple[str, ...]] = []
     monkeypatch.setattr(system_posture.shutil, "which", lambda _n: "/bin/caddy")
     monkeypatch.setattr(
-        system_posture.process,
+        system_posture.stream,
         "run",
         lambda argv, **_o: (launched.append(tuple(argv)), _completed(tuple(argv)))[1],
     )
@@ -274,7 +274,7 @@ def test_caddy_exhausting_the_retries_warns(
         lambda m, level=None: warned.append(m) if level is Level.WARNING else None,
     )
     monkeypatch.setattr(
-        system_posture.process,
+        system_posture.stream,
         "run",
         lambda argv, **_o: _completed(tuple(argv), 1),
     )

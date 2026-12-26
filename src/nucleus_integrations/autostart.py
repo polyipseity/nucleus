@@ -13,7 +13,6 @@ person can do.
 import os
 import plistlib
 import re
-import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -21,7 +20,7 @@ from pathlib import Path
 from typing import cast
 from xml.etree import ElementTree
 
-from nucleus.core import jsonio, platform_
+from nucleus.core import jsonio, platform_, stream
 from nucleus_integrations import console
 from nucleus_svc import context
 
@@ -155,11 +154,13 @@ def _launchagents_dir() -> Path:
     the wrong Library.
     """
     try:
-        completed = subprocess.run(
+        completed = stream.run(
             ("/usr/bin/stat", "-f%Su", "/dev/console"),
-            capture_output=True,
-            text=True,
+            display=stream.Display.LIVE,
+            label="autostart",
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
     except OSError:
         return _home() / "Library/LaunchAgents"
@@ -167,11 +168,13 @@ def _launchagents_dir() -> Path:
     if not user or user == "root":
         return _home() / "Library/LaunchAgents"
     try:
-        record = subprocess.run(
+        record = stream.run(
             ("/usr/bin/dscl", ".", "-read", f"/Users/{user}", "NFSHomeDirectory"),
-            capture_output=True,
-            text=True,
+            display=stream.Display.LIVE,
+            label="autostart",
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
     except OSError:
         return _home() / "Library/LaunchAgents"
@@ -262,11 +265,13 @@ def _fskit_registered(bundle_id: str) -> bool:
     SIP-protected app, so pluginkit answers absent while its volumes mount.
     """
     try:
-        completed = subprocess.run(
+        completed = stream.run(
             ("/usr/bin/pluginkit", "-m", "-v", "-i", bundle_id),
-            capture_output=True,
-            text=True,
+            display=stream.Display.LIVE,
+            label="autostart",
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
     except OSError:
         return False
@@ -276,11 +281,13 @@ def _fskit_registered(bundle_id: str) -> bool:
 def _extension_present(bundle_id: str) -> bool:
     """Report whether a system extension is approved."""
     try:
-        completed = subprocess.run(
+        completed = stream.run(
             ("/usr/bin/systemextensionsctl", "list"),
-            capture_output=True,
-            text=True,
+            display=stream.Display.LIVE,
+            label="autostart",
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
     except OSError:
         return False
@@ -349,11 +356,13 @@ def _expand(value: str) -> str:
 
 def _run_value_present(key: str) -> bool:
     """Report whether our Run-key value exists for one app."""
-    completed = subprocess.run(
+    completed = stream.run(
         ("/usr/bin/env", "reg", "query", _RUN_KEY, "/v", f"{_RUN_PREFIX}{key}"),
-        capture_output=True,
-        text=True,
+        display=stream.Display.LIVE,
+        label="autostart",
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     return completed.returncode == 0
 
@@ -367,17 +376,19 @@ def _converge_run_key(entry: Mapping[str, jsonio.JSON], enabled: bool) -> None:
     key = _text(entry, "key")
     value = f"{_RUN_PREFIX}{key}"
     if not enabled:
-        subprocess.run(
+        stream.run(
             ("/usr/bin/env", "reg", "delete", _RUN_KEY, "/v", value, "/f"),
-            capture_output=True,
-            text=True,
+            display=stream.Display.LIVE,
+            label="autostart",
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
         return
     app_path = _expand(_text(_host_entry(entry), "path"))
     if not app_path:
         raise RegistryError(f"{key}: a run-key entry needs a path")
-    completed = subprocess.run(
+    completed = stream.run(
         (
             "/usr/bin/env",
             "reg",
@@ -391,9 +402,11 @@ def _converge_run_key(entry: Mapping[str, jsonio.JSON], enabled: bool) -> None:
             app_path,
             "/f",
         ),
-        capture_output=True,
-        text=True,
+        display=stream.Display.LIVE,
+        label="autostart",
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if completed.returncode != 0:
         raise RegistryError(

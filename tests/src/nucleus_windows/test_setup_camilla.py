@@ -6,7 +6,7 @@ from typing import Self
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import setup_camilla
 
 """Public API of this test module (empty)."""
@@ -99,7 +99,7 @@ def test_a_binary_at_the_pinned_version_is_skipped(
         probed.append(tuple(argv))
         return _completed(0, "CamillaDSP 4.1.3\n")
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     monkeypatch.setattr(
         setup_camilla,
         "_download",
@@ -122,7 +122,7 @@ def test_a_binary_reporting_another_version_is_reinstalled(
     binary.write_text("old", encoding="utf-8")
     repo = _repo(tmp_path)
     monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: _completed(0, "CamillaDSP 4.0.0")
+        stream, "run", lambda *_a, **_o: _completed(0, "CamillaDSP 4.0.0")
     )
     urls = _serve_release(monkeypatch, {"camilladsp.exe": b"new"})
     setup_camilla.install_dsp(repo_root=repo)
@@ -188,7 +188,7 @@ def test_a_broken_binary_is_reinstalled(
     binary = home / ".local" / "bin" / "camilladsp.exe"
     binary.parent.mkdir(parents=True)
     binary.write_text("broken", encoding="utf-8")
-    monkeypatch.setattr(process, "run", lambda *_a, **_o: _completed(3))
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: _completed(3))
     urls = _serve_release(monkeypatch, {"camilladsp.exe": b"new"})
     setup_camilla.install_dsp(repo_root=_repo(tmp_path))
     assert urls == [_DSP_URL]
@@ -208,7 +208,7 @@ def test_an_unspawnable_binary_is_reinstalled(
         """Fail the way a rejected spawn does."""
         raise OSError("cannot execute")
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     urls = _serve_release(monkeypatch, {"camilladsp.exe": b"new"})
     setup_camilla.install_dsp(repo_root=_repo(tmp_path))
     assert urls == [_DSP_URL]

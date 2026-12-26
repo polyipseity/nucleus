@@ -23,17 +23,7 @@ class Recording:
         self.answers = answers
         self.calls: list[tuple[str, ...]] = []
 
-    def __call__(
-        self,
-        argv: Sequence[str],
-        *,
-        cwd: object = None,
-        env: object = None,
-        input: object = None,
-        timeout: object = None,
-        check: bool = True,
-        new_session: bool = False,
-    ) -> object:
+    def __call__(self, argv: Sequence[str], **_options: object) -> object:
         """Record ``argv`` and return the scripted result."""
         key = tuple(argv)
         self.calls.append(key)
@@ -56,7 +46,7 @@ class _Completed:
 def runner(monkeypatch: pytest.MonkeyPatch) -> Recording:
     """Install a recording runner and hand it back."""
     recording = Recording({})
-    monkeypatch.setattr(host_services.process, "run", recording)
+    monkeypatch.setattr(host_services.stream, "run", recording)
     return recording
 
 

@@ -52,8 +52,6 @@ jobs:
       NIX_CONFIG: |
         access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
         experimental-features = nix-command flakes
-      # Default: quiet (headers + summaries only). Set true or comma-separated step IDs for verbose output.
-      NUCLEUS_VERBOSE: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -136,8 +134,8 @@ jobs:
         # the helper binaries) without building the full nucleus runtime package.
         # WHY the explicit flag: the default accumulates every failure, and
         # naming it keeps a later default change from silently truncating the
-        # report. --verbose is the same selection the test run uses below.
-        run: nix develop ./src --command uv run --locked nucleus check --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
+        # report. Step output streams live with source labels and no verbosity flag.
+        run: nix develop ./src --command uv run --locked nucleus check --no-fail-fast
 
       - name: Run repository checks (Windows)
         if: runner.os == 'Windows'
@@ -146,7 +144,7 @@ jobs:
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
         # WHY uv, not nix: Windows has no Nix, so the checkout's own project
         # environment runs the same Python command the POSIX wrapper does.
-        run: uv run --locked nucleus check --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
+        run: uv run --locked nucleus check --no-fail-fast
 
       - name: Run repository tests (POSIX)
         if: runner.os != 'Windows'
@@ -154,7 +152,7 @@ jobs:
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
         # WHY the dev shell: it carries the test toolchain (pytest and the helper
         # binaries) without building the full nucleus runtime package.
-        run: nix develop ./src --command uv run --locked nucleus test --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
+        run: nix develop ./src --command uv run --locked nucleus test --no-fail-fast
 
       - name: Run repository tests (Windows)
         if: runner.os == 'Windows'
@@ -162,7 +160,7 @@ jobs:
           NUCLEUS_STEP_OUTPUT_DIR: ${{ runner.temp }}/nucleus-step-output
         # WHY uv, not nix: Windows has no Nix, so the checkout's own project
         # environment runs the same Python command the POSIX wrapper does.
-        run: uv run --locked nucleus test --no-fail-fast ${{ env.NUCLEUS_VERBOSE == 'true' && '--verbose' || (env.NUCLEUS_VERBOSE != 'false' && format('--verbose={0}', env.NUCLEUS_VERBOSE) || '') }}
+        run: uv run --locked nucleus test --no-fail-fast
 
       - name: Upload step output on failure
         if: failure() || cancelled()

@@ -7,13 +7,14 @@ interrupted apply still leaves every earlier entry readable.
 
 import json
 import stat
+import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_apply import env
 
 """Public API of this module."""
@@ -66,6 +67,9 @@ _RECORD_KEYS = (
     "hasUntracked",
     "isDirty",
 )
+
+"""The label every history git probe child carries."""
+_STREAM_LABEL = "history"
 
 """The default retention count when the config file says nothing."""
 _DEFAULT_LIMIT = 256
@@ -265,8 +269,13 @@ def _git_fields(root: Path) -> dict[str, jsonio.JSON]:
 
 def _git(root: Path, *arguments: str) -> process.Completed:
     """Run one ``git -C root`` probe whose failure is an answer, not an error."""
-    return process.run(
-        ("git", "-C", str(root), *arguments), check=False, new_session=False
+    return stream.run(
+        ("git", "-C", str(root), *arguments),
+        display=stream.Display.LIVE,
+        label=_STREAM_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
 
 

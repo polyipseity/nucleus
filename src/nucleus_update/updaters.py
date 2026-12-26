@@ -8,13 +8,14 @@ nothing here writes the file, so a failed query cannot leave a partial update.
 
 import os
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_update import console, context, document
 
@@ -35,6 +36,9 @@ __all__ = (
     "vscode_extensions",
     "winget",
 )
+
+"""The label every update probe line carries."""
+_LABEL = "update"
 
 """The User-Agent crates.io requires; without it the API answers 403."""
 _CRATES_AGENT = "nucleus update lockfile"
@@ -609,7 +613,12 @@ def tart_images(state: State) -> None:
         if not repo:
             console.warn(f"no image repo found for {os_version}, skipping")
             continue
-        token = _ghcr_token(_run(("curl", "-s", _GHCR_TOKEN.format(repo=repo))).stdout)
+        token = _ghcr_token(
+            _run(
+                ("curl", "-s", _GHCR_TOKEN.format(repo=repo)),
+                hidden=stream.HiddenReason.SECRET,
+            ).stdout
+        )
         if not token:
             console.warn(f"could not get GHCR token for {old_image}, skipping")
             continue
@@ -630,7 +639,24 @@ def tart_images(state: State) -> None:
                 "-H",
                 _GHCR_ACCEPTS[2],
                 _GHCR_MANIFEST.format(repo=repo),
-            )
+            ),
+            shown_argv=(
+                "curl",
+                "-sL",
+                "-D",
+                "-",
+                "-o",
+                os.devnull,
+                "-H",
+                "Authorization: Bearer <redacted>",
+                "-H",
+                _GHCR_ACCEPTS[0],
+                "-H",
+                _GHCR_ACCEPTS[1],
+                "-H",
+                _GHCR_ACCEPTS[2],
+                _GHCR_MANIFEST.format(repo=repo),
+            ),
         ).stdout
         new_digest = _content_digest(headers)
         if not new_digest:
@@ -744,10 +770,24 @@ def _iso_stamp(stamp: str) -> int | None:
 
 
 def _run(
-    argv: Sequence[str], *, env: Mapping[str, str] | None = None
+    argv: Sequence[str],
+    *,
+    env: Mapping[str, str] | None = None,
+    shown_argv: Sequence[str] | None = None,
+    hidden: stream.HiddenReason | None = None,
 ) -> process.Completed:
-    """Run one probe, capturing its streams and never raising on a status."""
-    return process.run(argv, env=env, check=False)
+    """Run one probe live and return its captured streams without raising."""
+    return stream.run(
+        argv,
+        display=stream.Display.HIDDEN if hidden is not None else stream.Display.LIVE,
+        label=_LABEL,
+        reason=hidden,
+        env=env,
+        shown_argv=shown_argv,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
 
 
 def _gh(arguments: Sequence[str]) -> tuple[int, str]:

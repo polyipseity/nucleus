@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio
+from nucleus.core import jsonio, stream
 from nucleus_integrations import autostart
 
 """Public API of this test module (empty)."""
@@ -272,7 +272,7 @@ def test_a_run_key_path_expands_before_it_is_written(
         written.append(argv)
         return _Completed(0)
 
-    monkeypatch.setattr(autostart.subprocess, "run", fake_run)
+    monkeypatch.setattr(autostart.stream, "run", fake_run)
     entry = {
         "key": "Telegram",
         "displayName": "Telegram",
@@ -300,3 +300,32 @@ class _Completed:
         self.returncode = returncode
         self.stdout = ""
         self.stderr = ""
+
+
+def test_autostart_commands_are_live(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Registry queries and writes stay live and carry the autostart label."""
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> _Completed:
+        """Record one child invocation and answer success."""
+        seen.append((argv, options))
+        return _Completed(0)
+
+    monkeypatch.setattr(autostart.stream, "run", fake_run)
+    entry = {
+        "key": "Telegram",
+        "displayName": "Telegram",
+        "hostEntry": {
+            "kind": "windows-run-key",
+            "autostartEnabled": True,
+            "path": r"%LOCALAPPDATA%\Telegram Desktop\Telegram.exe",
+        },
+    }
+    assert autostart._run_value_present("Telegram") is True
+    autostart._converge_run_key(entry, True)
+    assert any("query" in argv for argv, _ in seen)
+    assert any("add" in argv for argv, _ in seen)
+    for _argv, options in seen:
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == "autostart"
+        assert options["check"] is False

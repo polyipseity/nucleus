@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, output, process, user_overlay
+from nucleus.core import jsonio, output, process, stream, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -263,8 +263,10 @@ def _hive_program(user: str, body: Sequence[str]) -> str:
 
 def _powershell(script: str) -> None:
     """Run one PowerShell program and fail loudly on a non-zero exit."""
-    completed = process.run(
+    completed = stream.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
     if not completed.ok:

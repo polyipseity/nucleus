@@ -6,9 +6,10 @@ child started from this command sees the same environment.
 
 import os
 import shutil
+import sys
 from pathlib import Path
 
-from nucleus.core import jsonio, nixconf, platform_, process, repo, roots, services
+from nucleus.core import jsonio, nixconf, platform_, repo, roots, services, stream
 from nucleus.core.platform_ import current_host
 from nucleus_apply.console import ApplyError
 
@@ -49,6 +50,9 @@ _MACHINE_KEY_ENV = "NUCLEUS_MACHINE_AGE_KEY_FILE"
 
 """The runtime config file, from ``$HOME`` to ``nucleus config``'s location."""
 _CONFIG_RELATIVE = Path(".local") / "state" / "nucleus" / "config.json"
+
+"""The label every environment probe child carries."""
+_STREAM_LABEL = "env"
 
 
 def host_name() -> str:
@@ -157,9 +161,26 @@ def _host_log_root(root: Path, field: str) -> Path:
 
 def is_root() -> bool:
     """Return whether the effective uid is 0, as ``id -u`` reports it."""
-    return process.run(("id", "-u"), check=False).stdout.strip() == "0"
+    return (
+        stream.run(
+            ("id", "-u"),
+            display=stream.Display.LIVE,
+            label=_STREAM_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        ).stdout.strip()
+        == "0"
+    )
 
 
 def login_name() -> str:
     """Return the invoking user's login name, as ``id -un`` reports it."""
-    return process.run(("id", "-un"), check=True).stdout.strip()
+    return stream.run(
+        ("id", "-un"),
+        display=stream.Display.LIVE,
+        label=_STREAM_LABEL,
+        check=True,
+        out=sys.stderr,
+        err=sys.stderr,
+    ).stdout.strip()

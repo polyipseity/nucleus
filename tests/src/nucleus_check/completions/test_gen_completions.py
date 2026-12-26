@@ -385,7 +385,7 @@ def test_spec_driven_flags_and_subcommands_are_present() -> None:
         and "audit-store" in apply_text
         and "status" in apply_text
         and re.search(r"'\{\-q,--quiet\}|--quiet", test_text) is not None
-        and "--verbose" in test_text
+        and "--verbose" not in test_text
         and "--fail-fast" in test_text
         and "--only-steps" in test_text
         and "--help" in utils_text

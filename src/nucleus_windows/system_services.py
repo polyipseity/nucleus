@@ -16,13 +16,16 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.output import Level
 from nucleus_svc import log_management
 from nucleus_windows import misc, script_entries, small
 
 """Public API of this module."""
 __all__ = ("sync_litellm_service", "sync_postgres_service", "sync_redis_service")
+
+"""The label every service child line carries."""
+_LABEL = "system-services"
 
 """The service name Redis is registered under."""
 _REDIS_SERVICE = "nucleus-redis"
@@ -341,7 +344,12 @@ def _initialise(initdb: str, data: Path, password_file: Path, password: str) -> 
 
 def _run(argv: tuple[str, ...]) -> process.Completed:
     """Run one child and return its status."""
-    return process.run(argv, check=False)
+    return stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
 
 
 def _bootstrap(
@@ -371,7 +379,9 @@ def _bootstrap(
         "ALTER DATABASE litellm OWNER TO litellm;\n"
     )
     try:
-        completed = _run(
+        # WHY hidden secret: a failing psql can echo the SQL, which carries the
+        # plaintext litellm role password; the exit status alone is reported.
+        completed = stream.run(
             (
                 psql,
                 "-h",
@@ -386,7 +396,11 @@ def _bootstrap(
                 "ON_ERROR_STOP=1",
                 "-f",
                 str(script),
-            )
+            ),
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.SECRET,
+            label=_LABEL,
+            check=False,
         )
         if not completed.ok:
             raise RuntimeError(

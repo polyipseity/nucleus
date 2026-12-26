@@ -1,11 +1,13 @@
 """Tests for the pre-rebuild phases: health check, pre-build, pins, and repo root."""
 
+import io
 import os
+import sys
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_apply import rebuild
 from nucleus_apply.console import ApplyError
 
@@ -170,7 +172,7 @@ def test_devshell_pin_refuses_an_unknown_platform(
 def test_rebuild_passes_the_store_lock_bound(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The switch runs through the bounded runner with a marker and bound."""
+    """The switch runs through the marker watch with the loaded bound."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "900")
@@ -185,9 +187,82 @@ def test_rebuild_passes_the_store_lock_bound(
         "--flake",
         f"{tmp_path}/src#MacBook",
     )
-    assert options["deadline"] == 900
-    assert options["interval"] == 45
-    assert options["marker"] == "waiting for the big garbage collector lock"
+    watch = options["watch"]
+    assert isinstance(watch, stream.LockWatch)
+    assert watch.start_marker == "waiting for the big garbage collector lock"
+    assert watch.end_marker is None
+    assert watch.deadline == 900
+    assert watch.interval == 45
+    assert watch.on_expire is rebuild._expired
+    assert watch.on_end is not None
+
+
+def test_no_marker_never_triggers_the_lock_watch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A silent child keeps running past the bound when it never prints the marker."""
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "1")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "1")
+
+    def fake_run(root: Path, arguments: tuple[str, ...], **options: object) -> int:
+        """Drive the real runner with the constructed watch and a silent child."""
+        watch = options["watch"]
+        assert isinstance(watch, stream.LockWatch)
+        completed = stream.run(
+            (sys.executable, "-c", "import time; time.sleep(1.3)"),
+            display=stream.Display.HIDDEN,
+            label="test",
+            reason=stream.HiddenReason.BACKGROUND,
+            watch=watch,
+            out=io.StringIO(),
+            err=io.StringIO(),
+        )
+        return completed.returncode
+
+    monkeypatch.setattr(rebuild.nix, "run", fake_run)
+    rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")
+
+
+def test_lock_wait_reports_immediate_notice_and_acquired_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The watch reports elapsed zero at the marker and the acquired line after."""
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "900")
+    monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "45")
+
+    def fake_run(root: Path, arguments: tuple[str, ...], **options: object) -> int:
+        """Drive the real runner with a child that prints the marker then a line."""
+        watch = options["watch"]
+        assert isinstance(watch, stream.LockWatch)
+        completed = stream.run(
+            (
+                sys.executable,
+                "-c",
+                (
+                    "import sys; "
+                    "sys.stdout.write('waiting for the big garbage collector lock\\n'); "
+                    "sys.stdout.flush(); "
+                    "sys.stdout.write('building\\n'); sys.stdout.flush()"
+                ),
+            ),
+            display=stream.Display.LIVE,
+            label="test",
+            watch=watch,
+            out=io.StringIO(),
+            err=io.StringIO(),
+        )
+        return completed.returncode
+
+    monkeypatch.setattr(rebuild.nix, "run", fake_run)
+    rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")
+    out = capsys.readouterr().out
+    assert (
+        "apply: [notice] waiting for the Nix store lock (elapsed 0s, deadline 900s)"
+        in out
+    )
+    assert "apply: Nix store lock acquired after " in out
 
 
 def test_rebuild_refuses_a_non_numeric_deadline(
@@ -235,10 +310,11 @@ def test_repo_root_is_recorded_at_the_system_root(
         calls.append(argv)
         return _completed()
 
-    monkeypatch.setattr(rebuild.process, "run", fake)
+    monkeypatch.setattr(rebuild.stream, "run", fake)
     rebuild.install_repo_root(tmp_path, host)
     assert calls[0] == (
         "sudo",
+        "-n",
         "-H",
         "install",
         "-d",
@@ -246,4 +322,65 @@ def test_repo_root_is_recorded_at_the_system_root(
         "0755",
         str(system_root),
     )
-    assert calls[1] == ("sudo", "-H", "tee", str(system_root / "repo-root"))
+    assert calls[1] == ("sudo", "-n", "-H", "tee", str(system_root / "repo-root"))
+
+
+def test_install_repo_root_announces_tee_and_input_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tee announcement carries only the repo path as input, not the environment."""
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the options each installation child received."""
+        calls.append((argv, options))
+        return _completed()
+
+    monkeypatch.setattr(rebuild.stream, "run", fake)
+    rebuild.install_repo_root(tmp_path, "MacBook")
+    system_root = Path("/Library/Application Support/nucleus")
+    install_argv, install_options = calls[0]
+    tee_argv, tee_options = calls[1]
+    assert install_argv == (
+        "sudo",
+        "-n",
+        "-H",
+        "install",
+        "-d",
+        "-m",
+        "0755",
+        str(system_root),
+    )
+    assert install_options["display"] is stream.Display.LIVE
+    assert install_options["label"] == "apply"
+    assert install_options["check"] is False
+    assert tee_argv == (
+        "sudo",
+        "-n",
+        "-H",
+        "tee",
+        str(system_root / "repo-root"),
+    )
+    assert tee_options["display"] is stream.Display.LIVE
+    assert tee_options["label"] == "apply"
+    assert tee_options["check"] is False
+    assert tee_options["input"] == f"{tmp_path}\n"
+    assert tee_options["shown_input"] == f"{tmp_path}\n"
+    assert "PATH" not in str(tee_options["shown_input"])
+
+
+def test_login_probe_streams_live(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The login-name probe streams live under the apply label."""
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer a login name."""
+        del argv
+        calls.append(options)
+        return _completed(0, "admin\n")
+
+    monkeypatch.setattr(rebuild.stream, "run", fake)
+    assert rebuild._login() == "admin"
+    assert calls[0]["display"] is stream.Display.LIVE
+    assert calls[0]["label"] == "apply"
+    assert calls[0]["check"] is True

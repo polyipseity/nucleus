@@ -13,10 +13,10 @@ misconfigured.
 """
 
 import os
-import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from nucleus.core import stream
 from nucleus_macos import _support
 
 """Public API of this module."""
@@ -81,11 +81,10 @@ def run(argv: Sequence[str]) -> int:
         return 0
     # WHY -H: without it the helper inherits the root home and writes its state
     # where the console user cannot read it.
-    # WHY the null stdin and captured output: the helper forks a nohup daemon
-    # that inherits the pipe write end, so an unredirected call hangs the apply
-    # forever. The status is still checked, and the helper logs to its own file
-    # for post-failure detail.
-    completed = subprocess.run(
+    # WHY stdio=INHERIT: the helper forks a nohup daemon that inherits the pipe
+    # write end, so a piped call would wait on the grandchild forever; inherited
+    # stdio lets the direct child exit and the status still gate convergence.
+    completed = stream.run(
         (
             "/usr/bin/sudo",
             "-H",
@@ -95,9 +94,9 @@ def run(argv: Sequence[str]) -> int:
             "maintain",
             str(CHARGE_LIMIT_PERCENT),
         ),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
+        display=stream.Display.LIVE,
+        label="charge-limit",
+        stdio=stream.Stdio.INHERIT,
         check=False,
     )
     if completed.returncode != 0:

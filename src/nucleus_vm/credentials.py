@@ -9,16 +9,20 @@ child's environment.
 import hashlib
 import os
 import shutil
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, sops, users
+from nucleus.core import jsonio, sops, stream, users
 from nucleus_vm import console
 
 """Public API of this module."""
 __all__ = ("Credentials", "FingerprintError", "resolve", "ssh_public_key")
+
+"""The label every VM probe line carries."""
+_LABEL = "vm"
 
 """The environment variable that names the secret owner explicitly."""
 _OWNER_ENV = "NUCLEUS_VM_SECRET_OWNER"
@@ -132,7 +136,14 @@ def _owner() -> str:
         return user
     if shutil.which("id") is None:
         return ""
-    return process.run(("id", "-un"), check=False).stdout.strip()
+    return stream.run(
+        ("id", "-un"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    ).stdout.strip()
 
 
 def _registry(repo_root: Path, host: str) -> Mapping[str, jsonio.JSON]:

@@ -10,6 +10,7 @@ from typing import cast
 
 import pytest
 
+from nucleus.core import stream
 from nucleus.core.platform_ import Host
 from nucleus.core.process import Completed
 from nucleus.core.steps import Mode, Step, skip_state
@@ -41,7 +42,7 @@ def _packer_results(directories: int) -> list[Completed]:
 def _packer_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Write the lockfile, the VM directories, and a ``packer`` the lookup finds.
 
-    ``process.run`` is stubbed in these tests, so the executable only has to
+    ``stream.run`` is stubbed in these tests, so the executable only has to
     exist for ``shutil.which``; no test starts it.
     """
     root = tmp_path / "repo"
@@ -93,7 +94,7 @@ def test_step_01_formats_the_caller_paths_then_validates_the_templates(
     assert calls[1][1:] == ("init", ".")
     assert any(call[1] == "validate" for call in calls[1:])
     assert captured.out.endswith(
-        "[step 01] check: Packer template validation passed.\n"
+        "check[01 Code formatting and linting]: Packer template validation passed.\n"
     )
     assert captured.err == ""
 
@@ -117,7 +118,10 @@ def test_step_01_formats_the_whole_tree_when_it_gets_no_paths(
     assert len([call for call in calls if call[1:2] == ("validate",)]) == (
         _validated_directories()
     )
-    assert "check: Packer template validation passed.\n" in captured.out
+    assert (
+        "check[01 Code formatting and linting]: Packer template validation passed.\n"
+        in captured.out
+    )
 
 
 def test_step_01_reports_no_template_in_scope_without_running_the_verb(
@@ -136,8 +140,8 @@ def test_step_01_reports_no_template_in_scope_without_running_the_verb(
     assert code == 0
     assert calls == [("treefmt", "AGENTS.md")]
     assert captured.out == (
-        "[step 01] check: treefmt OK.\n"
-        "[step 01] check: 0 Packer templates in scope — check-packer not run.\n"
+        "check[01 Code formatting and linting]: treefmt OK.\n"
+        "check[01 Code formatting and linting]: 0 Packer templates in scope — check-packer not run.\n"
     )
 
 
@@ -159,8 +163,8 @@ def test_step_01_returns_the_formatters_code_and_stops_there(
     assert code == 2
     assert len(calls) == 1
     assert captured.err == (
-        "[step 01] error: cannot format src/flake.nix\n"
-        "[step 01] check: error: treefmt failed with exit code 2\n"
+        "check[01 Code formatting and linting]: error: cannot format src/flake.nix\n"
+        "check[01 Code formatting and linting]: error: treefmt failed with exit code 2\n"
     )
 
 
@@ -205,7 +209,7 @@ def test_step_02_checks_nothing_when_no_powershell_file_is_in_scope(
     assert code == 0
     assert calls == []
     assert captured.out == (
-        "[step 02] check: 0 PowerShell files in scope — syntax check not run.\n"
+        "check[02 PowerShell syntax]: 0 PowerShell files in scope — syntax check not run.\n"
     )
 
 
@@ -237,8 +241,9 @@ def test_step_02_parses_the_scoped_files_then_runs_the_analyzer(
     assert calls[1][7] == str(tmp_path / "scripts/check-PSScriptAnalyzerSettings.psd1")
     assert calls[1][-1] == str(script)
     assert captured.out == (
-        "[step 02] check: PowerShell syntax check passed for 1 files.\n"
-        "[step 02] check: PowerShell analyzer pass passed for 1 files.\n"
+        "check[02 PowerShell syntax]: PowerShell syntax check passed for 1 files.\n"
+        "pssa: []\n"
+        "check[02 PowerShell syntax]: PowerShell analyzer pass passed for 1 files.\n"
     )
     assert captured.err == ""
 
@@ -275,9 +280,9 @@ def test_step_02_reports_a_parse_error_and_skips_the_analyzer(
     assert code == 1
     assert len(calls) == 1
     assert captured.err == (
-        f"[step 02] check: error: {script}:1:7: You must provide a value "
+        f"check[02 PowerShell syntax]: error: {script}:1:7: You must provide a value "
         "expression following the '..' operator.\n"
-        "[step 02] check: error: PowerShell syntax check failed.\n"
+        "check[02 PowerShell syntax]: error: PowerShell syntax check failed.\n"
     )
 
 
@@ -304,8 +309,8 @@ def test_step_02_parses_the_files_in_sorted_order_and_keeps_their_findings(
     assert code == 1
     assert calls[0][-2:] == (str(tmp_path / "a.ps1"), str(tmp_path / "b.ps1"))
     assert captured.err.splitlines()[:2] == [
-        "[step 02] check: error: /repo/b.ps1:9:2: second",
-        "[step 02] check: error: /repo/a.ps1:4:1: first",
+        "check[02 PowerShell syntax]: error: /repo/b.ps1:9:2: second",
+        "check[02 PowerShell syntax]: error: /repo/a.ps1:4:1: first",
     ]
 
 
@@ -377,8 +382,9 @@ def test_step_02_lists_the_tracked_files_when_it_gets_no_paths(
     )
     assert calls[1][-2:] == (str(tmp_path / "one.ps1"), str(tmp_path / "two.ps1"))
     assert captured.out == (
-        "[step 02] check: PowerShell syntax check passed for 2 files.\n"
-        "[step 02] check: PowerShell analyzer pass passed for 2 files.\n"
+        "check[02 PowerShell syntax]: PowerShell syntax check passed for 2 files.\n"
+        "pssa: []\n"
+        "check[02 PowerShell syntax]: PowerShell analyzer pass passed for 2 files.\n"
     )
 
 
@@ -399,7 +405,7 @@ def test_step_02_reports_a_path_that_does_not_exist(
     assert code == 1
     assert calls == []
     assert captured.err == (
-        f"[step 02] check: error: path not found: {tmp_path / 'gone.ps1'}\n"
+        f"check[02 PowerShell syntax]: error: path not found: {tmp_path / 'gone.ps1'}\n"
     )
 
 
@@ -500,8 +506,8 @@ def test_step_02_reports_an_analyzer_finding_and_fails(
     assert len(calls) == 2
     assert "pssa.ps1" in calls[1][5]
     assert captured.err == (
-        f"[step 02] check: error: {script}:3:1: [Warning] Use approved verbs\n"
-        "[step 02] check: error: PowerShell lint check failed.\n"
+        f"check[02 PowerShell syntax]: error: {script}:3:1: [Warning] Use approved verbs\n"
+        "check[02 PowerShell syntax]: error: PowerShell lint check failed.\n"
     )
 
 
@@ -530,10 +536,10 @@ def test_step_02_reports_an_analyzer_that_could_not_run(
     assert "PowerShell analyzer pass passed" not in captured.out
 
 
-def test_step_01_starts_each_child_in_its_own_process_group(
+def test_step_01_runs_each_child_live_under_the_step_label(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A deadline takes the formatter's and Packer's grandchildren with it."""
+    """Every formatter and Packer child streams live under the step's label."""
     _on_posix(monkeypatch)
     directories = _validated_directories()
     root = _packer_repository(tmp_path, monkeypatch)
@@ -545,15 +551,17 @@ def test_step_01_starts_each_child_in_its_own_process_group(
 
     code_formatting.run(context, ("a.pkr.hcl",))
 
-    assert [option["new_session"] for option in options] == [True] * (
+    label = "check[01 Code formatting and linting]"
+    assert [option["display"] for option in options] == [stream.Display.LIVE] * (
         1 + 3 * directories
     )
+    assert [option["label"] for option in options] == [label] * (1 + 3 * directories)
 
 
-def test_step_02_starts_each_child_in_its_own_process_group(
+def test_step_02_hides_the_syntax_parser_and_streams_the_analyzer(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A deadline takes the parser's and the analyzer's grandchildren with it."""
+    """The JSON parser is a hidden protocol probe; the analyzer streams live."""
     (tmp_path / "one.ps1").write_text("", encoding="utf-8")
     options: list[_Options] = []
     stub_run(
@@ -565,7 +573,11 @@ def test_step_02_starts_each_child_in_its_own_process_group(
 
     powershell_lint.run(context, ("one.ps1",))
 
-    assert [option["new_session"] for option in options] == [True, True]
+    assert options[0]["display"] == stream.Display.HIDDEN
+    assert options[0]["label"] == "check[02 PowerShell syntax]"
+    assert options[0]["reason"] == stream.HiddenReason.PROTOCOL
+    assert options[1]["display"] == stream.Display.LIVE
+    assert options[1]["label"] == "pssa"
 
 
 def test_step_02_points_the_parser_at_the_checkout_that_holds_its_guard(
@@ -801,7 +813,7 @@ def test_step_01_on_windows_formats_each_tool_then_validates_the_templates(
     ]
     assert "treefmt OK." not in captured.out
     assert captured.out.endswith(
-        "[step 01] check: Packer template validation passed.\n"
+        "check[01 Code formatting and linting]: Packer template validation passed.\n"
     )
 
 
@@ -826,9 +838,9 @@ def test_step_01_on_windows_stops_after_the_first_failing_tool(
     captured = capsys.readouterr()
     assert code == 1
     assert len(calls) == 2
-    assert captured.out == "[step 01] bad.yml:3:1\n"
+    assert captured.out == "check[01 Code formatting and linting]: bad.yml:3:1\n"
     assert captured.err == (
-        "[step 01] check: error: yamllint found issues in YAML files.\n"
+        "check[01 Code formatting and linting]: error: yamllint found issues in YAML files.\n"
     )
 
 
@@ -848,15 +860,15 @@ def test_step_01_on_windows_names_every_empty_scope_in_a_scoped_run(
     assert code == 0
     assert calls == []
     assert captured.out == (
-        "[step 01] check: 0 shell files in scope — shfmt not run.\n"
-        "[step 01] check: 0 YAML files in scope — yamllint not run.\n"
-        "[step 01] check: 0 TOML files in scope — taplo not run.\n"
-        "[step 01] check: 0 Packer templates in scope — packer fmt not run.\n"
-        "[step 01] check: 0 workflow files in scope — actionlint not run.\n"
-        "[step 01] check: 0 workflow files in scope — pinact not run.\n"
-        "[step 01] check: 0 workflow files in scope — zizmor not run.\n"
-        "[step 01] check: 0 files in scope for every formatter and linter — nothing to check.\n"
-        "[step 01] check: 0 Packer templates in scope — check-packer not run.\n"
+        "check[01 Code formatting and linting]: 0 shell files in scope — shfmt not run.\n"
+        "check[01 Code formatting and linting]: 0 YAML files in scope — yamllint not run.\n"
+        "check[01 Code formatting and linting]: 0 TOML files in scope — taplo not run.\n"
+        "check[01 Code formatting and linting]: 0 Packer templates in scope — packer fmt not run.\n"
+        "check[01 Code formatting and linting]: 0 workflow files in scope — actionlint not run.\n"
+        "check[01 Code formatting and linting]: 0 workflow files in scope — pinact not run.\n"
+        "check[01 Code formatting and linting]: 0 workflow files in scope — zizmor not run.\n"
+        "check[01 Code formatting and linting]: 0 files in scope for every formatter and linter — nothing to check.\n"
+        "check[01 Code formatting and linting]: 0 Packer templates in scope — check-packer not run.\n"
     )
 
 

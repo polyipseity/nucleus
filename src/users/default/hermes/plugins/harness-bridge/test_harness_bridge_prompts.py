@@ -1,6 +1,8 @@
 """Tests for the harness bridge queued prompt commands."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import stat
@@ -10,6 +12,8 @@ import unittest
 from pathlib import Path
 from typing import override
 from unittest import mock
+
+from nucleus.core import process
 
 """Public API of this module."""
 __all__ = ()
@@ -140,6 +144,61 @@ class HarnessBridgePromptsTests(unittest.TestCase):
             prompts = [{"text": item} for item in case["items"]]
             ranked = self.mod.filter_prompt_choices(prompts, case["query"])
             self.assertEqual([item["text"] for item in ranked], case["expected"])
+
+    def test_hermes_bridge_command_is_live_or_hidden_by_reason(self):
+        """Clipboard and sandbox children stay hidden by reason and silent."""
+        calls = []
+
+        def fake_run(argv, **options):
+            """Record one hidden child and return captured sentinels."""
+            calls.append((tuple(argv), options))
+            return process.Completed(
+                argv=tuple(argv),
+                returncode=0,
+                stdout="PROTOCOL-SENTINEL\n",
+                stderr="DIAGNOSTIC-SENTINEL\n",
+            )
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(self.mod.stream, "run", fake_run),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            self.assertTrue(self.mod._copy_to_clipboard("SECRET-CLIPBOARD-BODY"))
+            self.mod._record_sandbox_context_best_effort()
+
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(stderr.getvalue(), "")
+        self.assertEqual(len(calls), 2)
+        copy_argv, copy_options = calls[0]
+        self.assertEqual(copy_argv, ("nucleus", "utils", "copy-to-clipboard"))
+        self.assertIs(copy_options["display"], self.mod.stream.Display.HIDDEN)
+        self.assertEqual(copy_options["label"], "hermes-bridge")
+        self.assertIs(copy_options["reason"], self.mod.stream.HiddenReason.SECRET)
+        self.assertEqual(copy_options["input"], "SECRET-CLIPBOARD-BODY")
+        self.assertEqual(copy_options["timeout"], 5)
+        self.assertFalse(copy_options["check"])
+        record_argv, record_options = calls[1]
+        self.assertEqual(
+            record_argv,
+            (
+                "nucleus",
+                "utils",
+                "harness",
+                "report-sandbox",
+                "hermes",
+                "--format",
+                "check",
+            ),
+        )
+        self.assertIs(record_options["display"], self.mod.stream.Display.HIDDEN)
+        self.assertEqual(record_options["label"], "hermes-bridge")
+        self.assertIs(record_options["reason"], self.mod.stream.HiddenReason.BACKGROUND)
+        self.assertEqual(record_options["timeout"], 5)
+        self.assertIs(record_options["stdio"], self.mod.stream.Stdio.DEVNULL)
+        self.assertFalse(record_options["check"])
 
 
 if __name__ == "__main__":

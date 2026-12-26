@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -159,12 +159,26 @@ def _exists(path: Path) -> bool:
 
 def _service_known(name: str) -> bool:
     """Return whether ``name`` resolves as a service."""
-    return process.run(("sc.exe", "query", name), check=False).ok
+    return stream.run(
+        ("sc.exe", "query", name),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    ).ok
 
 
 def _service_running(name: str) -> bool:
     """Return whether ``name`` is running."""
-    completed = process.run(("sc.exe", "query", name), check=False)
+    completed = stream.run(
+        ("sc.exe", "query", name),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     return completed.ok and "RUNNING" in completed.stdout
 
 
@@ -176,7 +190,12 @@ def _service(name: str, action: str) -> None:
     """
     # WHY: service control is a Windows API surface; ``sc.exe`` is the callable
     # form of it and only Windows resolves the mode changer.
-    process.run(("sc.exe", action, name), check=False)
+    stream.run(
+        ("sc.exe", action, name),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
 
 
 def _firewall(verb: str, name: str) -> None:
@@ -208,7 +227,12 @@ def _firewall(verb: str, name: str) -> None:
             "rule",
             f"name={name}",
         )
-    process.run(argv, check=False)
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
+    )
 
 
 def _emit(message: str, level: Level | None = None) -> None:

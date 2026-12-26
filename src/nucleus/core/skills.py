@@ -23,7 +23,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, output, process, symlinks, user_overlay
+from nucleus.core import jsonio, output, process, stream, symlinks, user_overlay
 from nucleus.core.output import Level
 
 """Public API of this module."""
@@ -371,8 +371,10 @@ def _prune_unlisted(skills_dir: Path, slugs: Sequence[str], effects: Effects) ->
 
 def _clawhub_install(slug: str, workdir: Path) -> process.Completed:
     """Install ``slug`` through ``clawhub``, never prompting."""
-    return process.run(
+    return stream.run(
         ("clawhub", "install", "--workdir", str(workdir), "--no-input", slug),
+        display=stream.Display.LIVE,
+        label=_CLAWHUB_LABEL,
         check=False,
     )
 

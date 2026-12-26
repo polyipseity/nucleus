@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
-from nucleus.core import jsonio, output, process
+from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -160,8 +160,12 @@ def _write() -> process.Completed:
 
 def _powershell(script: str) -> process.Completed:
     """Run one PowerShell program and return its captured result."""
-    return process.run(
+    return stream.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
 

@@ -279,7 +279,7 @@ def test_gnome_writes_the_slideshow_and_sets_both_picture_keys(
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(wallpapers.shutil, "which", lambda name: "/usr/bin/gsettings")
     monkeypatch.setattr(
-        wallpapers.process,
+        wallpapers.stream,
         "run",
         lambda argv, **options: seen.append(tuple(argv)) or _completed(),
     )
@@ -329,9 +329,7 @@ def test_gnome_refuses_a_failed_picture_key(
 
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(wallpapers.shutil, "which", lambda name: "/usr/bin/gsettings")
-    monkeypatch.setattr(
-        wallpapers.process, "run", lambda argv, **options: _completed(1)
-    )
+    monkeypatch.setattr(wallpapers.stream, "run", lambda argv, **options: _completed(1))
 
     assert (
         wallpapers.run(_args(pictures, sops_dir, items=(("wallpaper_one", "one.png"),)))
@@ -357,7 +355,7 @@ def test_macos_sets_desktoppr_and_the_immutable_lock(
 
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(
-        wallpapers.process,
+        wallpapers.stream,
         "run",
         lambda argv, **options: seen.append(tuple(argv)) or _completed(),
     )
@@ -397,7 +395,7 @@ def test_macos_reports_a_missing_desktoppr(
     sops_dir = tmp_path / "sops"
     _secret(sops_dir, "wallpaper_one", "one")
     monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(wallpapers.process, "run", lambda argv, **options: _completed())
+    monkeypatch.setattr(wallpapers.stream, "run", lambda argv, **options: _completed())
 
     assert (
         wallpapers.run(
@@ -430,7 +428,7 @@ def test_macos_store_refusal_is_a_warning(
         return _completed(3) if converge in argv else _completed()
 
     monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(wallpapers.process, "run", fake)
+    monkeypatch.setattr(wallpapers.stream, "run", fake)
 
     assert (
         wallpapers.run(
@@ -466,7 +464,7 @@ def test_macos_store_failure_is_an_error(
         return _completed(1) if converge in argv else _completed()
 
     monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(wallpapers.process, "run", fake)
+    monkeypatch.setattr(wallpapers.stream, "run", fake)
 
     assert (
         wallpapers.run(

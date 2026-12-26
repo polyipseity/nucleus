@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_windows.secrets import (
     decrypt,
@@ -171,7 +171,7 @@ def test_the_recipient_is_inserted_above_the_marker(
         calls.append(tuple(argv))
         return _completed(0)
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     _register(paths)
     expected = _SOPS_YAML.replace(_MARKER, f"    - {_RECIPIENT}\n{_MARKER}")
     assert paths["sops_yaml_path"].read_text(encoding="utf-8") == expected
@@ -195,7 +195,7 @@ def test_a_crlf_file_keeps_its_line_endings(
 ) -> None:
     """The inserted line uses the style found, so no whole-file line-ending diff appears."""
     paths = _tree(tmp_path, sops_yaml=_SOPS_YAML.replace("\n", "\r\n"))
-    monkeypatch.setattr(process, "run", lambda *_a, **_o: _completed(0))
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: _completed(0))
     _register(paths)
     written = paths["sops_yaml_path"].read_bytes().decode("utf-8")
     assert f"    - {_RECIPIENT}\r\n{_MARKER}" in written
@@ -209,7 +209,7 @@ def test_a_missing_host_key_only_warns(
     paths = _tree(tmp_path)
     paths["host_key"].unlink()
     monkeypatch.setattr(
-        process,
+        stream,
         "run",
         lambda *_a, **_o: pytest.fail("no child may run"),
     )
@@ -229,7 +229,7 @@ def test_an_already_registered_key_skips_rewrapping(
     registered = _SOPS_YAML.replace("age1otherhostrecipient", _RECIPIENT)
     paths = _tree(tmp_path, sops_yaml=registered)
     monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+        stream, "run", lambda *_a, **_o: pytest.fail("no child may run")
     )
     _register(paths)
     assert paths["sops_yaml_path"].read_text(encoding="utf-8") == registered
@@ -271,7 +271,7 @@ def test_a_failed_rewrap_reports_sops_output(
     """sops stderr is surfaced so a missing GPG key is diagnosable."""
     paths = _tree(tmp_path)
     monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: _completed(2, "", "no identity matched\n")
+        stream, "run", lambda *_a, **_o: _completed(2, "", "no identity matched\n")
     )
     with pytest.raises(host_age_key.HostAgeKeyError) as raised:
         _register(paths)
@@ -291,7 +291,7 @@ def test_no_files_to_rewrap_spawns_nothing(
     (paths["secrets_dir"] / "users" / "default.yml").unlink()
     paths["blob"].unlink()
     monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+        stream, "run", lambda *_a, **_o: pytest.fail("no child may run")
     )
     _register(paths)
     assert _RECIPIENT in paths["sops_yaml_path"].read_text(encoding="utf-8")
@@ -812,7 +812,7 @@ def test_a_user_profile_outside_the_drive_is_found_by_its_record(
         probes.append(tuple(argv))
         return _completed(0, stdout=f"{key.parents[3]}\n")
 
-    monkeypatch.setattr(decrypt.process, "run", probe)
+    monkeypatch.setattr(decrypt.stream, "run", probe)
     run, attempts = _runner(str(tmp_path / "relocated.key"))
     assert _secret(paths, run) == _DATA
     assert _identities(attempts)[-1] == str(tmp_path / "relocated.key")
@@ -829,7 +829,7 @@ def test_the_invoking_user_profile_is_its_own_home(
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
     key = _write(_manifest(tmp_path / "profile"), f"{_write(tmp_path / 'own.key')}\n")
     monkeypatch.setattr(
-        decrypt.process,
+        decrypt.stream,
         "run",
         lambda *_a, **_o: pytest.fail("no probe may run"),
     )
@@ -845,7 +845,7 @@ def test_a_user_the_probe_does_not_know_is_skipped(
     """An unknown profile record contributes no key, and the chain goes on."""
     paths = _chain(tmp_path, monkeypatch, users=("alpha",), manifests=False)
     monkeypatch.setattr(
-        decrypt.process, "run", lambda *_a, **_o: _completed(0, stdout="")
+        decrypt.stream, "run", lambda *_a, **_o: _completed(0, stdout="")
     )
     run, attempts = _runner(str(paths["primary_key"]))
     assert _secret(paths, run, primary_key=True) == _DATA
@@ -916,7 +916,7 @@ def _acl_only_child(monkeypatch: pytest.MonkeyPatch) -> None:
             pytest.fail("no child may run")
         return _completed(0)
 
-    monkeypatch.setattr(sync.process, "run", run)
+    monkeypatch.setattr(sync.stream, "run", run)
 
 
 def _sync_paths(
@@ -1130,7 +1130,7 @@ def test_a_rotated_fingerprint_flushes_the_agent(
         calls.append(tuple(argv))
         return _completed(0)
 
-    monkeypatch.setattr(sync.process, "run", run)
+    monkeypatch.setattr(sync.stream, "run", run)
     monkeypatch.setattr(sync.shutil, "which", lambda _name: "/usr/bin/ssh-add")
     _sync(paths)
     assert calls == [("/usr/bin/ssh-add", "-D")]
@@ -1186,7 +1186,7 @@ def test_gpg_material_is_imported_trusted_and_recorded(
     """The fingerprint comes from a dry run, then the import and ownertrust run."""
     paths = _sync_paths(tmp_path, monkeypatch, payload={"gpg_backup": "MATERIAL"})
     run, calls = _gpg({"show-only": _completed(0, stdout=_GPG_LISTING)})
-    monkeypatch.setattr(sync.process, "run", run)
+    monkeypatch.setattr(sync.stream, "run", run)
     _sync(paths)
     assert paths["gpg_manifest"].read_text(encoding="ascii") == "FEDCBA0987654321"
     assert [command for command, _input in calls] == [
@@ -1219,7 +1219,7 @@ def test_a_failed_gpg_import_names_the_payload_and_status(
     run, _calls = _gpg(
         {"show-only": _completed(0, stdout=_GPG_LISTING), "--import": _completed(2)}
     )
-    monkeypatch.setattr(sync.process, "run", run)
+    monkeypatch.setattr(sync.stream, "run", run)
     with pytest.raises(sync.SyncSecretError) as raised:
         _sync(paths)
     assert str(raised.value) == (
@@ -1233,7 +1233,7 @@ def test_imported_material_without_a_fingerprint_is_an_error(
     """An empty listing cannot enforce ownertrust, so the run stops after importing."""
     paths = _sync_paths(tmp_path, monkeypatch, payload={"gpg_backup": "MATERIAL"})
     run, calls = _gpg({"show-only": _completed(0)})
-    monkeypatch.setattr(sync.process, "run", run)
+    monkeypatch.setattr(sync.stream, "run", run)
     with pytest.raises(sync.SyncSecretError) as raised:
         _sync(paths)
     assert str(raised.value) == (
@@ -1256,7 +1256,7 @@ def test_a_failed_ownertrust_reports_but_keeps_the_manifest(
             "--import-ownertrust": _completed(1),
         }
     )
-    monkeypatch.setattr(sync.process, "run", run)
+    monkeypatch.setattr(sync.stream, "run", run)
     with pytest.raises(sync.SyncSecretError) as raised:
         _sync(paths)
     message = (
@@ -1329,7 +1329,7 @@ def test_an_unresolvable_profile_is_an_error(
 ) -> None:
     """Without a home directory there is no payload target, so the run stops."""
     paths = _sync_paths(tmp_path, monkeypatch)
-    monkeypatch.setattr(sync.process, "run", lambda *_a, **_o: _completed(0, stdout=""))
+    monkeypatch.setattr(sync.stream, "run", lambda *_a, **_o: _completed(0, stdout=""))
     with pytest.raises(sync.SyncSecretError) as raised:
         _sync(paths, username="ghost")
     assert str(raised.value) == (
@@ -1351,7 +1351,7 @@ def test_a_relocated_verification_profile_is_found_by_its_record(
         probes.append(tuple(argv))
         return _completed(0, stdout=f"{relocated}\n")
 
-    monkeypatch.setattr(sync.process, "run", probe)
+    monkeypatch.setattr(sync.stream, "run", probe)
     _sync(paths, username="beta")
     assert (relocated / ".ssh" / "personal_admin").read_text(encoding="ascii") == "KEY"
     assert "Win32_UserProfile" in " ".join(probes[0])
@@ -1374,7 +1374,7 @@ def test_a_cross_user_run_creates_and_restores_the_gpg_home(
         seen.append(os.environ.get("GNUPGHOME"))
         return _completed(0, stdout=_GPG_LISTING if "show-only" in argv else "")
 
-    monkeypatch.setattr(sync.process, "run", run)
+    monkeypatch.setattr(sync.stream, "run", run)
     _sync(paths, username="beta")
     home = tmp_path / "drive" / "Users" / "beta"
     assert (home / ".gnupg").is_dir()
@@ -1467,7 +1467,7 @@ def _verifier_tree(
     }
 
 
-"""A canned child runner: an argv sequence and any ``process.run`` option."""
+"""A canned child runner: an argv sequence and any ``stream.run`` option."""
 type _Runner = Callable[..., process.Completed]
 
 
@@ -1509,7 +1509,7 @@ def test_a_materialized_tree_passes_every_check(
     paths = _verifier_tree(tmp_path, monkeypatch)
     paths["host_key"].write_text("host key\n", encoding="utf-8")
     run, calls = _answering()
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     _verify(paths)
     assert [command[1] for command in calls if "-l" in command] == ["-l"]
     assert capsys.readouterr().out == (
@@ -1540,7 +1540,7 @@ def test_an_unresolvable_verification_profile_is_an_error(
         """Answer the profile record with no path at all."""
         return _completed(0)
 
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         _verify(paths, username="ghost")
     assert str(raised.value) == (
@@ -1564,7 +1564,7 @@ def test_a_relocated_verification_profile_answers_from_its_record(
             return _completed(0, stdout=f"{relocated}\n")
         return completed
 
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         _verify(paths, username="beta")
     assert str(raised.value).startswith(
@@ -1593,7 +1593,7 @@ def test_a_missing_manifest_is_an_error(
     manifest = paths["config"] / name
     manifest.unlink()
     run, _calls = _answering()
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         _verify(paths)
     assert str(raised.value) == (
@@ -1611,7 +1611,7 @@ def test_an_empty_managed_key_is_an_error(
     manifest = paths["config"] / "managed-ssh-key-paths"
     manifest.write_text(f"{paths['private_key']}\n{rotated}\n", encoding="utf-8")
     run, calls = _answering()
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         _verify(paths)
     assert str(raised.value) == (
@@ -1628,7 +1628,7 @@ def test_a_valid_private_key_passes_the_probe(
     """A readable key is accepted, and the probe runs over a staged symlink."""
     paths = _verifier_tree(tmp_path, monkeypatch)
     run, calls = _answering()
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     verification.check_managed_ssh_private_key(
         private_key_path=paths["private_key"],
         ssh_keygen_exe=paths["ssh_keygen_exe"],
@@ -1649,7 +1649,7 @@ def test_a_key_path_with_a_double_quote_is_rejected(
     quoted = tmp_path / 'key"name'
     quoted.write_text(_PRIVATE_HEADER, encoding="utf-8")
     monkeypatch.setattr(
-        verification.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+        verification.stream, "run", lambda *_a, **_o: pytest.fail("no child may run")
     )
     with pytest.raises(verification.SecretVerificationError) as raised:
         verification.check_managed_ssh_private_key(
@@ -1667,7 +1667,7 @@ def test_a_directory_is_not_a_private_key(
     """A directory is rejected by name, which a plain existence probe would not do."""
     paths = _verifier_tree(tmp_path, monkeypatch)
     monkeypatch.setattr(
-        verification.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+        verification.stream, "run", lambda *_a, **_o: pytest.fail("no child may run")
     )
     with pytest.raises(verification.SecretVerificationError) as raised:
         verification.check_managed_ssh_private_key(
@@ -1687,7 +1687,7 @@ def test_a_public_key_file_is_rejected_before_the_probe(
     """``ssh-keygen -l`` accepts a bare ``.pub``, so the header check is what refuses it."""
     paths = _verifier_tree(tmp_path, monkeypatch)
     monkeypatch.setattr(
-        verification.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+        verification.stream, "run", lambda *_a, **_o: pytest.fail("no child may run")
     )
     with pytest.raises(verification.SecretVerificationError) as raised:
         verification.check_managed_ssh_private_key(
@@ -1709,7 +1709,7 @@ def test_an_unparsable_key_reports_the_probe_diagnostic(
     """No fingerprint and a stderr line is a failure naming the file and the line."""
     paths = _verifier_tree(tmp_path, monkeypatch)
     run, _calls = _answering(_completed(255, stderr="invalid format\n"))
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         verification.check_managed_ssh_private_key(
             private_key_path=paths["private_key"],
@@ -1729,7 +1729,7 @@ def test_a_silent_probe_failure_says_so(
     """An empty stderr still names why the fingerprint was missing."""
     paths = _verifier_tree(tmp_path, monkeypatch)
     run, _calls = _answering(_completed(255))
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         verification.check_managed_ssh_private_key(
             private_key_path=paths["private_key"],
@@ -1752,7 +1752,7 @@ def test_a_probe_that_does_not_exit_is_an_error(
         """Fail the way a timed-out child does."""
         raise TimeoutError(f"timed out: {argv!r}")
 
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         verification.check_managed_ssh_private_key(
             private_key_path=paths["private_key"],
@@ -1772,7 +1772,7 @@ def test_an_empty_gpg_manifest_is_an_error(
     paths = _verifier_tree(tmp_path, monkeypatch)
     (paths["config"] / "managed-gpg-keys").write_text("  \n", encoding="utf-8")
     run, _calls = _answering()
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         _verify(paths)
     assert str(raised.value) == (
@@ -1793,7 +1793,7 @@ def test_a_managed_key_outside_the_keyring_is_an_error(
             return _completed(2, stderr="gpg: keybox created\n")
         return _completed(0, stdout=_FINGERPRINT_LINE)
 
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         _verify(paths)
     assert str(raised.value) == (
@@ -1811,7 +1811,7 @@ def test_an_unregistered_gpg_recipient_is_an_error(
         "other: value\n", encoding="utf-8"
     )
     run, _calls = _answering()
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         _verify(paths)
     assert str(raised.value) == (
@@ -1829,7 +1829,7 @@ def test_an_unregistered_age_recipient_is_an_error(
         f"{_FP_METADATA}    recipient: age1other\n", encoding="utf-8"
     )
     run, _calls = _answering()
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     with pytest.raises(verification.SecretVerificationError) as raised:
         _verify(paths)
     assert str(raised.value) == (
@@ -1847,7 +1847,7 @@ def test_a_missing_machine_host_key_only_warns(
     """The host key is advisory, because a first bootstrap may not have it yet."""
     paths = _verifier_tree(tmp_path, monkeypatch)
     run, _calls = _answering()
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     _verify(paths)
     captured = capsys.readouterr()
     assert "verification: post-apply secret verification passed." in captured.out
@@ -1868,7 +1868,7 @@ def test_a_tree_without_sops_files_passes_trivially(
     shutil.rmtree(paths["secrets_dir"] / "users")
     shutil.rmtree(paths["repo_root"])
     run, calls = _answering()
-    monkeypatch.setattr(verification.process, "run", run)
+    monkeypatch.setattr(verification.stream, "run", run)
     _verify(paths)
     assert len(calls) == 2
 
@@ -2105,7 +2105,7 @@ def test_only_the_managed_secret_files_are_removed(
     kept = paths["ssh_dir"] / "known_hosts"
     _write(kept, "kept\n")
     monkeypatch.setattr(
-        management.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+        management.stream, "run", lambda *_a, **_o: pytest.fail("no child may run")
     )
     management.remove_managed_secret(users=(_MANAGED_USER,))
     assert [path for path in managed if path.exists()] == []
@@ -2121,7 +2121,7 @@ def test_a_second_removal_touches_nothing(
     identity = paths["config_dir"] / "git-identity.env"
     _write(identity, "A=B")
     monkeypatch.setattr(
-        management.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+        management.stream, "run", lambda *_a, **_o: pytest.fail("no child may run")
     )
     management.remove_managed_secret(users=(_MANAGED_USER,))
     management.remove_managed_secret(users=(_MANAGED_USER,))
@@ -2137,7 +2137,7 @@ def test_every_named_user_is_cleaned(
     other_ssh = tmp_path / "drive" / "Users" / _OTHER_USER / ".ssh"
     other_key = _write(other_ssh / f"ssh_personal_{_OTHER_USER}")
     monkeypatch.setattr(
-        management.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+        management.stream, "run", lambda *_a, **_o: pytest.fail("no child may run")
     )
     management.remove_managed_secret(users=(_MANAGED_USER, _OTHER_USER))
     assert not own_key.exists()
@@ -2159,7 +2159,7 @@ def test_a_relocated_profile_is_cleaned_through_its_record(
         probes.append(tuple(argv))
         return _completed(0, stdout=f"{relocated}\n")
 
-    monkeypatch.setattr(management.process, "run", probe)
+    monkeypatch.setattr(management.stream, "run", probe)
     management.remove_managed_secret(users=("beta",))
     assert not key.exists()
     assert "Win32_UserProfile" in " ".join(probes[0])
@@ -2172,7 +2172,7 @@ def test_a_user_without_a_profile_is_skipped(
     paths = _management_paths(tmp_path, monkeypatch, username=_MANAGED_USER)
     key = _write(paths["ssh_dir"] / f"ssh_personal_{_MANAGED_USER}")
     monkeypatch.setattr(
-        management.process, "run", lambda *_a, **_o: _completed(0, stdout="")
+        management.stream, "run", lambda *_a, **_o: _completed(0, stdout="")
     )
     management.remove_managed_secret(users=("ghost",))
     assert key.exists()
@@ -2185,7 +2185,7 @@ def test_the_invoking_user_needs_no_profile_probe(
     paths = _management_paths(tmp_path, monkeypatch)
     key = _write(paths["ssh_dir"] / f"ssh_personal_{_MANAGED_USER}")
     monkeypatch.setattr(
-        management.process, "run", lambda *_a, **_o: pytest.fail("no child may run")
+        management.stream, "run", lambda *_a, **_o: pytest.fail("no child may run")
     )
     management.remove_managed_secret(users=(_MANAGED_USER,))
     assert not key.exists()

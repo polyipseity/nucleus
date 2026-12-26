@@ -134,7 +134,7 @@ def test_a_v0_2_copy_is_rejected_before_the_engine_runs(
     launched: list[tuple[str, ...]] = []
     monkeypatch.setattr(engine.shutil, "which", lambda _name: "/fake/dsc")
     monkeypatch.setattr(
-        engine.process,
+        engine.stream,
         "run",
         lambda argv, **_o: (
             launched.append(tuple(argv))
@@ -157,7 +157,7 @@ def test_a_failing_engine_run_names_the_config_and_captured_output(
     config.write_text(_DSC.replace("__NUCLEUS_ACTIVE_WALLPAPER__", "D:\\bg.png"))
     monkeypatch.setattr(engine.shutil, "which", lambda _name: "/fake/dsc")
     monkeypatch.setattr(
-        engine.process,
+        engine.stream,
         "run",
         lambda argv, **_o: process.Completed(
             argv=tuple(argv),
@@ -184,13 +184,13 @@ def test_the_engine_runs_dsc_config_set_with_the_substituted_document(
     monkeypatch.setattr(engine.shutil, "which", lambda _name: "/fake/dsc")
     launched: list[tuple[str, ...]] = []
 
-    def _run(argv: tuple[str, ...], *, check: bool = True) -> process.Completed:
+    def _run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record the engine invocation and return success."""
-        assert check is False
+        assert options["check"] is False
         launched.append(tuple(argv))
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(engine.process, "run", _run)
+    monkeypatch.setattr(engine.stream, "run", _run)
     resolved = apply.apply_configuration(config, wallpaper_path="D:\\bg.png")
     assert resolved != config
     assert "D:\\bg.png" in resolved.read_text()

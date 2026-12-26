@@ -6,10 +6,9 @@ defect and refuses to delete rather than reaching for ``rm``.
 """
 
 import shutil
-import sys
 from pathlib import Path
 
-from nucleus.core import process, stream
+from nucleus.core import stream
 from nucleus.core.deletion import DELETION_TRANSPORTS
 from nucleus_gc import console
 
@@ -20,17 +19,18 @@ __all__ = ("remove",)
 def remove(path: Path, *, recursive: bool = False) -> bool:
     """Move ``path`` to the recoverable graveyard, returning whether it left.
 
-    A non-zero transport writes the transport's own stderr through, so the
-    caller's warning keeps the reason, exactly as ``rm``'s line reached the
-    terminal before.
+    The transport's output streams live under the ``gc`` label, so a failure
+    keeps the transport's own reason before the caller's warning.
     """
     executable, name = _transport()
     argv = (executable, *_flags(name, recursive), "--", str(path))
-    completed = process.run(argv, check=False)
-    if not completed.ok:
-        stream.forward_text(sys.stderr, completed.stderr)
-        return False
-    return True
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="gc",
+        check=False,
+    )
+    return completed.ok
 
 
 def _transport() -> tuple[str, str]:

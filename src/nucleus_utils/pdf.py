@@ -29,6 +29,9 @@ the fallback is a per-user cache directory rather than the system temp dir.
 """
 _CACHE_DIR = ("Library", "Caches", "nucleus-optimize-pdf")
 
+"""The label every optimize-pdf command line carries."""
+_LABEL = "optimize-pdf"
+
 
 def run(args: tuple[str, ...]) -> int:
     """Parse ``args``, optimize every named PDF, and return the exit code."""
@@ -95,10 +98,8 @@ def run(args: tuple[str, ...]) -> int:
         if completed is None:
             os.replace(backup, raw)
             return 1
-        # WHY: Ghostscript's own message is the diagnostic, so it is printed
-        # before the restore branch and a failure still explains itself.
-        stream.forward_text(sys.stdout, completed.stdout)
-        stream.forward_text(sys.stderr, completed.stderr)
+        # WHY: Ghostscript's own message is the diagnostic, and stream.run has
+        # already streamed it before the failure reports and restores.
         if completed.returncode != 0:
             os.replace(backup, raw)
             error(f"optimization failed, restored original: {raw}")
@@ -113,7 +114,14 @@ def run(args: tuple[str, ...]) -> int:
 
 def _mime(raw: str) -> str:
     """Return the MIME type ``file`` reports for ``raw``, empty when it cannot tell."""
-    completed = process.run(("file", "--mime-type", "-b", raw), check=False)
+    completed = stream.run(
+        ("file", "--mime-type", "-b", raw),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     return completed.stdout.strip() if completed.ok else ""
 
 
@@ -142,7 +150,12 @@ def _run_ghostscript(
         source,
     )
     try:
-        return process.run(argv, check=False)
+        return stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
     except OSError as exc:
         error(f"cannot run {gs}: {exc}")
         return None

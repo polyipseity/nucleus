@@ -484,3 +484,46 @@ def test_a_failed_rewrap_names_the_gpg_hint(tmp_path: Path) -> None:
         "sops: Ensure the primary GPG key is imported first:\n"
         "sops:   gpg --import <backup-key-file>"
     )
+
+
+def test_secrets_decryption_is_hidden_and_never_logged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A secret decrypt announces nothing and writes nothing to logs or output."""
+    repo = _repo(tmp_path)
+    secret_file = repo / "src" / "secrets" / "users" / "alpha.yml"
+    host_key = tmp_path / "host_key"
+    host_key.write_text("host key", encoding="utf-8")
+    sops_binary = tmp_path / "sops"
+    sops_binary.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        "--decrypt)\n"
+        "  printf '%s\\n' 'fixture-secret-token'\n"
+        "  printf '%s\\n' 'fixture-secret-token' >&2\n"
+        "  exit 0\n"
+        "  ;;\n"
+        "esac\n"
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    sops_binary.chmod(0o755)
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+
+    plaintext = sops.decrypt(
+        secret_file=secret_file,
+        repo_root=repo,
+        sops=str(sops_binary),
+        gpg="gpg",
+        host_key_path=host_key,
+        machine_age_key_path=tmp_path / "missing-age-key",
+        gnupg_home=tmp_path / "gpg-home",
+    )
+
+    assert plaintext == "fixture-secret-token\n"
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    for path in log_dir.rglob("*"):
+        assert "fixture-secret-token" not in path.read_text(encoding="utf-8")

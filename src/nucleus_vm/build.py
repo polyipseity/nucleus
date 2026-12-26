@@ -9,12 +9,13 @@ fingerprints its config alone.
 import platform
 import re
 import shutil
+import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_vm import (
     console,
     context,
@@ -57,6 +58,9 @@ _ARM64 = ("aarch64", "arm64")
 
 """Where the LineageOS QEMU images are published."""
 _JQSSUN = "https://github.com/jqssun/android-lineage-qemu"
+
+"""The label every VM child line carries."""
+_LABEL = "vm"
 
 
 def run(options: Options) -> int:
@@ -180,7 +184,7 @@ def _build_nixos(resolved: context.Context, options: Options, vm: manifest.Vm) -
     console.say(f"building NixOS image (system={system}, format={format_path.stem})...")
     with tempfile.TemporaryDirectory() as tmp:
         out_link = Path(tmp) / "result"
-        process.run(
+        stream.run(
             [
                 "nix",
                 "run",
@@ -195,6 +199,8 @@ def _build_nixos(resolved: context.Context, options: Options, vm: manifest.Vm) -
                 "-o",
                 str(out_link),
             ],
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=True,
         )
         produced = _qcow2_in(out_link)
@@ -242,7 +248,12 @@ def _build_macos(resolved: context.Context, options: Options, vm: manifest.Vm) -
         if options.dry_run:
             console.dry_run(f"tart delete {vm.type}")
         else:
-            process.run(["tart", "delete", vm.type], check=True)
+            stream.run(
+                ["tart", "delete", vm.type],
+                display=stream.Display.LIVE,
+                label=_LABEL,
+                check=True,
+            )
             marker.unlink(missing_ok=True)
     packer_dir = resolved.vms_dir / "macOS"
     disk_gib = -(-sizes.parse_size(vm.disk_size) // 1_000_000_000)
@@ -276,8 +287,21 @@ def _build_macos(resolved: context.Context, options: Options, vm: manifest.Vm) -
     if options.dry_run:
         console.dry_run(f"cd {packer_dir} && {_redacted(argv)}")
         return
-    process.run(["packer", "init", "."], cwd=packer_dir, check=True)
-    process.run(argv, cwd=packer_dir, check=True)
+    stream.run(
+        ["packer", "init", "."],
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        cwd=packer_dir,
+        check=True,
+    )
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        shown_argv=_shown(argv),
+        cwd=packer_dir,
+        check=True,
+    )
     provision_marker.refresh(marker, expected)
     console.say(f"macOS VM {vm.type!r} built and registered in tart")
 
@@ -332,8 +356,21 @@ def _build_windows(
     if options.dry_run:
         console.dry_run(f"cd {packer_dir} && {_redacted(argv)}")
         return
-    process.run(["packer", "init", "."], cwd=packer_dir, check=True)
-    process.run(argv, cwd=packer_dir, check=True)
+    stream.run(
+        ["packer", "init", "."],
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        cwd=packer_dir,
+        check=True,
+    )
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        shown_argv=_shown(argv),
+        cwd=packer_dir,
+        check=True,
+    )
     _resize_to(image, sizes.parse_size(vm.disk_size), marker, expected)
     console.say(f"Windows image ready: {image}")
 
@@ -376,13 +413,17 @@ def _lineage_url(vm: manifest.Vm) -> str:
     suffix = identity.arch_suffix(vm)
     asset = f"boot_{suffix}.img"
     tag = _release_tag(asset)
-    page = process.run(
+    page = stream.run(
         [
             "curl",
             "-fsSL",
             f"{_JQSSUN}/releases/expanded_assets/{tag}",
         ],
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if not page.ok:
         raise console.VmError(f"failed to fetch jqssun release asset list for {tag}")
@@ -400,8 +441,13 @@ def _lineage_url(vm: manifest.Vm) -> str:
 
 def _release_tag(asset: str) -> str:
     """Read the release tag from the redirect of one known asset name."""
-    resolved = process.run(
-        ["curl", "-fsI", f"{_JQSSUN}/releases/latest/download/{asset}"], check=False
+    resolved = stream.run(
+        ["curl", "-fsI", f"{_JQSSUN}/releases/latest/download/{asset}"],
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if not resolved.ok:
         raise console.VmError(f"failed to resolve jqssun release redirect for {asset}")
@@ -431,13 +477,23 @@ def _android_system(
     zip_path = type_src / _ANDROID_LINEAGE_ZIP
     console.say(f"downloading LineageOS base image for {vm.id!r}...")
     url = _lineage_url(vm)
-    if not process.run(["curl", "-fL", "-o", str(zip_path), url], check=False).ok:
+    if not stream.run(
+        ["curl", "-fL", "-o", str(zip_path), url],
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    ).ok:
         raise console.VmError("failed to download LineageOS zip")
     extract = type_src / _ANDROID_LINEAGE_EXTRACT
     if extract.is_dir():
         shutil.rmtree(extract)
     extract.mkdir(parents=True)
-    process.run(["unzip", "-q", str(zip_path), "-d", str(extract)], check=True)
+    stream.run(
+        ["unzip", "-q", str(zip_path), "-d", str(extract)],
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=True,
+    )
     candidates = sorted(
         (p for p in extract.rglob("*.qcow2") if p.is_file()),
         key=lambda p: p.stat().st_size,
@@ -465,8 +521,10 @@ def _android_userdata(vm: manifest.Vm, userdata: Path, options: Options) -> None
         console.say(f"userdata disk already exists: {userdata}")
         return
     console.say(f"creating userdata disk ({wanted} bytes)...")
-    process.run(
+    stream.run(
         ["qemu-img", "create", "-f", "qcow2", str(userdata), str(wanted)],
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=True,
     )
     if not disk.validate(
@@ -496,10 +554,17 @@ def _android_gsi(options: Options, vm: manifest.Vm, type_src: Path) -> None:
     console.say("GSI license: https://developer.android.com/license")
     zip_path = type_src / _ANDROID_GSI_ZIP
     console.say("downloading GSI system image...")
-    if not process.run(["curl", "-fL", "-o", str(zip_path), url], check=False).ok:
+    if not stream.run(
+        ["curl", "-fL", "-o", str(zip_path), url],
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    ).ok:
         raise console.VmError(f"failed to download GSI zip from {url}")
-    process.run(
+    stream.run(
         ["unzip", "-q", "-o", str(zip_path), "system.img", "-d", str(type_src)],
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=True,
     )
     extracted = type_src / "system.img"
@@ -532,9 +597,9 @@ def _document_text(vm: manifest.Vm, section: str, field: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _redacted(argv: list[str]) -> str:
-    """Render an argv for a dry-run line with the guest password masked."""
-    return " ".join(
+def _shown(argv: Sequence[str]) -> tuple[str, ...]:
+    """Return ``argv`` with the guest password masked for the announcement."""
+    return tuple(
         "guest_password=<redacted>"
         if argument.startswith("guest_password=")
         else argument
@@ -542,11 +607,23 @@ def _redacted(argv: list[str]) -> str:
     )
 
 
+def _redacted(argv: list[str]) -> str:
+    """Render an argv for a dry-run line with the guest password masked."""
+    return " ".join(_shown(argv))
+
+
 def _tart_names() -> tuple[str, ...]:
     """Return the guests Tart has registered, or none when Tart is unavailable."""
     if shutil.which("tart") is None:
         return ()
-    completed = process.run(["tart", "list"], check=False)
+    completed = stream.run(
+        ["tart", "list"],
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     if not completed.ok:
         return ()
     lines = completed.stdout.splitlines()[1:]

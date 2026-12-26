@@ -26,7 +26,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _recorder(calls: list[tuple[str, ...]]) -> Callable[..., process.Completed]:
-    """Return a ``process.run`` stand-in that records the argv and answers zero."""
+    """Return a ``stream.run`` stand-in that records the argv and answers zero."""
 
     def run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record one command and answer it."""
@@ -44,7 +44,7 @@ def flag_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     a temporary directory survives the cleanup that removes it.
     """
     calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls))
     return calls
 
 

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, platform_registry, process
+from nucleus.core import jsonio, output, platform_registry, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows.managed_paths import managed_bin_dir
@@ -148,7 +148,12 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
 
         for crate in to_remove:
             _emit(_COMMAND, f"uninstalling {crate}", None)
-            completed = process.run((_CARGO, "uninstall", crate), check=False)
+            completed = stream.run(
+                (_CARGO, "uninstall", crate),
+                display=stream.Display.LIVE,
+                label=_COMMAND,
+                check=False,
+            )
             if not completed.ok:
                 _emit(
                     _COMMAND,
@@ -249,7 +254,14 @@ def _installed_crates() -> tuple[tuple[str, str], ...]:
     ``cargo install --list`` line reads ``name vX.Y.Z:``, so the trailing colon is
     stripped from the version.
     """
-    completed = process.run((_CARGO, "install", "--list"), check=False)
+    completed = stream.run(
+        (_CARGO, "install", "--list"),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
+        check=False,
+    )
     installed: list[tuple[str, str]] = []
     for line in (completed.stdout + completed.stderr).splitlines():
         matched = _INSTALLED_CRATE.match(line)
@@ -319,7 +331,12 @@ def _install(package: _Package, pins: Mapping[str, JSON]) -> bool:
     if isinstance(pin, str):
         spec = f"{package.crate}@{pin}" if pin else package.crate
         _emit(_COMMAND, f"installing {spec}", None)
-        completed = process.run((_CARGO_BINSTALL, _NO_CONFIRM, spec), check=False)
+        completed = stream.run(
+            (_CARGO_BINSTALL, _NO_CONFIRM, spec),
+            display=stream.Display.LIVE,
+            label=_COMMAND,
+            check=False,
+        )
         if not completed.ok:
             _emit(
                 _COMMAND,
@@ -331,8 +348,11 @@ def _install(package: _Package, pins: Mapping[str, JSON]) -> bool:
     source = _field(pin, "source")
     rev = _field(pin, "rev")
     _emit(_COMMAND, f"installing {package.crate} from {source} @ {rev}", None)
-    completed = process.run(
-        (_CARGO, "install", "--git", source, "--rev", rev, package.crate), check=False
+    completed = stream.run(
+        (_CARGO, "install", "--git", source, "--rev", rev, package.crate),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        check=False,
     )
     if not completed.ok:
         _emit(

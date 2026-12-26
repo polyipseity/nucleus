@@ -1,11 +1,13 @@
 """Tests for the Nix child construction and the one-shot eval-cache repair."""
 
-from collections.abc import Mapping
+import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_apply import env, nix
 
 """Public API of this test module (empty)."""
@@ -15,9 +17,14 @@ __all__ = ()
 _SIGNATURE = "error: don't know how to recreate store derivation '/nix/store/a.drv'"
 
 
-def _completed(status: int, stderr: str = "") -> process.Completed:
-    """Return a captured result with the given status and stderr."""
-    return process.Completed(argv=(), returncode=status, stdout="", stderr=stderr)
+def _completed(status: int, stderr: str = "", stdout: str = "") -> process.Completed:
+    """Return a captured result with the given status and streams."""
+    return process.Completed(
+        argv=(),
+        returncode=status,
+        stdout=stdout,
+        stderr=stderr,
+    )
 
 
 def test_a_clean_run_is_one_attempt(
@@ -32,9 +39,16 @@ def test_a_clean_run_is_one_attempt(
         return _completed(0)
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
-    monkeypatch.setattr(nix.stream, "forward", fake)
+    monkeypatch.setattr(nix.stream, "run", fake)
     assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 0
     assert len(attempts) == 1
+    options = attempts[0]
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "apply"
+    assert isinstance(options["env"], dict)
+    assert options["env"]["NIX_PATH"] == "nixpkgs=/nix/store/pinned-nixpkgs"
+    assert options["watch"] is None
+    assert options["check"] is False
 
 
 def test_an_unrelated_failure_is_not_retried(
@@ -49,7 +63,7 @@ def test_an_unrelated_failure_is_not_retried(
         return _completed(42, "error: something else\n")
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
-    monkeypatch.setattr(nix.stream, "forward", fake)
+    monkeypatch.setattr(nix.stream, "run", fake)
     assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 42
     assert len(attempts) == 1
 
@@ -74,7 +88,7 @@ def test_the_signature_gets_exactly_one_repair_attempt(
         return _completed(1, _SIGNATURE) if len(configs) == 1 else _completed(0)
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
-    monkeypatch.setattr(nix.stream, "forward", fake)
+    monkeypatch.setattr(nix.stream, "run", fake)
     monkeypatch.setenv("NIX_CONFIG", "max-jobs = 4")
     assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 0
     assert len(configs) == 2
@@ -91,9 +105,39 @@ def test_a_failed_repair_reports_the_original_status(
     """When the retry also fails, the caller sees the first attempt's status."""
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(
-        nix.stream, "forward", lambda argv, **options: _completed(42, _SIGNATURE)
+        nix.stream, "run", lambda argv, **options: _completed(42, _SIGNATURE)
     )
     assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 42
+
+
+def test_the_watch_reaches_the_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller's lock watch is handed to the live runner unchanged."""
+
+    def never_expire(wait: stream.WaitExpired) -> NoReturn:
+        """Fail the test if the stub watch ever expires."""
+        raise AssertionError(f"unexpected expiry: {wait}")
+
+    watch = stream.LockWatch(
+        start_marker="waiting for the big garbage collector lock",
+        end_marker=None,
+        deadline=900,
+        interval=45,
+        on_wait=lambda elapsed: None,
+        on_expire=never_expire,
+    )
+    watches: list[object] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the watch option and succeed."""
+        watches.append(options["watch"])
+        return _completed(0)
+
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(nix.stream, "run", fake)
+    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False, watch=watch) == 0
+    assert watches == [watch]
 
 
 def test_the_unprivileged_argv_is_nix_with_the_dirty_warning(
@@ -121,7 +165,7 @@ def test_the_privileged_argv_forwards_the_configuration(
     argv = nix.argv(
         tmp_path, ("build", "./src#probe"), as_root=True, config="max-jobs = 4"
     )
-    assert argv[:3] == ("sudo", "-H", "env")
+    assert argv[:4] == ("sudo", "-n", "-H", "env")
     assert "NIX_CONFIG=max-jobs = 4" in argv
     assert "NIX_PATH=nixpkgs=/nix/store/pinned-nixpkgs" in argv
     assert "TERM=xterm-256color" in argv
@@ -142,18 +186,61 @@ def test_the_pin_environment_wins_over_the_eval(
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        nix.process,
+        nix.stream,
         "run",
-        lambda argv, **options: calls.append(argv) or _completed(0),
+        lambda argv, **options: calls.append(tuple(argv)) or _completed(0),
     )
     assert nix._nixpkgs(as_root=False) == "/nix/store/pinned-nixpkgs"
     assert calls == []
 
 
+def test_a_missing_pin_evaluates_live_and_keeps_parsed_output_on_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The eval streams live under apply while its parsed path stays off stdout."""
+    monkeypatch.delenv(env.PIN_ENV, raising=False)
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the eval options and answer a store path."""
+        calls.append((tuple(argv), options))
+        return _completed(0, stdout="/nix/store/evaluated-nixpkgs\n")
+
+    monkeypatch.setattr(nix.stream, "run", fake)
+    assert nix._nixpkgs(as_root=False) == "/nix/store/evaluated-nixpkgs"
+    argv, options = calls[0]
+    assert argv == (
+        "nix",
+        "eval",
+        "--raw",
+        "--impure",
+        nix._PIN_INSTALLABLE,
+    )
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "apply"
+    assert options["check"] is False
+    assert options["out"] is sys.stderr
+    assert options["err"] is sys.stderr
+
+
 def test_a_missing_pin_falls_back_to_the_placeholder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An eval that cannot answer keeps a placeholder path, which no build reads."""
     monkeypatch.delenv(env.PIN_ENV, raising=False)
-    monkeypatch.setattr(nix.process, "run", lambda argv, **options: _completed(1))
+    monkeypatch.setattr(
+        nix.stream,
+        "run",
+        lambda argv, **options: _completed(1),
+    )
     assert nix._nixpkgs(as_root=True) == "/nix/store/placeholder-nixpkgs"
+
+
+def test_nix_module_keeps_no_keepalive_or_captured_run() -> None:
+    """The detached keepalive and process.run are gone from the module."""
+    source = Path(nix.__file__).read_text(encoding="utf-8")
+    assert not hasattr(nix, "SudoKeepalive")
+    assert not hasattr(nix, "keepalive")
+    assert "process.run" not in source
+    assert "SudoKeepalive" not in source
+    assert "/bin/sh" not in source

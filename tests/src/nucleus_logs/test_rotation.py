@@ -1,13 +1,14 @@
 """Tests for rotation, archive expiry, and the ``gc`` combination."""
 
 import os
+import sys
 import time
 from pathlib import Path
 
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_logs import cli, console, context, rotation
 from tests.src.nucleus_logs.stub import Recorder
 
@@ -53,7 +54,7 @@ def gzip_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
         archive.replace(Path(f"{archive}.gz"))
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(rotation.process, "run", run)
+    monkeypatch.setattr(rotation.stream, "run", run)
     return recorded
 
 
@@ -409,3 +410,56 @@ def test_rotate_writes_through_a_symlinked_log_root(
     assert (link / "deployed.1.log").is_file()
     assert live.is_file()
     assert live.read_bytes() == b""
+
+
+def test_log_rotation_announces_work(
+    capsys: pytest.CaptureFixture[str], logs_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rotating gzip child announces its label and streams live."""
+    live = _write(logs_dir, "app.log", 2048)
+    real_run = rotation.stream.run
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(
+        argv: tuple[str, ...],
+        *,
+        display: stream.Display,
+        label: str,
+        check: bool,
+    ) -> process.Completed:
+        """Record the gzip argv and run a portable stand-in with its options."""
+        calls.append(
+            (tuple(argv), {"display": display, "label": label, "check": check})
+        )
+        code = (
+            "import os, sys; src = sys.argv[1]; "
+            "os.replace(src, src + '.gz'); "
+            "sys.stdout.write('gzip-progress\\n'); "
+            "sys.stderr.write('gzip-note\\n')"
+        )
+        return real_run(
+            (sys.executable, "-c", code, str(argv[-1])),
+            display=display,
+            label=label,
+            check=check,
+        )
+
+    monkeypatch.setattr(rotation.stream, "run", run)
+
+    rotation.rotate_file(live, max_size=1024, max_files=4, compress=True)
+
+    assert calls == [
+        (
+            ("gzip", "-f", str(logs_dir / "app.1.log")),
+            {
+                "display": rotation.stream.Display.LIVE,
+                "label": "logs",
+                "check": False,
+            },
+        )
+    ]
+    captured = capsys.readouterr()
+    assert "logs: running " in captured.err
+    assert "logs: gzip-progress" in captured.out
+    assert "logs: gzip-note" in captured.err
+    assert (logs_dir / "app.1.log.gz").is_file()

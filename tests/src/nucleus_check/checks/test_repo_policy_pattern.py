@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus.core.steps import Mode
 from nucleus_check.checks import policy_paths, registered, repo_policy_pattern
@@ -103,7 +103,7 @@ def _stub_git(
             return completed(stdout="false\n")
         raise AssertionError(f"unexpected child: {recorded}")
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
     return calls
 
 
@@ -111,11 +111,13 @@ def _expected_output(failed: frozenset[str] = frozenset()) -> str:
     """Return the stdout the step writes for a run where ``failed`` rules fire."""
     lines: list[str] = []
     for title, passed in _EXPECTED:
-        lines.append(f"[step 12] check: --- {title} ---")
+        lines.append(f"check[12 Repository policy (pattern-based)]: --- {title} ---")
         if title not in failed:
-            lines.append(f"[step 12] check: {passed}")
+            lines.append(f"check[12 Repository policy (pattern-based)]: {passed}")
     if not failed:
-        lines.append("[step 12] check: repository policy (pattern-based) passed.")
+        lines.append(
+            "check[12 Repository policy (pattern-based)]: repository policy (pattern-based) passed."
+        )
     return "".join(f"{line}\n" for line in lines)
 
 
@@ -156,12 +158,12 @@ def test_step_12_pins_the_release_ages_reference_as_a_fixture(
     assert code == 1
     assert captured.out == _expected_output(frozenset({"config method compliance"}))
     assert captured.err == (
-        "[step 12] check: error: release-ages.json : referenced but no "
+        "check[12 Repository policy (pattern-based)]: error: release-ages.json : referenced but no "
         "'# check-suppress:config-method' comment found on or before reference "
         "lines\n"
-        "[step 12] check: error: config method compliance check failed with 1 "
+        "check[12 Repository policy (pattern-based)]: error: config method compliance check failed with 1 "
         "error(s)\n"
-        "[step 12] check: error: repository policy (pattern-based) check failed\n"
+        "check[12 Repository policy (pattern-based)]: error: repository policy (pattern-based) check failed\n"
     )
 
 

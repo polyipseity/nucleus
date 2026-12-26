@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus.core.user_overlay import ConfigResolveError
 from nucleus_windows import setup_rustup
 
@@ -86,7 +86,7 @@ def _fake_rustup(
             return _completed(returncode, listed, listed_stderr)
         return _completed(returncode)
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     monkeypatch.setattr(setup_rustup.shutil, "which", lambda _name: "/rustup")
     return calls
 
@@ -102,9 +102,7 @@ def test_a_missing_rustup_reports_and_returns(
     """No rustup on PATH is reported on stderr and spawns nothing."""
     home = _home(tmp_path, monkeypatch)
     monkeypatch.setattr(setup_rustup.shutil, "which", lambda _name: None)
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_rustup.setup_rustup(repo_root=_repo(tmp_path, pins={"stable": "1.95.0"}))
     assert capsys.readouterr().err == _MISSING_RUSTUP
     assert not (home / ".cargo" / "config.toml").exists()
@@ -418,9 +416,7 @@ def test_a_malformed_lockfile_raises(
     _home(tmp_path, monkeypatch)
     repo = _repo(tmp_path)
     (repo / "src" / "lockfiles" / "lockfile.json").write_text("{", encoding="utf-8")
-    monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing may run")
-    )
+    monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     with pytest.raises(ValueError):
         setup_rustup.setup_rustup(repo_root=repo)
 

@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output, process, user_overlay
+from nucleus.core import jsonio, output, process, stream, user_overlay
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows import config_deploy, small
@@ -615,7 +615,12 @@ def _remove_blacklisted(path: Path) -> None:
 
 def _run(arguments: Sequence[str]) -> _Result:
     """Run one program, keeping both streams so a diagnostic is never hidden."""
-    completed = process.run(tuple(arguments), check=False)
+    completed = stream.run(
+        tuple(arguments),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     combined = "\n".join(part for part in (completed.stdout, completed.stderr) if part)
     return _Result(
         ok=completed.ok, returncode=completed.returncode, output=combined.strip()
@@ -628,8 +633,10 @@ def _powershell(script: str) -> None:
     Raises:
         HermesError: When it fails, because the converged state then does not hold.
     """
-    completed = process.run(
+    completed = stream.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
     if not completed.ok:
@@ -718,7 +725,7 @@ def _write_secret(target: Path, text: str) -> None:
     """
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8", newline="\n")
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("icacls"),
             str(target),
@@ -726,6 +733,8 @@ def _write_secret(target: Path, text: str) -> None:
             "/grant:r",
             f"{_identity()}:(F)",
         ),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
     if not completed.ok:

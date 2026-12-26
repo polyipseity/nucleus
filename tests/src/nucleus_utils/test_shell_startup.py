@@ -2,13 +2,15 @@
 
 import io
 import os
-import subprocess
+import sys
 import types
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TextIO
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus_utils import shell, shell_startup, usage
 from nucleus_utils.shell_startup import Export, ScrubResult, Unset
 
@@ -159,22 +161,29 @@ _NODE_OPTIONS_FLAG = "--network-family-autoselection-attempt-timeout=10000"
 def _install_spawn(
     monkeypatch: pytest.MonkeyPatch, *, returncode: int = 0
 ) -> list[tuple[tuple[str, ...], Path | None, Mapping[str, str] | None]]:
-    """Patch subprocess.run to record spawns and return one status."""
+    """Patch ``stream.run`` to record spawns and return one status."""
     calls: list[tuple[tuple[str, ...], Path | None, Mapping[str, str] | None]] = []
 
     def fake_run(
         argv: Sequence[str],
         *,
+        display: stream.Display,
+        label: str,
         cwd: Path | None = None,
         env: Mapping[str, str] | None = None,
+        unset_env: Sequence[str] = (),
         check: bool = False,
-    ) -> subprocess.CompletedProcess[str]:
+        stdio: stream.Stdio = stream.Stdio.PIPE,
+        out: TextIO | None = None,
+        err: TextIO | None = None,
+    ) -> process.Completed:
         """Record one spawn and return the configured status."""
-        del check
         calls.append((tuple(argv), cwd, env))
-        return subprocess.CompletedProcess(args=list(argv), returncode=returncode)
+        return process.Completed(
+            argv=tuple(argv), returncode=returncode, stdout="", stderr=""
+        )
 
-    monkeypatch.setattr(shell_startup.subprocess, "run", fake_run)
+    monkeypatch.setattr(shell_startup.stream, "run", fake_run)
     return calls
 
 
@@ -882,7 +891,7 @@ def test_spawn_file_not_found_reports_127(
         """Raise the error a vanished executable produces."""
         raise FileNotFoundError(argv[0])
 
-    monkeypatch.setattr(shell_startup.subprocess, "run", missing)
+    monkeypatch.setattr(shell_startup.stream, "run", missing)
 
     assert (
         shell.run(("zsh-run-command", "pi-unrestricted", "/default", "--help")) == 127
@@ -946,37 +955,35 @@ def test_zsh_hook_prek_installs_once_per_session(
         shell_startup, "_session_directory", lambda _session: tmp_path / "session"
     )
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
-    calls: list[tuple[tuple[str, ...], Path | str | None]] = []
+    calls: list[tuple[tuple[str, ...], Path | None]] = []
 
     def fake_run(
         argv: Sequence[str],
         *,
-        capture_output: bool = False,
-        text: bool = False,
-        cwd: Path | str | None = None,
+        display: stream.Display,
+        label: str,
+        cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
+        unset_env: Sequence[str] = (),
         check: bool = False,
-    ) -> subprocess.CompletedProcess[bytes]:
+        stdio: stream.Stdio = stream.Stdio.PIPE,
+        out: TextIO | None = None,
+        err: TextIO | None = None,
+    ) -> process.Completed:
         """Record git and prek calls and return success."""
-        del capture_output, text, check
         calls.append((tuple(argv), cwd))
-        if argv[0] == "/fake/git":
-            return subprocess.CompletedProcess(
-                args=list(argv),
-                returncode=0,
-                stdout=f"{repo}\n".encode(),
-                stderr=b"",
-            )
-        return subprocess.CompletedProcess(
-            args=list(argv), returncode=0, stdout=b"", stderr=b""
+        stdout = f"{repo}\n" if argv[0] == "/fake/git" else ""
+        return process.Completed(
+            argv=tuple(argv), returncode=0, stdout=stdout, stderr=""
         )
 
-    monkeypatch.setattr(shell_startup.subprocess, "run", fake_run)
+    monkeypatch.setattr(shell_startup.stream, "run", fake_run)
 
     assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
     assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
 
     prek_calls = [call for call in calls if call[0][0] == "/fake/prek"]
-    assert prek_calls == [(("/fake/prek", "install", "--quiet"), str(repo))]
+    assert prek_calls == [(("/fake/prek", "install", "--quiet"), repo)]
     assert len([call for call in calls if call[0][0] == "/fake/git"]) == 2
     assert capsys.readouterr().err == ""
 
@@ -996,29 +1003,17 @@ def test_zsh_hook_prek_failure_reports_once(
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
     calls: list[tuple[str, ...]] = []
 
-    def fake_run(
-        argv: Sequence[str],
-        *,
-        capture_output: bool = False,
-        text: bool = False,
-        cwd: Path | str | None = None,
-        check: bool = False,
-    ) -> subprocess.CompletedProcess[bytes]:
+    def fake_run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record calls and fail the prek install with status 3."""
-        del capture_output, text, cwd, check
         calls.append(tuple(argv))
-        if argv[0] == "/fake/git":
-            return subprocess.CompletedProcess(
-                args=list(argv),
-                returncode=0,
-                stdout=f"{repo}\n".encode(),
-                stderr=b"",
-            )
-        return subprocess.CompletedProcess(
-            args=list(argv), returncode=3, stdout=b"", stderr=b""
+        return process.Completed(
+            argv=tuple(argv),
+            returncode=0 if argv[0] == "/fake/git" else 3,
+            stdout=f"{repo}\n" if argv[0] == "/fake/git" else "",
+            stderr="",
         )
 
-    monkeypatch.setattr(shell_startup.subprocess, "run", fake_run)
+    monkeypatch.setattr(shell_startup.stream, "run", fake_run)
 
     assert shell_startup.zsh_hook("startup", repo, "session") == 0
     assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
@@ -1028,6 +1023,96 @@ def test_zsh_hook_prek_failure_reports_once(
     assert capsys.readouterr().err == (
         f"prek: error: failed to install hooks in {repo} (exit 3)\n"
     )
+
+
+def test_shell_startup_probes_stream_live(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """The git probe and prek install announce and stream through live children."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "prek.toml").write_text("[repos]\n", encoding="utf-8")
+    monkeypatch.setattr(
+        shell_startup, "_session_directory", lambda _session: tmp_path / "session"
+    )
+    _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
+    real_run = shell_startup.stream.run
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    probe_code = (
+        "import sys; "
+        f"sys.stdout.write({str(repo)!r}); sys.stdout.write('\\n'); "
+        "sys.stderr.write('probe-marker\\n')"
+    )
+    prek_code = (
+        "import sys; sys.stdout.write('prek-marker\\n'); "
+        "sys.stderr.write('prek-err\\n')"
+    )
+
+    def run(
+        argv: Sequence[str],
+        *,
+        display: stream.Display,
+        label: str,
+        cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
+        unset_env: Sequence[str] = (),
+        check: bool = False,
+        stdio: stream.Stdio = stream.Stdio.PIPE,
+        out: TextIO | None = None,
+        err: TextIO | None = None,
+    ) -> process.Completed:
+        """Run a portable stand-in with the live options the hook selected."""
+        calls.append(
+            (
+                tuple(argv),
+                {
+                    "display": display,
+                    "label": label,
+                    "cwd": cwd,
+                    "check": check,
+                    "stdio": stdio,
+                    "out": out,
+                    "err": err,
+                },
+            )
+        )
+        child = probe_code if argv[0] == "/fake/git" else prek_code
+        return real_run(
+            (sys.executable, "-c", child),
+            display=display,
+            label=label,
+            cwd=cwd,
+            env=env,
+            unset_env=unset_env,
+            check=check,
+            stdio=stdio,
+            out=out,
+            err=err,
+        )
+
+    monkeypatch.setattr(shell_startup.stream, "run", run)
+
+    assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
+
+    assert [call[0][0] for call in calls] == ["/fake/git", "/fake/prek"]
+    probe_options = calls[0][1]
+    assert probe_options["display"] is shell_startup.stream.Display.LIVE
+    assert probe_options["label"] == "shell"
+    assert probe_options["check"] is False
+    assert probe_options["out"] is sys.stderr
+    assert probe_options["err"] is sys.stderr
+    prek_options = calls[1][1]
+    assert prek_options["display"] is shell_startup.stream.Display.LIVE
+    assert prek_options["label"] == "shell"
+    assert prek_options["cwd"] == repo
+    assert prek_options["stdio"] is shell_startup.stream.Stdio.INHERIT
+    captured = capfd.readouterr()
+    assert "shell: running " in captured.err
+    assert "probe-marker" in captured.err
+    assert "prek-marker" in captured.out
+    assert "prek-err" in captured.err
 
 
 def test_zsh_hook_prek_skips_repo_without_config(
@@ -1042,25 +1127,14 @@ def test_zsh_hook_prek_skips_repo_without_config(
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
     calls: list[tuple[str, ...]] = []
 
-    def fake_run(
-        argv: Sequence[str],
-        *,
-        capture_output: bool = False,
-        text: bool = False,
-        cwd: Path | str | None = None,
-        check: bool = False,
-    ) -> subprocess.CompletedProcess[bytes]:
+    def fake_run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record calls and return the repo path for git."""
-        del capture_output, text, cwd, check
         calls.append(tuple(argv))
-        return subprocess.CompletedProcess(
-            args=list(argv),
-            returncode=0,
-            stdout=f"{repo}\n".encode(),
-            stderr=b"",
+        return process.Completed(
+            argv=tuple(argv), returncode=0, stdout=f"{repo}\n", stderr=""
         )
 
-    monkeypatch.setattr(shell_startup.subprocess, "run", fake_run)
+    monkeypatch.setattr(shell_startup.stream, "run", fake_run)
 
     assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
     assert len(calls) == 1
@@ -1070,7 +1144,7 @@ def test_zsh_hook_prek_skips_repo_without_config(
 def test_zsh_hook_skips_without_git_or_prek(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Missing git or prek short-circuits before any subprocess starts."""
+    """Missing git or prek short-circuits before any child process starts."""
     monkeypatch.setattr(
         shell_startup, "_session_directory", lambda _session: tmp_path / "session"
     )
@@ -1093,29 +1167,21 @@ def test_zsh_hook_skips_when_git_probe_fails_or_is_empty(
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
     calls: list[tuple[str, ...]] = []
 
-    def fake_run(
-        argv: Sequence[str],
-        *,
-        capture_output: bool = False,
-        text: bool = False,
-        cwd: Path | str | None = None,
-        check: bool = False,
-    ) -> subprocess.CompletedProcess[bytes]:
+    def fake_run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record git probes and alternate failure, empty success, and repo."""
-        del capture_output, text, cwd, check
         calls.append(tuple(argv))
         if len(calls) == 2:
-            return subprocess.CompletedProcess(
-                args=list(argv), returncode=0, stdout=b"\n", stderr=b""
+            return process.Completed(
+                argv=tuple(argv), returncode=0, stdout="\n", stderr=""
             )
-        return subprocess.CompletedProcess(
-            args=list(argv),
+        return process.Completed(
+            argv=tuple(argv),
             returncode=1 if len(calls) == 1 else 3,
-            stdout=b"",
-            stderr=b"",
+            stdout="",
+            stderr="",
         )
 
-    monkeypatch.setattr(shell_startup.subprocess, "run", fake_run)
+    monkeypatch.setattr(shell_startup.stream, "run", fake_run)
 
     assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
     assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0

@@ -10,8 +10,9 @@ names the backend outright for a test or a caller that already knows it.
 
 import os
 import shutil
-import subprocess
 import sys
+
+from nucleus.core import stream
 
 """Public API of this module."""
 __all__ = ("ClipboardError", "backend", "copy", "run")
@@ -26,6 +27,9 @@ _BACKENDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 """The variable that names a backend outright."""
 _OVERRIDE = "NUCLEUS_CLIPBOARD_BACKEND"
+
+"""The label every clipboard command line carries."""
+_LABEL = "copy-to-clipboard"
 
 
 class ClipboardError(Exception):
@@ -51,13 +55,16 @@ def backend(environ: dict[str, str]) -> tuple[str, ...]:
 def copy(text: str, *, environ: dict[str, str]) -> None:
     """Copy ``text``, raising ``ClipboardError`` when no backend can take it."""
     argv = backend(environ)
+    # WHY: argv comes from the fixed backend table.
     try:
-        completed = subprocess.run(  # WHY: argv comes from the fixed backend table.
+        completed = stream.run(
             argv,
+            display=stream.Display.LIVE,
+            label=_LABEL,
             input=text,
-            text=True,
-            capture_output=True,
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
     except OSError as cause:
         msg = f"clipboard backend failed: {argv[0]} ({cause})"

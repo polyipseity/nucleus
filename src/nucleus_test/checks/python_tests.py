@@ -1,13 +1,12 @@
 """Step 03: the ``pytest`` step inside ``nucleus test``.
 
-The step runs pytest through uv and reports its output. A failing run always
-prints the child's capture before the error line, and a passing run prints it
-unless the caller asked for quiet output.
+The step runs pytest through uv and streams its output live under the step's
+label.
 """
 
 import shutil
 
-from nucleus.core.steps import call
+from nucleus.core.steps import child
 from nucleus_test import report
 from nucleus_test.registration import RunContext, register_step
 
@@ -40,20 +39,16 @@ def run(context: RunContext, paths: tuple[str, ...]) -> int:
         del environment["VIRTUAL_ENV"]
     # WHY --no-sync: the caller already synced the environment, and a nested sync
     # can replace the running entry point on Windows.
-    completed = call(
+    completed = child.run(
         context,
         ("uv", "run", "--locked", "--no-sync", "pytest"),
         environment=environment,
     )
-    output = completed.stdout + completed.stderr
     if not completed.ok:
-        report.print_raw(output)
         report.print_step_error(
             context, f"pytest failed with exit code {completed.returncode}"
         )
         return completed.returncode
-    if not context.quiet:
-        report.print_raw(output)
     report.print_step_message(context, "pytest passed.")
     return 0
 

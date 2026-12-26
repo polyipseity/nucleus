@@ -1,12 +1,13 @@
 """Tests for step 03: the pytest step runs through uv and reports its output."""
 
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus_test.checks import python_tests, registered
 from nucleus_test.registration import RunContext
@@ -33,6 +34,7 @@ def _context(root: Path, *, quiet: bool = False) -> RunContext:
     """Return the run's context for ``root``."""
     return RunContext(
         number=3,
+        label="test[03 pytest]",
         repo_root=root,
         wave=root,
         nix_config="test-nix-config",
@@ -43,14 +45,14 @@ def _context(root: Path, *, quiet: bool = False) -> RunContext:
 
 
 def _completed(returncode: int = 0, stdout: str = "", stderr: str = "") -> Completed:
-    """Return a finished child the way ``process.run`` reports one."""
+    """Return a finished child the way ``stream.run`` reports one."""
     return Completed(argv=(), returncode=returncode, stdout=stdout, stderr=stderr)
 
 
 def _stub_run(
     monkeypatch: pytest.MonkeyPatch, *results: Completed
 ) -> tuple[list[tuple[str, ...]], list[_Options]]:
-    """Replace ``process.run`` with a recorder that replays ``results`` in order."""
+    """Replace ``stream.run`` with a recorder that replays ``results`` in order."""
     calls: list[tuple[str, ...]] = []
     options: list[_Options] = []
     queue = list(results)
@@ -59,10 +61,15 @@ def _stub_run(
         argv: Sequence[str],
         **recorded: Mapping[str, str] | Path | str | float | bool | None,
     ) -> Completed:
-        """Record ``argv`` and its options, then return the next prepared result."""
+        """Record ``argv``, emit live child lines, then return the prepared result."""
         calls.append(tuple(argv))
         options.append(dict(recorded))
         result = queue.pop(0)
+        label = recorded["label"]
+        for line in result.stdout.splitlines():
+            sys.stdout.write(f"{label}: {line}\n" if line else f"{label}:\n")
+        for line in result.stderr.splitlines():
+            sys.stderr.write(f"{label}: {line}\n" if line else f"{label}:\n")
         return Completed(
             argv=tuple(argv),
             returncode=result.returncode,
@@ -70,7 +77,7 @@ def _stub_run(
             stderr=result.stderr,
         )
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
     return calls, options
 
 
@@ -104,7 +111,8 @@ def test_step_03_runs_pytest_through_uv_without_virtual_env(
     assert options[0]["cwd"] == tmp_path
     assert options[0]["timeout"] is None
     assert options[0]["check"] is False
-    assert options[0]["new_session"] is True
+    assert options[0]["display"] == stream.Display.LIVE
+    assert options[0]["label"] == "test[03 pytest]"
     # WHY the cast: the recorder keeps every option value in one union, so name
     # the shape the step's own ``env`` argument carries and check it at runtime.
     environment = cast("Mapping[str, str]", options[0]["env"])
@@ -112,11 +120,11 @@ def test_step_03_runs_pytest_through_uv_without_virtual_env(
     assert environment["NUCLEUS_KEEP"] == "kept"
     assert environment["NUCLEUS_REPO_ROOT"] == str(tmp_path)
     assert environment["NIX_CONFIG"] == "test-nix-config"
-    assert captured.out == "test: pytest passed.\n"
+    assert captured.out == "test[03 pytest]: pytest passed.\n"
     assert captured.err == ""
 
 
-def test_step_03_prints_the_capture_and_the_pass_message(
+def test_step_03_streams_child_output_and_the_pass_message(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -129,16 +137,18 @@ def test_step_03_prints_the_capture_and_the_pass_message(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert captured.out == "1 passed\nwarning\ntest: pytest passed.\n"
-    assert captured.err == ""
+    assert captured.out == (
+        "test[03 pytest]: 1 passed\ntest[03 pytest]: pytest passed.\n"
+    )
+    assert captured.err == "test[03 pytest]: warning\n"
 
 
-def test_step_03_suppresses_the_success_capture_when_quiet(
+def test_step_03_keeps_live_child_output_when_quiet(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A quiet run drops the passing capture but keeps the pass message."""
+    """A quiet run never suppresses child output or the pass message."""
     _found_uv(monkeypatch)
     _stub_run(monkeypatch, _completed(0, stdout="1 passed\n"))
 
@@ -146,11 +156,13 @@ def test_step_03_suppresses_the_success_capture_when_quiet(
 
     captured = capsys.readouterr()
     assert code == 0
-    assert captured.out == "test: pytest passed.\n"
+    assert captured.out == (
+        "test[03 pytest]: 1 passed\ntest[03 pytest]: pytest passed.\n"
+    )
     assert captured.err == ""
 
 
-def test_step_03_prints_the_capture_and_returns_the_failure_code(
+def test_step_03_streams_child_output_and_returns_the_failure_code(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -165,8 +177,11 @@ def test_step_03_prints_the_capture_and_returns_the_failure_code(
 
     captured = capsys.readouterr()
     assert code == 2
-    assert captured.out == "FAILED one\nAssertionError\n"
-    assert captured.err == "test: error: pytest failed with exit code 2\n"
+    assert captured.out == "test[03 pytest]: FAILED one\n"
+    assert captured.err == (
+        "test[03 pytest]: AssertionError\n"
+        "test[03 pytest]: error: pytest failed with exit code 2\n"
+    )
 
 
 def test_step_03_reports_a_missing_uv_without_starting_a_child(
@@ -184,4 +199,6 @@ def test_step_03_reports_a_missing_uv_without_starting_a_child(
     assert code == 1
     assert calls == []
     assert captured.out == ""
-    assert captured.err == "test: error: uv is required but was not found in PATH\n"
+    assert captured.err == (
+        "test[03 pytest]: error: uv is required but was not found in PATH\n"
+    )

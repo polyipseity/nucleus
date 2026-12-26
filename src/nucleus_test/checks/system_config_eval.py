@@ -17,9 +17,10 @@ import shutil
 import stat
 from pathlib import Path
 
-from nucleus.core import process, users
+from nucleus.core import stream, users
 from nucleus.core.platform_ import Host, current_host, host_name_for
-from nucleus.core.steps import call
+from nucleus.core.process import Completed
+from nucleus.core.steps import child
 from nucleus_test import report
 from nucleus_test.registration import RunContext, machine_key_path, register_step
 from nucleus_test.runner import RunnerError
@@ -65,6 +66,9 @@ _HOST_PACKAGES = {
     "NixOS": "nucleus_nixos",
 }
 
+"""The step label the prepare hook uses before a run context exists."""
+_PREPARE_LABEL = f"test[{_NUMBER:02d} {_ID}]"
+
 
 def run(context: RunContext, paths: tuple[str, ...]) -> int:
     """Verify the secret material, then evaluate and dry-run each host target.
@@ -90,6 +94,17 @@ def run(context: RunContext, paths: tuple[str, ...]) -> int:
             context, f"system-config-eval: checked {len(targets)} target(s)"
         )
     return 0 if ok else 1
+
+
+def _hidden_secret(argv: tuple[str, ...]) -> Completed:
+    """Run one prepare secret child hidden and return its captured result."""
+    return stream.run(
+        argv,
+        display=stream.Display.HIDDEN,
+        label=_PREPARE_LABEL,
+        reason=stream.HiddenReason.SECRET,
+        check=False,
+    )
 
 
 def provision_ci_sops(repo_root: Path) -> int:
@@ -118,14 +133,14 @@ def provision_ci_sops(repo_root: Path) -> int:
         report.print_error(f"ci sops: cannot create {directory}")
         return 1
     machine = directory / "machine.txt"
-    generated = process.run((_AGE_KEYGEN, "-o", str(machine)), check=False)
+    generated = _hidden_secret((_AGE_KEYGEN, "-o", str(machine)))
     if not generated.ok:
         report.print_error(
             "ci sops: age-keygen failed; age must be a nucleus test runtime input"
         )
         return 1
     machine.chmod(stat.S_IRUSR)
-    public = process.run((_AGE_KEYGEN, "-y", str(machine)), check=False)
+    public = _hidden_secret((_AGE_KEYGEN, "-y", str(machine)))
     if not public.ok:
         return 1
     sops_nix = directory / "sops.nix"
@@ -135,7 +150,7 @@ def provision_ci_sops(repo_root: Path) -> int:
         )
         plaintext = directory / "ci-dummy.yaml"
         plaintext.write_text(_CI_PLAINTEXT, encoding="utf-8")
-        encrypted = process.run(
+        encrypted = _hidden_secret(
             (
                 "sops",
                 "--config",
@@ -150,8 +165,7 @@ def provision_ci_sops(repo_root: Path) -> int:
                 "--output-type",
                 "yaml",
                 str(plaintext),
-            ),
-            check=False,
+            )
         )
         if not encrypted.ok:
             report.print_error("ci sops: encrypting the placeholder secret failed")
@@ -203,10 +217,15 @@ def _sops_secrets_available(context: RunContext, host: str) -> bool:
         if not material.is_file():
             missing.append(f"{name} (sopsFile {declared} missing)")
         else:
-            decrypted = call(
-                context,
+            decrypted = stream.run(
                 ("sops", "--decrypt", str(material)),
-                environment=_key_environment(context),
+                display=stream.Display.HIDDEN,
+                label=context.label,
+                reason=stream.HiddenReason.SECRET,
+                cwd=context.repo_root,
+                env=_key_environment(context),
+                timeout=context.remaining(),
+                check=False,
             )
             if not any(
                 line.startswith(f"{name}:") for line in decrypted.stdout.splitlines()
@@ -214,7 +233,9 @@ def _sops_secrets_available(context: RunContext, host: str) -> bool:
                 missing.append(f"{name} (not present in {declared})")
         name = ""
     if missing:
-        report.print_message("sops secret material unavailable: " + " ".join(missing))
+        report.print_step_message(
+            context, "sops secret material unavailable: " + " ".join(missing)
+        )
         return False
     return True
 
@@ -265,7 +286,7 @@ def _primary_user(context: RunContext) -> str | None:
         registry = users.assemble(context.repo_root, "NixOS")
     except users.RegistryError as error:
         report.print_step_error(context, "cannot read the NixOS user registry")
-        report.print_raw(f"{error}\n")
+        report.print_step_error(context, str(error))
         return None
     primary = registry.get("primaryUser")
     if not isinstance(primary, str) or not primary:
@@ -282,13 +303,22 @@ def _eval_and_dry_run(context: RunContext, attribute: str, label: str) -> bool:
     report.print_step_message(
         context, f"system-config-eval: checking {label} ({attribute})"
     )
-    evaluated = call(context, ("nix", "eval", "--raw", f"./src#{attribute}.drvPath"))
+    evaluated = stream.run(
+        ("nix", "eval", "--raw", f"./src#{attribute}.drvPath"),
+        display=stream.Display.HIDDEN,
+        label=context.label,
+        reason=stream.HiddenReason.PROTOCOL,
+        cwd=context.repo_root,
+        env=context.environment(),
+        timeout=context.remaining(),
+        check=False,
+    )
     derivation = evaluated.stdout.strip()
     if not evaluated.ok:
         report.print_step_error(
             context, f"system-config-eval: nix eval failed for {label} ({attribute})"
         )
-        report.print_raw(evaluated.stderr)
+        _show(context, evaluated.stderr)
         return False
     if not derivation:
         report.print_step_error(
@@ -300,18 +330,22 @@ def _eval_and_dry_run(context: RunContext, attribute: str, label: str) -> bool:
     report.print_step_message(
         context, f"system-config-eval: {label} drvPath={derivation}"
     )
-    dry_run = call(context, ("nix", "build", "--dry-run", f"./src#{attribute}"))
+    dry_run = child.run(context, ("nix", "build", "--dry-run", f"./src#{attribute}"))
     if not dry_run.ok:
         report.print_step_error(
             context,
             f"system-config-eval: nix build --dry-run failed for {label} ({attribute})",
         )
-        report.print_raw(dry_run.stdout + dry_run.stderr)
         return False
-    if not context.quiet:
-        report.print_raw(dry_run.stdout + dry_run.stderr)
     report.print_step_message(context, f"system-config-eval: ok {label}")
     return True
+
+
+def _show(context: RunContext, text: str) -> None:
+    """Report a hidden protocol child's failed output under the step label."""
+    for line in text.splitlines():
+        if line:
+            report.print_step_error(context, line)
 
 
 def _host_name() -> str:

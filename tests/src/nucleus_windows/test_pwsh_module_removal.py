@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_windows import pwsh_module_removal
 
 """Public API of this test module (empty)."""
@@ -38,7 +38,7 @@ def _windows(
         return results.pop(0)
 
     monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     return calls
 
 
@@ -135,7 +135,7 @@ def test_enable_module_tree_removal_does_nothing_off_windows(
     # instead of inheriting the host's, which on Windows would take the other path.
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing runs off Windows")
+        stream, "run", lambda *_a, **_o: pytest.fail("nothing runs off Windows")
     )
     pwsh_module_removal.enable_module_tree_removal(_TREE)
 
@@ -214,7 +214,7 @@ def test_clear_module_tree_read_only_attribute_does_nothing_off_windows(
     # instead of inheriting the host's, which on Windows would take the other path.
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(
-        process, "run", lambda *_a, **_o: pytest.fail("nothing runs off Windows")
+        stream, "run", lambda *_a, **_o: pytest.fail("nothing runs off Windows")
     )
     pwsh_module_removal.clear_module_tree_read_only_attribute(_TREE)
 
@@ -402,7 +402,7 @@ def _children(
             stderr=completed.stderr,
         )
 
-    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(stream, "run", run)
     return scripts
 
 

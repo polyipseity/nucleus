@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import output, process
+from nucleus.core import output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows.secrets import decrypt
@@ -191,7 +191,7 @@ def _sync_gpg_key(*, gpg_exe: Path, manifest: Path, name: str, value: str) -> No
     """
     # WHY the newline: gpg reads whole lines from its input, so the trailing
     # newline ends the record.
-    shown = process.run(
+    shown = stream.run(
         (
             str(gpg_exe),
             "--batch",
@@ -202,13 +202,19 @@ def _sync_gpg_key(*, gpg_exe: Path, manifest: Path, name: str, value: str) -> No
             "--import",
             "-",
         ),
+        display=stream.Display.HIDDEN,
+        label=_COMMAND,
+        reason=stream.HiddenReason.SECRET,
         input=f"{value}\n",
         check=False,
     )
     fingerprint = _first_fingerprint(shown.stdout)
 
-    imported = process.run(
+    imported = stream.run(
         (str(gpg_exe), "--batch", "--import", "-"),
+        display=stream.Display.HIDDEN,
+        label=_COMMAND,
+        reason=stream.HiddenReason.SECRET,
         input=f"{value}\n",
         check=False,
     )
@@ -226,8 +232,11 @@ def _sync_gpg_key(*, gpg_exe: Path, manifest: Path, name: str, value: str) -> No
     manifest.write_text(fingerprint, encoding="ascii", errors="replace", newline="")
     _restrict_acl(manifest)
 
-    trusted = process.run(
+    trusted = stream.run(
         (str(gpg_exe), "--import-ownertrust"),
+        display=stream.Display.HIDDEN,
+        label=_COMMAND,
+        reason=stream.HiddenReason.SECRET,
         input=f"{fingerprint}:{_OWNERTRUST}:\n",
         check=False,
     )
@@ -282,7 +291,12 @@ def _sync_ssh_key(
             # installed; a failed flush is ignored.
             ssh_add = shutil.which("ssh-add")
             if ssh_add is not None:
-                process.run((ssh_add, "-D"), check=False)
+                stream.run(
+                    (ssh_add, "-D"),
+                    display=stream.Display.LIVE,
+                    label=_COMMAND,
+                    check=False,
+                )
                 _emit(
                     "  Flushed SSH agent due to key rotation "
                     f"({previous} -> {fingerprint})",
@@ -347,7 +361,7 @@ def _restrict_acl(path: Path, *, readable_only: bool = False) -> None:
     if sys.platform != "win32":
         return
     grant = "(R)" if readable_only else "(F)"
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("icacls"),
             str(path),
@@ -355,6 +369,8 @@ def _restrict_acl(path: Path, *, readable_only: bool = False) -> None:
             "/grant:r",
             f"{_principal()}:{grant}",
         ),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
         check=False,
     )
     if completed.ok:
@@ -388,7 +404,7 @@ def _home(username: str) -> Path | None:
         return candidate
     # WHY unchecked: a username without a profile record is an expected answer
     # here, so the child failure is not raised.
-    completed = process.run(
+    completed = stream.run(
         (
             process.executable("powershell"),
             "-NoProfile",
@@ -399,6 +415,10 @@ def _home(username: str) -> Path | None:
                 "Select-Object -First 1 -ExpandProperty LocalPath"
             ),
         ),
+        display=stream.Display.LIVE,
+        label=_COMMAND,
+        out=sys.stderr,
+        err=sys.stderr,
         check=False,
     )
     local_path = completed.stdout.strip()

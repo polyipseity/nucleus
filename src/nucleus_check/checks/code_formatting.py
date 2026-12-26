@@ -13,14 +13,15 @@ import re
 import shutil
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import cast
+from typing import TextIO, cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.process import Completed
+from nucleus.core.steps import child
 from nucleus.core.tree import Tree, TreeError
 from nucleus_check import report
 from nucleus_check.registration import StepContext
@@ -155,15 +156,7 @@ def _fmt_check(context: StepContext, packer: str, paths: tuple[str, ...]) -> int
         if paths
         else (packer, "fmt", "-check", "-recursive", "src/nucleus_vm/")
     )
-    completed = process.run(
-        argv,
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        new_session=True,
-    )
-    report.print_step_output(context, completed)
+    completed = child.run(context, argv)
     if not completed.ok:
         report.print_step_error(
             context, f"packer fmt -check failed with exit code {completed.returncode}"
@@ -178,17 +171,9 @@ def _treefmt_host() -> bool:
 
 def _treefmt(context: StepContext, paths: tuple[str, ...]) -> int:
     """Format the tree or ``paths`` with ``treefmt`` and return its exit code."""
-    treefmt = process.run(
-        ("treefmt", *paths) if context.has_args else ("treefmt",),
-        cwd=context.repo_root,
-        env=context.environment(),
-        timeout=context.remaining(),
-        check=False,
-        # WHY: each child leads its own process group, so the deadline takes the
-        # grandchildren a formatter or Packer spawned along with it.
-        new_session=True,
+    treefmt = child.run(
+        context, ("treefmt", *paths) if context.has_args else ("treefmt",)
     )
-    report.print_step_output(context, treefmt)
     if not treefmt.ok:
         report.print_step_error(
             context, f"treefmt failed with exit code {treefmt.returncode}"
@@ -389,16 +374,16 @@ def _environment(context: StepContext) -> dict[str, str]:
 def _init(
     context: StepContext, packer: str, target: Path, environment: Mapping[str, str]
 ) -> Completed:
-    """Download ``target``'s plugins through ``packer init`` and replay its output."""
-    completed = process.run(
+    """Download ``target``'s plugins through ``packer init`` and stream its output."""
+    completed = stream.run(
         (packer, "init", "."),
+        display=stream.Display.LIVE,
+        label=context.label,
         cwd=target,
         env=environment,
         timeout=context.remaining(),
         check=False,
-        new_session=True,
     )
-    report.print_step_output(context, completed)
     return completed
 
 
@@ -422,22 +407,23 @@ def _validate_directory(
         return 1
     if not _init(context, packer, target, environment).ok:
         return 1
-    completed = process.run(
+    out = _FilteredWriter(sys.stdout)
+    err = _FilteredWriter(sys.stderr)
+    completed = stream.run(
         (packer, "validate", *_variables(target.name, digest), "."),
+        display=stream.Display.LIVE,
+        label=context.label,
         cwd=target,
         env=environment,
         timeout=context.remaining(),
         check=False,
-        new_session=True,
+        # WHY the cast: _FilteredWriter supplies the write and flush surface the
+        # stream calls, not every method typing.TextIO declares.
+        out=cast("TextIO", out),
+        err=cast("TextIO", err),
     )
-    report.print_step_output(
-        context,
-        replace(
-            completed,
-            stdout=_filtered(completed.stdout),
-            stderr=_filtered(completed.stderr),
-        ),
-    )
+    out.finish()
+    err.finish()
     return completed.returncode
 
 
@@ -453,33 +439,44 @@ def _variables(name: str, digest: str) -> tuple[str, ...]:
     return tuple(flag for value in values for flag in ("-var", value))
 
 
-def _filtered(text: str) -> str:
-    """Return ``text`` without the known checksum-``none`` warning block.
+class _FilteredWriter:
+    """Filter one documented Packer warning block while streaming lines live.
 
-    A checksum value of ``none`` is the only value Microsoft's unstable Windows
-    11 ISO downloads allow the template to ship, so Packer's warning is expected
-    there; the annotation gate above proves the warning is authorized before the
-    filter hides it. The exit code still covers every failure. A block that never
-    reaches ``(source code not available)`` is not the documented warning, so it
-    replays unchanged rather than truncating the output.
+    The annotation gate above proves the warning is authorized before this
+    writer hides it. A block that never reaches ``(source code not available)``
+    is not the documented warning, so :meth:`finish` writes it through unchanged
+    rather than truncating output.
     """
-    kept: list[str] = []
-    hidden: list[str] = []
-    skipping = False
-    for line in text.splitlines():
-        if _WARNING_START.search(line):
-            skipping = True
-        if skipping:
-            if _WARNING_END.search(line):
-                skipping = False
-                hidden.clear()
+
+    def __init__(self, target: TextIO) -> None:
+        """Wrap ``target`` and start with no pending warning block."""
+        self._target = target
+        self._pending: list[str] = []
+        self._skipping = False
+
+    def write(self, text: str) -> int:
+        """Forward one labelled line, buffering a warning block until it ends."""
+        if _WARNING_START.search(text):
+            self._skipping = True
+        if self._skipping:
+            if _WARNING_END.search(text):
+                self._skipping = False
+                self._pending.clear()
             else:
-                hidden.append(line)
-            continue
-        kept.append(line)
-    if skipping:
-        kept.extend(hidden)
-    return "\n".join(kept)
+                self._pending.append(text)
+            return len(text)
+        stream.forward_text(self._target, text)
+        return len(text)
+
+    def flush(self) -> None:
+        """Flush the wrapped stream."""
+        self._target.flush()
+
+    def finish(self) -> None:
+        """Replay an unterminated buffered block, which was never the warning."""
+        for line in self._pending:
+            stream.forward_text(self._target, line)
+        self._pending.clear()
 
 
 # --- the Windows formatters, one tool at a time -------------------------------
@@ -556,17 +553,7 @@ def _run_phase(context: StepContext, phase: _Phase, files: tuple[str, ...]) -> i
         groups = (files,)
     code = 0
     for group in groups:
-        completed = process.run(
-            phase.argv(group),
-            cwd=context.repo_root,
-            env=context.environment(),
-            timeout=context.remaining(),
-            check=False,
-            # WHY: a formatter or linter child leads its own process group, so
-            # the step's deadline takes the grandchildren with it.
-            new_session=True,
-        )
-        report.print_step_output(context, completed)
+        completed = child.run(context, phase.argv(group))
         if not completed.ok:
             code = completed.returncode
     if code != 0:
@@ -753,15 +740,7 @@ def run_shell(context: StepContext, files: tuple[str, ...]) -> int:
     discovers a scope of its own.
     """
     if _treefmt_host():
-        completed = process.run(
-            ("treefmt", "--fail-on-change", *files),
-            cwd=context.repo_root,
-            env=context.environment(),
-            timeout=context.remaining(),
-            check=False,
-            new_session=True,
-        )
-        report.print_step_output(context, completed)
+        completed = child.run(context, ("treefmt", "--fail-on-change", *files))
         if not completed.ok:
             report.print_step_error(
                 context, f"treefmt failed with exit code {completed.returncode}"

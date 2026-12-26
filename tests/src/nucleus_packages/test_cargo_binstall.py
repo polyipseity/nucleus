@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_packages import locks, main
 
 """Public API of this test module (empty)."""
@@ -28,7 +28,7 @@ def _listing(crate: str, version: str) -> str:
 
 
 class _Runner:
-    """A ``process.run`` stand-in that records argv, environment, and canned answers."""
+    """A ``stream.run`` stand-in that records argv, environment, and canned answers."""
 
     def __init__(self) -> None:
         """Start with no recorded calls and no canned answers."""
@@ -41,10 +41,9 @@ class _Runner:
         argv: Sequence[str],
         *,
         env: Mapping[str, str] | None = None,
-        check: bool = True,
+        **_options: object,
     ) -> process.Completed:
         """Record the call and answer with the canned result for its argv."""
-        del check
         call = tuple(argv)
         self.calls.append(call)
         self.environments.append(env)
@@ -52,9 +51,9 @@ class _Runner:
 
 
 def _runner(monkeypatch: pytest.MonkeyPatch) -> _Runner:
-    """Replace ``process.run`` with the recorder and return it."""
+    """Replace ``stream.run`` with the recorder and return it."""
     runner = _Runner()
-    monkeypatch.setattr(process, "run", runner.run)
+    monkeypatch.setattr(stream, "run", runner.run)
     return runner
 
 
