@@ -24,6 +24,7 @@ from typing import cast
 
 from nucleus.core import stream
 from nucleus.core.jsonio import JSON, loads
+from nucleus_svc import console, context
 from nucleus_utils import harness_audit
 
 """Public API of this module."""
@@ -330,11 +331,6 @@ def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
 
 def _audit(state: _State, *, label: str, started: int) -> None:
     """Record the attempt, warning rather than failing when the append fails."""
-    from nucleus_svc import (  # noqa: PLC0415 # WHY: optional at import time.
-        console,
-        context,
-    )
-
     text = (
         f"{label}: {state.message}"
         if state.delivered

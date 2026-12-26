@@ -478,6 +478,14 @@ def _configure_git_identity(payload: str, git: str) -> None:
             (git, "config", "--file", str(identity_file), option, value),
             display=stream.Display.LIVE,
             label=_LABEL,
+            shown_argv=(
+                git,
+                "config",
+                "--file",
+                str(identity_file),
+                option,
+                "<redacted>",
+            ),
             check=False,
         )
         if not completed.ok:
