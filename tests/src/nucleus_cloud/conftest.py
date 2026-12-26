@@ -1,7 +1,7 @@
 """Fixtures that keep every cloud test away from a real mount or a real drive.
 
 No test may start rclone, read the real mount table, or touch a user's cloud
-directory: ``nucleus.core.process.run`` is replaced by a recorder, so a command
+directory: ``nucleus.core.stream.run`` is replaced by a recorder, so a command
 the code should not run fails the assertion instead of reaching this machine.
 A test's registry is written as the domain files ``nucleus.core.users`` reads,
 so the assembly itself is exercised rather than replaced.
@@ -15,15 +15,18 @@ from typing import cast
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_cloud import context
 
 """Public API of this test configuration module (empty)."""
 __all__ = ()
 
+"""The real runner, before any test fixture replaces it."""
+_REAL_RUN = stream.run
+
 
 class Runner:
-    """A ``process.run`` replacement that records argv and replays canned replies."""
+    """A ``stream.run`` replacement that records argv and replays canned replies."""
 
     def __init__(self) -> None:
         """Start with no calls, no rules, no queued replies, and a failing default."""
@@ -220,7 +223,7 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> Runner:
         ("rm",),
     ):
         fake.rule(permitted)
-    monkeypatch.setattr(process, "run", fake)
+    monkeypatch.setattr(stream, "run", fake)
     return fake
 
 

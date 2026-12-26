@@ -65,7 +65,7 @@ def _records(
         stdout = answers[argv[5]] if argv[3] == "field" else blocked
         return process.Completed(argv=argv, returncode=0, stdout=stdout, stderr="")
 
-    monkeypatch.setattr(directories.process, "run", run)
+    monkeypatch.setattr(directories.stream, "run", run)
 
 
 def test_mount_path_is_a_real_directory(tmp_path: Path) -> None:
@@ -173,7 +173,7 @@ def test_an_unanswerable_health_probe_is_a_reported_warning(
         """Refuse every probe as an unresolvable command would."""
         raise FileNotFoundError(2, "No such file or directory", argv[0])
 
-    monkeypatch.setattr(directories.process, "run", run)
+    monkeypatch.setattr(directories.stream, "run", run)
     _provision(
         tmp_path,
         _LABELED,

@@ -11,9 +11,10 @@ so the run closes by naming every one of them.
 
 import platform
 import sys
+import time
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_vm import (
     console,
     context,
@@ -43,6 +44,9 @@ _REGISTRATION_TIMEOUT = 120.0
 
 """Where the macOS config task writes one rendered plist per guest."""
 _UTM_TEMPLATE_DIR = Path.home() / "Library" / "Application Support" / "nucleus" / "vms"
+
+"""The label every VM child line carries."""
+_LABEL = "vm"
 
 
 def run(options: Options) -> int:
@@ -185,27 +189,40 @@ def _selected(resolved: context.Context, options: Options) -> tuple[manifest.Vm,
 
 def _virsh(*arguments: str) -> bool:
     """Run one ``virsh`` command, reporting whether it succeeded."""
-    try:
-        process.run(("virsh", *arguments))
-    except process.CommandFailed:
-        return False
-    return True
+    return stream.run(
+        ("virsh", *arguments),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    ).ok
 
 
 def _virsh_output(*arguments: str) -> str:
     """Return one ``virsh`` command's stdout, or an empty string when it fails."""
-    try:
-        return process.run(("virsh", *arguments)).stdout
-    except process.CommandFailed:
-        return ""
+    completed = stream.run(
+        ("virsh", *arguments),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
+    return completed.stdout if completed.ok else ""
 
 
 def _registered_names() -> tuple[str, ...]:
     """Return the guest names UTM currently knows about."""
-    try:
-        listed = process.run((str(_UTMCTL), "list")).stdout
-    except process.CommandFailed:
+    completed = stream.run(
+        (str(_UTMCTL), "list"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
+    if not completed.ok:
         return ()
+    listed = completed.stdout
     names: list[str] = []
     for line in listed.splitlines()[1:]:
         fields = line.split()
@@ -216,20 +233,22 @@ def _registered_names() -> tuple[str, ...]:
 
 def _open_bundle(bundle: Path) -> bool:
     """Ask UTM to adopt ``bundle``, reporting whether the request was sent."""
-    try:
-        process.run(("open", str(bundle)))
-    except process.CommandFailed:
-        return False
-    return True
+    return stream.run(
+        ("open", str(bundle)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    ).ok
 
 
 def _deregister(name: str) -> bool:
     """Remove a stale UTM registration, so a re-opened bundle replaces it."""
-    try:
-        process.run((str(_UTMCTL), "delete", name))
-    except process.CommandFailed:
-        return False
-    return True
+    return stream.run(
+        (str(_UTMCTL), "delete", name),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    ).ok
 
 
 def _wait_registered(name: str) -> bool:
@@ -238,6 +257,6 @@ def _wait_registered(name: str) -> bool:
     while deadline > 0:
         if name in _registered_names():
             return True
-        process.run(("/bin/sleep", "1"), check=False)
+        time.sleep(1)
         deadline -= 1
     return False

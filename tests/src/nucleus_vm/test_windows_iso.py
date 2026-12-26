@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from nucleus.core import stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.process import Completed
 from nucleus_vm import console, context, manifest, windows_iso
@@ -102,27 +103,21 @@ def _install_runner(
     monkeypatch: pytest.MonkeyPatch,
     respond: Callable[[tuple[str, ...], Path | None], Completed],
 ) -> list[tuple[tuple[str, ...], Path | None]]:
-    """Replace ``windows_iso.process`` with ``respond`` and record each call."""
+    """Replace ``windows_iso.stream.run`` with ``respond`` and record each call."""
     calls: list[tuple[tuple[str, ...], Path | None]] = []
 
-    def fake_run(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path | None = None,
-        env: object = None,
-        input: str | None = None,
-        timeout: float | None = None,
-        check: bool = True,
-        new_session: bool = False,
-    ) -> Completed:
+    def fake_run(argv: tuple[str, ...], **options: object) -> Completed:
         """Record one command and return the scripted result."""
+        cwd = options.get("cwd")
+        if cwd is not None and not isinstance(cwd, Path):
+            raise TypeError(f"unexpected cwd: {cwd!r}")
         calls.append((tuple(argv), cwd))
         return respond(tuple(argv), cwd)
 
     monkeypatch.setattr(
         windows_iso,
-        "process",
-        SimpleNamespace(run=fake_run, executable=lambda name: name),
+        "stream",
+        SimpleNamespace(run=fake_run, Display=stream.Display),
     )
     return calls
 

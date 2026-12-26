@@ -2,6 +2,8 @@
 
 import os
 import re
+import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -325,3 +327,70 @@ def test_the_entry_point_reports_a_missing_repository_root(
     assert capsys.readouterr().err == (
         f"system/services: error: rv-packages: RepoRoot does not exist: {absent}\n"
     )
+
+
+def test_rv_commands_stream(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The rv sync announces its label and streams both markers before exit."""
+    _library(monkeypatch, tmp_path)
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    binary = tmp_path / "rv"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.write_text(
+        "#!/bin/sh\n"
+        'printf "rv-marker\\n"\n'
+        f': > "{ready}"\n'
+        f'while [ ! -f "{gate}" ]; do sleep 0.02; done\n'
+        'printf "rv-error\\n" >&2\n'
+        'printf "[dependencies]\\n" > rv.lock\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    binary.chmod(0o755)
+    monkeypatch.setenv("NUCLEUS_TEST_SECRET", "must-not-appear")
+    repo = _project(tmp_path)
+    errors: list[BaseException] = []
+
+    def sync() -> None:
+        """Run the real rv sync and record any exception."""
+        try:
+            rv_packages.rv_packages(repo, enabled=True, rv_exe=str(binary))
+        except BaseException as error:  # noqa: BLE001 -- asserted below
+            errors.append(error)
+
+    thread = threading.Thread(target=sync)
+    thread.start()
+    output = ""
+    error = ""
+    deadline = time.monotonic() + 5
+    try:
+        while time.monotonic() < deadline:
+            captured = capsys.readouterr()
+            output += captured.out
+            error += captured.err
+            if ready.exists() and "rv-marker" in output:
+                break
+            time.sleep(0.02)
+        assert thread.is_alive()
+        assert ready.exists()
+        assert "rv-marker" in output
+        assert "rv-packages: running" in error
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    captured = capsys.readouterr()
+    output += captured.out
+    error += captured.err
+    assert not thread.is_alive()
+    assert errors == []
+    assert "rv-packages: rv-marker" in output
+    assert "rv-packages: rv-error" in error
+    assert (repo / "src" / "lockfiles" / "rv.lock").is_file()
+    assert "must-not-appear" not in output
+    assert "must-not-appear" not in error

@@ -2,14 +2,17 @@
 
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import process, stream
 from nucleus_cloud import cli, status, usage
 
-from .conftest import Runner, set_registry
+from .conftest import _REAL_RUN, Runner, set_registry
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -436,3 +439,91 @@ def test_the_module_exposes_both_actions() -> None:
     """The two mount-table actions live together because they share the targets."""
     assert callable(status.run)
     assert callable(status.restart)
+
+
+def test_cloud_status_probes_stream_live(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The status process probe announces and streams its output live."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    script = (
+        "import pathlib, sys, time\n"
+        'print("status-marker", flush=True)\n'
+        f"pathlib.Path({str(ready)!r}).touch()\n"
+        f"while not pathlib.Path({str(gate)!r}).exists():\n"
+        "    time.sleep(0.02)\n"
+        'print("123 rclone mount remote: /clouds/iCloud", flush=True)\n'
+        'print("status-error", file=sys.stderr, flush=True)\n'
+        "raise SystemExit(0)\n"
+    )
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    real_run = _REAL_RUN
+
+    def fake_run(command, **options):
+        """Record the status options and run a real child process."""
+        observed.append((tuple(command), dict(options)))
+        return real_run(
+            (sys.executable, "-c", script),
+            display=options["display"],
+            label=options["label"],
+            shown_argv=tuple(command),
+            check=False,
+            out=options.get("out"),
+            err=options.get("err"),
+        )
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(status.stream, "run", fake_run)
+    monkeypatch.setenv("NUCLEUS_TEST_SECRET", "must-not-appear")
+    results: list[object] = []
+    errors: list[BaseException] = []
+
+    def scan() -> None:
+        """Run the real process probe and record its result or error."""
+        try:
+            results.append(status._scan())
+        except BaseException as error:  # noqa: BLE001 -- asserted below
+            errors.append(error)
+
+    thread = threading.Thread(target=scan)
+    thread.start()
+    output = ""
+    error = ""
+    deadline = time.monotonic() + 5
+    try:
+        while time.monotonic() < deadline:
+            captured = capsys.readouterr()
+            output += captured.out
+            error += captured.err
+            if ready.exists() and "status-marker" in error:
+                break
+            time.sleep(0.02)
+        assert thread.is_alive()
+        assert ready.exists()
+        assert "status-marker" in error
+        assert "cloud: running ps -eo pid=,args=" in error
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    captured = capsys.readouterr()
+    output += captured.out
+    error += captured.err
+    assert not thread.is_alive()
+    assert errors == []
+    assert len(results) == 1
+    result = results[0]
+    assert isinstance(result, process.Completed)
+    assert result.ok
+    assert "123 rclone mount remote: /clouds/iCloud" in result.stdout
+    assert observed
+    assert observed[0][0] == ("ps", "-eo", "pid=,args=")
+    assert observed[0][1]["display"] is stream.Display.LIVE
+    assert observed[0][1]["label"] == "cloud"
+    assert "cloud: status-marker" in error
+    assert "must-not-appear" not in output
+    assert "must-not-appear" not in error

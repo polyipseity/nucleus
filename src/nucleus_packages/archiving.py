@@ -1,9 +1,10 @@
 """Verifying the 7z CLI and the Keka application registration on macOS."""
 
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_packages import console, tools
 
 """Public API of this module."""
@@ -52,7 +53,14 @@ def run(argv: Sequence[str]) -> int:
 def _functional(seven_zip: str) -> bool:
     """Return whether ``7z --help`` exits successfully."""
     try:
-        completed = process.run((seven_zip, "--help"), check=False)
+        completed = stream.run(
+            (seven_zip, "--help"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        )
     except OSError:
         return False
     return completed.ok

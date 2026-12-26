@@ -8,12 +8,13 @@ validated where it is used.
 import json
 import os
 import shutil
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_vm import console
 
 """Public API of this module."""
@@ -29,6 +30,9 @@ __all__ = (
 
 """The recursive JSON alias bound to a name for casting only."""
 type Document = Mapping[str, jsonio.JSON]
+
+"""The label every VM probe line carries."""
+_LABEL = "vm"
 
 """The environment variable the UTM command may be relocated with."""
 _UTMCTL_ENV = "UTMCTL"
@@ -233,7 +237,14 @@ def _darwin_running_ids() -> tuple[str, ...]:
     """Return Tart's running names, then the UTM entries that are not stopped."""
     names: list[str] = []
     if shutil.which("tart") is not None:
-        completed = process.run(("tart", "list", "--format", "json"), check=False)
+        completed = stream.run(
+            ("tart", "list", "--format", "json"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        )
         if not completed.ok:
             console.error(
                 "tart list --format json failed; upgrade Tart to a release that "
@@ -242,7 +253,14 @@ def _darwin_running_ids() -> tuple[str, ...]:
         names.extend(_tart_running_names(completed.stdout))
     utmctl = os.environ.get(_UTMCTL_ENV) or _UTMCTL_DEFAULT
     if Path(utmctl).is_file() and os.access(utmctl, os.X_OK):
-        completed = process.run((utmctl, "list"), check=False)
+        completed = stream.run(
+            (utmctl, "list"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        )
         names.extend(_utm_running_names(completed.stdout))
     return tuple(names)
 
@@ -251,7 +269,14 @@ def _linux_running_ids() -> tuple[str, ...]:
     """Return the libvirt domains that are running, one name per line."""
     if shutil.which("virsh") is None:
         return ()
-    completed = process.run(("virsh", "list", "--name"), check=False)
+    completed = stream.run(
+        ("virsh", "list", "--name"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     return tuple(line for line in completed.stdout.splitlines() if line)
 
 

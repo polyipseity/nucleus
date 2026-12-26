@@ -10,7 +10,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_vm import console, context, deletion, manifest, tools
 from nucleus_vm.options import Options
 
@@ -25,6 +25,9 @@ _PROVISION_MARKER = ".vm-provision-sha256"
 
 """Where UTM installs itself, the guard checked before scanning bundles."""
 _UTM_APP = Path("/Applications/UTM.app")
+
+"""The label every VM child line carries."""
+_LABEL = "vm"
 
 
 def run(options: Options) -> int:
@@ -64,14 +67,26 @@ def _tart_vms(
     """Delete every Tart store entry the expected set does not name."""
     if not tools.which("tart"):
         return
-    completed = process.run(("tart", "list"), check=False)
+    completed = stream.run(
+        ("tart", "list"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     for name in _tart_names(completed.stdout):
         if name in expected:
             continue
         console.say(f"GC — removing non-provisioned Tart VM: {name}")
         if dry_run:
             continue
-        deleted = process.run(("tart", "delete", name), check=False)
+        deleted = stream.run(
+            ("tart", "delete", name),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
         if not deleted.ok:
             console.error_line(f"tart delete {name} exited {deleted.returncode}")
 
@@ -99,7 +114,14 @@ def _libvirt_vms(expected: Sequence[str], *, dry_run: bool) -> None:
     """Undefine every libvirt domain the expected set does not name."""
     if not tools.which("virsh"):
         return
-    completed = process.run(("virsh", "list", "--all", "--name"), check=False)
+    completed = stream.run(
+        ("virsh", "list", "--all", "--name"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     for name in (line for line in completed.stdout.splitlines() if line):
         if name in expected:
             continue
@@ -108,7 +130,12 @@ def _libvirt_vms(expected: Sequence[str], *, dry_run: bool) -> None:
             continue
         # WHY: a domain may have vanished between the listing and the undefine,
         # which is then a no-op.
-        process.run(("virsh", "undefine", name), check=False)
+        stream.run(
+            ("virsh", "undefine", name),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
 
 
 def _orphan_disks(

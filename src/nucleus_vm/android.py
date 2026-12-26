@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_vm import build, console, context, manifest, tools
 from nucleus_vm.options import Options
 
@@ -28,6 +28,9 @@ __all__ = (
     "wait_fastboot",
     "wait_recovery",
 )
+
+"""The label every VM probe line carries."""
+_LABEL = "vm"
 
 """The guest port ADB forwards."""
 _ADB_GUEST_PORT = 5555
@@ -120,7 +123,13 @@ def _run(argv: Sequence[str], *, timeout: float) -> tuple[int, str]:
     probe only cares whether the answer arrived.
     """
     try:
-        completed = process.run(argv, timeout=timeout, check=False)
+        completed = stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            timeout=timeout,
+            check=False,
+        )
     except TimeoutError, OSError:
         return 1, ""
     return completed.returncode, f"{completed.stdout}{completed.stderr}"

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_packages import locks, main
 
 """Public API of this test module (empty)."""
@@ -28,15 +28,8 @@ class _Runner:
         self.answers: dict[tuple[str, ...], process.Completed] = {}
         self.effect: Callable[[tuple[str, ...]], None] | None = None
 
-    def run(
-        self,
-        argv: Sequence[str],
-        *,
-        env: Mapping[str, str] | None = None,
-        check: bool = True,
-    ) -> process.Completed:
+    def run(self, argv: Sequence[str], **_options: object) -> process.Completed:
         """Record the call, apply the side effect, and answer with the canned result."""
-        del env, check
         call = tuple(argv)
         self.calls.append(call)
         if self.effect is not None:
@@ -45,9 +38,9 @@ class _Runner:
 
 
 def _runner(monkeypatch: pytest.MonkeyPatch) -> _Runner:
-    """Replace ``process.run`` with the recorder and return it."""
+    """Replace ``stream.run`` with the recorder and return it."""
     runner = _Runner()
-    monkeypatch.setattr(process, "run", runner.run)
+    monkeypatch.setattr(stream, "run", runner.run)
     return runner
 
 

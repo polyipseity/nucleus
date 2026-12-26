@@ -14,8 +14,11 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_cloud import console, context, mounts, registry, usage
+
+"""The label every cloud process line carries."""
+_LABEL = "cloud"
 
 """Public API of this module."""
 __all__ = ("restart", "run")
@@ -183,16 +186,27 @@ def _scan() -> process.Completed:
     printed as ``pid command line`` lines so both hosts feed one matcher.
     """
     if sys.platform == "win32":
-        return process.run(
+        return stream.run(
             (
                 process.executable("pwsh"),
                 "-NoProfile",
                 "-Command",
                 _WINDOWS_SCAN,
             ),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
-    return process.run(("ps", "-eo", "pid=,args="), check=False)
+    return stream.run(
+        ("ps", "-eo", "pid=,args="),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
 
 
 def _stop(pid: str) -> None:
@@ -202,14 +216,21 @@ def _stop(pid: str) -> None:
     expected, and status re-reads the real state.
     """
     if sys.platform == "win32":
-        process.run(
+        stream.run(
             (
                 process.executable("pwsh"),
                 "-NoProfile",
                 "-Command",
                 f"Stop-Process -Id {pid}",
             ),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=False,
         )
         return
-    process.run(("kill", "-TERM", pid), check=False)
+    stream.run(
+        ("kill", "-TERM", pid),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )

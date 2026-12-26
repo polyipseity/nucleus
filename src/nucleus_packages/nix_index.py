@@ -4,13 +4,14 @@ import base64
 import os
 import platform as host_platform
 import shutil
+import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import fs, jsonio, process
+from nucleus.core import fs, jsonio, stream
 from nucleus.core.jsonio import JSON
-from nucleus_packages import console, locks, tools
+from nucleus_packages import console, locks
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -143,7 +144,12 @@ def _download(url: str, want: str, sha256sum: str, database: Path, target: str) 
     os.close(descriptor)
     temporary = Path(name)
     try:
-        completed = tools.streamed(("curl", "-fsSL", url, "-o", str(temporary)))
+        completed = stream.run(
+            ("curl", "-fsSL", url, "-o", str(temporary)),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
         if not completed.ok:
             console.error(
                 f"'curl -fsSL {url}' failed",
@@ -163,7 +169,14 @@ def _download(url: str, want: str, sha256sum: str, database: Path, target: str) 
 
 def _digest(sha256sum: str, path: Path) -> str:
     """Return the hex SHA-256 ``sha256sum`` reports for ``path``."""
-    completed = process.run((sha256sum, str(path)), check=False)
+    completed = stream.run(
+        (sha256sum, str(path)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     fields = completed.stdout.split()
     if not completed.ok or not fields:
         console.error(

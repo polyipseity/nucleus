@@ -2,7 +2,7 @@
 
 The flow order: the macOS synthetic mount, the Nix installer when Nix is absent,
 then one status line per dependency with an install only when it is missing or
-older than its pin. Every child runs through :func:`nucleus.core.process.run`,
+older than its pin. Every child runs through :func:`nucleus.core.stream.run`,
 never a shell string.
 """
 
@@ -44,6 +44,9 @@ _NIX_URL_VERSION = re.compile(r"nix-([0-9]+(?:\.[0-9]+)+)/")
 
 """The environment variable through which the shim supplies a resolved ``sudo``."""
 _PRIVILEGE_ENVIRONMENT = "NUCLEUS_PRIVILEGE_COMMAND"
+
+"""The label every bootstrap child line carries."""
+_LABEL = "bootstrap"
 
 
 def run(
@@ -90,14 +93,8 @@ def merge_nix_config() -> str:
     return nixconf.nix_config(os.environ.get("NIX_CONFIG"))
 
 
-def run_nix(
-    arguments: Sequence[str], *, forward: bool = True, check: bool = True
-) -> process.Completed:
-    """Run ``nix`` with the quiet flags and the merged configuration.
-
-    ``forward`` writes the child's streams through; a probe such as ``profile
-    list`` turns it off so its output stays captured.
-    """
+def run_nix(arguments: Sequence[str], *, check: bool = True) -> process.Completed:
+    """Run ``nix`` with the quiet flags and the merged configuration."""
     argv: list[str] = ["nix"]
     if os.environ.get("NUCLEUS_VERBOSE", "false") == "false":
         argv.append("--quiet")
@@ -108,10 +105,13 @@ def run_nix(
         "NIX_CONFIG": merge_nix_config(),
         "NIX_PATH": _NIX_PATH,
     }
-    completed = process.run(argv, env=environment, check=False)
-    if forward:
-        stream.forward_text(sys.stdout, completed.stdout)
-        stream.forward_text(sys.stderr, completed.stderr)
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        env=environment,
+        check=False,
+    )
     if check and not completed.ok:
         raise BootstrapError("", completed.returncode, reported=True)
     return completed
@@ -160,8 +160,11 @@ def install_nix(pinned: versions.Versions) -> Path:
     expected = pinned.required("NUCLEUS_NIX_INSTALLER_SHA256")
     with tempfile.TemporaryDirectory(prefix="nucleus-nix-installer-") as directory:
         installer = Path(directory) / "install"
-        downloaded = process.run(
-            ("curl", "-fsSL", url, "-o", str(installer)), check=False
+        downloaded = stream.run(
+            ("curl", "-fsSL", url, "-o", str(installer)),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
         )
         if not downloaded.ok:
             console.error(f"failed to download the Nix installer from {url}")
@@ -177,8 +180,11 @@ def install_nix(pinned: versions.Versions) -> Path:
                     f"Nix installer checksum mismatch (expected: {expected}, "
                     f"actual: {actual})"
                 )
-        installed = process.run(
-            ("sh", str(installer), "--yes", "--no-daemon"), check=False
+        installed = stream.run(
+            ("sh", str(installer), "--yes", "--no-daemon"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
         )
         if not installed.ok:
             raise BootstrapError("", installed.returncode, reported=True)
@@ -202,9 +208,12 @@ def ensure_macos_nix_mount() -> None:
     if not _synthetic_conf_declares_nix():
         privilege = _privilege_command("write /etc/synthetic.conf on macOS")
         console.say("Adding 'nix' to /etc/synthetic.conf (sudo may prompt).")
-        completed = process.run(
+        completed = stream.run(
             (privilege, "tee", "-a", "/etc/synthetic.conf"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             input="nix\n",
+            shown_input="nix\n",
             check=False,
         )
         if not completed.ok:
@@ -264,8 +273,13 @@ def provision_pwsh_modules(root: Path) -> None:
 
 def _module_listing(pwsh: str) -> str:
     """Return the installed-module listing ``pwsh`` reports."""
-    completed = process.run(
-        (pwsh, "-NoProfile", "-Command", status.MODULE_LISTING_COMMAND), check=False
+    completed = stream.run(
+        (pwsh, "-NoProfile", "-Command", status.MODULE_LISTING_COMMAND),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if not completed.ok:
         console.error(

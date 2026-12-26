@@ -18,6 +18,9 @@ from nucleus_cloud import console, context, registry, usage
 """Public API of this module."""
 __all__ = ("run",)
 
+"""The label every cloud line carries."""
+_LABEL = "cloud"
+
 """The remotes ``setup`` guarantees every MacBook and NixOS checkout carries."""
 _REQUIRED: tuple[str, ...] = ("GoogleDrive", "iCloud", "OneDrive")
 
@@ -136,11 +139,23 @@ def _users_document(root: Path) -> Mapping[str, jsonio.JSON]:
 
 
 def _rclone(
-    arguments: Sequence[str], environment: Mapping[str, str] | None
+    arguments: Sequence[str],
+    environment: Mapping[str, str] | None,
+    *,
+    hidden: stream.HiddenReason | None = None,
 ) -> process.Completed:
     """Run ``rclone`` and capture its result, forwarding the managed passphrase."""
     try:
-        return process.run(("rclone", *arguments), check=False, env=environment)
+        return stream.run(
+            ("rclone", *arguments),
+            display=stream.Display.HIDDEN
+            if hidden is not None
+            else stream.Display.LIVE,
+            label=_LABEL,
+            reason=hidden,
+            env=environment,
+            check=False,
+        )
     except OSError as error:
         raise console.CloudError(f"cannot run rclone: {error}") from error
 
@@ -177,7 +192,6 @@ def _create(
     options = _create_options(provider, remote, document)
     completed = _rclone(("config", "create", remote, provider, *options), environment)
     if not completed.ok:
-        stream.forward_text(sys.stderr, completed.stderr)
         raise console.CloudError(
             f"rclone config create {remote} exited with status {completed.returncode}"
         )
@@ -215,7 +229,9 @@ def _config_dump(
     environment: Mapping[str, str] | None,
 ) -> Mapping[str, jsonio.JSON] | None:
     """Return the parsed ``rclone config dump``, or none when it cannot be read."""
-    completed = _rclone(("config", "dump"), environment)
+    completed = _rclone(
+        ("config", "dump"), environment, hidden=stream.HiddenReason.SECRET
+    )
     if not completed.ok:
         return None
     try:
@@ -303,12 +319,24 @@ def _restart_launchd(rows: Sequence[tuple[str, str]]) -> None:
             continue
         label = f"local.cloud-mount.{mount_id}"
         target = _launchctl_target(_launchd_domain(label, uid), uid, label)
-        if not process.run(("launchctl", "print", target), check=False).ok:
+        if not stream.run(
+            ("launchctl", "print", target),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        ).ok:
             console.warn(
                 f"mount service {label} ({remote}) is not loaded; "
                 "run nucleus apply to create/load it."
             )
-        elif process.run(("launchctl", "kickstart", "-k", target), check=False).ok:
+        elif stream.run(
+            ("launchctl", "kickstart", "-k", target),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        ).ok:
             console.say(f"restarted {label} ({remote})")
         else:
             console.warn(
@@ -327,18 +355,33 @@ def _restart_systemd(rows: Sequence[tuple[str, str]]) -> None:
     console.say("restarting managed Linux cloud mount services...")
     for mount_id, remote in rows:
         service = f"cloud-mount-{mount_id}.service"
-        active = process.run(
-            ("systemctl", "--user", "is-active", "--quiet", service), check=False
+        active = stream.run(
+            ("systemctl", "--user", "is-active", "--quiet", service),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         ).ok
-        enabled = process.run(
-            ("systemctl", "--user", "is-enabled", "--quiet", service), check=False
+        enabled = stream.run(
+            ("systemctl", "--user", "is-enabled", "--quiet", service),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         ).ok
         if not active and not enabled:
             console.warn(
                 f"mount service {service} ({remote}) is not installed/enabled; "
                 "run nucleus apply to create/load it."
             )
-        elif process.run(("systemctl", "--user", "restart", service), check=False).ok:
+        elif stream.run(
+            ("systemctl", "--user", "restart", service),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        ).ok:
             console.say(f"restarted {service} ({remote})")
         else:
             console.warn(
@@ -349,9 +392,23 @@ def _restart_systemd(rows: Sequence[tuple[str, str]]) -> None:
 
 def _launchd_domain(label: str, uid: int) -> str:
     """Return the launchd domain that carries ``label``."""
-    if process.run(("launchctl", "print", f"gui/{uid}/{label}"), check=False).ok:
+    if stream.run(
+        ("launchctl", "print", f"gui/{uid}/{label}"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    ).ok:
         return "gui"
-    if process.run(("launchctl", "print", f"user/{uid}/{label}"), check=False).ok:
+    if stream.run(
+        ("launchctl", "print", f"user/{uid}/{label}"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    ).ok:
         return "user"
     # WHY gui: most user agents belong there, and the caller reports the job as
     # not loaded when it is in neither domain.
@@ -373,7 +430,7 @@ def _apply(root: Path) -> int:
     """Run ``nucleus apply`` from the checkout and return its exit status."""
     console.say("running nucleus apply to converge cloud mount services...")
     try:
-        completed = process.run(
+        completed = stream.run(
             (
                 "nix",
                 "--option",
@@ -384,14 +441,15 @@ def _apply(root: Path) -> int:
                 "--",
                 "apply",
             ),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            # WHY inherited console: the nested apply passes the operator's
+            # terminal through so interactive sudo prompts keep their tty.
+            stdio=stream.Stdio.INHERIT,
             check=False,
         )
     except OSError as error:
         raise console.CloudError(f"cannot run nix: {error}") from error
-    # WHY replay: process.run captures both streams, and apply output is never
-    # filtered, so both streams are written straight through.
-    stream.forward_text(sys.stdout, completed.stdout)
-    stream.forward_text(sys.stderr, completed.stderr)
     if not completed.ok:
         return completed.returncode
     console.say("setup complete")

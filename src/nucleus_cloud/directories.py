@@ -29,10 +29,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NoReturn, cast
 
-from nucleus.core import fs, jsonio, output, process
+from nucleus.core import fs, jsonio, output, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_cloud import console
+
+"""The label every cloud probe line carries."""
+_LABEL = "cloud"
 
 """Public API of this module."""
 __all__ = ("parse", "provision")
@@ -182,7 +185,14 @@ def _probe(argv: Sequence[str]) -> str:
     reports its own state again once it attaches. A failed probe therefore
     yields the empty string.
     """
-    completed = process.run(argv, check=False)
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     if not completed.ok:
         return ""
     return completed.stdout.strip()

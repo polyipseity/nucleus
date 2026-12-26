@@ -12,8 +12,11 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus_cloud import console, context, registry, usage
+
+"""The label every cloud sync line carries."""
+_LABEL = "cloud"
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -242,7 +245,12 @@ def _sync_replicas(
         if runtime_filter is not None and runtime_filter.is_file():
             # WHY unchecked: the file lives in the temporary directory, and a
             # leftover filter cannot affect the next run.
-            process.run(("rm", "-f", str(runtime_filter)), check=False)
+            stream.run(
+                ("rm", "-f", str(runtime_filter)),
+                display=stream.Display.LIVE,
+                label=_LABEL,
+                check=False,
+            )
         # Restore the read-only invariant after the run so replica trees stay
         # protected between runs.
         if not read_write and not _set_tree_read_only(local_dir, dry_run):
@@ -359,10 +367,14 @@ def _lsf(
 ) -> tuple[str, ...]:
     """Return one `rclone lsf` shallow listing, or nothing when it fails."""
     kind = "--dirs-only" if dirs_only else "--files-only"
-    completed = process.run(
+    completed = stream.run(
         ("rclone", "lsf", remote_ref, "--max-depth", "1", kind, *_LSF_FLAGS),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
         env=environment,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if not completed.ok:
         return ()
@@ -374,10 +386,14 @@ def _top_level_accessible(
 ) -> bool:
     """Return whether one root entry answers a shallow listing."""
     probe = f"{remote_ref.removesuffix('/')}/{name}"
-    return process.run(
+    return stream.run(
         ("rclone", "lsf", probe, "--max-depth", "1", "--disable", *_LSF_FLAGS),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
         env=environment,
+        out=sys.stderr,
+        err=sys.stderr,
     ).ok
 
 
@@ -396,12 +412,14 @@ def _gc_local_artifacts(
     for pattern in registry.words(file_globs):
         # WHY find: the pattern is a glob no Python path walk reproduces
         # exactly.
-        process.run(
+        stream.run(
             ("find", str(local_dir), "-type", "f", "-name", pattern, "-delete"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=False,
         )
     for dir_name in registry.words(dir_names):
-        process.run(
+        stream.run(
             (
                 "find",
                 str(local_dir),
@@ -417,6 +435,8 @@ def _gc_local_artifacts(
                 "{}",
                 "+",
             ),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=False,
         )
 
@@ -442,7 +462,12 @@ def _set_tree_writable(local_dir: Path, dry_run: bool) -> bool:
     # must stay reachable from this one.
     if sys.platform == "win32":
         return _windows_remove_deny(local_dir) and _windows_attrib("-R", local_dir)
-    owner = process.run(("chmod", "u+w", str(local_dir)), check=False).ok
+    owner = stream.run(
+        ("chmod", "u+w", str(local_dir)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    ).ok
     dirs = _chmod_tree(local_dir, "d", "u+rwx")
     files = _chmod_tree(local_dir, "f", "u+rw")
     # WHY every step: checking only the last ``find`` would let a failing
@@ -468,13 +493,20 @@ def _set_tree_read_only(local_dir: Path, dry_run: bool) -> bool:
             and _windows_deny_write(local_dir)
             and _windows_attrib("+R", local_dir)
         )
-    return process.run(("chmod", "-R", "a-w", str(local_dir)), check=False).ok
+    return stream.run(
+        ("chmod", "-R", "a-w", str(local_dir)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    ).ok
 
 
 def _chmod_tree(local_dir: Path, kind: str, mode: str) -> bool:
     """Apply one owner mode to every entry of ``kind`` under ``local_dir``."""
-    return process.run(
+    return stream.run(
         ("find", str(local_dir), "-type", kind, "-exec", "chmod", mode, "{}", "+"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     ).ok
 
@@ -488,7 +520,7 @@ def _windows_principal() -> str:
 
 def _windows_remove_deny(local_dir: Path) -> bool:
     """Drop this user's deny entry from the whole tree, as ``/remove:d`` does."""
-    return process.run(
+    return stream.run(
         (
             process.executable("icacls"),
             str(local_dir),
@@ -497,13 +529,15 @@ def _windows_remove_deny(local_dir: Path) -> bool:
             "/T",
             "/C",
         ),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     ).ok
 
 
 def _windows_deny_write(local_dir: Path) -> bool:
     """Deny writes, appends, creates, deletes, and attribute writes on the tree."""
-    return process.run(
+    return stream.run(
         (
             process.executable("icacls"),
             str(local_dir),
@@ -512,14 +546,18 @@ def _windows_deny_write(local_dir: Path) -> bool:
             "/T",
             "/C",
         ),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     ).ok
 
 
 def _windows_attrib(flag: str, local_dir: Path) -> bool:
     """Set or clear the read-only attribute on every file of the tree."""
-    return process.run(
+    return stream.run(
         (process.executable("attrib"), flag, str(local_dir / "*"), "/S", "/D"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     ).ok
 
@@ -561,7 +599,12 @@ def _ensure_icloud_symlink(relative_path: str, dry_run: bool) -> bool:
     if dry_run:
         console.dry_run(f"would create iCloudReplica symlink {replica} -> {native}")
         return True
-    if not process.run(("ln", "-s", str(native), str(replica)), check=False).ok:
+    if not stream.run(
+        ("ln", "-s", str(native), str(replica)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    ).ok:
         return False
     console.say(f"[iCloud] linked {replica} -> {native}")
     return True
@@ -617,7 +660,13 @@ def _run(
     if dry_run:
         console.dry_run(f"would run: {' '.join(arguments)}")
         return True
-    return process.run(arguments, check=False, env=environment).ok
+    return stream.run(
+        arguments,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        env=environment,
+        check=False,
+    ).ok
 
 
 def _temporary_file() -> Path:

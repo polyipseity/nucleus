@@ -6,21 +6,30 @@ read as an empty image.
 """
 
 import json
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus_vm import console, tools
 
 """Public API of this module."""
 __all__ = ("create", "read_info", "resize", "validate", "virtual_size")
 
+"""The label every VM child line carries."""
+_LABEL = "vm"
+
 
 def read_info(path: Path) -> Mapping[str, jsonio.JSON] | None:
     """Return ``qemu-img info`` for ``path``, or ``None`` when it cannot read it."""
-    completed = process.run(
-        ("qemu-img", "info", "--output=json", str(path)), check=False
+    completed = stream.run(
+        ("qemu-img", "info", "--output=json", str(path)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     output = completed.stdout.strip()
     if not output:
@@ -90,7 +99,7 @@ def create(path: Path, backing: Path) -> None:
     Raises:
         VmError: When qemu-img refuses to create the overlay.
     """
-    completed = process.run(
+    completed = stream.run(
         (
             "qemu-img",
             "create",
@@ -102,6 +111,8 @@ def create(path: Path, backing: Path) -> None:
             "qcow2",
             str(path),
         ),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
     if not completed.ok:
@@ -119,7 +130,12 @@ def resize(path: Path, size: int, *, shrink: bool) -> None:
         argv.append("--shrink")
     argv.append(str(path))
     argv.append(str(size))
-    completed = process.run(tuple(argv), check=False)
+    completed = stream.run(
+        tuple(argv),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     if not completed.ok:
         console.error(f"failed to resize {path} to {size} bytes")
 

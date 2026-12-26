@@ -10,8 +10,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, process, services
+from nucleus.core import jsonio, services, stream
 from nucleus_cloud import console, context
+
+"""The label every cloud mount probe line carries."""
+_LABEL = "cloud"
 
 """Public API of this module."""
 __all__ = (
@@ -106,8 +109,14 @@ def state(mount_point: str, bound: float = _MOUNT_BOUND_SECONDS) -> str:
     if sys.platform == "win32":
         return _windows_state(mount_point)
     try:
-        completed = process.run(
-            ("mount",), timeout=bound, check=False, new_session=True
+        completed = stream.run(
+            ("mount",),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            timeout=bound,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
     except TimeoutError:
         return "unknown:probe-bound"

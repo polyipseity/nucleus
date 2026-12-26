@@ -50,6 +50,9 @@ _USER_SECRETS = Path("src") / "secrets" / "users"
 """The wallpapers the rewrap covers, by path fragment."""
 _WALLPAPER_FRAGMENT = "/wallpapers/encrypted/"
 
+"""The label every update child line carries."""
+_LABEL = "update"
+
 
 def run(root: Path, arguments: Sequence[str]) -> int:
     """Parse the ``update`` flags, run the selected stages, and return the status."""
@@ -111,7 +114,6 @@ def _update_flake_inputs(root: Path, *, force: bool) -> bool:
         )
         output = (completed.stdout + completed.stderr).rstrip("\n")
         if not completed.ok:
-            stream.forward_text(sys.stderr, f"{output}\n")
             if _TRANSIENT.search(output):
                 console.error_line(
                     "flake update failed due to transient fetch/rate-limit error"
@@ -119,8 +121,6 @@ def _update_flake_inputs(root: Path, *, force: bool) -> bool:
             else:
                 console.error_line("flake update failed")
             return False
-        if output:
-            stream.forward_text(sys.stdout, f"{output}\n")
         if not produced.is_file():
             console.error_line("nix flake lock exited 0 but wrote no lock file")
             return False
@@ -221,7 +221,14 @@ def _latest_eligible(root: Path) -> str | None:
     """Return the newest channel commit older than the release-age window."""
     threshold = context.release_age(root, "nixpkgs", default=_NIXPKGS_RELEASE_AGE)
     url = _COMMITS_URL.format(cutoff=context.cutoff_stamp(threshold))
-    completed = process.run(("curl", "-s", url), check=False)
+    completed = stream.run(
+        ("curl", "-s", url),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     revision = _first_revision(completed.stdout)
     if revision is None:
         console.error_line(
@@ -252,8 +259,10 @@ def _run_nix(arguments: Sequence[str]) -> process.Completed:
         NIX_CONFIG=context.merge_nix_config(),
         NIX_PATH=f"nixpkgs={context.nixpkgs_pin()}",
     )
-    return process.run(
+    return stream.run(
         ("nix", "--option", "warn-dirty", "false", *arguments),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         env=environment,
         check=False,
     )
@@ -287,12 +296,12 @@ def _encrypted_files(root: Path) -> tuple[Path, ...]:
 
 def _sops(sops: str, config: Path, path: Path) -> None:
     """Rewrap ``path`` in place, passing the child's status through on failure."""
-    completed = process.run(
+    completed = stream.run(
         (sops, "--config", str(config), "updatekeys", "--yes", str(path)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
-    stream.forward_text(sys.stdout, completed.stdout)
-    stream.forward_text(sys.stderr, completed.stderr)
     if not completed.ok:
         raise console.UpdateError(
             f"sops updatekeys failed for {path}",

@@ -2,16 +2,18 @@
 
 import base64
 import hashlib
-import io
 import os
 import shutil
+import sys
+import threading
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
 import pytest
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_bootstrap import options, versions, windows
 from nucleus_bootstrap.console import BootstrapError
@@ -142,7 +144,7 @@ def test_winget_passes_the_pinned_version(monkeypatch: pytest.MonkeyPatch) -> No
         calls.append(argv)
         return _completed()
 
-    monkeypatch.setattr(windows.process, "run", fake_run)
+    monkeypatch.setattr(windows.stream, "run", fake_run)
     windows.install_winget_tool("Oven-sh.Bun", "1.4.4")
     assert calls[0][:3] == ("winget", "install", "--accept-package-agreements")
     assert "--source" in calls[0]
@@ -154,7 +156,7 @@ def test_latest_omits_the_version_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     """``latest`` installs the newest release with no ``--version``."""
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda argv, **options: calls.append(argv) or _completed(),
     )
@@ -173,7 +175,7 @@ def test_no_applicable_upgrade_is_success(
     """
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda argv, **options: calls.append(argv) or _completed(status),
     )
@@ -206,7 +208,7 @@ def test_withdrawn_version_never_falls_back_to_latest(
     """
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda argv, **options: calls.append(argv) or _completed(1),
     )
@@ -279,7 +281,7 @@ def _gnupg_children(
             (binary.parent / "$PLUGINSDIR").mkdir()
             return _completed()
         if program == "powershell":
-            # WHY the cast: the stub receives ``process.run``'s keyword arguments
+            # WHY the cast: the stub receives ``stream.run``'s keyword arguments
             # untyped, and this is the one the production call sets.
             env = cast("dict[str, str]", options["env"])
             environments.append(dict(env))
@@ -304,7 +306,7 @@ def test_gnupg_present_at_the_pin_downloads_nothing(
     (binary / "gpg.exe").write_bytes(b"")
     monkeypatch.setenv("ProgramFiles", str(program_files))
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda argv, **options: _completed(stdout="gpg (GnuPG) 2.5.24"),
     )
@@ -329,7 +331,7 @@ def test_gnupg_upper_case_pin_matches_the_digest_it_names(
     _seven_zip_at(tmp_path)
     _windows_powershell_named(monkeypatch, _WINDOWS_POWERSHELL)
     calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(windows.process, "run", _gnupg_children(calls, []))
+    monkeypatch.setattr(windows.stream, "run", _gnupg_children(calls, []))
     monkeypatch.setattr(windows, "_download", _write_installer(payload))
     windows.install_gnupg(_pinned(tmp_path, pin))
     captured = capsys.readouterr()
@@ -356,7 +358,7 @@ def test_gnupg_unpacks_the_payload_and_extends_the_machine_path(
     _windows_powershell_named(monkeypatch, _WINDOWS_POWERSHELL)
     calls: list[tuple[str, ...]] = []
     environments: list[Mapping[str, str]] = []
-    monkeypatch.setattr(windows.process, "run", _gnupg_children(calls, environments))
+    monkeypatch.setattr(windows.stream, "run", _gnupg_children(calls, environments))
     monkeypatch.setattr(windows, "_download", _write_installer(payload))
     windows.install_gnupg(_pinned(tmp_path, pin))
     install_dir = program_files / "GnuPG"
@@ -388,7 +390,7 @@ def test_gnupg_install_succeeds_only_when_gpg_reports_the_pin(
     _seven_zip_at(tmp_path)
     _windows_powershell_named(monkeypatch, _WINDOWS_POWERSHELL)
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         _gnupg_children([], [], version="gpg (GnuPG) 2.5.23"),
     )
@@ -412,7 +414,7 @@ def test_gnupg_unpack_failure_aborts(
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
     _seven_zip_at(tmp_path)
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda argv, **options: _completed(1),
     )
@@ -429,7 +431,7 @@ def test_gnupg_digest_mismatch_aborts(
     """A downloaded installer whose digest differs never executes."""
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda argv, **options: _completed(stdout=""),
     )
@@ -460,7 +462,7 @@ def test_gnupg_pin_names_the_published_installer(
     pinned = versions.load(_REPO_ROOT / "scripts", "windows")
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
     monkeypatch.setattr(
-        windows.process, "run", lambda argv, **options: _completed(stdout="")
+        windows.stream, "run", lambda argv, **options: _completed(stdout="")
     )
     requested: list[str] = []
 
@@ -484,7 +486,7 @@ def test_uv_tool_spec_pins_a_version(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(windows.shutil, "which", lambda name: "/bin/uv")
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda argv, **options: calls.append(argv) or _completed(),
     )
@@ -536,7 +538,7 @@ _LOCAL_BIN = str(Path.home() / ".local" / "bin")
 def _registry_read_returns(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     """Make ``_refresh_path``'s PowerShell child report the registry ``Path``."""
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda argv, **options: _completed(stdout=value),
     )
@@ -606,7 +608,7 @@ def test_refresh_path_raises_when_the_registry_read_fails(
     inherited = os.pathsep.join((_LOCAL_BIN, "/Windows"))
     monkeypatch.setenv("PATH", inherited)
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda argv, **options: _completed(status=1, stderr="powershell failed"),
     )
@@ -626,7 +628,7 @@ def test_refresh_path_runs_stock_powershell_not_pwsh(
     monkeypatch.setenv("PATH", os.pathsep.join((_LOCAL_BIN, "/Windows")))
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda argv, **options: calls.append(argv) or _completed(),
     )
@@ -635,23 +637,83 @@ def test_refresh_path_runs_stock_powershell_not_pwsh(
     assert calls[0][0] == _WINDOWS_POWERSHELL
 
 
-def test_forward_replaces_output_a_cp1252_console_cannot_carry(
+def test_windows_bootstrap_streams_child(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A child's check mark and a decoded byte reach the console instead of aborting.
+    """A Windows tool install streams its marker and error before exit."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    script = (
+        "import pathlib, sys, time\n"
+        'print("windows-marker", flush=True)\n'
+        f"pathlib.Path({str(ready)!r}).touch()\n"
+        f"while not pathlib.Path({str(gate)!r}).exists():\n"
+        "    time.sleep(0.02)\n"
+        'print("windows-error", file=sys.stderr, flush=True)\n'
+        "raise SystemExit(0)\n"
+    )
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    real_run = stream.run
 
-    WHY this host can prove it: the runner's console code page is cp1252, and the
-    captured stream is decoded as UTF-8 with replacement, so U+FFFD arrives here as
-    an ordinary character. Both cases failed only on that console, one step after
-    the run had done its work.
-    """
-    payload = "Pester 5.7.1 \u2713\n\ufffd\n"
-    buffer = io.BytesIO()
-    console = io.TextIOWrapper(buffer, encoding="cp1252", newline="")
-    monkeypatch.setattr(windows.sys, "stdout", console)
-    windows._forward(_completed(stdout=payload))
-    console.flush()
-    assert buffer.getvalue() == b"Pester 5.7.1 ?\n?\n"
+    def fake_run(command, **options):
+        """Run the tool install through a real child process."""
+        observed.append((tuple(command), dict(options)))
+        return real_run(
+            (sys.executable, "-c", script),
+            display=options["display"],
+            label=options["label"],
+            shown_argv=tuple(command),
+            check=False,
+        )
+
+    monkeypatch.setattr(windows.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(windows.stream, "run", fake_run)
+    monkeypatch.setenv("NUCLEUS_TEST_SECRET", "must-not-appear")
+    errors: list[BaseException] = []
+
+    def install() -> None:
+        """Run the uv tool install and record any exception."""
+        try:
+            windows._install_uv_tool("yamllint", "1.37.1")
+        except BaseException as error:  # noqa: BLE001 -- asserted below
+            errors.append(error)
+
+    thread = threading.Thread(target=install)
+    thread.start()
+    output = ""
+    error = ""
+    deadline = time.monotonic() + 5
+    try:
+        while time.monotonic() < deadline:
+            captured = capsys.readouterr()
+            output += captured.out
+            error += captured.err
+            if ready.exists() and "windows-marker" in output:
+                break
+            time.sleep(0.02)
+        assert thread.is_alive()
+        assert ready.exists()
+        assert "windows-marker" in output
+        assert "bootstrap: running uv tool install yamllint==1.37.1" in error
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    captured = capsys.readouterr()
+    output += captured.out
+    error += captured.err
+    assert not thread.is_alive()
+    assert errors == []
+    assert "bootstrap: windows-marker" in output
+    assert "bootstrap: windows-error" in error
+    assert observed
+    assert all(options["display"] is stream.Display.LIVE for _, options in observed)
+    assert all(options["label"] == "bootstrap" for _, options in observed)
+    assert "must-not-appear" not in output
+    assert "must-not-appear" not in error
 
 
 def _binaries(tmp_path: Path, names: tuple[str, ...]) -> Path:
@@ -680,7 +742,7 @@ def test_run_reports_one_ready_line_per_provisioned_dependency(
     binaries = _binaries(tmp_path, ("7z", "dsc", "gpg", "sops", "winget", "powershell"))
     monkeypatch.setattr(windows.shutil, "which", lambda name: str(binaries / name))
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
     )
@@ -738,7 +800,7 @@ def test_run_installs_a_missing_tool_between_its_two_lines(
 
     monkeypatch.setattr(windows.shutil, "which", fake_which)
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda *_args, **_options: _completed(stdout="sops 3.11.0\n"),
     )
@@ -769,7 +831,7 @@ def test_run_reinstalls_a_tool_older_than_its_pin(
         version = "3.11.0" if installs else "3.9.0"
         return _completed(stdout=f"sops {version}\n")
 
-    monkeypatch.setattr(windows.process, "run", fake_run)
+    monkeypatch.setattr(windows.stream, "run", fake_run)
     monkeypatch.setattr(windows, "_refresh_path", lambda: None)
     assert windows.run(tmp_path, _options(), _pinned(tmp_path)) == 0
     out = capsys.readouterr().out
@@ -810,7 +872,7 @@ def test_run_verifies_gnupg_at_the_installed_path_despite_git_on_path(
         return _completed(stdout="tool 99.0.0\n")
 
     monkeypatch.setattr(windows.shutil, "which", fake_which)
-    monkeypatch.setattr(windows.process, "run", fake_run)
+    monkeypatch.setattr(windows.stream, "run", fake_run)
     monkeypatch.setattr(windows, "install_gnupg", lambda pinned: installed)
     monkeypatch.setattr(windows, "_refresh_path", lambda: None)
     assert windows.run(tmp_path, _options(), _pinned(tmp_path)) == 0
@@ -841,7 +903,7 @@ def test_run_marks_the_posix_only_check_pin_without_installing_it(
     binaries = _binaries(tmp_path, names)
     monkeypatch.setattr(windows.shutil, "which", lambda name: str(binaries / name))
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
     )
@@ -868,7 +930,7 @@ def test_run_hands_apply_to_the_shared_launcher(
     binaries = _binaries(tmp_path, ("7z", "dsc", "gpg", "sops", "winget", "powershell"))
     monkeypatch.setattr(windows.shutil, "which", lambda name: str(binaries / name))
     monkeypatch.setattr(
-        windows.process,
+        windows.stream,
         "run",
         lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
     )
@@ -912,7 +974,7 @@ def test_pwsh_modules_install_a_missing_pin_with_no_privilege(
         rows = "Pester|5.7.1|/Modules/Pester\n" if installed else ""
         return _completed(stdout=rows)
 
-    monkeypatch.setattr(windows.process, "run", fake_run)
+    monkeypatch.setattr(windows.stream, "run", fake_run)
     monkeypatch.setattr(
         pwsh_module, "run", lambda argv: installed.append(tuple(argv)) or 0
     )
@@ -942,7 +1004,7 @@ def test_pwsh_module_listing_failure_fails_the_run(
         calls.append(argv)
         return _completed(status=2, stderr="boom")
 
-    monkeypatch.setattr(windows.process, "run", fake_run)
+    monkeypatch.setattr(windows.stream, "run", fake_run)
     with pytest.raises(BootstrapError):
         windows.provision_pwsh_modules(tmp_path)
     assert "failed to list the PowerShell modules" in capsys.readouterr().err

@@ -6,15 +6,17 @@ defect and refuses to delete rather than reaching for ``rm``.
 """
 
 import shutil
-import sys
 from pathlib import Path
 
-from nucleus.core import process, stream
+from nucleus.core import stream
 from nucleus.core.deletion import DELETION_TRANSPORTS
 from nucleus_vm import console
 
 """Public API of this module."""
 __all__ = ("remove",)
+
+"""The label every VM child line carries."""
+_LABEL = "vm"
 
 
 def remove(path: Path, *, recursive: bool = False) -> bool:
@@ -25,13 +27,13 @@ def remove(path: Path, *, recursive: bool = False) -> bool:
     terminal before.
     """
     executable, name = _transport()
-    completed = process.run(
-        (executable, *_flags(name, recursive), "--", str(path)), check=False
+    completed = stream.run(
+        (executable, *_flags(name, recursive), "--", str(path)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
     )
-    if not completed.ok:
-        stream.forward_text(sys.stderr, completed.stderr)
-        return False
-    return True
+    return completed.ok
 
 
 def _transport() -> tuple[str, str]:

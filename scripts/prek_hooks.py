@@ -14,20 +14,30 @@ where the store carries the tools.
 """
 
 import argparse
+import importlib
 import importlib.util
 import os
-import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
-from typing import cast
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from nucleus.core.stream import Display
 
 """Public API of this module (empty)."""
 __all__ = ()
 
 """The core package directory beside the scripts directory."""
 _CORE = Path(__file__).resolve().parent.parent / "src" / "nucleus" / "core"
+
+_CHECKOUT_SRC = _CORE.parent.parent
+if str(_CHECKOUT_SRC) not in sys.path:
+    sys.path.insert(0, str(_CHECKOUT_SRC))
+stream = importlib.import_module("nucleus.core.stream")
+# WHY: the module is imported dynamically, so its enum needs a static type.
+_Display = cast("type[Display]", stream.Display)
 
 
 def _load_module(name: str, filename: str) -> ModuleType:
@@ -110,7 +120,13 @@ def run_check(files: list[str], repo_root: Path, scoped: bool = False) -> int:
         "check",
         *arguments,
     ]
-    result = subprocess.run(cmd, cwd=repo_root, shell=False, check=False)
+    result = stream.run(
+        cmd,
+        display=_Display("live"),
+        label="check",
+        cwd=repo_root,
+        check=False,
+    )
     if result.returncode != 0:
         print(
             f"scripts/prek_hooks.py: error: check failed (exit {result.returncode})",
@@ -147,7 +163,14 @@ def run_test(files: list[str], repo_root: Path) -> int:
         # Intentionally NOT passing --no-fail-fast: test defaults to fail-fast.
         # CI explicitly passes --no-fail-fast to accumulate all failures.
         cmd = ["nix", "run", "./src#nucleus", "--", "test"]
-        result = subprocess.run(cmd, env=env, cwd=repo_root, shell=False, check=False)
+        result = stream.run(
+            cmd,
+            display=_Display("live"),
+            label="test",
+            env=env,
+            cwd=repo_root,
+            check=False,
+        )
         if result.returncode != 0:
             print(
                 f"scripts/prek_hooks.py: error: test failed (exit {result.returncode})",
@@ -163,7 +186,13 @@ def run_test(files: list[str], repo_root: Path) -> int:
         str(repo_root / "src"),
         "test",
     ]
-    result = subprocess.run(cmd, cwd=repo_root, shell=False, check=False)
+    result = stream.run(
+        cmd,
+        display=_Display("live"),
+        label="test",
+        cwd=repo_root,
+        check=False,
+    )
     if result.returncode != 0:
         print(
             f"scripts/prek_hooks.py: error: test failed (exit {result.returncode})",

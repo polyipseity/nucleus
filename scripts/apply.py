@@ -2,8 +2,8 @@
 
 """Launch the live checkout's own ``nucleus apply`` through locked uv."""
 
+import importlib
 import os
-import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -13,6 +13,11 @@ __all__ = ("main",)
 
 """The checkout root, resolved from this launcher's location under ``scripts/``."""
 _CHECKOUT_ROOT = Path(__file__).resolve().parent.parent
+
+_CHECKOUT_SRC = _CHECKOUT_ROOT / "src"
+if str(_CHECKOUT_SRC) not in sys.path:
+    sys.path.insert(0, str(_CHECKOUT_SRC))
+stream = importlib.import_module("nucleus.core.stream")
 
 """The static store driver that dispatches through the checkout's own package."""
 _DRIVER = (
@@ -72,11 +77,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     environment = os.environ.copy()
     environment.pop("VIRTUAL_ENV", None)
-    completed = subprocess.run(
+    completed = stream.run(
         _command(arguments),
+        display=stream.Display.LIVE,
+        label="apply",
         env=environment,
+        # WHY inherited console: the nested apply passes the operator's terminal
+        # through so interactive sudo prompts keep their tty.
+        stdio=stream.Stdio.INHERIT,
         check=False,
-        shell=False,
     )
     return completed.returncode
 

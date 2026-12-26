@@ -15,13 +15,16 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_vm import console, context, disk, manifest, provision_marker, tools
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.options import Options
 
 """Public API of this module."""
 __all__ = ("run",)
+
+"""The label every VM child line carries."""
+_LABEL = "vm"
 
 """How many NBD devices the kernel may expose, numbered ``0`` to ``15``."""
 _NBD_COUNT = 16
@@ -43,9 +46,26 @@ def run(options: Options) -> int:
     return 0
 
 
-def _execute(argv: Sequence[str]) -> process.Completed:
+def _execute(
+    argv: Sequence[str], *, shown_argv: Sequence[str] | None = None
+) -> process.Completed:
     """Run one external command and return its captured result."""
-    return process.run(argv, check=False)
+    return stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        shown_argv=shown_argv,
+        check=False,
+    )
+
+
+def _shown(argv: Sequence[str]) -> tuple[str, ...]:
+    """Mask the Windows guest password in the command announcement."""
+    shown: list[str] = []
+    for argument in argv:
+        prefix, separator, _ = argument.partition(":password:")
+        shown.append(f"{prefix}{separator}<redacted>" if separator else argument)
+    return tuple(shown)
 
 
 def _targets(resolved: context.Context, options: Options) -> tuple[manifest.Vm, ...]:
@@ -338,7 +358,7 @@ def _inject_windows(
         Path(key_file).write_text(credentials.ssh_public_key, encoding="utf-8")
         argv += ["--ssh-inject", f"user:{credentials.username}:file:{key_file}"]
     try:
-        if not _execute(argv).ok:
+        if not _execute(argv, shown_argv=_shown(argv)).ok:
             console.error(f"virt-customize failed for Windows data disk {target}")
     finally:
         if key_file:

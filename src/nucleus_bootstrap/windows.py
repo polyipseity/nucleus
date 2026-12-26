@@ -17,7 +17,7 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from nucleus.core import process, stream
+from nucleus.core import stream
 from nucleus_bootstrap import console, handoff, status, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
@@ -78,6 +78,9 @@ _EXIT_STATUS_BITS = 0xFFFFFFFF
 
 """The safety net for an install that hangs on a resident child process."""
 _WINGET_TIMEOUT_SECONDS = 300
+
+"""The label every bootstrap child line carries."""
+_LABEL = "bootstrap"
 
 """The elevated step that lands the payload and extends the machine ``Path``.
 
@@ -358,8 +361,10 @@ def _winget_install(identifier: str, version: str | None = None) -> None:
     if version is not None:
         arguments.extend(("--version", version))
     try:
-        completed = process.run(
+        completed = stream.run(
             ("winget", *arguments),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             timeout=_WINGET_TIMEOUT_SECONDS,
             check=False,
         )
@@ -368,7 +373,6 @@ def _winget_install(identifier: str, version: str | None = None) -> None:
             f"winget install for '{identifier}' timed out after "
             f"{_WINGET_TIMEOUT_SECONDS} seconds"
         )
-    _forward(completed)
     if completed.returncode == 0:
         return
     if _is_winget_no_applicable_upgrade(completed.returncode):
@@ -389,8 +393,12 @@ def _install_uv_tool(name: str, version: str) -> None:
     if shutil.which("uv") is None:
         console.error(f"uv is required to install {name}")
     spec = name if version == "latest" else f"{name}=={version}"
-    completed = process.run(("uv", "tool", "install", spec), check=False)
-    _forward(completed)
+    completed = stream.run(
+        ("uv", "tool", "install", spec),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     if not completed.ok:
         console.error(
             f"failed to install {name} via 'uv tool install {spec}' "
@@ -408,7 +416,7 @@ def _refresh_path() -> None:
     already present is appended, so a caller that contributes a directory
     outside the registry, such as GitHub Actions' tool cache, keeps it.
     """
-    completed = process.run(
+    completed = stream.run(
         (
             _windows_powershell(),
             "-NoProfile",
@@ -418,7 +426,11 @@ def _refresh_path() -> None:
                 "[Environment]::GetEnvironmentVariable('Path','User')"
             ),
         ),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if not completed.ok:
         raise BootstrapError("", completed.returncode, reported=True)
@@ -467,8 +479,13 @@ def _export_github_path() -> None:
 
 def _module_listing(pwsh: str) -> str:
     """Return the installed-module listing ``pwsh`` reports."""
-    completed = process.run(
-        (pwsh, "-NoProfile", "-Command", status.MODULE_LISTING_COMMAND), check=False
+    completed = stream.run(
+        (pwsh, "-NoProfile", "-Command", status.MODULE_LISTING_COMMAND),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if not completed.ok:
         console.error(
@@ -489,11 +506,12 @@ def _unpack_installer(installer: Path, stage: Path) -> None:
     written, and ``gpg2.exe`` stays for callers that ask for it by that name.
     """
     stage.mkdir(parents=True)
-    completed = process.run(
+    completed = stream.run(
         (str(_seven_zip()), "x", "-y", f"-o{stage}", str(installer)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
     )
-    _forward(completed)
     if not completed.ok:
         console.error(
             f"7-Zip could not unpack {installer.name} (exit {completed.returncode})"
@@ -520,12 +538,13 @@ def _install_payload(stage: Path, install_dir: Path) -> None:
         "NUCLEUS_GPG_DIR": str(install_dir),
         "NUCLEUS_GPG_STAGE": str(stage),
     }
-    completed = process.run(
+    completed = stream.run(
         (_windows_powershell(), "-NoProfile", "-Command", _GNUPG_ELEVATED_LAUNCH),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         env={**os.environ, **values},
         check=False,
     )
-    _forward(completed)
     if not completed.ok:
         console.error(
             f"could not install the unpacked GnuPG payload into {install_dir} "
@@ -545,7 +564,14 @@ def _reports_version(gpg: Path, version: str) -> bool:
     """Return whether the file ``gpg`` reports ``version`` on its first line."""
     if not gpg.is_file():
         return False
-    completed = process.run((str(gpg), "--version"), check=False)
+    completed = stream.run(
+        (str(gpg), "--version"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     first = completed.stdout.splitlines()[0] if completed.stdout else ""
     return version in first
 
@@ -575,12 +601,6 @@ def _require_command(name: str, message: str) -> str:
     if resolved is None:
         console.error(message)
     return resolved
-
-
-def _forward(completed: process.Completed) -> None:
-    """Write a child's captured streams through."""
-    stream.forward_text(sys.stdout, completed.stdout)
-    stream.forward_text(sys.stderr, completed.stderr)
 
 
 def _prepend_path(directory: Path) -> None:

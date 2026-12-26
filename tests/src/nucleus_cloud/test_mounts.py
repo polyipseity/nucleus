@@ -7,7 +7,7 @@ from typing import override
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_cloud import mounts
 
 from .conftest import Runner
@@ -92,5 +92,5 @@ def test_a_timed_out_probe_stays_undeterminable(
         raise TimeoutError
 
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(process, "run", timeout)
+    monkeypatch.setattr(stream, "run", timeout)
     assert mounts.state(str(tmp_path)) == "unknown:probe-bound"

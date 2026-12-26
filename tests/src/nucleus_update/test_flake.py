@@ -3,12 +3,13 @@
 import json
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_update import console, context, flake, usage
 from tests.src.nucleus_update.conftest import Runner
 
@@ -229,7 +230,6 @@ def test_transient_fetch_failure_is_named(
     runner.hook = fail
     assert flake.run(repo, ["--no-sops"]) == 1
     captured = capsys.readouterr()
-    assert "API rate limit exceeded" in captured.err
     assert "flake update failed due to transient fetch/rate-limit error" in captured.err
     assert "done" not in captured.out
 
@@ -376,3 +376,81 @@ def test_usage_writer_goes_to_stderr(
     """``write_update(stderr=True)`` is what the error paths use."""
     usage.write_update(stderr=True)
     assert "lockfile  Query each available tool" in capsys.readouterr().err
+
+
+def test_update_build_forwards_before_exit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The flake lock build forwards both streams before the child exits."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    script = (
+        "import pathlib, sys, time\n"
+        'print("build-marker", flush=True)\n'
+        f"pathlib.Path({str(ready)!r}).touch()\n"
+        f"while not pathlib.Path({str(gate)!r}).exists():\n"
+        "    time.sleep(0.02)\n"
+        'print("build-error", file=sys.stderr, flush=True)\n'
+        "raise SystemExit(0)\n"
+    )
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    real_run = stream.run
+
+    def fake_run(command, **options):
+        """Record the updater options and run a real child through the stream."""
+        observed.append((tuple(command), dict(options)))
+        return real_run(
+            (sys.executable, "-c", script),
+            display=options["display"],
+            label=options["label"],
+            shown_argv=tuple(command),
+            env=options.get("env"),
+            check=False,
+        )
+
+    monkeypatch.setenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", "/nix/store/pinned-nixpkgs")
+    monkeypatch.setenv("NUCLEUS_TEST_SECRET", "must-not-appear")
+    monkeypatch.setattr(flake.stream, "run", fake_run)
+    result: list[process.Completed] = []
+
+    def build() -> None:
+        """Run the real nix lock update and record its completed child."""
+        result.append(flake._run_nix(("flake", "lock")))
+
+    thread = threading.Thread(target=build)
+    thread.start()
+    output = ""
+    error = ""
+    deadline = time.monotonic() + 5
+    try:
+        while time.monotonic() < deadline:
+            captured = capsys.readouterr()
+            output += captured.out
+            error += captured.err
+            if ready.exists() and "build-marker" in output:
+                break
+            time.sleep(0.02)
+        assert thread.is_alive()
+        assert ready.exists()
+        assert "build-marker" in output
+        assert "update: running nix" in error
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    captured = capsys.readouterr()
+    output += captured.out
+    error += captured.err
+    assert not thread.is_alive()
+    assert len(result) == 1
+    assert result[0].ok
+    assert "update: build-marker" in output
+    assert "update: build-error" in error
+    assert observed
+    assert all(options["display"] is stream.Display.LIVE for _, options in observed)
+    assert all(options["label"] == "update" for _, options in observed)
+    assert "must-not-appear" not in output
+    assert "must-not-appear" not in error

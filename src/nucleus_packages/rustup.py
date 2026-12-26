@@ -1,10 +1,11 @@
 """Initialising the rustup toolchain cargo-binstall compiles with."""
 
 import os
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks, tools
 
@@ -79,7 +80,15 @@ def _spec(channel: str, document: JSON | None) -> str:
 
 def _present(rustup: str, spec: str, environment: Mapping[str, str]) -> bool:
     """Return whether ``rustup`` already lists a toolchain starting with ``spec``."""
-    listed = process.run((rustup, "toolchain", "list"), env=environment, check=False)
+    listed = stream.run(
+        (rustup, "toolchain", "list"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        env=environment,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     return any(line.startswith(spec) for line in listed.stdout.splitlines())
 
 
@@ -100,7 +109,13 @@ def _run(argv: tuple[str, ...], environment: Mapping[str, str]) -> None:
     Raises:
         PackagesError: with the child's status, so activation fails the step.
     """
-    completed = tools.streamed(argv, env=environment)
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        env=environment,
+        check=False,
+    )
     if not completed.ok:
         console.error(
             f"'{' '.join(argv)}' failed",

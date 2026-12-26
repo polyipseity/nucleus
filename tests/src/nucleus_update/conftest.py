@@ -6,6 +6,7 @@ tool, a real lockfile, or the repository checkout.
 """
 
 import json
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import cast
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.process import Completed
 from nucleus_update import context
 
@@ -43,7 +44,14 @@ class Runner:
         if self.hook is not None:
             self.hook(command)
         if self.real and command[0] == "diff" and command not in self.answers:
-            return _REAL_RUN(command, check=False)
+            return _REAL_RUN(
+                command,
+                display=stream.Display.LIVE,
+                label="update",
+                check=False,
+                out=sys.stderr,
+                err=sys.stderr,
+            )
         environment = kwargs.get("env")
         self.environments.append(
             dict(cast("Mapping[str, str]", environment))
@@ -73,7 +81,7 @@ class Runner:
 
 
 """The real runner, kept so ``diff`` can still answer for itself."""
-_REAL_RUN = process.run
+_REAL_RUN = stream.run
 
 
 @pytest.fixture(autouse=True)
@@ -108,7 +116,7 @@ def _clean_environment(
 def runner(monkeypatch: pytest.MonkeyPatch) -> Runner:
     """Replace every child invocation with the table-driven recorder."""
     recorder = Runner()
-    monkeypatch.setattr(process, "run", recorder)
+    monkeypatch.setattr(stream, "run", recorder)
     return recorder
 
 

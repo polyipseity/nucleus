@@ -16,7 +16,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import NoReturn, TextIO, cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, stream
 from nucleus.core.process import Completed
 from nucleus_vm import android, console, context, files, identity, tools
 from nucleus_vm.options import Options
@@ -266,7 +266,13 @@ def _execute(argv: Sequence[str], *, timeout: float | None = None) -> Completed:
     so a caller sees the timeout as exit 124 instead of an exception.
     """
     try:
-        return process.run(tuple(argv), timeout=timeout, check=False)
+        return stream.run(
+            tuple(argv),
+            display=stream.Display.LIVE,
+            label="vm",
+            timeout=timeout,
+            check=False,
+        )
     except TimeoutError:
         return Completed(tuple(argv), returncode=124, stdout="", stderr="timed out")
 

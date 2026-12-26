@@ -3,11 +3,12 @@
 import json
 import os
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process
+from nucleus.core import fs, jsonio, stream
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks, tools
 
@@ -145,10 +146,14 @@ def _canonical(registry: dict[str, JSON]) -> str:
 
 def _listing(vagrant: str, home: Path) -> set[tuple[str, str]]:
     """Return the ``(plugin, version)`` pairs ``vagrant plugin list`` reports."""
-    completed = process.run(
+    completed = stream.run(
         (vagrant, "plugin", "list"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
         env={**os.environ, "VAGRANT_HOME": str(home)},
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     reported: set[tuple[str, str]] = set()
     for line in completed.stdout.splitlines():

@@ -2,12 +2,16 @@
 
 import json
 import os
+import sys
+import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_update import document, updaters
 from tests.src.nucleus_update.conftest import Runner
@@ -513,6 +517,114 @@ def test_tart_images_pin_the_manifest_digest(
         }
     )
     updaters.tart_images(state)
+    entry = _object(
+        _object(_object(state.document["vm-setup"])["tart-images"])["sequoia"]
+    )
+    assert entry["digest"] == "sha256:" + "c" * 64
+
+
+def test_updater_install_commands_are_live_and_redact_secrets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The manifest command streams live, hides its token, and updates the pin."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    secret = "super-secret-token"
+    script = (
+        "import pathlib, time\n"
+        'print("manifest-marker", flush=True)\n'
+        f"pathlib.Path({str(ready)!r}).touch()\n"
+        f"while not pathlib.Path({str(gate)!r}).exists():\n"
+        "    time.sleep(0.02)\n"
+        'print("HTTP/2 200\\r", flush=True)\n'
+        f'print("docker-content-digest: sha256:{"c" * 64}\\r", flush=True)\n'
+        "raise SystemExit(0)\n"
+    )
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    real_run = stream.run
+
+    def fake_run(argv, **options):
+        """Answer the token probe and run the manifest probe through a child."""
+        observed.append((tuple(argv), dict(options)))
+        if "-s" in argv:
+            return process.Completed(
+                argv=tuple(argv),
+                returncode=0,
+                stdout=json.dumps({"token": secret}, separators=(",", ":")),
+                stderr="",
+            )
+        return real_run(
+            (sys.executable, "-c", script),
+            display=options["display"],
+            label=options["label"],
+            shown_argv=options.get("shown_argv"),
+            check=False,
+            out=options.get("out"),
+            err=options.get("err"),
+        )
+
+    monkeypatch.setattr(updaters.stream, "run", fake_run)
+    state = _state(
+        {
+            "vm-setup": {
+                "tart-images": {
+                    "sequoia": {
+                        "image": "ghcr.io/cirruslabs/macos-sequoia-base",
+                        "digest": "sha256:" + "d" * 64,
+                    }
+                }
+            }
+        }
+    )
+    errors: list[BaseException] = []
+
+    def update() -> None:
+        """Run the real updater and record any exception."""
+        try:
+            updaters.tart_images(state)
+        except BaseException as error:  # noqa: BLE001 -- asserted below
+            errors.append(error)
+
+    thread = threading.Thread(target=update)
+    thread.start()
+    output = ""
+    error = ""
+    deadline = time.monotonic() + 5
+    try:
+        while time.monotonic() < deadline:
+            captured = capsys.readouterr()
+            output += captured.out
+            error += captured.err
+            if ready.exists() and "manifest-marker" in error:
+                break
+            time.sleep(0.02)
+        assert thread.is_alive(), (error, errors, ready.exists())
+        assert ready.exists()
+        assert "manifest-marker" in error
+        assert "update: running curl" in error
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if thread.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        thread.join(timeout=5)
+    captured = capsys.readouterr()
+    output += captured.out
+    error += captured.err
+    assert not thread.is_alive()
+    assert errors == []
+    assert "update: manifest-marker" in error
+    assert "Authorization: Bearer <redacted>" in error
+    assert secret not in output
+    assert secret not in error
+    token_options = observed[0][1]
+    assert token_options["display"] is stream.Display.HIDDEN
+    assert token_options["reason"] is stream.HiddenReason.SECRET
+    assert observed[1][1]["display"] is stream.Display.LIVE
+    shown = observed[1][1]["shown_argv"]
+    assert isinstance(shown, tuple)
+    assert secret not in " ".join(shown)
     entry = _object(
         _object(_object(state.document["vm-setup"])["tart-images"])["sequoia"]
     )

@@ -11,7 +11,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_vm import console, context, manifest
 from nucleus_vm.options import Options
 
@@ -44,6 +44,9 @@ _FIDO_LANGUAGE = "English (United States)"
 
 """The Fido architecture argument."""
 _FIDO_ARCH = "x64"
+
+"""The label every VM child line carries."""
+_LABEL = "vm"
 
 
 def windows_iso_url(vm: manifest.Vm) -> str | None:
@@ -304,7 +307,13 @@ def _download_installer(cached: Path, url: str, options: Options) -> Path | None
 def _run(argv: Sequence[str], *, cwd: Path | None = None) -> process.Completed:
     """Run ``argv`` without raising on a non-zero status."""
     try:
-        return process.run(argv, cwd=cwd, check=False)
+        return stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            cwd=cwd,
+            check=False,
+        )
     except OSError as error:
         raise console.VmError(f"failed to run {argv[0]}: {error}") from error
 

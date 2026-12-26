@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 
 """Public API of this test module."""
 __all__ = ("Child", "Tree", "child", "posix_double", "running_probe")
@@ -170,8 +170,11 @@ class Child:
         )
         environment = self.tree.environment()
         environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[3] / "src")
-        return process.run(
+        return stream.run(
             (sys.executable, "-c", program, *arguments),
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.BACKGROUND,
+            label="vm",
             env=environment,
             check=False,
         )
