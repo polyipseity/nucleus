@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus_utils import user_config
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -34,7 +35,9 @@ def test_file_prints_the_per_user_path(
     """A per-user file is the source, and the verb prints one path."""
     root = _overlay(tmp_path / "repo", "test-user/starship/starship.toml")
     assert (
-        user_config.run(("file", str(root), "test-user", "starship", "starship.toml"))
+        invoke_utils(
+            user_config, ("file", str(root), "test-user", "starship", "starship.toml")
+        )
         == 0
     )
     assert capsys.readouterr().out == (
@@ -48,7 +51,9 @@ def test_file_falls_back_to_the_default_path(
     """A user without the file deploys the default one."""
     root = _overlay(tmp_path / "repo", "default/starship/starship.toml")
     assert (
-        user_config.run(("file", str(root), "test-user", "starship", "starship.toml"))
+        invoke_utils(
+            user_config, ("file", str(root), "test-user", "starship", "starship.toml")
+        )
         == 0
     )
     assert capsys.readouterr().out == (
@@ -62,7 +67,9 @@ def test_file_without_a_source_is_an_error(
     """A missing source exits non-zero so the caller's assignment fails."""
     root = _overlay(tmp_path / "repo", "default/starship/starship.toml")
     assert (
-        user_config.run(("file", str(root), "test-user", "starship", "missing.toml"))
+        invoke_utils(
+            user_config, ("file", str(root), "test-user", "starship", "missing.toml")
+        )
         == 1
     )
     captured = capsys.readouterr()
@@ -76,7 +83,10 @@ def test_entry_prints_the_resolved_directory(
 ) -> None:
     """The entry verb selects the per-user directory whole."""
     root = _overlay(tmp_path / "repo", "test-user/agents/skills/one/SKILL.md")
-    assert user_config.run(("entry", str(root), "test-user", "agents", "skills")) == 0
+    assert (
+        invoke_utils(user_config, ("entry", str(root), "test-user", "agents", "skills"))
+        == 0
+    )
     assert capsys.readouterr().out == (
         f"{root / 'src/users/test-user/agents/skills'}\n"
     )
@@ -90,7 +100,7 @@ def test_list_prints_the_merged_names(
     _overlay(root, "default/picard/presets/preset.json")
     _overlay(root, "default/picard/desktop.ini")
     _overlay(root, "test-user/picard/Desktop.ini")
-    assert user_config.run(("list", str(root), "test-user", "picard")) == 0
+    assert invoke_utils(user_config, ("list", str(root), "test-user", "picard")) == 0
     assert sorted(capsys.readouterr().out.splitlines()) == [
         "Desktop.ini",
         "Picard.ini",
@@ -102,8 +112,9 @@ def test_list_prints_the_merged_names(
 def test_a_store_root_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     """A Nix store snapshot is read-only, so it is never a deploy source."""
     assert (
-        user_config.run(
-            ("entry", "/nix/store/snapshot", "test-user", "agents", "skills")
+        invoke_utils(
+            user_config,
+            ("entry", "/nix/store/snapshot", "test-user", "agents", "skills"),
         )
         == 1
     )
@@ -114,7 +125,7 @@ def test_a_store_root_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
     """A bare help request is harmless and names every verb."""
-    assert user_config.run(("-h",)) == 0
+    assert invoke_utils(user_config, ("-h",)) == 0
     output = capsys.readouterr().out
     assert "user-config" in output
     assert "entry" in output and "file" in output and "list" in output
@@ -124,5 +135,5 @@ def test_a_wrong_argument_count_prints_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A malformed call exits non-zero rather than resolving something else."""
-    assert user_config.run(("file", "only-root")) == 1
+    assert invoke_utils(user_config, ("file", "only-root")) == 2
     assert "user-config" in capsys.readouterr().err

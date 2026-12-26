@@ -38,7 +38,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import TextIO
 
+from nucleus.core import cli as core_cli
 from nucleus.core import stream
+from nucleus.core.cli import Parsed
 from nucleus_apply import console
 
 """Public API of this module."""
@@ -79,11 +81,6 @@ _PROCESS_LISTING = ("ps", "-axo", "pid=,etime=,time=,command=")
 _STREAM_LABEL = "diagnostics"
 
 """The usage line a caller mistake repeats on stderr."""
-_USAGE = (
-    "usage: nucleus apply diagnostics <output-file> [failure-message-file]\n"
-    "  Collect the evidence for a failed apply into <output-file>, optionally\n"
-    "  naming the file the failure message was captured in.\n"
-)
 
 
 @dataclass(slots=True)
@@ -109,28 +106,24 @@ class _Report:
 
 
 def run(
-    arguments: Sequence[str],
+    parsed: Parsed,
     *,
     report: stream.Report | None = None,
     stage: str = "diagnostics",
 ) -> int:
-    """Collect the evidence bundle ``arguments`` names and return its exit code.
-
-    ``-h``/``--help`` prints the usage and exits 0. A missing report path is a
-    caller mistake and exits 2, so a caller's retry wrapper can tell it apart
-    from a failed collect.
-    """
-    if arguments and arguments[0] in ("-h", "--help"):
-        sys.stdout.write(_USAGE)
-        return 0
-    if not arguments or not arguments[0] or len(arguments) > 2:
-        sys.stderr.write(_USAGE)
-        return 2
-    failure = Path(arguments[1]) if len(arguments) == 2 and arguments[1] else None
+    """Collect the evidence bundle named by the parsed positionals."""
+    output = core_cli.value(parsed, "output-file")
+    raw_failure = parsed.values.get("failure-message-file")
+    failure: Path | None = None
+    if raw_failure is not None:
+        if not isinstance(raw_failure, str):
+            raise TypeError("failure-message-file is not a scalar string value")
+        if raw_failure:
+            failure = Path(raw_failure)
     try:
-        collect(Path(arguments[0]), failure, report=report, stage=stage)
+        collect(Path(output), failure, report=report, stage=stage)
     except OSError as error:
-        console.error(f"cannot write {arguments[0]}: {error}")
+        console.error(f"cannot write {output}: {error}")
     return 0
 
 

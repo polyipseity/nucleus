@@ -2,7 +2,8 @@
 
 import pytest
 
-from nucleus_gc import console, options
+from nucleus.core import cli as core_cli
+from nucleus_gc import options
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -69,7 +70,8 @@ def test_boolean_flag_sets_its_field(
 @pytest.mark.parametrize(("token", "attribute"), VALUE_FLAGS)
 def test_value_flag_carries_its_value(token: str, attribute: str) -> None:
     """Each value flag takes the next argument as its value."""
-    assert getattr(options.parse((token, "17")), attribute) == "17"
+    value = "true" if attribute == "log_compress" else "17"
+    assert getattr(options.parse((token, value)), attribute) == value
 
 
 def test_last_flag_wins() -> None:
@@ -104,22 +106,19 @@ def test_git_cache_default_honours_the_variable(
     assert options.parse(()).git_cache_gc is expected
 
 
-def test_unsupported_argument_is_an_error(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """An unknown token reports one F1 line and abandons the run."""
-    with pytest.raises(console.GcError) as raised:
+def test_unsupported_argument_is_an_error() -> None:
+    """An unknown token reports one shared usage error with the usage line."""
+    with pytest.raises(core_cli.UsageError) as raised:
         options.parse(("--bogus",))
-    assert raised.value.code == 1
-    assert raised.value.reported is True
-    assert capsys.readouterr().err == "gc: error: unsupported argument '--bogus'\n"
+    assert raised.value.message == "unknown option '--bogus'"
+    assert raised.value.usage == core_cli.render_usage(options.COMMAND_SPEC)
 
 
 def test_value_flag_without_a_value_is_an_error() -> None:
     """A trailing value flag reports the missing argument instead of guessing."""
-    with pytest.raises(console.GcError) as raised:
+    with pytest.raises(core_cli.UsageError) as raised:
         options.parse(("--expiry",))
-    assert "requires a value" in str(raised.value)
+    assert raised.value.message == "--expiry needs a value"
 
 
 def test_schedule_defaults(monkeypatch: pytest.MonkeyPatch) -> None:

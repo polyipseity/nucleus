@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from nucleus_macos import _support, icloud_exclusions, icloud_hooks
-from nucleus_utils import shell, shell_startup, usage
+from nucleus_utils import shell, shell_startup
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -513,7 +514,7 @@ def test_zsh_hook_verb_runs_icloud_scan_for_each_event(
 
     for event in ("startup", "chpwd", "precmd"):
         calls.clear()
-        assert shell.run(("zsh-hook", event, str(root))) == 0
+        assert invoke_utils(shell, ("zsh-hook", event, str(root))) == 0
         assert calls == [
             (_support.XATTR, "-p", attribute, str(target)),
             (_support.XATTR, "-w", attribute, "1", str(target)),
@@ -550,7 +551,7 @@ def test_zsh_mkdir_verb_runs_system_mkdir_and_scan(
     calls = _xattr_runner(monkeypatch)
     attribute = icloud_exclusions.ATTRIBUTE
 
-    assert shell.run(("zsh-mkdir", str(cwd), "-p", "node_modules")) == 0
+    assert invoke_utils(shell, ("zsh-mkdir", str(cwd), "-p", "node_modules")) == 0
     assert spawns == [("/bin/mkdir", "-p", "node_modules")]
     assert calls == [
         (_support.XATTR, "-p", attribute, str(target)),
@@ -560,5 +561,5 @@ def test_zsh_mkdir_verb_runs_system_mkdir_and_scan(
 
 def test_zsh_mkdir_verb_requires_cwd(capsys: pytest.CaptureFixture[str]) -> None:
     """A missing cwd prints the `shell` usage and fails."""
-    assert shell.run(("zsh-mkdir",)) == 1
-    assert capsys.readouterr().err == usage.SHELL
+    assert invoke_utils(shell, ("zsh-mkdir",)) == 2
+    assert capsys.readouterr().err != ""

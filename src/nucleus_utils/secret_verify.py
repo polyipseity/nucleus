@@ -13,17 +13,18 @@ decrypted value is printed or written.
 
 import os
 import re
-import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, sops, stream
+from nucleus.core.cli import Parsed, UsageError
 from nucleus.core.jsonio import JSON
-from nucleus_utils import usage
 from nucleus_utils.console import error, warn
+from nucleus_utils.spec import COMMAND_SPEC
 
 """Public API of this module."""
 __all__ = ("VerifyError", "run")
@@ -88,14 +89,32 @@ class _Request:
     managed_ssh_keys: Path
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Verify the secret materialization and return its exit code."""
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.SECRETS)
-        return 0
-    request = _parse(args)
-    if request is None:
-        return 1
+def run(parsed: Parsed) -> int:
+    """Verify the secret materialization from the parsed invocation."""
+    values = parsed.values
+    missing = [
+        option
+        for option in _OPTIONS
+        if option.removeprefix("--").replace("-", "_") not in values
+    ]
+    if missing:
+        raise UsageError(
+            f"missing required option: {missing[0]}",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        )
+    request = _Request(
+        gpg=core_cli.value(parsed, "gpg"),
+        ssh_to_age=core_cli.value(parsed, "ssh_to_age"),
+        ssh_keygen=core_cli.value(parsed, "ssh_keygen"),
+        gnupg_home=Path(core_cli.value(parsed, "gnupg_home")),
+        sops_files=_require_files(parsed, core_cli.value(parsed, "sops_files")),
+        git_identity=Path(core_cli.value(parsed, "git_identity")),
+        ssh_private_key=Path(core_cli.value(parsed, "ssh_private_key")),
+        ssh_public_key=Path(core_cli.value(parsed, "ssh_public_key")),
+        managed_gpg_keys=Path(core_cli.value(parsed, "managed_gpg_keys")),
+        managed_ssh_key_paths=Path(core_cli.value(parsed, "managed_ssh_key_paths")),
+        managed_ssh_keys=Path(core_cli.value(parsed, "managed_ssh_keys")),
+    )
     try:
         _verify(request)
     except (VerifyError, OSError) as cause:
@@ -104,39 +123,15 @@ def run(args: tuple[str, ...]) -> int:
     return 0
 
 
-def _parse(args: Sequence[str]) -> _Request | None:
-    """Return the request ``args`` name, or ``None`` after reporting a bad one."""
-    values: dict[str, str] = {}
-    index = 0
-    while index < len(args):
-        token = args[index]
-        if token not in _OPTIONS or index + 1 >= len(args):
-            error(f"unknown option: {token}")
-            sys.stderr.write(usage.SECRETS)
-            return None
-        values[token] = args[index + 1]
-        index += 2
-    for option in _OPTIONS:
-        if option not in values:
-            error(f"missing option: {option}")
-            sys.stderr.write(usage.SECRETS)
-            return None
-    sops_files = _sops_files(values["--sops-files"])
-    if sops_files is None:
-        return None
-    return _Request(
-        gpg=values["--gpg"],
-        ssh_to_age=values["--ssh-to-age"],
-        ssh_keygen=values["--ssh-keygen"],
-        gnupg_home=Path(values["--gnupg-home"]),
-        sops_files=sops_files,
-        git_identity=Path(values["--git-identity"]),
-        ssh_private_key=Path(values["--ssh-private-key"]),
-        ssh_public_key=Path(values["--ssh-public-key"]),
-        managed_gpg_keys=Path(values["--managed-gpg-keys"]),
-        managed_ssh_key_paths=Path(values["--managed-ssh-key-paths"]),
-        managed_ssh_keys=Path(values["--managed-ssh-keys"]),
-    )
+def _require_files(parsed: Parsed, document: str) -> tuple[_SopsFile, ...]:
+    """Return the parsed SOPS file table or raise a usage error."""
+    files = _sops_files(document)
+    if files is None:
+        raise UsageError(
+            "--sops-files: invalid JSON array",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        )
+    return files
 
 
 def _sops_files(document: str) -> tuple[_SopsFile, ...] | None:

@@ -9,6 +9,7 @@ from typing import cast
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.dsc import apply as dsc_apply
@@ -442,14 +443,58 @@ def test_preflight_reports_system_drive_space_errors_as_apply_errors(
         apply_module._preflight(document, options)
 
 
+@pytest.mark.parametrize(
+    ("prefix", "field", "expected"),
+    (
+        ((("user", "alice"),), "users", ("alice",)),
+        ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
+        ((("verbose", True),), "verbose", ("preflight", "rebuild", "post-apply")),
+        (
+            (("verbose", "preflight"), ("verbose", "rebuild")),
+            "verbose",
+            ("preflight", "rebuild"),
+        ),
+    ),
+)
+def test_pre_command_options_reach_the_real_windows_apply_handler(
+    prefix: tuple[tuple[str, core_cli.OptionValue], ...],
+    field: str,
+    expected: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pre-command options reach the real Windows apply handler's parsed options."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    monkeypatch.setattr(apply_module.log_management, "repo_root", lambda: root)
+    seen: list[apply_module._Options] = []
+
+    def capture(
+        options: apply_module._Options,
+        *,
+        log: object = None,
+        state: object = None,
+    ) -> int:
+        """Record the options instead of converging the host."""
+        del log, state
+        seen.append(options)
+        return 0
+
+    monkeypatch.setattr(apply_module, "_apply", capture)
+    invocation = Invocation("apply", (), frozenset(), {}, prefix=prefix)
+    assert apply_module.main(invocation) == 0
+    assert len(seen) == 1
+    assert getattr(seen[0], field) == expected
+
+
 def test_help_prints_the_usage_and_exits_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``-h`` and ``--help`` print the Windows apply usage text without applying."""
     assert apply_module.main(Invocation("apply", ("--help",), frozenset(), {})) == 0
     out = capsys.readouterr().out
-    assert out == apply_module._USAGE
-    assert "--verbose" in out and "[<STAGE[,STAGE...]>]" in out
+    assert out == core_cli.render_help(apply_module.COMMAND_SPEC)
+    assert "--verbose" in out and "[<STAGE[,STAGE...]>]..." in out
 
 
 def test_unknown_argument_reports_a_usage_error_and_usage_text(

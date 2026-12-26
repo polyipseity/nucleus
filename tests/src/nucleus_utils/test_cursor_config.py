@@ -14,6 +14,7 @@ import pytest
 
 from nucleus.core import process, symlinks
 from nucleus_utils import editors
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -103,7 +104,7 @@ def test_the_three_link_classes_converge(
     agents = home / ".agents"
     cursor = home / ".cursor"
 
-    assert editors.run(_arguments(repo)) == 0
+    assert invoke_utils(editors, _arguments(repo)) == 0
 
     assert (cursor / "skills").readlink() == agents / "skills"
     assert (cursor / "rules" / "one.mdc").readlink() == (
@@ -126,7 +127,7 @@ def test_the_ide_settings_link_lands_in_the_user_directory(
     home = _home(monkeypatch, tmp_path)
     repo = _repo(monkeypatch, tmp_path)
 
-    assert editors.run(_arguments(repo)) == 0
+    assert invoke_utils(editors, _arguments(repo)) == 0
 
     ide_settings = editors._ide_user_dir() / "settings.json"
     assert ide_settings.readlink() == _overlay(repo) / "settings.json"
@@ -140,10 +141,10 @@ def test_a_second_apply_reports_no_change(
     home = _home(monkeypatch, tmp_path)
     repo = _repo(monkeypatch, tmp_path)
     _sources(home)
-    assert editors.run(_arguments(repo)) == 0
+    assert invoke_utils(editors, _arguments(repo)) == 0
     capsys.readouterr()
 
-    assert editors.run(_arguments(repo)) == 0
+    assert invoke_utils(editors, _arguments(repo)) == 0
     assert "linked" not in capsys.readouterr().out
 
 
@@ -156,13 +157,13 @@ def test_a_mapped_link_is_dropped_when_its_source_is_removed(
     _sources(home)
     source = home / ".agents" / "instructions" / "one.instructions.md"
     link = home / ".cursor" / "rules" / "one.mdc"
-    assert editors.run(_arguments(repo)) == 0
+    assert invoke_utils(editors, _arguments(repo)) == 0
     assert link.is_symlink()
     capsys.readouterr()
 
     source.unlink()
 
-    assert editors.run(_arguments(repo)) == 0
+    assert invoke_utils(editors, _arguments(repo)) == 0
     assert not link.is_symlink()
     assert "removed stale symlink for one.mdc" in capsys.readouterr().out
 
@@ -175,9 +176,9 @@ def test_a_mapped_link_to_a_live_source_is_kept(
     repo = _repo(monkeypatch, tmp_path)
     _sources(home)
     link = home / ".cursor" / "rules" / "one.mdc"
-    assert editors.run(_arguments(repo)) == 0
+    assert invoke_utils(editors, _arguments(repo)) == 0
 
-    assert editors.run(_arguments(repo)) == 0
+    assert invoke_utils(editors, _arguments(repo)) == 0
     assert link.readlink() == (
         home / ".agents" / "instructions" / "one.instructions.md"
     )
@@ -194,7 +195,7 @@ def test_a_real_file_at_a_mapped_link_is_refused(
     occupied.parent.mkdir(parents=True)
     occupied.write_text("mine\n", encoding="utf-8")
 
-    assert editors.run(_arguments(repo)) == 1
+    assert invoke_utils(editors, _arguments(repo)) == 1
     assert occupied.read_text(encoding="utf-8") == "mine\n"
     assert "remove it and re-run apply" in capsys.readouterr().err
 
@@ -209,7 +210,7 @@ def test_a_real_file_at_an_overlay_link_is_refused_with_the_merge_advice(
     occupied.parent.mkdir(parents=True)
     occupied.write_text("mine\n", encoding="utf-8")
 
-    assert editors.run(_arguments(repo)) == 1
+    assert invoke_utils(editors, _arguments(repo)) == 1
     assert occupied.read_text(encoding="utf-8") == "mine\n"
     assert "merge any wanted content into the source entry" in capsys.readouterr().err
 
@@ -224,7 +225,7 @@ def test_a_missing_agents_tree_fails_the_step(
     monkeypatch.setenv("USERPROFILE", str(home))
     repo = _repo(monkeypatch, tmp_path)
 
-    assert editors.run(_arguments(repo)) == 1
+    assert invoke_utils(editors, _arguments(repo)) == 1
     # WHY the new name: the agents tree is converged by ``nucleus utils agents
     # sync-config`` now, and a hint naming a retired script sends the reader nowhere.
     assert "nucleus utils agents sync-config" in capsys.readouterr().err
@@ -238,7 +239,7 @@ def test_a_file_at_the_cursor_directory_is_refused(
     repo = _repo(monkeypatch, tmp_path)
     (home / ".cursor").write_text("mine\n", encoding="utf-8")
 
-    assert editors.run(_arguments(repo)) == 1
+    assert invoke_utils(editors, _arguments(repo)) == 1
     assert "exists but is not a directory" in capsys.readouterr().err
 
 
@@ -253,7 +254,7 @@ def test_a_symlinked_mapped_directory_is_refused(
     (home / ".cursor").mkdir()
     (home / ".cursor" / "rules").symlink_to(elsewhere)
 
-    assert editors.run(_arguments(repo)) == 1
+    assert invoke_utils(editors, _arguments(repo)) == 1
     assert "expected a real directory for managed file symlinks" in (
         capsys.readouterr().err
     )
@@ -268,7 +269,7 @@ def test_an_unknown_platform_is_refused(
     repo = _repo(monkeypatch, tmp_path)
     monkeypatch.setattr(editors.sys, "platform", "win32")
 
-    assert editors.run(_arguments(repo)) == 1
+    assert invoke_utils(editors, _arguments(repo)) == 1
     assert "unsupported platform for the Cursor IDE settings symlink" in (
         capsys.readouterr().err
     )
@@ -283,12 +284,12 @@ def test_every_written_link_is_protected(
     _sources(home)
     monkeypatch.setattr(symlinks.sys, "platform", "darwin")
 
-    assert editors.run(_arguments(repo)) == 0
+    assert invoke_utils(editors, _arguments(repo)) == 0
     assert len(flag_calls) == 7
     assert all(call[2] == "uchg" for call in flag_calls)
 
 
 def test_a_missing_option_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     """A partial request is never converged."""
-    assert editors.run(("sync-cursor", "--repo-root", "/tmp")) == 1
-    assert "missing option: --user" in capsys.readouterr().err
+    assert invoke_utils(editors, ("sync-cursor", "--repo-root", "/tmp")) == 2
+    assert "missing required option: --user" in capsys.readouterr().err

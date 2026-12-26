@@ -10,6 +10,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import Protocol
 
 from nucleus.core.output import (
     Level,
@@ -32,8 +33,11 @@ __all__ = (
     "fail_usage",
     "flag",
     "parse",
+    "parse_invocation",
+    "parse_prefix",
     "render_help",
     "render_usage",
+    "replay_arguments",
     "run",
     "value",
     "values",
@@ -197,10 +201,15 @@ def _find_option(options: Sequence[Option], name: str) -> Option | None:
     return None
 
 
-def _find_subcommand(subcommands: Sequence[Subcommand], name: str) -> Subcommand | None:
-    """Return the subcommand matching ``name``."""
+def _find_subcommand(
+    subcommands: Sequence[Subcommand],
+    name: str,
+    *,
+    allow_hidden: bool = False,
+) -> Subcommand | None:
+    """Return the subcommand matching ``name``, hiding hidden routes by default."""
     for subcommand in subcommands:
-        if subcommand.name == name:
+        if subcommand.name == name and (allow_hidden or not subcommand.hidden):
             return subcommand
     return None
 
@@ -210,7 +219,7 @@ def _node_at(spec: CommandSpec, command: Sequence[str]) -> CommandSpec | Subcomm
     node: CommandSpec | Subcommand = spec
     walked: list[str] = []
     for name in command:
-        subcommand = _find_subcommand(node.subcommands, name)
+        subcommand = _find_subcommand(node.subcommands, name, allow_hidden=True)
         walked.append(name)
         if subcommand is None:
             raise ValueError(f"unknown command path: {' '.join(walked)}")
@@ -262,10 +271,16 @@ def _assign_positionals(
 ) -> None:
     """Map positional tokens into ``values`` and validate choices and extras."""
     remaining = list(positionals)
-    for positional in node.positionals:
+    declared = list(node.positionals)
+    for index, positional in enumerate(declared):
         if positional.variadic:
-            taken = tuple(remaining)
-            remaining = []
+            trailing = len(
+                [later for later in declared[index + 1 :] if not later.variadic]
+            )
+            keep = min(trailing, len(remaining))
+            cut = len(remaining) - keep
+            taken = tuple(remaining[:cut])
+            remaining = remaining[cut:]
             if positional.required and not taken:
                 raise _usage_error(
                     spec, path, f"missing required argument '{positional.name}'"
@@ -302,9 +317,17 @@ def _requests_bare_help(
     path: Sequence[str],
     values: Mapping[str, OptionValue],
     positionals: Sequence[str],
+    *,
+    prefix_active: bool = False,
 ) -> bool:
     """Return whether an argument-free command invocation should show its help."""
-    return node.default_action is None and not path and not values and not positionals
+    return (
+        not prefix_active
+        and node.default_action is None
+        and (not path or bool(node.subcommands))
+        and not values
+        and not positionals
+    )
 
 
 def parse(
@@ -312,14 +335,15 @@ def parse(
     argv: Sequence[str],
     *,
     allow_hidden: bool = False,
+    prefix_active: bool = False,
 ) -> Parsed:
     """Parse ``argv`` against ``spec`` and return a typed ``Parsed`` value.
 
     Long options accept both ``--x value`` and ``--x=value``; optional-value
     options accept ``--x`` alone or ``--x=value``; ``--`` forwards every
     remaining token only when the selected node declares passthrough.
-    Hidden options are rejected unless the internal caller passes
-    ``allow_hidden=True``.
+    Hidden options and subcommands are rejected unless the internal caller
+    passes ``allow_hidden=True``.
     """
     tokens = tuple(argv)
     node: CommandSpec | Subcommand = spec
@@ -329,7 +353,10 @@ def parse(
     index = 0
     while index < len(tokens):
         token = tokens[index]
-        if token == "--":
+        trailing_variadic = bool(
+            node.positionals and node.positionals[-1].variadic and positionals
+        )
+        if token == "--" and not trailing_variadic:
             if node.passthrough:
                 return Parsed(
                     command=tuple(path),
@@ -337,14 +364,14 @@ def parse(
                     args=tuple(tokens[index + 1 :]),
                 )
             raise _usage_error(spec, path, "unsupported argument '--'")
-        if token in (_HELP_SHORT, _HELP_LONG):
+        if token in (_HELP_SHORT, _HELP_LONG) and not trailing_variadic:
             values["help"] = True
             return Parsed(
                 command=tuple(path),
                 values=MappingProxyType(dict(values)),
                 help=True,
             )
-        if token.startswith("-") and token != "-":
+        if token.startswith("-") and token != "-" and not trailing_variadic:
             name, inline = _split_option(token)
             option = _find_option(node.options, name)
             if option is None or (option.hidden and not allow_hidden):
@@ -375,7 +402,9 @@ def parse(
                 values[option.dest] = True
             index += 1
             continue
-        subcommand = _find_subcommand(node.subcommands, token)
+        subcommand = _find_subcommand(
+            node.subcommands, token, allow_hidden=allow_hidden
+        )
         if subcommand is not None:
             if positionals:
                 raise _usage_error(
@@ -398,7 +427,9 @@ def parse(
         if node.subcommands:
             raise _usage_error(spec, path, f"unknown command '{token}'")
         raise _usage_error(spec, path, f"unexpected argument '{token}'")
-    if _requests_bare_help(node, path, values, positionals):
+    if _requests_bare_help(
+        node, path, values, positionals, prefix_active=prefix_active
+    ):
         values["help"] = True
         return Parsed(
             command=tuple(path),
@@ -409,11 +440,243 @@ def parse(
     return Parsed(command=tuple(path), values=MappingProxyType(dict(values)))
 
 
-def flag(parsed: Parsed, dest: str) -> bool:
-    """Return the boolean value of ``dest`` or false when the flag is absent."""
+class _Invocation(Protocol):
+    """The fields ``parse_invocation`` reads from a resolved command call."""
+
+    @property
+    def args(self) -> Sequence[str]:
+        """Return the argument tokens after the command name."""
+        ...
+
+    @property
+    def flags(self) -> frozenset[str]:
+        """Return the dispatch flags written before the command name."""
+        ...
+
+    @property
+    def values(self) -> Mapping[str, str]:
+        """Return the dispatch values written before the command name."""
+        ...
+
+
+def parse_prefix(
+    spec: CommandSpec,
+    argv: Sequence[str],
+) -> tuple[tuple[str, OptionValue], ...]:
+    """Parse only pre-command options against ``spec`` and preserve their order.
+
+    Each occurrence carries the long-name key (without ``--``) and its raw
+    value. A repeatable option stays as one occurrence per token so the caller
+    can merge it with post-command values in the original order. Help short-
+    circuits to one marker occurrence.
+    """
+    tokens = tuple(argv)
+    occurrences: list[tuple[str, OptionValue]] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token in (_HELP_SHORT, _HELP_LONG):
+            return (("help", True),)
+        if token == "--":
+            raise _usage_error(spec, (), "unsupported argument '--'")
+        if not token.startswith("-") or token == "-":
+            raise _usage_error(spec, (), f"unexpected argument '{token}'")
+        name, inline = _split_option(token)
+        option = _find_option(spec.options, name)
+        if option is None or option.hidden:
+            raise _usage_error(spec, (), f"unknown option '{name}'")
+        key = option.long.removeprefix("--")
+        if option.takes_value:
+            if inline is not None:
+                raw: str | bool = inline
+                index += 1
+            elif option.optional_value:
+                raw = True
+                index += 1
+            else:
+                if index + 1 >= len(tokens):
+                    raise _usage_error(spec, (), f"{option.long} needs a value")
+                raw = tokens[index + 1]
+                index += 2
+            if isinstance(raw, str):
+                _check_choice(spec, (), option, raw)
+            occurrences.append((key, raw))
+            continue
+        if inline is not None:
+            raise _usage_error(spec, (), f"{option.long} takes no value")
+        occurrences.append((key, True))
+        index += 1
+    return tuple(occurrences)
+
+
+def _repeatable_merge(first: OptionValue, second: OptionValue) -> OptionValue:
+    """Merge two repeatable option values with bare-flag dominance."""
+    if first is True or second is True:
+        return True
+    items: list[str] = []
+    for value in (first, second):
+        if isinstance(value, str):
+            items.append(value)
+        elif isinstance(value, tuple):
+            items.extend(value)
+    return tuple(items)
+
+
+def parse_invocation(
+    spec: CommandSpec,
+    invocation: _Invocation,
+    *,
+    allow_hidden: bool = False,
+) -> Parsed:
+    """Parse one invocation and merge the flags dispatched before its command.
+
+    The pre-command values are applied first, and the tokens after the command
+    name override them, matching the order the caller wrote. Both a positive and
+    a negating pre-command key resolve to the positive flag because the
+    dispatcher stores those keys as a set.
+    """
+    prefix_occurrences = getattr(invocation, "prefix", ())
+    parsed = parse(
+        spec,
+        invocation.args,
+        allow_hidden=allow_hidden,
+        prefix_active=bool(prefix_occurrences or invocation.flags or invocation.values),
+    )
+    if any(key == "help" for key, _raw in prefix_occurrences):
+        return Parsed(
+            command=parsed.command,
+            values=parsed.values,
+            help=True,
+            args=parsed.args,
+        )
+    if parsed.help:
+        return parsed
+    prefix: dict[str, OptionValue] = {}
+    by_key = {
+        option.long.removeprefix("--"): option
+        for option in spec.options
+        if option.long != _HELP_LONG and option.short != _HELP_SHORT
+    }
+    by_dest = {
+        option.dest: option
+        for option in spec.options
+        if option.long != _HELP_LONG and option.short != _HELP_SHORT
+    }
+    if prefix_occurrences:
+        for key, raw in prefix_occurrences:
+            if key == "help":
+                continue
+            option = by_key.get(key)
+            if option is None:
+                raise UsageError(
+                    f"--{key} is not supported by nucleus {spec.name}",
+                    render_usage(spec),
+                )
+            if option.negates is not None:
+                if raw is not True:
+                    raise TypeError(f"option '--{key}' takes no value")
+                prefix[option.negates] = False
+                if option.dest != option.negates:
+                    prefix[option.dest] = False
+                continue
+            if isinstance(raw, str):
+                if option.choices and raw not in option.choices:
+                    raise UsageError(
+                        f"--{key} must be one of: {', '.join(option.choices)}",
+                        render_usage(spec),
+                    )
+                _store_value(prefix, option, raw)
+            elif raw is True:
+                _store_value(prefix, option, True)
+            else:
+                raise TypeError(f"option '--{key}' has an unsupported value")
+    else:
+        for key in sorted(invocation.flags):
+            option = by_key.get(key)
+            if option is None:
+                raise UsageError(
+                    f"--{key} is not supported by nucleus {spec.name}",
+                    render_usage(spec),
+                )
+            if option.takes_value:
+                continue
+            if option.negates is not None:
+                prefix[option.negates] = False
+                if option.dest != option.negates:
+                    prefix[option.dest] = False
+        for key in sorted(invocation.flags):
+            option = by_key[key]
+            if option.takes_value or option.negates is not None:
+                continue
+            prefix[option.dest] = True
+        for key, raw in invocation.values.items():
+            option = by_key.get(key)
+            if option is None:
+                raise UsageError(
+                    f"--{key} is not supported by nucleus {spec.name}",
+                    render_usage(spec),
+                )
+            if option.negates is not None:
+                raise TypeError(f"option '--{key}' is not a value-taking option")
+            if option.choices and raw not in option.choices:
+                raise UsageError(
+                    f"--{key} must be one of: {', '.join(option.choices)}",
+                    render_usage(spec),
+                )
+            _store_value(prefix, option, raw)
+    if not prefix:
+        return parsed
+    merged = dict(prefix)
+    for key, post in parsed.values.items():
+        option = by_dest.get(key)
+        if key in merged and option is not None and option.repeatable:
+            merged[key] = _repeatable_merge(merged[key], post)
+        else:
+            merged[key] = post
+    return Parsed(command=parsed.command, values=merged, args=parsed.args)
+
+
+def replay_arguments(
+    spec: CommandSpec,
+    invocation: _Invocation,
+    *,
+    allow_hidden: bool = False,
+) -> tuple[str, ...]:
+    """Rebuild pre-command occurrences and post-command arguments for replay.
+
+    Each resolved occurrence becomes its long ``--name`` or ``--name=value``
+    token in the original order, followed by ``invocation.args``; a resolved
+    help marker is skipped because the caller already handled help. Hidden
+    options are rejected unless ``allow_hidden=True``.
+    """
+    occurrences = getattr(invocation, "prefix", ())
+    replayed: list[str] = []
+    for key, raw in occurrences:
+        if key == "help":
+            continue
+        name = f"--{key}"
+        option = _find_option(spec.options, name)
+        if option is None or (option.hidden and not allow_hidden):
+            raise UsageError(
+                f"--{key} is not supported by nucleus {spec.name}",
+                render_usage(spec),
+            )
+        if raw is True:
+            replayed.append(name)
+        elif isinstance(raw, str):
+            replayed.append(f"{name}={raw}")
+        elif isinstance(raw, tuple):
+            replayed.extend(f"{name}={item}" for item in raw)
+        else:
+            raise TypeError(f"option '{name}' has an unsupported value")
+    return (*replayed, *invocation.args)
+
+
+def flag(parsed: Parsed, dest: str, *, default: bool = False) -> bool:
+    """Return the boolean value of ``dest`` or ``default`` when it is absent."""
     raw = parsed.values.get(dest)
     if raw is None:
-        return False
+        return default
     if isinstance(raw, bool):
         return raw
     raise TypeError(f"option '{dest}' is not a boolean flag")
@@ -448,13 +711,12 @@ def _metavar(option: Option) -> str:
 
 
 def _value_label(option: Option) -> str:
-    """Return the value column rendering for ``option``."""
+    """Return the value column rendering for ``option`` with repeatability marked."""
     if not option.takes_value:
         return ""
     placeholder = _metavar(option)
-    if option.optional_value:
-        return f"[{placeholder}]"
-    return placeholder
+    label = f"[{placeholder}]" if option.optional_value else placeholder
+    return f"{label}..." if option.repeatable else label
 
 
 def _sentence(text: str) -> str:

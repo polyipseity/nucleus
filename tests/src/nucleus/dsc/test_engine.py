@@ -144,6 +144,8 @@ def test_dsc_engine_invocation_streams_live(
         display: stream.Display,
         label: str,
         check: bool = False,
+        report: stream.Report | None = None,
+        stage: str = "",
     ) -> process.Completed:
         """Record the options and stream a gated marker child instead."""
         seen.append((tuple(argv), display, label, check))

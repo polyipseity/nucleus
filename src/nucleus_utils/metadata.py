@@ -7,11 +7,11 @@ caller gets one notification per skipped input.
 """
 
 import shutil
-import sys
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import stream
-from nucleus_utils import usage
+from nucleus.core.cli import Parsed
 from nucleus_utils.console import error, say, warn
 from nucleus_utils.dialogs import notify, popup
 
@@ -31,28 +31,11 @@ _LABEL = "strip-metadata"
 _DIALOG_LIMIT = 10
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Parse ``args``, strip metadata from every named file, and return the exit code."""
-    remove_backup = False
-    dialog = False
-    files: list[str] = []
-    for token in args:
-        if token in ("-h", "--help"):
-            sys.stdout.write(usage.COMMAND)
-            return 0
-        if token == "--rm-bak":
-            remove_backup = True
-        elif token == "--dialog":
-            dialog = True
-        elif token.startswith("-"):
-            warn(f"unknown option: {token}")
-            return 1
-        else:
-            files.append(token)
-
-    if not files:
-        sys.stderr.write(usage.COMMAND)
-        return 1
+def run(parsed: Parsed) -> int:
+    """Strip metadata from every named file in the parsed invocation."""
+    remove_backup = core_cli.flag(parsed, "rm_bak")
+    dialog = core_cli.flag(parsed, "dialog")
+    files = list(core_cli.values(parsed, "file"))
 
     # Resolve both tools once, before the loop, so a missing tool is a warning
     # per input rather than a different failure halfway through.

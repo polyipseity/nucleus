@@ -11,6 +11,7 @@ import pytest
 
 from nucleus.core import process, sops, stream
 from nucleus_utils import secrets
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -194,7 +195,7 @@ def _setup(
 
 def _run(root: Path) -> int:
     """Invoke the one verb with the fixture's binaries and paths."""
-    return secrets.run(tuple(part.format(root=root) for part in _ARGUMENTS))
+    return invoke_utils(secrets, tuple(part.format(root=root) for part in _ARGUMENTS))
 
 
 def test_materialize_routes_every_payload_and_restricts_every_path(
@@ -462,12 +463,12 @@ def test_a_bad_verb_and_a_missing_option_are_reported(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A caller mistake prints the contract and exits one."""
-    assert secrets.run(()) == 0
+    assert invoke_utils(secrets, ()) == 0
     assert "usage: nucleus utils secrets" in capsys.readouterr().out
-    assert secrets.run(("bogus",)) == 1
-    assert "unknown verb: bogus" in capsys.readouterr().err
-    assert secrets.run(("materialize", "--repo-root")) == 1
-    assert "unknown option: --repo-root" in capsys.readouterr().err
+    assert invoke_utils(secrets, ("bogus",)) == 2
+    assert "unknown command 'bogus'" in capsys.readouterr().err
+    assert invoke_utils(secrets, ("materialize", "--repo-root")) == 2
+    assert "--repo-root needs a value" in capsys.readouterr().err
 
 
 def _age_key_runner(seen: list[tuple[str, ...]]) -> object:
@@ -486,7 +487,8 @@ def _age_key_runner(seen: list[tuple[str, ...]]) -> object:
 
 def _derive(destination: Path, owner: str) -> int:
     """Run the derive verb for one destination and owner spec."""
-    return secrets.run(
+    return invoke_utils(
+        secrets,
         (
             "derive-host-age-key",
             "--ssh-to-age",
@@ -495,7 +497,7 @@ def _derive(destination: Path, owner: str) -> int:
             owner,
             "--destination",
             str(destination),
-        )
+        ),
     )
 
 
@@ -570,7 +572,7 @@ def test_wait_for_sops_reports_the_files_it_found(
     second = tmp_path / "two.env"
     first.write_text("", encoding="utf-8")
     second.write_text("", encoding="utf-8")
-    assert secrets.run(("wait-for-sops", str(first), str(second))) == 0
+    assert invoke_utils(secrets, ("wait-for-sops", str(first), str(second))) == 0
     assert "materialized 2 secret file(s) after 0 s" in capsys.readouterr().out
 
 
@@ -580,7 +582,7 @@ def test_wait_for_sops_times_out_on_a_missing_path(
     """A path that never appears is an error naming every missing path."""
     monkeypatch.setenv("NUCLEUS_SOPS_WAIT_SECONDS", "0")
     missing = tmp_path / "absent.env"
-    assert secrets.run(("wait-for-sops", str(missing))) == 1
+    assert invoke_utils(secrets, ("wait-for-sops", str(missing))) == 1
     captured = capsys.readouterr()
     assert "timed out after 0 s waiting for sops-nix to materialize:" in captured.err
     assert str(missing) in captured.err
@@ -590,8 +592,8 @@ def test_wait_for_sops_needs_at_least_one_path(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An empty request is a caller mistake, not an immediate success."""
-    assert secrets.run(("wait-for-sops",)) == 1
-    assert "no secret paths given" in capsys.readouterr().err
+    assert invoke_utils(secrets, ("wait-for-sops",)) == 2
+    assert "missing required argument 'path'" in capsys.readouterr().err
 
 
 def test_configure_gpg_agent_writes_the_console_users_config(
@@ -600,7 +602,12 @@ def test_configure_gpg_agent_writes_the_console_users_config(
     """The agent config lands below the console user's home at 0700."""
     monkeypatch.setattr(secrets, "_console_user", lambda: "tester")
     monkeypatch.setattr(secrets, "_CONSOLE_HOME_PARENT", tmp_path)
-    assert secrets.run(("configure-gpg-agent", "--pinentry", "/nix/pinentry-mac")) == 0
+    assert (
+        invoke_utils(
+            secrets, ("configure-gpg-agent", "--pinentry", "/nix/pinentry-mac")
+        )
+        == 0
+    )
     directory = tmp_path / "tester" / ".gnupg"
     assert stat.S_IMODE(directory.stat().st_mode) == 0o700
     assert (directory / "gpg-agent.conf").read_text(encoding="utf-8") == (
@@ -614,7 +621,12 @@ def test_configure_gpg_agent_skips_a_headless_console(
     """No console user means no home to write below."""
     monkeypatch.setattr(secrets, "_console_user", lambda: None)
     monkeypatch.setattr(secrets, "_CONSOLE_HOME_PARENT", tmp_path)
-    assert secrets.run(("configure-gpg-agent", "--pinentry", "/nix/pinentry-mac")) == 0
+    assert (
+        invoke_utils(
+            secrets, ("configure-gpg-agent", "--pinentry", "/nix/pinentry-mac")
+        )
+        == 0
+    )
     assert sorted(tmp_path.iterdir()) == []
 
 

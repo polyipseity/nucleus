@@ -303,6 +303,26 @@ def test_system_expiry_aborts_on_a_nix_env_failure(
     assert _run(*arguments) == 4
 
 
+def test_root_scheduler_forwards_pre_command_flags_to_the_user_pass(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pre-command dry run reaches the user pass before post-command flags."""
+    monkeypatch.setattr(context, "is_root", lambda: True)
+    monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
+    recorded: list[tuple[str, ...]] = []
+
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Record the dispatched argv instead of running it."""
+        recorded.append(tuple(argv))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(cli.stream, "run", run)
+    invocation = Invocation("gc", DISABLE, frozenset(), {}, prefix=(("dry-run", True),))
+    assert cli.main(invocation) == 0
+    (dispatch,) = recorded
+    assert dispatch[9:] == command_argv(repo / "src", "gc", "--dry-run", *DISABLE)
+
+
 def test_root_scheduler_forwards_its_flags_to_the_user_pass(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

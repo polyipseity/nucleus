@@ -11,6 +11,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, stream
 from nucleus_svc import console, context, entries
 from nucleus_svc import registry as registry_module
@@ -37,41 +38,17 @@ _ESCAPE = re.compile(r"\x1b[PX^_][^\n]*?\x1b\\")
 def run(
     document: Mapping[str, jsonio.JSON],
     registry: registry_module.Registry,
-    names: Sequence[str],
+    parsed: core_cli.Parsed,
     *,
     as_json: bool,
 ) -> int:
-    """Run ``logs`` after parsing its own value-bearing flags out of ``names``."""
-    lines = _DEFAULT_LINES
-    since = ""
-    raw = False
-    selected: list[str] = []
-    index = 0
-    while index < len(names):
-        token = names[index]
-        if token in ("-n", "--lines"):
-            if index + 1 >= len(names):
-                raise console.SvcError("logs: --lines requires a value")
-            lines = names[index + 1]
-            index += 2
-            continue
-        if token == "--since":
-            if index + 1 >= len(names):
-                raise console.SvcError("logs: --since requires a value")
-            since = names[index + 1]
-            index += 2
-            continue
-        if token == "--raw":
-            raw = True
-            index += 1
-            continue
-        if token == "--":
-            selected.extend(names[index + 1 :])
-            break
-        if token.startswith("-"):
-            raise console.SvcError(f"logs: unknown option '{token}'")
-        selected.append(token)
-        index += 1
+    """Run ``logs`` from the parsed line and service names."""
+    lines = (
+        core_cli.value(parsed, "lines") if "lines" in parsed.values else _DEFAULT_LINES
+    )
+    since = core_cli.value(parsed, "since") if "since" in parsed.values else ""
+    raw = core_cli.flag(parsed, "raw")
+    selected = core_cli.values(parsed, "service")
     rows = registry.resolve(selected)
     if not selected:
         _listing(document, rows, as_json)
@@ -110,25 +87,12 @@ def paths(
 def config(
     document: Mapping[str, jsonio.JSON],
     registry: registry_module.Registry,
-    names: Sequence[str],
+    parsed: core_cli.Parsed,
     *,
     as_json: bool,
 ) -> int:
     """Show the effective logging configuration, one block per registry entry."""
-    selected: list[str] = []
-    index = 0
-    while index < len(names):
-        token = names[index]
-        if token == "--json":
-            as_json = True
-        elif token == "--":
-            selected.extend(names[index + 1 :])
-            break
-        elif token.startswith("-"):
-            raise console.SvcError(f"log-config: unknown option '{token}'")
-        else:
-            selected.append(token)
-        index += 1
+    selected = list(core_cli.values(parsed, "service"))
     targets: list[str] = []
     for row in registry.resolve(selected):
         if row.is_error:

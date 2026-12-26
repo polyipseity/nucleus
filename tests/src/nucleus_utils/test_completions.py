@@ -15,7 +15,7 @@ import pytest
 
 from nucleus.core import process, stream
 from nucleus_utils import clipboard, completions
-from tests.src.nucleus_utils.support import point_home
+from tests.src.nucleus_utils.support import invoke_utils, point_home
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -76,7 +76,9 @@ def _invoke(
         )
 
     monkeypatch.setattr(completions.stream, "run", fake)
-    assert completions.run((*(str(path) for path in binaries), str(source))) == 0
+    assert (
+        invoke_utils(completions, (*(str(path) for path in binaries), str(source))) == 0
+    )
     return calls
 
 
@@ -190,7 +192,7 @@ def test_a_missing_binary_fails_the_step(
         ),
     )
     argv = (*(str(path) for path in binaries), str(missing), str(source))
-    assert completions.run(argv) == 1
+    assert invoke_utils(completions, argv) == 1
     assert f"utils: error: generating _uv: no such binary {missing}" in (
         capsys.readouterr().err
     )
@@ -228,7 +230,9 @@ def test_an_empty_completions_source_fails_the_step(
             argv=tuple(argv), returncode=0, stdout="", stderr=""
         ),
     )
-    assert completions.run((*(str(path) for path in binaries), str(source))) == 1
+    assert (
+        invoke_utils(completions, (*(str(path) for path in binaries), str(source))) == 1
+    )
     assert f"utils: error: no committed completions under {source}" in (
         capsys.readouterr().err
     )
@@ -238,13 +242,13 @@ def test_a_wrong_argument_count_prints_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The verb takes exactly the nine tool binaries and the source directory."""
-    assert completions.run(("only-one",)) == 1
+    assert invoke_utils(completions, ("only-one",)) == 2
     assert "install-zsh-completions" in capsys.readouterr().err
 
 
 def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
     """``--help`` is harmless and prints the argument contract."""
-    assert completions.run(("--help",)) == 0
+    assert invoke_utils(completions, ("--help",)) == 0
     assert "install-zsh-completions" in capsys.readouterr().out
 
 

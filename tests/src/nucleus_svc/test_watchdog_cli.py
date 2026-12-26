@@ -52,7 +52,8 @@ def test_an_unknown_flag_reports_one_error_and_exits_two(
     monkeypatch.setattr(watchdog_cli.watchdog, "run", run)
     assert watchdog_cli.main(("--watch", "x")) == 2
     assert capsys.readouterr().err == (
-        "system/services: error: unknown argument: --watch\n"
+        "svc: error: unknown option '--watch'\n"
+        "usage: nucleus svc daemon watchdog [options]\n"
     )
 
 
@@ -68,7 +69,8 @@ def test_a_flag_without_a_value_reports_one_error_and_exits_two(
     monkeypatch.setattr(watchdog_cli.watchdog, "run", run)
     assert watchdog_cli.main(("--scope",)) == 2
     assert capsys.readouterr().err == (
-        "system/services: error: --scope requires a value\n"
+        "svc: error: --scope needs a value\n"
+        "usage: nucleus svc daemon watchdog [options]\n"
     )
 
 
@@ -86,17 +88,17 @@ def test_a_watchdog_failure_reports_one_error_and_exits_one(
     assert capsys.readouterr().err == ("system/services: error: iteration failed\n")
 
 
-def test_a_sequence_of_flags_is_accepted() -> None:
-    """The parser accepts a sequence and returns the name-to-value mapping."""
-    assert watchdog_cli._parse(("--oneshot", "yes", "--scope", "user")) == {
-        "--oneshot": "yes",
-        "--scope": "user",
-    }
-
-
-def test_parse_returns_none_after_reporting_misuse(
-    capsys: pytest.CaptureFixture[str],
+def test_a_sequence_of_flags_is_accepted(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The parser reports the misuse and returns no mapping."""
-    assert watchdog_cli._parse(("--scope",)) is None
-    assert "requires a value" in capsys.readouterr().err
+    """The shared parser accepts a sequence and forwards both values."""
+    seen: list[tuple[bool, str | None]] = []
+
+    def run(*, oneshot: bool, scope: str | None, **kwargs: object) -> int:
+        """Record the parsed values and return success."""
+        seen.append((oneshot, scope))
+        return 0
+
+    monkeypatch.setattr(watchdog_cli.watchdog, "run", run)
+    assert watchdog_cli.main(("--oneshot", "yes", "--scope", "user")) == 0
+    assert seen == [(True, "user")]

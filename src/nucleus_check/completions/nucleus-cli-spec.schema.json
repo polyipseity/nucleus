@@ -40,6 +40,9 @@
         "takesValue": {
           "type": "boolean"
         },
+        "repeatable": {
+          "type": "boolean"
+        },
         "valueType": {
           "type": "string",
           "enum": [

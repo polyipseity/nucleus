@@ -1,44 +1,56 @@
 """Tests for the per-group flag grammar, one case per flag."""
 
-from collections.abc import Callable
-
 import pytest
 
-from nucleus_logs import console, options
+from nucleus import Invocation
+from nucleus.core import cli as core_cli
+from nucleus_logs import cli, options
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 
+def _options(args: tuple[str, ...]) -> options.Options:
+    """Parse one logs invocation and translate it to the options structure."""
+    parsed = core_cli.parse_invocation(
+        cli.COMMAND_SPEC, Invocation("logs", args, frozenset(), {})
+    )
+    return options.from_parsed(parsed, scope="user")
+
+
 @pytest.mark.parametrize(
-    ("flag", "value", "field"),
+    ("args", "field"),
     (
-        ("--lines", "3", "lines"),
-        ("--since", "2024", "since"),
-        ("--kind", "label", "kind"),
-        ("--harness", "pi", "harness"),
-        ("--scope", "system", "scope"),
+        (("tail", "app", "--lines", "3"), "lines"),
+        (("show", "app", "--since", "2024"), "since"),
+        (("show", "app", "--kind", "label"), "kind"),
+        (("show", "app", "--harness", "pi"), "harness"),
+        (("show", "app", "--scope", "system"), "scope"),
     ),
 )
-def test_named_value_flags(flag: str, value: str, field: str) -> None:
-    """Each value flag of ``append``/``show``/``tail`` writes its own field."""
-    parsed = options.named("show", ["app", flag, value], scope="user")
+def test_value_flags(args: tuple[str, ...], field: str) -> None:
+    """Each value flag writes its own field and keeps the log name."""
+    parsed = _options(args)
+    value = args[args.index(args[2]) + 1] if False else args[-1]
     assert getattr(parsed, field) == value
     assert parsed.name == "app"
 
 
 @pytest.mark.parametrize(
-    ("flag", "field"), (("--json", "as_json"), ("--dry-run", "dry_run"))
+    ("args", "field"),
+    (
+        (("append", "app", "--dry-run"), "dry_run"),
+        (("show", "app", "--json"), "as_json"),
+    ),
 )
-def test_named_boolean_flags(flag: str, field: str) -> None:
-    """Each boolean flag of the named group turns its field on."""
-    parsed = options.named("append", ["app", flag], scope="user")
-    assert getattr(parsed, field) is True
+def test_boolean_flags(args: tuple[str, ...], field: str) -> None:
+    """Each boolean flag turns its field on."""
+    assert getattr(_options(args), field) is True
 
 
-def test_named_defaults() -> None:
-    """The named group keeps its defaults for everything unset."""
-    parsed = options.named("tail", ["app"], scope="user")
+def test_defaults() -> None:
+    """A group keeps its defaults for everything unset."""
+    parsed = _options(("tail", "app"))
     assert parsed.lines == "10"
     assert parsed.since == ""
     assert parsed.as_json is False
@@ -46,81 +58,64 @@ def test_named_defaults() -> None:
 
 
 @pytest.mark.parametrize(
-    ("flag", "field"),
+    ("args", "field", "value"),
     (
-        ("--note", "note"),
-        ("--log", "label_log"),
-        ("--dry-run", "dry_run"),
+        (("label", "one", "correct", "--note", "text"), "note", "text"),
+        (("label", "one", "correct", "--log", "app"), "label_log", "app"),
+        (("label", "one", "correct", "--dry-run"), "dry_run", True),
     ),
 )
-def test_label_flags(flag: str, field: str) -> None:
+def test_label_flags(args: tuple[str, ...], field: str, value: object) -> None:
     """Each label flag writes its own field."""
-    value = "correct" if field == "dry_run" else "text"
-    arguments = (
-        ["one", "correct", flag]
-        if field == "dry_run"
-        else ["one", "correct", flag, value]
-    )
-    parsed = options.label(arguments)
-    assert getattr(parsed, field) == (True if field == "dry_run" else value)
+    assert getattr(_options(args), field) == value
 
 
 def test_label_positionals() -> None:
     """The id and the verdict land in their own fields, in order."""
-    parsed = options.label(["one", "false-deny", "--note", "why"])
+    parsed = _options(("label", "one", "false-deny", "--note", "why"))
     assert parsed.label_id == "one"
     assert parsed.label_verdict == "false-deny"
     assert parsed.note == "why"
 
 
 @pytest.mark.parametrize(
-    ("flag", "value", "field"),
+    ("args", "field", "value"),
     (
-        ("--scope", "system", "scope"),
-        ("--max-size", "2048", "max_size"),
-        ("--max-files", "2", "max_files"),
-        ("--compress", "false", "compress"),
-        ("--expiry", "3d", "expiry"),
-        ("--log", "app", "name"),
+        (("gc", "--scope", "system"), "scope", "system"),
+        (("gc", "--max-size", "2048"), "max_size", "2048"),
+        (("gc", "--max-files", "2"), "max_files", "2"),
+        (("gc", "--compress", "false"), "compress", "false"),
+        (("gc", "--expiry", "3d"), "expiry", "3d"),
+        (("stats", "--log", "app"), "name", "app"),
     ),
 )
-def test_control_value_flags(flag: str, value: str, field: str) -> None:
-    """Each value flag of the control group writes its own field."""
-    parsed = options.control("rotate", [flag, value], scope="user")
-    assert getattr(parsed, field) == value
+def test_control_value_flags(args: tuple[str, ...], field: str, value: str) -> None:
+    """Each value flag of a control group writes its own field."""
+    assert getattr(_options(args), field) == value
 
 
 @pytest.mark.parametrize(
-    ("flag", "field"), (("--json", "as_json"), ("--dry-run", "dry_run"))
+    ("args", "field"),
+    ((("stats", "--json"), "as_json"), (("rotate", "--dry-run"), "dry_run")),
 )
-def test_control_boolean_flags(flag: str, field: str) -> None:
-    """Each boolean flag of the control group turns its field on."""
-    parsed = options.control("stats", [flag], scope="user")
-    assert getattr(parsed, field) is True
-
-
-def test_scope_only_accepts_json_and_overrides_the_scope() -> None:
-    """``--list-logs`` takes one scope and treats ``--json`` as a no-op."""
-    assert options.scope_only(["--json"], scope="user") == "user"
-    assert options.scope_only(["--scope", "system"], scope="user") == "system"
+def test_control_boolean_flags(args: tuple[str, ...], field: str) -> None:
+    """Each boolean flag of a control group turns its field on."""
+    assert getattr(_options(args), field) is True
 
 
 @pytest.mark.parametrize(
-    ("call", "message"),
+    ("args", "message"),
     (
-        (
-            lambda: options.named("show", ["app", "--bogus"], scope="user"),
-            "unsupported",
-        ),
-        (lambda: options.label(["one", "correct", "--scope", "user"]), "unsupported"),
-        (lambda: options.control("rotate", ["stray"], scope="user"), "positional"),
-        (lambda: options.scope_only(["stray"], scope="user"), "unsupported"),
-        (lambda: options.named("show", ["app", "--lines"], scope="user"), "value"),
-        (lambda: options.control("rotate", ["--scope"], scope="user"), "value"),
-        (lambda: options.label(["one", "correct", "--note"]), "value"),
+        (("show", "app", "--bogus"), "unknown option"),
+        (("label", "one", "correct", "--scope", "user"), "unknown option"),
+        (("rotate", "stray"), "unexpected argument"),
+        (("show", "app", "--lines"), "unknown option"),
+        (("rotate", "--scope"), "--scope needs a value"),
+        (("label", "one", "correct", "--note"), "--note needs a value"),
+        (("show", "app", "--scope", "bogus"), "must be one of: user, system"),
     ),
 )
-def test_refusals(call: Callable[[], object], message: str) -> None:
+def test_refusals(args: tuple[str, ...], message: str) -> None:
     """A group refuses what it does not act on."""
-    with pytest.raises(console.LogsError, match=message):
-        call()
+    with pytest.raises(core_cli.UsageError, match=message):
+        _options(args)

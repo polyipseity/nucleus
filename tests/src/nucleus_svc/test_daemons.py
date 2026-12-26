@@ -4,11 +4,21 @@ from collections.abc import Sequence
 
 import pytest
 
+from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import stream
-from nucleus_svc import daemons, watchdog_cli
+from nucleus.core.cli import Parsed
+from nucleus_svc import cli, daemons, watchdog_cli
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+
+def _parsed(verb: str, *arguments: str) -> Parsed:
+    """Parse one daemon route through the production ``nucleus svc`` grammar."""
+    return core_cli.parse(
+        cli.COMMAND_SPEC, ("daemon", verb, *arguments), allow_hidden=True
+    )
 
 
 class _Completed:
@@ -38,7 +48,7 @@ def test_caddy_keeps_its_state_under_the_service_root(
     monkeypatch.delenv("CADDYFILE_PATH", raising=False)
     seen = _record(monkeypatch)
 
-    assert daemons.caddy(("/etc/caddy/Caddyfile",)) == 0
+    assert daemons.caddy(_parsed("caddy", "/etc/caddy/Caddyfile")) == 0
     assert daemons.os.environ["XDG_CONFIG_HOME"] == str(tmp_path / "caddy" / "config")
     assert seen == [
         (
@@ -60,7 +70,7 @@ def test_the_caddyfile_environment_wins_over_the_argument(
     monkeypatch.setenv("CADDYFILE_PATH", "/env/Caddyfile")
     seen = _record(monkeypatch)
 
-    assert daemons.caddy(("/arg/Caddyfile",)) == 0
+    assert daemons.caddy(_parsed("caddy", "/arg/Caddyfile")) == 0
     assert seen[0][3] == "/env/Caddyfile"
 
 
@@ -72,7 +82,10 @@ def test_jellyfin_creates_every_directory_it_hands_over(
     logs = tmp_path / "logs"
     seen = _record(monkeypatch)
 
-    assert daemons.jellyfin((str(state), str(logs), "/bin/jellyfin")) == 0
+    assert (
+        daemons.jellyfin(_parsed("jellyfin", str(state), str(logs), "/bin/jellyfin"))
+        == 0
+    )
     assert (state / "config").is_dir()
     assert (state / "data").is_dir()
     assert (state / "cache").is_dir()
@@ -98,30 +111,34 @@ def test_a_replica_sync_without_an_id_is_a_usage_error(
     """A timer without the id would sync every replica."""
     monkeypatch.delenv("NUCLEUS_REPLICA_ID", raising=False)
 
-    assert daemons.replica_sync(()) == 2
+    assert daemons.replica_sync(_parsed("replica-sync")) == 2
     assert "NUCLEUS_REPLICA_ID" in capsys.readouterr().err
 
 
 def test_an_unknown_verb_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
     """The list is the contract."""
-    assert daemons.run(("nope",)) == 2
-    assert "usage: nucleus svc daemon" in capsys.readouterr().err
+    assert cli.main(Invocation("svc", ("daemon", "nope"), frozenset(), {})) == 2
+    error = capsys.readouterr().err
+    assert "unknown command 'nope'" in error
+    assert "usage: nucleus svc daemon [options] <command>" in error
 
 
 def test_watchdog_forwards_its_arguments_and_returns_the_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The hidden watchdog route hands its argv to the watchdog entry unchanged."""
-    seen: list[tuple[str, ...]] = []
+    """The hidden watchdog route hands its parsed options to the watchdog entry."""
+    seen: list[Parsed] = []
 
-    def watchdog_main(argv: Sequence[str]) -> int:
-        """Record the forwarded argv and return a distinct status."""
-        seen.append(tuple(argv))
+    def watchdog_run(parsed: Parsed, **_kwargs: object) -> int:
+        """Record the parsed options and return a distinct status."""
+        seen.append(parsed)
         return 4
 
-    monkeypatch.setattr(watchdog_cli, "main", watchdog_main)
-    assert daemons.run(("watchdog", "--scope", "system")) == 4
-    assert seen == [("--scope", "system")]
+    monkeypatch.setattr(watchdog_cli, "run", watchdog_run)
+    assert daemons.run(_parsed("watchdog", "--scope", "system")) == 4
+    assert len(seen) == 1
+    assert seen[0].command == ("daemon", "watchdog")
+    assert seen[0].values == {"scope": "system"}
 
 
 def test_a_missing_binary_is_reported_not_raised(
@@ -137,7 +154,7 @@ def test_a_missing_binary_is_reported_not_raised(
     monkeypatch.setattr(daemons.context, "user_root", lambda: daemons.Path())
     monkeypatch.setattr(daemons.Path, "mkdir", lambda _self, **_k: None)
 
-    assert daemons.caddy(("/x",)) == 1
+    assert daemons.caddy(_parsed("caddy", "/x")) == 1
     assert "could not be started" in capsys.readouterr().err
 
 
@@ -166,7 +183,7 @@ def test_camilladsp_defaults_name_the_state_and_log_files(
     monkeypatch.setattr(daemons.context, "log_dir", lambda: tmp_path / "logs")
     seen = _exec_recorder(monkeypatch)
 
-    assert daemons.camilladsp_run(()) == 0
+    assert daemons.camilladsp_run(_parsed("camilladsp-run")) == 0
 
     state = home / ".local/state/camilladsp/statefile.yml"
     log = tmp_path / "logs" / "camilladsp" / "camilladsp.log"
@@ -198,7 +215,8 @@ def test_camilladsp_flags_override_the_port_state_and_log(
 
     assert (
         daemons.camilladsp_run(
-            (
+            _parsed(
+                "camilladsp-run",
                 "--port",
                 "4321",
                 "--statefile",
@@ -218,13 +236,18 @@ def test_camilladsp_flags_override_the_port_state_and_log(
 def test_camilladsp_rejects_an_unknown_argument(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path
 ) -> None:
-    """An unknown flag is reported on stderr and exits 1."""
+    """An unknown flag is a shared usage error and exits 2."""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr(daemons.shutil, "which", lambda _name: "/bin/camilladsp")
 
-    assert daemons.camilladsp_run(("--bogus",)) == 1
-    assert "unknown argument" in capsys.readouterr().err
+    assert (
+        cli.main(
+            Invocation("svc", ("daemon", "camilladsp-run", "--bogus"), frozenset(), {})
+        )
+        == 2
+    )
+    assert "unknown option '--bogus'" in capsys.readouterr().err
 
 
 def test_camilladsp_reports_a_missing_binary(
@@ -236,7 +259,7 @@ def test_camilladsp_reports_a_missing_binary(
     monkeypatch.setattr(daemons.context, "log_dir", lambda: tmp_path / "logs")
     monkeypatch.setattr(daemons.shutil, "which", lambda _name: None)
 
-    assert daemons.camilladsp_run(()) == 1
+    assert daemons.camilladsp_run(_parsed("camilladsp-run")) == 1
     assert "not found in PATH" in capsys.readouterr().err
 
 
@@ -262,7 +285,12 @@ def test_litellm_exports_a_keyfile_and_execs_the_gateway(
 
     assert (
         daemons.litellm_daemon(
-            (str(tmp_path / "config.yml"), "0", f"{keyfile}:TEST_TOKEN")
+            _parsed(
+                "litellm-daemon",
+                str(tmp_path / "config.yml"),
+                "0",
+                f"{keyfile}:TEST_TOKEN",
+            )
         )
         == 0
     )
@@ -294,7 +322,12 @@ def test_litellm_appends_the_log_config_only_when_set(
     monkeypatch.delenv("LITELLM_EVAL_TIMEOUT", raising=False)
     seen = _exec_recorder(monkeypatch)
 
-    assert daemons.litellm_daemon((str(tmp_path / "config.yml"), "0")) == 0
+    assert (
+        daemons.litellm_daemon(
+            _parsed("litellm-daemon", str(tmp_path / "config.yml"), "0")
+        )
+        == 0
+    )
 
     assert seen[0][-2:] == ("--log_config", str(log_config))
 
@@ -310,7 +343,12 @@ def test_litellm_missing_log_config_is_a_hard_error(
     monkeypatch.delenv("LITELLM_EVAL_TIMEOUT", raising=False)
     seen = _exec_recorder(monkeypatch)
 
-    assert daemons.litellm_daemon((str(tmp_path / "config.yml"), "0")) == 1
+    assert (
+        daemons.litellm_daemon(
+            _parsed("litellm-daemon", str(tmp_path / "config.yml"), "0")
+        )
+        == 1
+    )
     assert seen == []
     error = capsys.readouterr().err
     assert "does not exist after" in error
@@ -379,7 +417,7 @@ def test_rclone_clean_skips_the_unmount_when_not_mounted(
     )
     mount_point = tmp_path / "clouds" / "iCloud"
 
-    assert daemons.rclone_mount(("clean", str(mount_point))) == 0
+    assert daemons.rclone_mount(_parsed("rclone-mount", "clean", str(mount_point))) == 0
 
     assert calls == [("rmdir", str(mount_point))]
     assert mount_point.is_dir()
@@ -402,7 +440,10 @@ def test_rclone_clean_force_unmounts_and_polls(
     )
     monkeypatch.setattr(daemons.time, "sleep", sleeps.append)
 
-    assert daemons.rclone_mount(("clean", str(tmp_path / "mnt"))) == 0
+    assert (
+        daemons.rclone_mount(_parsed("rclone-mount", "clean", str(tmp_path / "mnt")))
+        == 0
+    )
 
     assert ("umount", "-f", str(tmp_path / "mnt")) in calls
     assert sleeps == [1.0]
@@ -426,7 +467,8 @@ def test_rclone_mount_cleans_then_forwards_every_argument(
 
     assert (
         daemons.rclone_mount(
-            (
+            _parsed(
+                "rclone-mount",
                 "mount",
                 "inst",
                 str(log),
@@ -511,9 +553,50 @@ def test_a_keyfile_path_with_a_colon_still_names_its_variable(
 
     assert (
         daemons.litellm_daemon(
-            (str(tmp_path / "config.yml"), "0", f"{keyfile}:TEST_TOKEN")
+            _parsed(
+                "litellm-daemon",
+                str(tmp_path / "config.yml"),
+                "0",
+                f"{keyfile}:TEST_TOKEN",
+            )
         )
         == 0
     )
 
     assert daemons.os.environ["TEST_TOKEN"] == "secret"
+
+
+def test_missing_daemon_verb_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A pre-command option path into daemon without a verb exits two with usage."""
+    invocation = Invocation(
+        "svc",
+        ("daemon",),
+        frozenset({"json"}),
+        {},
+        prefix=(("json", True),),
+    )
+    assert cli.main(invocation) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "svc: error: missing action (" in captured.err
+    assert "usage: nucleus svc daemon " in captured.err
+
+
+def test_health_missing_verb_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A pre-command option path into health without a verb exits two with usage."""
+    invocation = Invocation(
+        "svc",
+        ("health",),
+        frozenset({"json"}),
+        {},
+        prefix=(("json", True),),
+    )
+    assert cli.main(invocation) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "svc: error: missing action (" in captured.err
+    assert "usage: nucleus svc health " in captured.err

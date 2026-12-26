@@ -16,13 +16,16 @@ from types import ModuleType
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, space, stream
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 """The launcher under test, whose path cannot be imported by module name."""
 _APPLY_PATH = Path(__file__).resolve().parents[2] / "scripts" / "apply.py"
+
+"""The platform-only module unavailable when forcing ``win32`` on a POSIX host."""
+_WINREG_MODULE = "winreg"
 
 
 @pytest.fixture(scope="module", name="launcher")
@@ -142,7 +145,10 @@ def test_main_prints_usage_for_apply_help_without_uv(
     command: tuple[str, ...],
 ) -> None:
     """The launcher prints the shared apply usage for help requests and starts no uv command."""
+    forced_on_posix = platform == "win32" and sys.platform != "win32"
     monkeypatch.setattr(sys, "platform", platform)
+    if forced_on_posix:
+        monkeypatch.setitem(sys.modules, _WINREG_MODULE, ModuleType(_WINREG_MODULE))
 
     assert launcher.main(args) == 0
 
@@ -159,7 +165,9 @@ def test_main_prints_usage_for_apply_help_without_uv(
         else module.COMMAND_SPEC
     )
     usage = (
-        (root / "src" / usage_name).read_text(encoding="utf-8")
+        (root / "src" / usage_name)
+        .read_text(encoding="utf-8")
+        .replace("{min_free_bytes}", str(space.minimum(space.load())))
         if not command
         else importlib.import_module("nucleus.core.cli").render_help(
             help_spec, command=command
@@ -177,7 +185,10 @@ def test_main_on_windows_prints_status_help_without_uv(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """On Windows the status help form renders the shared nested help."""
+    forced_on_posix = sys.platform != "win32"
     monkeypatch.setattr(sys, "platform", "win32")
+    if forced_on_posix:
+        monkeypatch.setitem(sys.modules, _WINREG_MODULE, ModuleType(_WINREG_MODULE))
     for arguments in (("status", "--help"), ("status", "--history", "2", "--help")):
         assert launcher.main(arguments) == 0
         out = capsys.readouterr().out

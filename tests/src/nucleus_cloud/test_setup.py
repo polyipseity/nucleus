@@ -10,7 +10,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import process, stream
-from nucleus_cloud import cli, setup, usage
+from nucleus_cloud import cli, setup
 
 from .conftest import _REAL_RUN, Runner, set_registry
 
@@ -61,9 +61,9 @@ def test_setup_rejects_an_unknown_argument(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """An unknown token aborts before any remote is touched."""
-    assert _run("setup", "--force") == 1
-    assert capsys.readouterr().err == (
-        "cloud: error: unsupported argument '--force'\n" + usage.TEXT
+    assert _run("setup", "--force") == 2
+    assert capsys.readouterr().err.startswith(
+        "cloud: error: unknown option '--force'\n"
     )
 
 

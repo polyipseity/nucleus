@@ -5,7 +5,10 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus_cloud import cli, usage
+from nucleus.core.cli import render_help
+from nucleus_cloud import cli
+
+_USAGE = render_help(cli.COMMAND_SPEC)
 
 from .conftest import Runner, set_registry
 
@@ -21,38 +24,33 @@ def _run(*arguments: str) -> int:
 def test_help_prints_the_usage_text_and_exits_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--help`` prints the 34-line contract with no registry read."""
+    """``--help`` prints the shared contract with no registry read."""
     assert _run("--help") == 0
     captured = capsys.readouterr()
-    assert captured.out.startswith(
-        "usage: nucleus cloud setup|reset|sync|status|restart"
-    )
-    assert len(captured.out.splitlines()) == 34
+    assert captured.out == _USAGE
     assert "--list-replicas" in captured.out
     assert captured.err == ""
     assert _run("-h") == 0
-    assert capsys.readouterr().out.startswith("usage: nucleus cloud ")
+    assert capsys.readouterr().out == _USAGE
 
 
-def test_no_arguments_and_the_help_word_print_the_usage(
+def test_no_arguments_prints_help_and_help_word_is_unknown(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A bare invocation and ``help`` both print the usage and exit zero."""
+    """A bare invocation prints help; the word ``help`` is not special."""
     assert _run() == 0
-    assert capsys.readouterr().out == usage.TEXT
-    assert _run("help") == 0
-    assert capsys.readouterr().out.startswith("usage: nucleus cloud ")
+    assert capsys.readouterr().out == _USAGE
+    assert _run("help") == 2
+    assert "unknown command 'help'" in capsys.readouterr().err
 
 
 def test_unsupported_subcommand_reports_it_and_repeats_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An unsupported subcommand writes one error line and the usage to stderr."""
-    assert _run("nope") == 1
+    assert _run("nope") == 2
     captured = capsys.readouterr()
-    assert captured.err == (
-        "cloud: error: unsupported subcommand 'nope'\n" + usage.TEXT
-    )
+    assert captured.err.startswith("cloud: error: unknown command 'nope'\n")
     assert captured.out == ""
 
 
@@ -115,13 +113,10 @@ def test_list_replicas_refuses_a_repo_root_without_a_value(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A valueless flag is a caller mistake, not a fallback to the recorded checkout."""
-    assert _run("--list-replicas", "--repo-root") == 1
-    assert capsys.readouterr().err == "cloud: error: --repo-root requires a value\n"
-    assert _run("--list-replicas", "--repo-root=") == 1
-    assert (
-        capsys.readouterr().err
-        == "cloud: error: --repo-root requires a non-empty value\n"
-    )
+    assert _run("--list-replicas", "--repo-root") == 2
+    assert "--repo-root needs a value" in capsys.readouterr().err
+    assert _run("--list-replicas", "--repo-root=") == 2
+    assert "--repo-root requires a non-empty value" in capsys.readouterr().err
 
 
 def test_list_replicas_prints_nothing_without_a_primary_user(
@@ -156,3 +151,35 @@ def test_list_replicas_skips_an_id_that_is_not_a_string(
     )
     assert _run("--list-replicas") == 0
     assert capsys.readouterr().out == "Kept\n"
+
+
+@pytest.mark.parametrize(
+    "invocation",
+    (
+        Invocation(
+            "cloud",
+            (
+                "--repo-root",
+                ".",
+            ),
+            frozenset(),
+            {},
+        ),
+        Invocation(
+            "cloud",
+            (),
+            frozenset({"repo-root"}),
+            {"repo-root": "."},
+            prefix=(("repo-root", "."),),
+        ),
+    ),
+)
+def test_option_only_missing_action_exits_two_with_usage(
+    invocation: Invocation, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An option-only or pre-command invocation names the missing action."""
+    assert cli.main(invocation) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "cloud: error: missing action (" in captured.err
+    assert "usage: nucleus cloud " in captured.err

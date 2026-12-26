@@ -19,6 +19,7 @@ class Options:
 
     action: str = ACTION
     arguments: tuple[str, ...] = ()
+    android_steps: tuple[str, ...] = ()
     dry_run: bool = False
     accept_gsi_license: bool = False
     windows_iso: str = ""

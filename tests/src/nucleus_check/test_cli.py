@@ -270,7 +270,7 @@ def test_an_unsupported_argument_exits_two(
 
     captured = capsys.readouterr()
     assert code == 2
-    assert "unsupported argument '--frobnicate'" in captured.err
+    assert "unknown option '--frobnicate'" in captured.err
     assert "usage: nucleus check" in captured.err
 
 
@@ -780,14 +780,15 @@ def test_check_verbose_and_no_verbose_are_rejected(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The removed verbose spellings fail as unsupported check arguments."""
+    """The removed verbose spellings fail as unknown check options."""
     _prepare_tree(monkeypatch, tmp_path, (_step(1, "One"),))
 
     for token in ("--verbose", "--verbose=01", "--no-verbose"):
         code = cli.main(_invocation(token))
         captured = capsys.readouterr()
         assert code == 2
-        assert f"unsupported argument '{token}'" in captured.err
+        assert f"unknown option '{token.split('=', 1)[0]}'" in captured.err
+        assert "usage: nucleus check" in captured.err
 
 
 def test_full_with_paths_forces_a_whole_tree_run(
@@ -982,5 +983,5 @@ def test_a_flag_the_subcommand_does_not_accept_exits_two(
 
     captured = capsys.readouterr()
     assert code == 2
-    assert "unsupported argument '--scoped' for 'packer'" in captured.err
-    assert "usage: nucleus check" in captured.err
+    assert "unknown option '--scoped'" in captured.err
+    assert "usage: nucleus check packer" in captured.err

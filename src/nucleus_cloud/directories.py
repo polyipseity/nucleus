@@ -72,7 +72,7 @@ def provision(
             reported, so the caller only returns the code.
     """
     if not svc_command:
-        console.error("missing the nucleus svc command", show_usage=True)
+        console.error("missing the nucleus svc command")
     fs.ensure_dir(home / _CLOUDS)
     for row in mounts:
         entry = _entry(row, "mount")

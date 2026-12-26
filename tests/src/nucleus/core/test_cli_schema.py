@@ -4,8 +4,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-import pytest
-
 from nucleus.core import cli_schema, jsonio
 from nucleus.core.cli import CommandSpec, Option, Positional, Subcommand
 from nucleus.core.jsonio import JSON
@@ -296,149 +294,34 @@ def _with_app(app: dict[str, JSON]) -> dict[str, JSON]:
     return {"$schema": _SCHEMA, "apps": [app]}
 
 
-def test_legacy_loader_materializes_command_specs(tmp_path: Path) -> None:
-    """The temporary legacy loader turns JSON entries into ``CommandSpec`` objects."""
-    source = _write_document(tmp_path, _valid_document())
-    specs = cli_schema.load_legacy_specs(source)
-    assert len(specs) == 1
-    spec = specs[0]
-    assert spec.name == "demo"
-    assert spec.summary == "Demo command."
-    assert spec.options[0].choices == ("user", "system")
-    assert spec.options[0].value_type == "enum"
-    assert spec.options[0].value_source == "profiles"
-    assert spec.options[0].platforms == ("posix",)
-    assert spec.options[0].metavar is None
-    assert spec.options[1].hidden is False
-    subcommand = spec.subcommands[0]
-    assert subcommand.name == "run"
-    assert subcommand.handler == "demo:run"
-    assert subcommand.options[0].long == "--flag"
-    assert subcommand.positionals[0].required is True
-    assert subcommand.positionals[0].variadic is True
-
-
-def test_legacy_loader_requires_the_schema_reference(tmp_path: Path) -> None:
-    """A missing ``$schema`` field is rejected instead of silently ignored."""
-    document = _valid_document()
-    document.pop("$schema")
-    source = _write_document(tmp_path, document)
-    with pytest.raises(ValueError) as caught:
-        cli_schema.load_legacy_specs(source)
-    message = str(caught.value)
-    assert "spec.json" in message
-    assert "missing required field" in message
-    assert "$schema" in message
-
-
-@pytest.mark.parametrize("field", ("summary", "globalFlags", "subcommands"))
-def test_legacy_loader_requires_app_fields(tmp_path: Path, field: str) -> None:
-    """The app fields required by the schema are never silently defaulted."""
-    app = _valid_app()
-    del app[field]
-    source = _write_document(tmp_path, _with_app(app))
-    with pytest.raises(ValueError) as caught:
-        cli_schema.load_legacy_specs(source)
-    message = str(caught.value)
-    assert "spec.json" in message
-    assert "missing required field" in message
-    assert field in message
-
-
-@pytest.mark.parametrize("field", ("name", "flags", "positionals"))
-def test_legacy_loader_requires_subcommand_fields(tmp_path: Path, field: str) -> None:
-    """Subcommand name, flags, and positionals are required by the schema."""
-    subcommand = _valid_subcommand()
-    del subcommand[field]
-    app = _valid_app()
-    app["subcommands"] = [subcommand]
-    source = _write_document(tmp_path, _with_app(app))
-    with pytest.raises(ValueError) as caught:
-        cli_schema.load_legacy_specs(source)
-    message = str(caught.value)
-    assert "spec.json" in message
-    assert "missing required field" in message
-    assert field in message
-
-
-@pytest.mark.parametrize("field", ("long", "takesValue", "valueType"))
-def test_legacy_loader_requires_flag_fields(tmp_path: Path, field: str) -> None:
-    """Flag long, takesValue, and conditional valueType are required."""
-    flag = _valid_flag()
-    del flag[field]
-    app = _valid_app()
-    app["globalFlags"] = [flag]
-    source = _write_document(tmp_path, _with_app(app))
-    with pytest.raises(ValueError) as caught:
-        cli_schema.load_legacy_specs(source)
-    message = str(caught.value)
-    assert "spec.json" in message
-    assert "missing required field" in message
-    assert field in message
-
-
-def test_legacy_loader_requires_positional_name(tmp_path: Path) -> None:
-    """A positional object without its schema-required name is rejected."""
-    positional = _valid_positional()
-    del positional["name"]
-    subcommand = _valid_subcommand()
-    subcommand["positionals"] = [positional]
-    app = _valid_app()
-    app["subcommands"] = [subcommand]
-    source = _write_document(tmp_path, _with_app(app))
-    with pytest.raises(ValueError) as caught:
-        cli_schema.load_legacy_specs(source)
-    message = str(caught.value)
-    assert "spec.json" in message
-    assert "missing required field" in message
-    assert "name" in message
-
-
-def test_legacy_loader_rejects_wrong_required_field_types(tmp_path: Path) -> None:
-    """Wrong types for schema fields raise named field errors."""
-    cases: list[tuple[dict[str, JSON], str]] = []
-    summary_app = _valid_app()
-    summary_app["summary"] = 5
-    cases.append((_with_app(summary_app), "summary"))
-    flags_app = _valid_app()
-    flags_app["globalFlags"] = "not-a-list"
-    cases.append((_with_app(flags_app), "globalFlags"))
-    subcommand = _valid_subcommand()
-    subcommand["flags"] = "not-a-list"
-    sub_app = _valid_app()
-    sub_app["subcommands"] = [subcommand]
-    cases.append((_with_app(sub_app), "flags"))
-    flag = _valid_flag()
-    flag["takesValue"] = "yes"
-    flag_app = _valid_app()
-    flag_app["globalFlags"] = [flag]
-    cases.append((_with_app(flag_app), "takesValue"))
-    schema_document = _valid_document()
-    schema_document["$schema"] = 5
-    cases.append((schema_document, "$schema"))
-    for document, field in cases:
-        source = _write_document(tmp_path, document)
-        with pytest.raises(ValueError) as caught:
-            cli_schema.load_legacy_specs(source)
-        message = str(caught.value)
-        assert "spec.json" in message
-        assert "must be a" in message
-        assert field in message
-
-
-def test_legacy_loader_rejects_missing_and_malformed_sources(tmp_path: Path) -> None:
-    """Loader structural errors name the source and the malformed field."""
-    missing = tmp_path / "missing.json"
-    with pytest.raises(ValueError, match="nucleus CLI spec not found"):
-        cli_schema.load_legacy_specs(missing)
-    invalid = tmp_path / "invalid.json"
-    invalid.write_text("{", encoding="utf-8")
-    with pytest.raises(ValueError, match="invalid JSON"):
-        cli_schema.load_legacy_specs(invalid)
-    duplicate = tmp_path / "duplicate.json"
-    duplicate.write_text(
-        jsonio.dumps({"apps": [{"name": "demo"}, {"name": "demo"}]}),
-        encoding="utf-8",
+def test_completion_document_serializes_repeatable_flag_metadata() -> None:
+    """Repeatable flags carry the schema's repeatable marker."""
+    spec = CommandSpec(
+        name="demo",
+        summary="Demo command.",
+        description="Demo command.",
+        options=(
+            Option(
+                long="--tag",
+                short=None,
+                dest="tag",
+                takes_value=True,
+                repeatable=True,
+                help="Tag.",
+            ),
+            Option(
+                long="--flag",
+                short=None,
+                dest="flag",
+                takes_value=False,
+                help="Flag.",
+            ),
+        ),
     )
-    with pytest.raises(ValueError, match="duplicate app name 'demo'"):
-        cli_schema.load_legacy_specs(duplicate)
+    document = cli_schema.completion_document((spec,))
+    app = _object(_array(document["apps"])[0])
+    flags = {
+        str(_object(flag)["long"]): _object(flag) for flag in _array(app["globalFlags"])
+    }
+    assert flags["--tag"]["repeatable"] is True
+    assert "repeatable" not in flags["--flag"]

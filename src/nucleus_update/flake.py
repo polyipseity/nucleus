@@ -16,9 +16,10 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import cli as core_cli
 from nucleus.core import fs, jsonio, process, stream
 from nucleus.core.jsonio import JSON
-from nucleus_update import console, context, document, usage
+from nucleus_update import console, context, document
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -54,32 +55,14 @@ _WALLPAPER_FRAGMENT = "/wallpapers/encrypted/"
 _LABEL = "update"
 
 
-def run(root: Path, arguments: Sequence[str]) -> int:
-    """Parse the ``update`` flags, run the selected stages, and return the status."""
-    flake = True
-    sops = True
-    force = False
-    for token in arguments:
-        match token:
-            case "-h" | "--help":
-                usage.write_update()
-                return 0
-            case "--flake":
-                flake = True
-            case "--no-flake":
-                flake = False
-            case "--sops":
-                sops = True
-            case "--no-sops":
-                sops = False
-            case "--force":
-                force = True
-            case _:
-                _usage_error(f"unsupported argument '{token}'")
-                return 1
-    if flake and not _update_flake_inputs(root, force=force):
+def run(root: Path, parsed: core_cli.Parsed) -> int:
+    """Run the selected update stages and return the status."""
+    flake_stage = core_cli.flag(parsed, "flake", default=True)
+    sops_stage = core_cli.flag(parsed, "sops", default=True)
+    force = core_cli.flag(parsed, "force")
+    if flake_stage and not _update_flake_inputs(root, force=force):
         return 1
-    if sops:
+    if sops_stage:
         _rewrap_sops(root)
     console.done()
     return 0
@@ -308,9 +291,3 @@ def _sops(sops: str, config: Path, path: Path) -> None:
             completed.returncode,
             reported=True,
         )
-
-
-def _usage_error(message: str) -> None:
-    """Write one error line and repeat the usage on stderr."""
-    console.error_line(message)
-    usage.write_update(stderr=True)

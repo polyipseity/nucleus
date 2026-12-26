@@ -16,7 +16,7 @@ import pytest
 from nucleus.core import jsonio
 from nucleus.core.jsonio import JSON
 from nucleus_utils import editors
-from tests.src.nucleus_utils.support import point_home
+from tests.src.nucleus_utils.support import invoke_utils, point_home
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -105,7 +105,7 @@ def test_every_source_is_linked_for_both_channels(
     stable = _base(tmp_path, "stable")
     insiders = _base(tmp_path, "insiders")
     recorded = _links(monkeypatch)
-    assert editors.run(_arguments(repo, stable, insiders)) == 0
+    assert invoke_utils(editors, _arguments(repo, stable, insiders)) == 0
     config = repo / "src" / "users" / "default" / "vscode"
     expected = [
         (config / "settings.json", stable / "settings.json"),
@@ -149,7 +149,7 @@ def test_a_profiles_overlay_is_linked_when_the_user_has_one(
     (repo / "src" / "users" / "default" / "vscode" / "profiles").mkdir()
     base = _base(tmp_path)
     recorded = _links(monkeypatch)
-    assert editors.run(_arguments(repo, base)) == 0
+    assert invoke_utils(editors, _arguments(repo, base)) == 0
     assert (base / "profiles") in [link for _source, link in recorded]
 
 
@@ -161,7 +161,7 @@ def test_a_corrupt_file_is_replaced_from_the_repo_source(
     base = _base(tmp_path)
     _links(monkeypatch)
     (base / "chatLanguageModels.json").write_text("{ this is not valid json ")
-    assert editors.run(_arguments(repo, base)) == 0
+    assert invoke_utils(editors, _arguments(repo, base)) == 0
     assert _models(base) == _REPO_MODELS
     assert "is not valid JSON; replacing from repo source." in capsys.readouterr().err
 
@@ -174,7 +174,7 @@ def test_an_absent_file_is_copied_verbatim(
     base = _base(tmp_path)
     insiders = _base(tmp_path, "insiders")
     _links(monkeypatch)
-    assert editors.run(_arguments(repo, base, insiders)) == 0
+    assert invoke_utils(editors, _arguments(repo, base, insiders)) == 0
     source = repo / "src" / "users" / "default" / "vscode"
     assert (base / "chatLanguageModels.json").read_text() == (
         source / "chatLanguageModels.MacBook.json"
@@ -192,7 +192,7 @@ def test_the_merge_keeps_machine_entries_and_refreshes_index_zero(
     (base / "chatLanguageModels.json").write_text(
         json.dumps([stale, _LOCAL_MODEL]), encoding="utf-8"
     )
-    assert editors.run(_arguments(repo, base)) == 0
+    assert invoke_utils(editors, _arguments(repo, base)) == 0
     entries = _models(base)
     assert entries[0] == _REPO_MODELS[0]
     assert _LOCAL_MODEL in entries
@@ -212,7 +212,7 @@ def test_a_symlink_is_replaced_by_a_merged_file(
     monkeypatch.setattr(
         editors, "unprotect_symlink", lambda _label, path: unprotected.append(path)
     )
-    assert editors.run(_arguments(repo, base)) == 0
+    assert invoke_utils(editors, _arguments(repo, base)) == 0
     assert unprotected == [link]
     assert not link.is_symlink()
     assert _models(base) == _REPO_MODELS
@@ -227,7 +227,7 @@ def test_a_document_that_cannot_be_merged_is_kept(
     _links(monkeypatch)
     original = json.dumps({"not": "an array"})
     (base / "chatLanguageModels.json").write_text(original, encoding="utf-8")
-    assert editors.run(_arguments(repo, base)) == 0
+    assert invoke_utils(editors, _arguments(repo, base)) == 0
     assert (base / "chatLanguageModels.json").read_text() == original
     assert "JSON merge failed for" in capsys.readouterr().err
 
@@ -240,14 +240,14 @@ def test_a_missing_source_is_an_error(
     (repo / "src" / "users" / "default" / "vscode" / "settings.json").unlink()
     base = _base(tmp_path)
     _links(monkeypatch)
-    assert editors.run(_arguments(repo, base)) == 1
+    assert invoke_utils(editors, _arguments(repo, base)) == 1
     assert "no first-level entry" in capsys.readouterr().err
 
 
 def test_an_unknown_verb_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
     """A misspelled verb prints the usage text and exits 1."""
-    assert editors.run(("nope",)) == 1
-    assert "unknown verb: nope" in capsys.readouterr().err
+    assert invoke_utils(editors, ("nope",)) == 2
+    assert "unknown command 'nope'" in capsys.readouterr().err
 
 
 def test_a_store_snapshot_is_not_exported_as_the_repo_root(
@@ -304,7 +304,7 @@ def _flags(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Path]]:
 
 def _sync_extensions(verb: str, store: Path) -> int:
     """Run one extension bridge for a store."""
-    return editors.run((verb, "--extension-store", str(store)))
+    return invoke_utils(editors, (verb, "--extension-store", str(store)))
 
 
 def test_sync_vscode_extensions_links_every_channel(
@@ -421,7 +421,7 @@ def test_launch_nvim_links_an_executable_target(
     target.chmod(0o755)
     bin_dir = tmp_path / "etc" / "nucleus" / "bin"
     monkeypatch.setattr(editors, "_NUCLEUS_BIN", bin_dir)
-    assert editors.run(("launch-nvim", str(target))) == 0
+    assert invoke_utils(editors, ("launch-nvim", str(target))) == 0
     assert (bin_dir / "nvim").resolve() == target.resolve()
 
 
@@ -431,7 +431,7 @@ def test_launch_nvim_does_nothing_without_an_executable(
     """A target that is not executable leaves the existing link alone."""
     bin_dir = tmp_path / "etc" / "nucleus" / "bin"
     monkeypatch.setattr(editors, "_NUCLEUS_BIN", bin_dir)
-    assert editors.run(("launch-nvim", str(tmp_path / "missing"))) == 0
+    assert invoke_utils(editors, ("launch-nvim", str(tmp_path / "missing"))) == 0
     assert not bin_dir.exists()
 
 
@@ -446,5 +446,5 @@ def test_launch_nvim_resolves_the_console_profile_for_an_empty_argument(
     monkeypatch.setattr(editors, "_console_nvim", lambda: str(target))
     bin_dir = tmp_path / "etc" / "nucleus" / "bin"
     monkeypatch.setattr(editors, "_NUCLEUS_BIN", bin_dir)
-    assert editors.run(("launch-nvim", "")) == 0
+    assert invoke_utils(editors, ("launch-nvim", "")) == 0
     assert (bin_dir / "nvim").resolve() == target.resolve()

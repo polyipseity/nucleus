@@ -114,8 +114,10 @@ def test_logs_refuses_an_unknown_option_and_name(
     macos: None, repo: Path, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Both mistakes name what the parser refused."""
-    assert _run("logs", "--bogus") == 1
-    assert capsys.readouterr().err == "svc: error: logs: unknown option '--bogus'\n"
+    assert _run("logs", "--bogus") == 2
+    captured = capsys.readouterr()
+    assert captured.err.startswith("svc: error: unknown option '--bogus'\n")
+    assert "usage: nucleus svc logs" in captured.err
     assert _run("logs", "nope") == 1
     assert (
         capsys.readouterr().err

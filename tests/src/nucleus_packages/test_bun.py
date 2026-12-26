@@ -267,8 +267,8 @@ def test_a_missing_argument_is_a_usage_error(
     _home(monkeypatch, tmp_path)
     _runner(monkeypatch)
 
-    assert _invoke(("install-bun-packages", "/nix/jq", _binary(tmp_path, "bun"))) == 1
-    assert "usage: install-bun-packages" in capsys.readouterr().err
+    assert _invoke(("install-bun-packages", "/nix/jq", _binary(tmp_path, "bun"))) == 2
+    assert "usage: nucleus packages install-bun-packages" in capsys.readouterr().err
 
 
 def test_a_malformed_desired_list_is_reported(

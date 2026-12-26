@@ -13,8 +13,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import process, stream
-from nucleus.core.flags import COMMAND_FLAGS, FLAGS
+from nucleus.core import process, space, stream
 from nucleus_apply import cli, history
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import build_ntfs3g
@@ -31,10 +30,53 @@ def _invocation(*args: str) -> Invocation:
     return Invocation("apply", args, frozenset(), {})
 
 
+def test_live_checkout_re_exec_replays_pre_command_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live-checkout handoff carries pre-command options before post args."""
+    root = tmp_path / "repo"
+    live = root / "src" / "nucleus_apply" / "__init__.py"
+    live.parent.mkdir(parents=True)
+    live.write_text("", encoding="utf-8")
+    called: list[list[str]] = []
+    monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.env, "ensure_environment", lambda _root: None)
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: tmp_path / "logs")
+    monkeypatch.setattr(
+        cli.preflight.os, "execv", lambda _path, argv: called.append(argv)
+    )
+    monkeypatch.setattr(cli, "_dispatch", lambda _parsed, **_kwargs: 0)
+    prefix = (
+        ("user", "alice"),
+        ("min-free-bytes", "123"),
+        ("verbose", True),
+        ("verbose", "preflight"),
+    )
+    invocation = Invocation(
+        "apply",
+        ("--no-health-check",),
+        frozenset(),
+        {},
+        prefix=prefix,
+    )
+    assert cli.main(invocation) == 0
+    assert len(called) == 1
+    assert called[0][4:] == [
+        "--user=alice",
+        "--min-free-bytes=123",
+        "--verbose",
+        "--verbose=preflight",
+        "--no-health-check",
+    ]
+
+
 def test_help_prints_the_caller_facing_text(capsys: pytest.CaptureFixture[str]) -> None:
     """``--help`` prints the usage text byte for byte and exits 0."""
     assert cli.main(_invocation("--help")) == 0
-    assert capsys.readouterr().out == _USAGE
+    out = capsys.readouterr().out
+    assert out == _USAGE
+    assert "--verbose" in out
+    assert "[<STAGE[,STAGE...]>]..." in out
 
 
 def test_help_text_matches_the_shared_resource(
@@ -42,9 +84,12 @@ def test_help_text_matches_the_shared_resource(
 ) -> None:
     """The printed help equals both the module constant and usage.txt."""
     resource = Path(cli.__file__).with_name("usage.txt")
-    assert cli._USAGE == resource.read_text(encoding="utf-8")
+    expected = resource.read_text(encoding="utf-8").replace(
+        "{min_free_bytes}", str(space.minimum(space.load()))
+    )
+    assert _USAGE == expected
     assert cli.main(_invocation("-h")) == 0
-    assert capsys.readouterr().out == cli._USAGE
+    assert capsys.readouterr().out == expected
 
 
 def test_unknown_flag_reports_a_usage_error(
@@ -74,10 +119,13 @@ def test_subcommand_help_uses_the_shared_renderer(
     )
 
 
-@pytest.mark.parametrize("name", sorted(COMMAND_FLAGS["apply"] - {"help"}))
+@pytest.mark.parametrize(
+    "name",
+    sorted(option.dest for option in cli.COMMAND_SPEC.options if option.dest != "help"),
+)
 def test_every_apply_flag_exists_in_the_shared_table(name: str) -> None:
-    """Each flag the completion spec binds to ``apply`` is a table entry."""
-    assert name in FLAGS
+    """Each flag the spec declares has a distinct destination."""
+    assert sum(1 for option in cli.COMMAND_SPEC.options if option.dest == name) == 1
 
 
 @pytest.fixture(name="empty_history")
@@ -890,6 +938,49 @@ def test_repeated_verbose_flags_accumulate_stages(
     captured = capsys.readouterr()
     assert "apply: preflight-child" in captured.out
     assert "apply: rebuild-child" in captured.out
+
+
+@pytest.mark.parametrize(
+    ("prefix", "field", "expected"),
+    (
+        ((("user", "alice"),), "target_user", "alice"),
+        ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
+        ((("verbose", True),), "verbose", ("preflight", "rebuild", "post-apply")),
+        (
+            (("verbose", "preflight"), ("verbose", "rebuild")),
+            "verbose",
+            ("preflight", "rebuild"),
+        ),
+    ),
+)
+def test_pre_command_options_reach_the_real_apply_handler(
+    prefix: tuple[tuple[str, core_cli.OptionValue], ...],
+    field: str,
+    expected: object,
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pre-command apply options resolve before the real handler's dispatch."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    seen: list[cli._Options] = []
+
+    def capture(
+        run: cli._HistoryState,
+        options: cli._Options,
+        *,
+        report: stream.Report,
+        stage: str,
+    ) -> None:
+        """Record the resolved options instead of running the pre-rebuild steps."""
+        del run, report, stage
+        seen.append(options)
+
+    monkeypatch.setattr(cli, "_pre_rebuild", capture)
+    invocation = Invocation("apply", (), frozenset(), {}, prefix=prefix)
+    assert cli.main(invocation) == 0
+    assert len(seen) == 1
+    assert getattr(seen[0], field) == expected
 
 
 @pytest.mark.parametrize(

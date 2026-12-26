@@ -20,9 +20,6 @@ from nucleus_bootstrap.options import Options
 """Public API of this module."""
 __all__ = ("COMMAND_SPEC", "main")
 
-"""The usage text this command prints."""
-_USAGE = Path(__file__).with_name("usage.txt").read_text(encoding="utf-8")
-
 """The options shared by ``deps`` and the bare bootstrap form."""
 _DEPS_OPTIONS = (
     Option(
@@ -81,10 +78,12 @@ def main(invocation: Invocation) -> int:
     """Run ``nucleus bootstrap`` and return its exit code, never raising for a caller mistake."""
     try:
         try:
-            parsed = core_cli.parse(COMMAND_SPEC, invocation.args)
+            parsed = core_cli.parse_invocation(COMMAND_SPEC, invocation)
         except UsageError as error:
             return core_cli.fail_usage(COMMAND_SPEC, error)
-        if parsed.help:
+        if parsed.help or (
+            parsed.command == ("apply",) and parsed.args[:1] in (("-h",), ("--help",))
+        ):
             return core_cli.write_help(COMMAND_SPEC, parsed.command)
         options = _options(parsed)
         _refuse_elevated(options)

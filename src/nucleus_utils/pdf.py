@@ -12,15 +12,13 @@ import shutil
 import sys
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import fs, process, stream
-from nucleus_utils import usage
+from nucleus.core.cli import Parsed
 from nucleus_utils.console import error, say, warn
 
 """Public API of this module."""
 __all__ = ("run",)
-
-"""The Ghostscript quality presets the command accepts."""
-_PRESETS = ("default", "ebook", "prepress", "printer", "screen")
 
 """Default scratch directory when ``TMPDIR`` is unset or empty.
 
@@ -33,50 +31,18 @@ _CACHE_DIR = ("Library", "Caches", "nucleus-optimize-pdf")
 _LABEL = "optimize-pdf"
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Parse ``args``, optimize every named PDF, and return the exit code."""
-    preset = "default"
-    remove_backup = False
-    pdf_only = False
-    files: list[str] = []
-    index = 0
-    while index < len(args):
-        token = args[index]
-        if token in ("-h", "--help"):
-            sys.stdout.write(usage.COMMAND)
-            return 0
-        if token == "--preset":
-            if index + 1 >= len(args):
-                warn("--preset needs a value")
-                return 1
-            index += 1
-            preset = args[index]
-        elif token.startswith("--preset="):
-            preset = token.removeprefix("--preset=")
-        elif token == "--rm-bak":
-            remove_backup = True
-        elif token == "--pdf-only":
-            pdf_only = True
-        elif token.startswith("-"):
-            warn(f"unknown option: {token}")
-            return 1
-        else:
-            files.append(token)
-        index += 1
-
-    if not files:
-        sys.stderr.write(usage.COMMAND)
-        return 1
+def run(parsed: Parsed) -> int:
+    """Optimize every named PDF from the parsed invocation and return the exit code."""
+    preset = (
+        core_cli.value(parsed, "preset") if "preset" in parsed.values else "default"
+    )
+    remove_backup = core_cli.flag(parsed, "rm_bak")
+    pdf_only = core_cli.flag(parsed, "pdf_only")
+    files = list(core_cli.values(parsed, "file"))
     if pdf_only:
         files = [raw for raw in files if _mime(raw) == "application/pdf"]
         if not files:
             return 0
-
-    # WHY: validate the preset up front, never pass it to Ghostscript blindly,
-    # so a typo fails before any file is moved.
-    if preset not in _PRESETS:
-        warn(f"unknown preset: {preset} (valid: {', '.join(_PRESETS)})")
-        return 1
 
     _prepare_scratch()
 
@@ -104,8 +70,6 @@ def run(args: tuple[str, ...]) -> int:
             os.replace(backup, raw)
             error(f"optimization failed, restored original: {raw}")
             return 1
-        # The .bak is kept by default so a quality regression can be reverted;
-        # --rm-bak removes it only after a verified success.
         if remove_backup:
             Path(backup).unlink(missing_ok=True)
         say(f"optimized: {raw} (preset: {preset})")

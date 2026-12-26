@@ -18,7 +18,11 @@ from typing import override
 import pytest
 import yaml
 
+from nucleus import Invocation
+from nucleus.core import cli as core_cli
+from nucleus.core.cli import Parsed
 from nucleus_svc import camilladsp_heartbeat as heartbeat
+from nucleus_svc import cli
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -840,29 +844,50 @@ def test_a_json_or_value_error_warns_and_resets_the_tick(
     assert trace.waits == [10]
 
 
+def _parsed(*arguments: str) -> Parsed:
+    """Parse one heartbeat route through the production ``nucleus svc`` grammar."""
+    return core_cli.parse(
+        cli.COMMAND_SPEC,
+        ("daemon", "camilladsp-heartbeat", *arguments),
+        allow_hidden=True,
+    )
+
+
 def test_the_flags_default_to_the_configured_port_and_config() -> None:
     """The task passes nothing and gets the declared port and config path."""
-    options = heartbeat._parse(())
-    assert options.port == heartbeat.DEFAULT_PORT
-    assert options.config == heartbeat.DEFAULT_CONFIG
+    port, config = heartbeat._options(_parsed())
+    assert port == heartbeat.DEFAULT_PORT
+    assert config == heartbeat.DEFAULT_CONFIG
 
 
 def test_the_flags_override_the_port_and_config() -> None:
     """Every flag is honoured."""
-    options = heartbeat._parse(("--port", "4321", "--config", "/tmp/custom.yml"))
-    assert options.port == 4321
-    assert options.config == Path("/tmp/custom.yml")
+    port, config = heartbeat._options(
+        _parsed("--port", "4321", "--config", "/tmp/custom.yml")
+    )
+    assert port == 4321
+    assert config == Path("/tmp/custom.yml")
 
 
 def test_an_unknown_probe_flag_is_rejected(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An operator who passes --probe gets argparse's unrecognized-arguments error."""
+    """An operator who passes --probe gets the shared unknown-option error."""
     assert not hasattr(heartbeat, "probe")
-    with pytest.raises(SystemExit) as raised:
-        heartbeat._parse(("--probe",))
-    assert raised.value.code == 2
-    assert "unrecognized arguments: --probe" in capsys.readouterr().err
+    assert (
+        cli.main(
+            Invocation(
+                "svc",
+                ("daemon", "camilladsp-heartbeat", "--probe"),
+                frozenset(),
+                {},
+            )
+        )
+        == 2
+    )
+    error = capsys.readouterr().err
+    assert "unknown option '--probe'" in error
+    assert "usage: nucleus svc daemon camilladsp-heartbeat" in error
 
 
 def test_the_selection_record_carries_the_decision_at_startup(

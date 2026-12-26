@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus_ai import cli, sync
+from nucleus_ai import sync
 from tests.src.nucleus_ai.stub import FakeOllama, write_document
 
 """Public API of this test module (empty)."""
@@ -283,11 +283,11 @@ def test_the_ai_profile_alias_selects_the_same_profile(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``--ai-profile`` is the documented alias."""
+    """The retired ``--ai-profile`` spelling is not an alias."""
     fake = FakeOllama(installed_models=())
     fake.install(monkeypatch)
-    assert invoke(["sync", "--ai-profile", "Windows", "--dry-run"]) == 0
-    assert "profile=Windows" in capsys.readouterr().out
+    assert invoke(["sync", "--ai-profile", "Windows", "--dry-run"]) == 2
+    assert "unknown option '--ai-profile'" in capsys.readouterr().err
 
 
 def test_the_environment_selects_the_profile(
@@ -322,11 +322,9 @@ def test_an_unknown_argument_prints_the_usage(
 ) -> None:
     """The subcommand refuses a flag it does not own, then prints the usage."""
     FakeOllama().install(monkeypatch)
-    assert invoke(["sync", "--bogus"]) == 1
+    assert invoke(["sync", "--bogus"]) == 2
     captured = capsys.readouterr()
-    assert captured.err == (
-        f"ai: error: sync: unsupported argument '--bogus'\n{cli._USAGE}"
-    )
+    assert "ai: error: unknown option '--bogus'" in captured.err
 
 
 def test_a_profile_flag_without_a_value_is_an_error(
@@ -336,8 +334,8 @@ def test_a_profile_flag_without_a_value_is_an_error(
 ) -> None:
     """A value flag at the end of the arguments reports the missing value."""
     FakeOllama().install(monkeypatch)
-    assert invoke(["sync", "--ollama-profile"]) == 1
-    assert capsys.readouterr().err == "ai: error: --ollama-profile requires a value\n"
+    assert invoke(["sync", "--ollama-profile"]) == 2
+    assert "--ollama-profile needs a value" in capsys.readouterr().err
 
 
 def test_an_undeclared_profile_is_an_error(

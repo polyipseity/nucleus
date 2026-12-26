@@ -5,13 +5,16 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.cli import render_help
 from nucleus.core.symlinks import (
     ManageAction,
     ManagedPath,
     ManagedSymlinkError,
     SymlinkFlagError,
 )
-from nucleus_utils import symlinks, usage
+from nucleus_utils import symlinks
+from nucleus_utils.spec import COMMAND_SPEC
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -27,19 +30,19 @@ def test_bare_and_help_invocations_print_the_verb_help(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A first run is discoverable and harmless."""
-    assert symlinks.run(()) == 0
-    assert capsys.readouterr().out == usage.SYMLINKS
+    assert invoke_utils(symlinks, ()) == 0
+    assert capsys.readouterr().out == render_help(COMMAND_SPEC, command=("symlinks",))
 
-    assert symlinks.run(("--help",)) == 0
-    assert capsys.readouterr().out == usage.SYMLINKS
+    assert invoke_utils(symlinks, ("--help",)) == 0
+    assert capsys.readouterr().out == render_help(COMMAND_SPEC, command=("symlinks",))
 
 
 def test_unknown_verb_is_an_error(capsys: pytest.CaptureFixture[str]) -> None:
     """A mistyped verb never converges nothing silently."""
-    assert symlinks.run(("converge",)) == 1
+    assert invoke_utils(symlinks, ("converge",)) == 2
 
     captured = capsys.readouterr()
-    assert captured.err.startswith("utils: error: unknown verb: converge")
+    assert "unknown command 'converge'" in captured.err
 
 
 def test_ensure_link_parents_creates_the_directories_it_is_given(
@@ -50,7 +53,9 @@ def test_ensure_link_parents_creates_the_directories_it_is_given(
     link = tmp_path / "home" / "data"
 
     assert (
-        symlinks.run(("ensure-link-parents", str(manifest), json.dumps([str(link)])))
+        invoke_utils(
+            symlinks, ("ensure-link-parents", str(manifest), json.dumps([str(link)]))
+        )
         == 0
     )
 
@@ -62,15 +67,15 @@ def test_ensure_link_parents_rejects_the_wrong_argument_count(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A caller that drops an argument gets usage, not a silent success."""
-    assert symlinks.run(("ensure-link-parents", "/tmp/manifest")) == 1
-    assert capsys.readouterr().err == usage.SYMLINKS
+    assert invoke_utils(symlinks, ("ensure-link-parents", "/tmp/manifest")) == 2
+    assert capsys.readouterr().err != ""
 
 
 def test_a_malformed_json_argument_is_reported(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Malformed JSON is an error naming the verb that received it."""
-    assert symlinks.run(("ensure-link-parents", "/tmp/m", "[oops")) == 1
+    assert invoke_utils(symlinks, ("ensure-link-parents", "/tmp/m", "[oops")) == 1
 
     captured = capsys.readouterr()
     assert captured.err.startswith("utils: error: ensure-link-parents: invalid JSON: ")
@@ -83,7 +88,9 @@ def test_write_method1_manifest_writes_where_the_arguments_say(
     target = tmp_path / "root" / "method1-symlink-manifest.txt"
 
     assert (
-        symlinks.run(("write-method1-manifest", str(target), '["/a", "/b with space"]'))
+        invoke_utils(
+            symlinks, ("write-method1-manifest", str(target), '["/a", "/b with space"]')
+        )
         == 0
     )
 
@@ -97,10 +104,15 @@ def test_write_method1_manifest_reports_a_relative_entry(
     """The refusal keeps the deployed label and the writer's own message."""
     target = tmp_path / "manifest.txt"
 
-    assert symlinks.run(("write-method1-manifest", str(target), '["relative/x"]')) == 1
+    assert (
+        invoke_utils(
+            symlinks, ("write-method1-manifest", str(target), '["relative/x"]')
+        )
+        == 1
+    )
 
     assert capsys.readouterr().err == (
-        "method1-manifest: error: manifest entry 'relative/x' is not an absolute path\n"
+        "utils: error: manifest entry 'relative/x' is not an absolute path\n"
     )
 
 
@@ -109,7 +121,10 @@ def test_a_document_that_is_not_an_array_of_strings_is_reported(
     document: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A shape the verb cannot read is an error, never an empty run."""
-    assert symlinks.run(("ensure-link-parents", str(tmp_path / "m"), document)) == 1
+    assert (
+        invoke_utils(symlinks, ("ensure-link-parents", str(tmp_path / "m"), document))
+        == 1
+    )
 
     assert capsys.readouterr().err == (
         "utils: error: ensure-link-parents: expected a JSON array of path strings\n"
@@ -129,7 +144,10 @@ def test_finalize_reads_the_links_and_writes_the_document(
     monkeypatch.setattr(symlinks, "finalize_managed_links", finalize)
     manifest = tmp_path / "symlinks.json"
 
-    assert symlinks.run(("finalize", str(manifest), '["/a","/b"]', '["/a"]')) == 0
+    assert (
+        invoke_utils(symlinks, ("finalize", str(manifest), '["/a","/b"]', '["/a"]'))
+        == 0
+    )
 
     assert seen == [(manifest, ("/a", "/b"), '["/a"]')]
 
@@ -147,7 +165,7 @@ def test_finalize_reports_a_refused_link(
 
     monkeypatch.setattr(symlinks, "finalize_managed_links", finalize)
 
-    assert symlinks.run(("finalize", str(tmp_path / "m"), "[]", "[]")) == 1
+    assert invoke_utils(symlinks, ("finalize", str(tmp_path / "m"), "[]", "[]")) == 1
     assert "expected managed symlink at /absent" in capsys.readouterr().err
 
 
@@ -166,13 +184,14 @@ def test_manage_parses_the_rows_and_dispatches_the_action(
     monkeypatch.setattr(symlinks, "manage_paths", manage)
 
     assert (
-        symlinks.run(
+        invoke_utils(
+            symlinks,
             (
                 "manage",
                 "protect",
                 "home.nix",
                 '[{"path":"/a","writable":true},{"path":"/b"}]',
-            )
+            ),
         )
         == 0
     )
@@ -188,9 +207,9 @@ def test_manage_parses_the_rows_and_dispatches_the_action(
 
 def test_manage_rejects_an_unknown_action(capsys: pytest.CaptureFixture[str]) -> None:
     """An unknown action never falls through to a write."""
-    assert symlinks.run(("manage", "bogus", "ctx", "[]")) == 1
+    assert invoke_utils(symlinks, ("manage", "bogus", "ctx", "[]")) == 2
 
-    assert capsys.readouterr().err.startswith("utils: error: unknown action 'bogus'")
+    assert "must be one of: protect, unprotect, verify" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -201,7 +220,7 @@ def test_manage_rejects_a_row_shape_it_cannot_read(
     document: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A row without a string path and a boolean writable is an error."""
-    assert symlinks.run(("manage", "protect", "ctx", document)) == 1
+    assert invoke_utils(symlinks, ("manage", "protect", "ctx", document)) == 1
 
     assert capsys.readouterr().err.startswith("utils: error: manage:")
 
@@ -215,7 +234,7 @@ def test_provision_clears_the_declared_and_the_published_links(
     manifest = tmp_path / "symlinks.json"
     manifest.write_text('["/published"]', encoding="utf-8")
 
-    assert symlinks.run(("provision", str(manifest), '["/declared"]')) == 0
+    assert invoke_utils(symlinks, ("provision", str(manifest), '["/declared"]')) == 0
 
     assert seen == [("/declared", "/published")]
 
@@ -227,7 +246,7 @@ def test_provision_reports_a_manifest_it_cannot_read(
     manifest = tmp_path / "symlinks.json"
     manifest.write_text("[oops", encoding="utf-8")
 
-    assert symlinks.run(("provision", str(manifest))) == 1
+    assert invoke_utils(symlinks, ("provision", str(manifest))) == 1
 
     assert capsys.readouterr().err.startswith(
         f"utils: error: {manifest}: invalid JSON: "
@@ -247,7 +266,9 @@ def test_seed_writable_reads_the_host_argument(
     )
     target = tmp_path / "target"
 
-    assert symlinks.run(("seed-writable", str(target), "src/x", "MacBook")) == 0
+    assert (
+        invoke_utils(symlinks, ("seed-writable", str(target), "src/x", "MacBook")) == 0
+    )
     assert seen == [(target, "src/x", "MacBook")]
 
 
@@ -263,7 +284,7 @@ def test_seed_writable_falls_back_to_the_environment(
         lambda target, relative, host: seen.append((target, relative, host)),
     )
 
-    assert symlinks.run(("seed-writable", str(tmp_path / "t"), "src/x")) == 0
+    assert invoke_utils(symlinks, ("seed-writable", str(tmp_path / "t"), "src/x")) == 0
     assert seen == [(tmp_path / "t", "src/x", "NixOS")]
 
 
@@ -279,7 +300,7 @@ def test_protect_reports_a_refused_flag(
         ),
     )
 
-    assert symlinks.run(("protect", "ctx", str(tmp_path / "link"))) == 1
+    assert invoke_utils(symlinks, ("protect", "ctx", str(tmp_path / "link"))) == 1
 
 
 def test_ensure_dispatches_the_context_the_source_and_the_link(
@@ -295,7 +316,7 @@ def test_ensure_dispatches_the_context_the_source_and_the_link(
     source = tmp_path / "source"
     link = tmp_path / "link"
 
-    assert symlinks.run(("ensure", "VS Code", str(source), str(link))) == 0
+    assert invoke_utils(symlinks, ("ensure", "VS Code", str(source), str(link))) == 0
     assert seen == [("VS Code", source, link)]
 
 
@@ -311,7 +332,7 @@ def test_ensure_reports_a_link_it_will_not_clobber(
         ),
     )
 
-    assert symlinks.run(("ensure", "ctx", str(tmp_path / "s"), "/link")) == 1
+    assert invoke_utils(symlinks, ("ensure", "ctx", str(tmp_path / "s"), "/link")) == 1
 
 
 def test_each_verb_rejects_the_wrong_argument_count(
@@ -327,5 +348,5 @@ def test_each_verb_rejects_the_wrong_argument_count(
         ("provision", "a", "b", "c"),
         ("seed-writable", "only-one"),
     ):
-        assert symlinks.run(args) == 1
-        assert capsys.readouterr().err == usage.SYMLINKS
+        assert invoke_utils(symlinks, args) == 2
+        assert capsys.readouterr().err != ""

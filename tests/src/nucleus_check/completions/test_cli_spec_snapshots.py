@@ -29,11 +29,10 @@ _PROFILE_TEMPLATE = f"{generate._INVENTORY_BEGIN}\n{generate._INVENTORY_END}\n"
 
 
 def test_committed_cli_spec_equals_rendered_command_specs() -> None:
-    """The committed JSON is the byte-stable rendering of the legacy specs."""
+    """The committed JSON is the byte-stable rendering of the live command specs."""
     committed = (_REPO_ROOT / _SPEC).read_text(encoding="utf-8")
     assert generate.render_spec(_REPO_ROOT) == committed
-    specs = cli_schema.load_legacy_specs(_REPO_ROOT / _SPEC)
-    assert cli_schema.completion_text(specs) == committed
+    assert cli_schema.completion_text(generate.live_specs(_REPO_ROOT)) == committed
     assert committed == committed.replace("\r", "")
 
 
@@ -81,7 +80,7 @@ def test_generation_writes_the_spec_from_command_specs(
         ),
     )
     specs = (spec,)
-    monkeypatch.setattr(cli_schema, "load_legacy_specs", lambda path: specs)
+    monkeypatch.setattr(generate, "live_specs", lambda root: specs)
     monkeypatch.setattr(generate, "_root", lambda: root)
     assert generate.main(("generate",)) == 0
     written = (root / _SPEC).read_text(encoding="utf-8")

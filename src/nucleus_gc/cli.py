@@ -6,13 +6,14 @@ scheduled GC runs observe.
 """
 
 import os
-import sys
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import stream
+from nucleus.core.cli import CommandSpec, OptionValue, Parsed
 from nucleus.core.command import command_argv
 from nucleus_gc import (
     artifacts,
@@ -27,58 +28,13 @@ from nucleus_gc import (
     wallpapers,
 )
 from nucleus_gc.options import Options, Schedule
+from nucleus_logs import cli as logs_cli
 from nucleus_macos import purge_preferences, services_menu
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main")
 
-"""The usage text this command prints."""
-_USAGE = """usage: nucleus gc [options] | --list-logs [--scope <user|system>]
-  -h|--help                           Show usage.
-  --list-logs                         Print known log names, one per line.
-  --tool-cache-gc|--no-tool-cache-gc  Control bun/cargo/rustc/uv cache gc (default: --tool-cache-gc).
-  --git-cache-gc|--no-git-cache-gc  Control stale .git cache/state cleanup and git gc --auto (default: --git-cache-gc).
-  --hm-gc|--no-hm-gc                        Control home-manager generation expiration (default: --hm-gc).
-  --system-gc|--no-system-gc                Control system profile generation expiration (default: --system-gc).
-  --nix-artifacts-gc|--no-nix-artifacts-gc  Control stale result symlink cleanup (default: --nix-artifacts-gc).
-  --nix-gc|--no-nix-gc                      Control nix-collect-garbage (default: --nix-gc).
-  --duperemove-gc|--no-duperemove-gc        Control btrfs duperemove on /nix/store (default: --duperemove-gc; root weekly GC only).
-  --ollama-gc|--no-ollama-gc          Control stale Ollama model removal (default: --ollama-gc).
-  --sccache-gc|--no-sccache-gc        Control sccache cache clearing (default: --sccache-gc).
-  --wallpaper-gc|--no-wallpaper-gc    Control stale wallpaper gc (default: --wallpaper-gc).
-  --vm-gc|--no-vm-gc                  Control stale VM artifact removal (default: --vm-gc).
-  --vm-data-gc|--no-vm-data-gc        Also GC data/ writable disks during VM gc (default: --no-vm-data-gc).
-  --log-gc|--no-log-gc                Control log rotation (default: --log-gc).
-  cleanup-nix [--dry-run]             Remove stale Nix build result symlinks.
-  ds-store                            Remove every .DS_Store file under ~/dev.
-  nix-store                           Prune system generations, then collect the Nix store.
-  graveyard                           Report the rip2 graveyard path, entry count, total bytes, and oldest entry; deletes nothing.
-  logs [<subcommand>] [options]       Rotate and expire managed logs via nucleus logs; defaults to 'gc'.
-  --compress <true|false>             logs: compress rotated archives (forwarded).
-  --harness <name>                    logs: filter show by harness (forwarded).
-  --json                              logs: emit JSON where supported (forwarded).
-  --kind <kind>                       logs: filter show by kind (forwarded).
-  sccache                             Stop the compiler cache server and clear its directory.
-  --lines <count>                     logs: tail line count (forwarded).
-  --log <name>                        logs: label/stats log name (forwarded).
-  --max-files <count>                 logs: rotated archives to keep (forwarded).
-  --max-size <bytes>                  logs: rotation threshold (forwarded).
-  --note <text>                       logs: label note (forwarded).
-  --scope <user|system>               logs: log root scope (forwarded).
-  --since <iso>                       logs: filter show since timestamp (forwarded).
-  --journald-gc|--no-journald-gc        Control journald log vacuum (default: --journald-gc).
-  --scoop-gc|--no-scoop-gc            Control Scoop cache clearing (default: --scoop-gc; ignored on POSIX, Scoop is Windows-only).
-  --log-max-size <bytes>              Log rotation max file size before rotation (default: 10000000).
-  --log-max-files <count>             Number of rotated archives to keep (default: 4).
-  --log-compress <true|false>         Compress rotated logs (default: true).
-  --expiry <duration>                       Master expiry override (e.g. "14d"). Per-tool flags win (default: "7d").
-  --generations-keep <count>                Master generation-count override (default: 7). Per-scope flags win.
-  --hm-expiry <duration>                    Home Manager generation expiry duration in nix format (e.g. "7d").
-  --hm-generations-keep <count>             Home Manager generations to keep (intersection with --hm-expiry).
-  --nix-expiry <duration>                   Nix store GC --delete-older-than duration (e.g. "7d", "30d").
-  --system-generations-keep <count>         System profile generations to keep (intersection with expiry).
-  --dry-run|--no-dry-run                    Print actions without executing (default: --no-dry-run).
-"""
+COMMAND_SPEC: CommandSpec = options.COMMAND_SPEC
 
 """The system profile a NixOS host exposes, in checked order."""
 _SYSTEM_PROFILES = (
@@ -86,72 +42,71 @@ _SYSTEM_PROFILES = (
     Path("/run/current-system"),
 )
 
-"""The subcommand words dispatched before parsing any flag."""
-_SUBCOMMANDS = frozenset(
-    {
-        "cleanup-nix",
-        "ds-store",
-        "graveyard",
-        "logs",
-        "nix-store",
-        "preferences",
-        "sccache",
-    }
-)
-
 
 def main(invocation: Invocation) -> int:
     """Run ``nucleus gc`` and return its exit code, never raising for a caller mistake."""
     try:
-        context.export_environment()
-        return _dispatch(invocation.args)
+        try:
+            parsed = core_cli.parse_invocation(COMMAND_SPEC, invocation)
+            if parsed.help:
+                return core_cli.write_help(COMMAND_SPEC, parsed.command)
+            context.export_environment()
+            if core_cli.flag(parsed, "list_logs") and parsed.command == ():
+                list_values: dict[str, OptionValue] = {"list_logs": True}
+                if "scope" in parsed.values:
+                    list_values["scope"] = core_cli.value(parsed, "scope")
+                return logs_cli.run(Parsed(command=(), values=list_values))
+            if (
+                parsed.command == ()
+                and "scope" in parsed.values
+                and not core_cli.flag(parsed, "list_logs")
+            ):
+                raise core_cli.UsageError(
+                    "--scope is only valid with --list-logs",
+                    core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+                )
+        except core_cli.UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
+        return _dispatch(
+            parsed,
+            core_cli.replay_arguments(COMMAND_SPEC, invocation),
+        )
     except console.GcError as error:
         if not error.reported:
             console.error_line(str(error))
         return error.code
 
 
-def _dispatch(arguments: Sequence[str]) -> int:
-    """Route the leading subcommand word, or run the default pipeline."""
-    action = arguments[0] if arguments else ""
-    rest = arguments[1:]
-    match action:
-        case "--list-logs":
-            return _delegate_logs(("--list-logs", *rest))
-        case "graveyard":
-            graveyard.report()
-            return 0
-        case "logs":
-            if not rest or rest[0].startswith("-"):
-                return _delegate_logs(("gc", *rest))
-            return _delegate_logs(rest)
-        case "cleanup-nix":
-            return _cleanup_nix(rest)
-        case "ds-store":
+def _dispatch(parsed: Parsed, arguments: Sequence[str]) -> int:
+    """Route the parsed subcommand or run the default pipeline."""
+    match parsed.command:
+        case ():
+            return _pipeline(options.from_parsed(parsed), arguments)
+        case ("cleanup-nix",):
+            return _cleanup_nix(parsed)
+        case ("ds-store",):
             caches.ds_store()
             console.done()
             return 0
-        case "nix-store":
+        case ("graveyard",):
+            graveyard.report()
+            return 0
+        case command if command[:1] == ("logs",):
+            target = ("gc",) if len(command) == 1 else command[1:]
+            return logs_cli.run(replace(parsed, command=target))
+        case ("nix-store",):
             return _nix_store()
-        case "sccache":
+        case ("preferences",):
+            domains = (
+                core_cli.value(parsed, "domains") if "domains" in parsed.values else ""
+            )
+            return _preferences(domains)
+        case ("sccache",):
             caches.sccache()
             console.done()
             return 0
-        case "preferences":
-            return _preferences(rest)
         case _:
-            return _pipeline(options.parse(arguments), arguments)
-
-
-def _delegate_logs(arguments: Sequence[str]) -> int:
-    """Hand ``arguments`` to the logs command and return its status."""
-    root = context.repository_root()
-    return stream.run(
-        command_argv(root / "src", "logs", *arguments),
-        display=stream.Display.LIVE,
-        label="gc",
-        check=False,
-    ).returncode
+            raise RuntimeError(f"unexpected gc command {' '.join(parsed.command)}")
 
 
 def _nix_store() -> int:
@@ -177,31 +132,19 @@ def _nix_store() -> int:
     return nixgc.collect_garbage(store_expiry)
 
 
-def _cleanup_nix(arguments: Sequence[str]) -> int:
+def _cleanup_nix(parsed: Parsed) -> int:
     """Remove stale Nix build result symlinks, honouring ``--dry-run``."""
-    dry_run = False
-    for token in arguments:
-        match token:
-            case "-h" | "--help":
-                sys.stdout.write(_USAGE)
-                return 0
-            case "--dry-run":
-                dry_run = True
-            case _:
-                console.error(f"unsupported argument '{token}'")
     root = context.repository_root()
-    artifacts.nix_build_symlinks(root, dry_run=dry_run)
+    artifacts.nix_build_symlinks(root, dry_run=core_cli.flag(parsed, "dry_run"))
     console.done()
     return 0
 
 
-def _preferences(arguments: Sequence[str]) -> int:
+def _preferences(domains_argument: str) -> int:
     """Purge stale managed preference domains through the macOS-only helper."""
     if not context.is_darwin():
         console.error("preferences subcommand is macOS-only")
-    domains = os.environ.get("MANAGED_PREF_DOMAINS") or (
-        arguments[0] if arguments else ""
-    )
+    domains = os.environ.get("MANAGED_PREF_DOMAINS") or domains_argument
     if not domains:
         console.error("MANAGED_PREF_DOMAINS is required and no argument supplied one")
     os.environ["MANAGED_PREF_DOMAINS"] = domains
@@ -218,9 +161,6 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
     ``arguments`` are the flags as typed, forwarded unchanged to the user pass
     a root scheduler dispatches.
     """
-    if flags.help:
-        sys.stdout.write(_USAGE)
-        return 0
     root = context.repository_root()
     schedule = options.schedule(flags)
     user_only = os.environ.get("NUCLEUS_GC_USER_ONLY") == "true"

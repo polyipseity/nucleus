@@ -20,15 +20,16 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import cli as core_cli
 from nucleus.core import config_merge, fs, jsonio, libreoffice, output, roots, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.config_merge import ConfigMergeError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Printer
 from nucleus.core.platform_ import current_host
 from nucleus.core.process import CommandFailed
 from nucleus.core.symlinks import SymlinkFlagError, protect_symlink, unprotect_symlink
-from nucleus_utils import usage
-from nucleus_utils.console import error
+from nucleus_utils.spec import require_action
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -68,25 +69,15 @@ _APPWORKSHOP = """"AppWorkshop"
 """
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Dispatch one ``nucleus utils configs`` call and return its exit code.
-
-    A bare invocation and ``-h``/``--help`` print the verb usage and exit 0, and
-    an unknown verb is refused with status 1. A step that cannot finish reports
-    why through the F1 grammar and exits 1.
-    """
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.CONFIGS)
-        return 0
-    verb = args[0]
+def run(parsed: Parsed) -> int:
+    """Dispatch one ``nucleus utils configs`` call from the parsed invocation."""
+    verb = require_action(parsed, tuple(_HANDLERS))
+    printer = _printer(verb)
     handler = _HANDLERS.get(verb)
     if handler is None:
-        error(f"unknown verb: {verb}")
-        sys.stderr.write(usage.CONFIGS)
-        return 1
-    printer = _printer(verb)
+        raise RuntimeError(f"unexpected configs command {verb}")
     try:
-        return handler(args[1:], printer)
+        return handler(parsed, printer)
     except (
         ConfigMergeError,
         ConfigStepError,
@@ -98,7 +89,7 @@ def run(args: tuple[str, ...]) -> int:
         return printer.error(str(cause))
 
 
-def _converge_toolchain_links(args: tuple[str, ...], printer: Printer) -> int:
+def _converge_toolchain_links(parsed: Parsed, printer: Printer) -> int:
     """Point every declared toolchain link at this generation's store path.
 
     A link the previous generation declared and this one does not is removed,
@@ -109,9 +100,8 @@ def _converge_toolchain_links(args: tuple[str, ...], printer: Printer) -> int:
         ConfigStepError: On a missing target or a real file where a link belongs,
             neither of which an apply can recover from.
     """
-    link_dir, targets_json = _arguments(args, 2)
-    targets = _object(targets_json)
-    directory = Path(link_dir)
+    targets = _object(core_cli.value(parsed, "targets-json"))
+    directory = Path(core_cli.value(parsed, "link-dir"))
     fs.ensure_dir(directory)
     declared: list[str] = []
     for name, target in targets.items():
@@ -149,13 +139,13 @@ def _converge_toolchain_links(args: tuple[str, ...], printer: Printer) -> int:
     return 0
 
 
-def _merge_obsidian(args: tuple[str, ...], printer: Printer) -> int:
+def _merge_obsidian(parsed: Parsed, printer: Printer) -> int:
     """Merge the managed advanced settings into Obsidian's ``obsidian.json``.
 
     Obsidian owns the file and writes vault metadata into it, so a symlink would
     let those app-owned writes reach the repository.
     """
-    (managed,) = _arguments(args, 1)
+    managed = core_cli.value(parsed, "managed-json")
     target = _obsidian_path()
     if target is None:
         return 0
@@ -163,19 +153,19 @@ def _merge_obsidian(args: tuple[str, ...], printer: Printer) -> int:
     return 0
 
 
-def _merge_picard(args: tuple[str, ...], printer: Printer) -> int:
+def _merge_picard(parsed: Parsed, printer: Printer) -> int:
     """Merge a managed Picard INI document into the user's ``Picard.ini``.
 
     The managed document carries its own sections, so every setting lands in the
     section it was declared under and every other section is untouched.
     """
-    (managed,) = _arguments(args, 1)
+    defaults = core_cli.value(parsed, "defaults-ini")
     target = _xdg("XDG_CONFIG_HOME", ".config") / "MusicBrainz/Picard.ini"
-    config_merge.write_ini_pairs(target, config_merge.read_ini_pairs(managed))
+    config_merge.write_ini_pairs(target, config_merge.read_ini_pairs(defaults))
     return 0
 
 
-def _ensure_rip_graveyard(args: tuple[str, ...], printer: Printer) -> int:
+def _ensure_rip_graveyard(parsed: Parsed, printer: Printer) -> int:
     """Create the rip graveyard under the USER root, and report it once.
 
     WHY a step rather than an environment variable: ``RIP_GRAVEYARD`` lives in
@@ -184,7 +174,6 @@ def _ensure_rip_graveyard(args: tuple[str, ...], printer: Printer) -> int:
     process lands in its per-session ``$TMPDIR`` default, and nothing looks there
     again. The directory is the managed root's, so the graveyard stays findable.
     """
-    _arguments(args, 0)
     directory = roots.user_root(current_host()) / "state" / "rip" / "graveyard"
     created = not directory.is_dir()
     fs.ensure_dir(directory)
@@ -193,7 +182,7 @@ def _ensure_rip_graveyard(args: tuple[str, ...], printer: Printer) -> int:
     return 0
 
 
-def _merge_libreoffice(args: tuple[str, ...], printer: Printer) -> int:
+def _merge_libreoffice(parsed: Parsed, printer: Printer) -> int:
     """Merge the managed metadata-stripping entries into a LibreOffice profile.
 
     The activation names the profile path per platform, and the entries arrive as
@@ -205,25 +194,20 @@ def _merge_libreoffice(args: tuple[str, ...], printer: Printer) -> int:
         ConfigStepError: When the profile path is missing, because the triples
             after it would otherwise be read as the path.
     """
-    if not args:
-        raise ConfigStepError(
-            "usage: nucleus utils configs merge-libreoffice <xcu-file> "
-            "[path|name|value ...]"
-        )
-    profile = Path(args[0])
-    libreoffice.merge(profile, libreoffice.parse_entries(args[1:]))
+    profile = Path(core_cli.value(parsed, "xcu-file"))
+    entries = core_cli.values(parsed, "entries") if "entries" in parsed.values else ()
+    libreoffice.merge(profile, libreoffice.parse_entries(entries))
     return 0
 
 
-def _merge_qtpass(args: tuple[str, ...], printer: Printer) -> int:
+def _merge_qtpass(parsed: Parsed, printer: Printer) -> int:
     """Write the managed QtPass settings into the platform-native store.
 
     macOS keeps them in the ``defaults`` domain QtPass reads, and Linux in the
     QSettings INI file. That platform-native store is the reason this is a merge
     rather than a symlink.
     """
-    (managed,) = _arguments(args, 1)
-    settings = _object(managed)
+    settings = _object(core_cli.value(parsed, "managed-json"))
     if sys.platform == "darwin":
         _qtpass_defaults(settings)
         return 0
@@ -237,7 +221,7 @@ def _merge_qtpass(args: tuple[str, ...], printer: Printer) -> int:
     return 0
 
 
-def _merge_rimsort(args: tuple[str, ...], printer: Printer) -> int:
+def _merge_rimsort(parsed: Parsed, printer: Printer) -> int:
     """Merge the managed instance keys into RimSort's ``settings.json``.
 
     After the merge the workshop folder those settings name is created, together
@@ -246,7 +230,7 @@ def _merge_rimsort(args: tuple[str, ...], printer: Printer) -> int:
     WHY merge and not a symlink: RimSort owns the file and rewrites it on every
     save, so a symlink would let app-owned writes reach the repo.
     """
-    (managed,) = _arguments(args, 1)
+    managed = core_cli.value(parsed, "managed-json")
     target = _xdg("XDG_DATA_HOME", ".local/share") / "RimSort/settings.json"
     document = config_merge.merge_instance_settings(target, _object(managed))
     instance = _instance(document, str(target))
@@ -262,13 +246,14 @@ def _merge_rimsort(args: tuple[str, ...], printer: Printer) -> int:
     return 0
 
 
-def _provision_data_directory(args: tuple[str, ...], printer: Printer) -> int:
+def _provision_data_directory(parsed: Parsed, printer: Printer) -> int:
     """Create the ``~/data`` entries a manifest declares, and never delete one.
 
     An existing file, directory, or symlink is left alone, so a second run
     changes nothing.
     """
-    home, manifest_json = _arguments(args, 2)
+    home = core_cli.value(parsed, "home")
+    manifest_json = core_cli.value(parsed, "manifest-json")
     data = Path(home) / "data"
     fs.ensure_dir(data)
     for entry in _manifest(manifest_json):
@@ -285,7 +270,7 @@ def _provision_data_directory(args: tuple[str, ...], printer: Printer) -> int:
     return 0
 
 
-def _provision_steamcmd(args: tuple[str, ...], printer: Printer) -> int:
+def _provision_steamcmd(parsed: Parsed, printer: Printer) -> int:
     """Provision SteamCMD where RimSort expects it, so the app never downloads it.
 
     RimSort checks ``<steamcmd_install_path>/steamcmd/<exe>`` and does not
@@ -295,7 +280,8 @@ def _provision_steamcmd(args: tuple[str, ...], printer: Printer) -> int:
     ``steam-run``. The Windows host provisions this through PowerShell, and a
     settings document without the key is a no-op here.
     """
-    store_path, settings_json = _arguments(args, 2)
+    store_path = core_cli.value(parsed, "steamcmd-store-path")
+    settings_json = core_cli.value(parsed, "managed-json")
     instance = _instance(_object(settings_json), "argument")
     prefix = instance.get("steamcmd_install_path")
     if not isinstance(prefix, str) or not prefix:
@@ -463,18 +449,6 @@ def _text(entry: Mapping[str, JSON], key: str) -> str:
     return value
 
 
-def _arguments(args: Sequence[str], count: int) -> tuple[str, ...]:
-    """Return ``args`` when it carries exactly ``count`` positional arguments.
-
-    Raises:
-        ConfigStepError: When the count differs, rather than reading a missing
-            argument as an empty path.
-    """
-    if len(args) != count:
-        raise ConfigStepError(f"expected {count} arguments, got {len(args)}")
-    return tuple(args)
-
-
 def _object(text: str) -> Mapping[str, JSON]:
     """Return the JSON object ``text`` encodes.
 
@@ -546,7 +520,7 @@ def _printer(verb: str) -> Printer:
 The table follows the handlers because each entry is the handler itself, so a
 reference to one defined below is resolved when a verb runs rather than at import.
 """
-_HANDLERS: Mapping[str, Callable[[tuple[str, ...], Printer], int]] = {
+_HANDLERS: Mapping[str, Callable[[Parsed, Printer], int]] = {
     "converge-toolchain-links": _converge_toolchain_links,
     "ensure-rip-graveyard": _ensure_rip_graveyard,
     "merge-libreoffice": _merge_libreoffice,

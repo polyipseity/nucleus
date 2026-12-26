@@ -1,19 +1,18 @@
 """Installing a PowerShell module at its lockfile-pinned version."""
 
 import sys
-from collections.abc import Sequence
 
+from nucleus.core import cli as core_cli
 from nucleus.core import stream
-from nucleus_packages import console, tools
+from nucleus.core.cli import Parsed
+from nucleus_packages import tools
+from nucleus_packages.spec import optional_value, usage_error
 
 """Public API of this module."""
 __all__ = ("run",)
 
 """The label every line of this step carries."""
 _LABEL = "install-pwsh-module"
-
-"""The argument list every caller must satisfy."""
-_USAGE = "usage: install-pwsh-module <pwsh> <module> <version> [<privilege-command>]"
 
 """The token the module name takes."""
 _MODULE_TOKEN = "__MODULE_NAME__"
@@ -164,7 +163,7 @@ $args | Select-Object -Skip 1 | ForEach-Object {
 """
 
 
-def run(argv: Sequence[str]) -> int:
+def run(parsed: Parsed) -> int:
     """Install ``<module>`` at ``<version>`` for the current user.
 
     Positional contract: ``<pwsh> <module> <version> [<privilege-command>]``,
@@ -180,10 +179,12 @@ def run(argv: Sequence[str]) -> int:
     the step's status, and every caller treats a non-zero status as a failed
     step.
     """
-    if len(argv) < 3 or not argv[0] or not argv[1]:
-        console.error(_USAGE, label=_LABEL)
-    pwsh, module, version = argv[0], argv[1], argv[2]
-    privilege = argv[3] if len(argv) > 3 else ""
+    pwsh = core_cli.value(parsed, "pwsh")
+    module = core_cli.value(parsed, "module")
+    version = core_cli.value(parsed, "version")
+    privilege = optional_value(parsed, "privilege-command")
+    if not pwsh or not module:
+        raise usage_error(parsed, "pwsh and module must not be empty")
     if not tools.executable(pwsh):
         sys.stdout.write(
             f"install-pwsh-module: pwsh is not at {pwsh}, nothing to converge for "

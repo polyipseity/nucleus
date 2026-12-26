@@ -5,10 +5,11 @@ sync is diagnosable at a glance, and versions the JSON document for consumers.
 """
 
 import sys
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_ai import console, context, document, ollama
 
@@ -26,11 +27,9 @@ class Options:
     as_json: bool = False
 
 
-def run(
-    arguments: Sequence[str], *, manifest: Path, environment: context.Environment
-) -> int:
+def run(parsed: Parsed, *, manifest: Path, environment: context.Environment) -> int:
     """Run one status pass and return its exit code."""
-    options = _parse(arguments)
+    options = Options(as_json=core_cli.flag(parsed, "json"))
     available = ollama.available()
     responding = available and ollama.responding(environment)
     desired = 0
@@ -49,17 +48,6 @@ def run(
         return 0
     _write_text(environment, available, responding, desired, installed)
     return 0
-
-
-def _parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing unsupported arguments."""
-    options = Options()
-    for token in arguments:
-        if token == "--json":
-            options = replace(options, as_json=True)
-        else:
-            raise console.AiError(f"status: unsupported argument '{token}'", usage=True)
-    return options
 
 
 def _document(

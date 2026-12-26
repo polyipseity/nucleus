@@ -7,7 +7,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import process
-from nucleus.core.command import command_argv
+from nucleus.core.cli import Parsed, render_help
 from nucleus_gc import artifacts, cli, console, context, graveyard
 
 """Public API of this test module (empty)."""
@@ -34,68 +34,106 @@ def _recorder(recorded: list[tuple[str, ...]]):
 def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str], token: str) -> None:
     """``--help`` prints the full usage block to stdout and exits 0."""
     assert cli.main(_invocation(token)) == 0
-    assert capsys.readouterr().out == cli._USAGE
-    assert cli._USAGE.startswith(
-        "usage: nucleus gc [options] | --list-logs [--scope <user|system>]\n"
-    )
+    assert capsys.readouterr().out == render_help(cli.COMMAND_SPEC)
 
 
 def test_unsupported_argument_exits_one(capsys: pytest.CaptureFixture[str]) -> None:
     """An unknown token writes one F1 error and exits 1."""
-    assert cli.main(_invocation("--bogus")) == 1
+    assert cli.main(_invocation("--bogus")) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "gc: error: unsupported argument '--bogus'\n"
+    assert captured.err.startswith("gc: error: unknown option '--bogus'\n")
 
 
 def test_graveyard_reports_and_exits_zero(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The graveyard subcommand reports and removes nothing."""
+    """The graveyard subcommand takes no positional arguments."""
     monkeypatch.setattr(graveyard, "report", lambda: console.say("reported"))
-    assert cli.main(_invocation("graveyard", "ignored")) == 0
+    assert cli.main(_invocation("graveyard", "ignored")) == 2
+    assert "unexpected argument 'ignored'" in capsys.readouterr().err
+    assert cli.main(_invocation("graveyard")) == 0
     assert capsys.readouterr().out == "gc: reported\n"
 
 
 @pytest.mark.parametrize(
-    ("arguments", "expected"),
+    ("arguments", "expected_command", "expected_values"),
     (
-        (("--list-logs",), ("--list-logs",)),
-        (("--list-logs", "--scope", "user"), ("--list-logs", "--scope", "user")),
-        (("logs",), ("gc",)),
-        (("logs", "--scope", "system"), ("gc", "--scope", "system")),
-        (("logs", "show", "harness"), ("show", "harness")),
+        (("logs",), ("gc",), {}),
+        (("logs", "--scope", "system"), ("gc",), {"scope": "system"}),
+        (("logs", "show", "harness"), ("show",), {"log-name": "harness"}),
     ),
 )
 def test_logs_delegation(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
     arguments: tuple[str, ...],
-    expected: tuple[str, ...],
+    expected_command: tuple[str, ...],
+    expected_values: dict[str, object],
 ) -> None:
-    """The logs entry point receives the command and its forwarded arguments."""
-    recorded: list[tuple[str, ...]] = []
-    monkeypatch.setattr(cli.stream, "run", _recorder(recorded))
+    """The logs entry receives the parsed command shifted to its own root."""
+    del repo
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(parsed: Parsed) -> int:
+        """Record the shifted parser result and answer success."""
+        seen.append((parsed.command, dict(parsed.values)))
+        return 0
+
+    monkeypatch.setattr(cli.logs_cli, "run", run)
     assert cli.main(_invocation(*arguments)) == 0
-    assert recorded == [command_argv(repo / "src", "logs", *expected)]
+    assert seen == [(expected_command, expected_values)]
 
 
 def test_logs_delegation_ignores_the_retired_bin_variable(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The retired ``NUCLEUS_LOGS_BIN`` override cannot redirect the delegation."""
+    del repo
     monkeypatch.setenv("NUCLEUS_LOGS_BIN", "/stub/logs")
-    recorded: list[tuple[str, ...]] = []
-    monkeypatch.setattr(cli.stream, "run", _recorder(recorded))
+    seen: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        cli.logs_cli, "run", lambda parsed: seen.append(parsed.command) or 0
+    )
     assert cli.main(_invocation("logs")) == 0
-    assert recorded == [command_argv(repo / "src", "logs", "gc")]
-    assert "/stub/logs" not in recorded[0]
+    assert seen == [("gc",)]
+    assert "/stub/logs" not in str(seen)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected_values"),
+    (
+        (("--list-logs",), {"list_logs": True}),
+        (("--list-logs", "--scope", "system"), {"list_logs": True, "scope": "system"}),
+    ),
+)
+def test_root_list_logs_delegates_the_parsed_values(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    arguments: tuple[str, ...],
+    expected_values: dict[str, object],
+) -> None:
+    """The gc list-logs switch reaches the logs entry with parsed values only."""
+    del repo
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(parsed: Parsed) -> int:
+        """Record the logs parser result and answer success."""
+        seen.append((parsed.command, dict(parsed.values)))
+        return 0
+
+    monkeypatch.setattr(cli.logs_cli, "run", run)
+    assert cli.main(_invocation(*arguments)) == 0
+    assert seen == [((), expected_values)]
 
 
 def test_cleanup_nix_help_prints_usage(capsys: pytest.CaptureFixture[str]) -> None:
     """The cleanup-nix subcommand prints the usage and exits 0."""
     assert cli.main(_invocation("cleanup-nix", "--help")) == 0
-    assert capsys.readouterr().out == cli._USAGE
+    assert capsys.readouterr().out == render_help(
+        cli.COMMAND_SPEC, command=("cleanup-nix",)
+    )
 
 
 def test_cleanup_nix_dry_run(
@@ -118,8 +156,8 @@ def test_cleanup_nix_rejects_an_unknown_argument(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An unknown token is reported and the run stops with status 1."""
-    assert cli.main(_invocation("cleanup-nix", "--bogus")) == 1
-    assert capsys.readouterr().err == "gc: error: unsupported argument '--bogus'\n"
+    assert cli.main(_invocation("cleanup-nix", "--bogus")) == 2
+    assert capsys.readouterr().err.startswith("gc: error: unknown option '--bogus'\n")
 
 
 def test_preferences_is_macos_only(

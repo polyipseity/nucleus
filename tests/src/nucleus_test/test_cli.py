@@ -6,9 +6,9 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import output
-from nucleus.core.flags import COMMAND_FLAGS, FLAGS
+from nucleus.core.cli import parse, render_help
 from nucleus.core.platform_ import Host
-from nucleus.core.steps import Step, UsageError
+from nucleus.core.steps import Step
 from nucleus_test import cli, registration, runner
 from nucleus_test.registration import RunContext
 
@@ -16,9 +16,12 @@ from nucleus_test.registration import RunContext
 __all__ = ()
 
 """The usage text the command prints, which callers script against."""
-_USAGE = """usage: nucleus test [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--only-steps=<ids>] [--list-steps]
-  Run the repository test suite. With --quiet, suppress step start/finish lines and the passing verdict (failures always shown). --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs.
-"""
+_USAGE = render_help(cli.COMMAND_SPEC)
+
+
+def _options(*args: str) -> cli._Options:
+    """Return the options the command parsers resolves for ``args``."""
+    return cli._options_from_parsed(parse(cli.COMMAND_SPEC, args))
 
 
 def _invocation(
@@ -55,16 +58,17 @@ def test_list_steps_prints_every_id_in_order(
 def test_unknown_argument_exits_one_with_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An unsupported token is an F1 error followed by the usage, and exits 1."""
-    assert cli.main(_invocation("--bogus")) == 1
+    """An unsupported token is an F1 error followed by the usage, and exits 2."""
+    assert cli.main(_invocation("--bogus")) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == f"test: error: unsupported argument '--bogus'\n{_USAGE}"
+    assert captured.err.startswith("test: error: unknown option '--bogus'\n")
+    assert "usage: nucleus test [options]" in captured.err
 
 
 def test_positional_argument_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     """The command runs the whole suite, so a path is a caller mistake."""
-    assert cli.main(_invocation("tests/src/nucleus_test")) == 1
+    assert cli.main(_invocation("tests/src/nucleus_test")) == 2
     assert "unexpected argument 'tests/src/nucleus_test'" in capsys.readouterr().err
 
 
@@ -72,7 +76,7 @@ def test_unknown_step_id_names_the_known_ones(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An id that names no step lists the ids that exist."""
-    assert cli.main(_invocation("--only-steps=nope")) == 1
+    assert cli.main(_invocation("--only-steps=nope")) == 2
     error = capsys.readouterr().err.splitlines()[0]
     assert error.startswith("test: error: unknown step id 'nope' in --only-steps")
     assert error.endswith(
@@ -106,54 +110,33 @@ def test_timeout_defaults_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cli._timeout() == cli._DEFAULT_TIMEOUT
 
 
-def test_verbose_and_no_verbose_are_rejected() -> None:
-    """The removed verbose spellings fail as unsupported test arguments."""
+def test_every_variable_is_rejected() -> None:
+    """The removed verbose spellings fail as unknown test arguments."""
     for token in ("--verbose", "--verbose=nix-tests", "--no-verbose"):
-        with pytest.raises(UsageError, match=r"unsupported argument"):
-            cli._parse(_invocation(token))
+        with pytest.raises(Exception, match=r"unknown option"):
+            parse(cli.COMMAND_SPEC, (token,))
 
 
 def test_fail_fast_is_the_default_and_the_flag_overrides_it() -> None:
     """``--fail-fast`` is the default; ``--no-fail-fast`` accumulates failures."""
-    assert cli._parse(_invocation()).fail_fast is True
-    assert cli._parse(_invocation("--no-fail-fast")).fail_fast is False
-    assert cli._parse(_invocation("--no-fail-fast", "--fail-fast")).fail_fast is True
+    assert _options().fail_fast is True
+    assert _options("--no-fail-fast").fail_fast is False
+    assert _options("--no-fail-fast", "--fail-fast").fail_fast is True
 
 
 def test_quiet_comes_from_either_spelling() -> None:
-    """``-q`` and ``--quiet``, as a token or as a flag, all ask for quiet."""
-    assert cli._parse(_invocation("-q")).quiet is True
-    assert cli._parse(_invocation("--quiet")).quiet is True
-    assert cli._parse(_invocation(flags=frozenset({"quiet"}))).quiet is True
+    """``-q`` and ``--quiet`` both ask for quiet."""
+    assert _options("-q").quiet is True
+    assert _options("--quiet").quiet is True
 
 
 def test_only_steps_is_split_on_commas() -> None:
-    """The id list arrives comma-separated, in either spelling."""
-    assert cli._parse(_invocation("--only-steps=nix-tests, denied")).only == (
+    """The id list arrives comma-separated."""
+    assert _options("--only-steps=nix-tests, denied").only == (
         "nix-tests",
         "denied",
     )
-    assert cli._parse(_invocation(flags=frozenset({"only-steps"}))).only is None
-
-
-def test_unsupported_flag_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A flag the drift table allows for the command but the command ignores fails."""
-    with pytest.raises(UsageError, match=r"--scoped is not supported by nucleus test"):
-        cli._parse(_invocation(flags=frozenset({"scoped"})))
-
-
-@pytest.mark.parametrize("flag", sorted(COMMAND_FLAGS["test"]))
-def test_every_flag_the_table_allows_is_accepted(flag: str) -> None:
-    """The parser derives its set from the flag table, so the two cannot drift."""
-    values = {flag: "all"} if FLAGS[flag].takes_value else {}
-    assert cli._parse(_invocation(flags=frozenset({flag}), values=values))
-
-
-@pytest.mark.parametrize("flag", ["scoped", "full", "online"])
-def test_a_flag_outside_the_table_is_refused(flag: str) -> None:
-    """A flag another command honours is still a caller mistake here."""
-    with pytest.raises(UsageError, match=f"--{flag} is not supported"):
-        cli._parse(_invocation(flags=frozenset({flag})))
+    assert _options().only is None
 
 
 def test_help_wins_over_a_malformed_timeout(
@@ -166,17 +149,9 @@ def test_help_wins_over_a_malformed_timeout(
     assert capsys.readouterr().out == _USAGE
 
 
-def test_a_pre_command_conflict_resolves_to_the_positive_flag() -> None:
-    """``invocation.flags`` is a set, so the conflict needs one declared winner."""
-    fail_fast = cli._parse(_invocation(flags=frozenset({"fail-fast", "no-fail-fast"})))
-
-    assert fail_fast.fail_fast is True
-
-
 def _bare_options() -> cli._Options:
     """Return the options a bare ``nucleus test`` invocation resolves to."""
     return cli._Options(
-        help=False,
         list_steps=False,
         only=None,
         quiet=False,

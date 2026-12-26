@@ -91,7 +91,7 @@ def test_converge_writes_the_visible_value_as_the_console_user(
 ) -> None:
     """The write names the declared domain and value, never a default."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
-    monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
+    monkeypatch.setattr(menu_bar, "_console_user", lambda **_: ("demo", 501))
     recorder = _Recorder()
     monkeypatch.setattr(menu_bar.stream, "run", recorder)
     entry = menu_bar.load(_registry(tmp_path, {"demo": _defaults_entry(visible=True)}))[
@@ -113,7 +113,7 @@ def test_a_hidden_icon_writes_the_hidden_value(
 ) -> None:
     """The hidden value comes from the declaration, not from negating it."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
-    monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
+    monkeypatch.setattr(menu_bar, "_console_user", lambda **_: ("demo", 501))
     recorder = _Recorder()
     monkeypatch.setattr(menu_bar.stream, "run", recorder)
     entry = menu_bar.load(
@@ -146,7 +146,7 @@ def test_verify_reports_drift_only_when_a_value_is_readable(
 ) -> None:
     """An unreadable preference is unknown, which is not drift."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
-    monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
+    monkeypatch.setattr(menu_bar, "_console_user", lambda **_: ("demo", 501))
     root = _registry(tmp_path, {"demo": _defaults_entry(visible=True)})
 
     monkeypatch.setattr(menu_bar.stream, "run", _Recorder(current=None))
@@ -161,7 +161,7 @@ def test_show_overrides_the_declaration_for_one_run(
 ) -> None:
     """``show`` converges a declared-hidden entry without editing the registry."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
-    monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
+    monkeypatch.setattr(menu_bar, "_console_user", lambda **_: ("demo", 501))
     recorder = _Recorder()
     monkeypatch.setattr(menu_bar.stream, "run", recorder)
     root = _registry(tmp_path, {"demo": _defaults_entry(visible=False)})
@@ -378,7 +378,7 @@ def test_menu_bar_queries_do_not_hide_work(monkeypatch: pytest.MonkeyPatch) -> N
         return _Completed(0)
 
     monkeypatch.setattr(menu_bar.stream, "run", fake_run)
-    monkeypatch.setattr(menu_bar, "_console_user", lambda: ("demo", 501))
+    monkeypatch.setattr(menu_bar, "_console_user", lambda **_: ("demo", 501))
     menu_bar._asuser(("/usr/bin/defaults", "read", "com.example.demo", "ShowIcon"))
     menu_bar._restart_daemon("com.example.demo")
     assert any("read" in argv for argv, _ in seen)

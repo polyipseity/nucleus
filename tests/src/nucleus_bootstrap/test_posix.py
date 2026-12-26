@@ -4,12 +4,13 @@ import hashlib
 import sys
 import threading
 import time
-from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
+from nucleus.core import cli as core_cli
 from nucleus.core import process, stream
+from nucleus.core.cli import Parsed
 from nucleus_bootstrap import posix, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_packages import pwsh_module
@@ -510,9 +511,16 @@ def test_pwsh_modules_install_only_a_missing_pin(
             rows += "Pester|5.7.1|/opt/Pester\n"
         return _completed(stdout=rows)
 
-    def fake_install(argv: Sequence[str]) -> int:
+    def fake_install(parsed: Parsed) -> int:
         """Record the verb's positionals and report success."""
-        installed.append(tuple(argv))
+        installed.append(
+            (
+                core_cli.value(parsed, "pwsh"),
+                core_cli.value(parsed, "module"),
+                core_cli.value(parsed, "version"),
+                core_cli.value(parsed, "privilege-command"),
+            )
+        )
         return 0
 
     monkeypatch.setattr(posix.stream, "run", fake_run)

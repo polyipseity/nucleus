@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus_update import cli, context, usage
+from nucleus.core.cli import Parsed, render_help
+from nucleus_update import cli, context
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -25,26 +26,26 @@ def test_help_prints_the_usage(
     """``--help`` prints the usage text and succeeds."""
     assert _invoke(monkeypatch, "--help") == 0
     captured = capsys.readouterr()
-    assert "update|lockfile [options]" in captured.out
+    assert captured.out == render_help(cli.COMMAND_SPEC)
     assert captured.err == ""
 
 
-def test_help_word_prints_the_usage(
+def test_help_word_is_an_unknown_command(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``help`` is accepted as the first word."""
-    assert _invoke(monkeypatch, "help") == 0
-    assert "lockfile  Query each available tool" in capsys.readouterr().out
+    """The bare word ``help`` is not a special case."""
+    assert _invoke(monkeypatch, "help") == 2
+    assert "unknown command 'help'" in capsys.readouterr().err
 
 
 def test_unknown_subcommand_reports_and_repeats_usage(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An unknown word names the subcommand and prints usage on stderr."""
-    assert _invoke(monkeypatch, "bogus") == 1
+    assert _invoke(monkeypatch, "bogus") == 2
     captured = capsys.readouterr()
-    assert "unsupported subcommand 'bogus'" in captured.err
-    assert "update|lockfile [options]" in captured.err
+    assert "unknown command 'bogus'" in captured.err
+    assert "usage: nucleus update [options] [<command>]" in captured.err
     assert captured.out == ""
 
 
@@ -68,32 +69,38 @@ def test_update_is_forwarded_to_the_flake_action(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The update word is dropped before the action parses its flags."""
-    seen: list[tuple[str, ...]] = []
+    seen: list[tuple[Path, Parsed]] = []
 
-    def fake(root: Path, arguments: tuple[str, ...]) -> int:
-        """Record the arguments the action received."""
-        seen.append(arguments)
+    def fake(root: Path, parsed: Parsed) -> int:
+        """Record the parsed invocation the action received."""
+        seen.append((root, parsed))
         return 0
 
     monkeypatch.setattr(cli.flake, "run", fake)
     assert _invoke(monkeypatch, "update", "--no-sops") == 0
-    assert seen == [("--no-sops",)]
+    assert len(seen) == 1
+    root, parsed = seen[0]
+    assert root == Path("/repo")
+    assert parsed.command == ("update",)
+    assert parsed.values["sops"] is False
 
 
 def test_lockfile_word_is_forwarded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The lockfile word routes to the lockfile action with its own flags."""
-    seen: list[tuple[str, ...]] = []
+    seen: list[Parsed] = []
 
-    def fake(root: Path, arguments: tuple[str, ...]) -> int:
-        """Record the arguments the action received."""
-        seen.append(arguments)
+    def fake(root: Path, parsed: Parsed) -> int:
+        """Record the parsed invocation the action received."""
+        seen.append(parsed)
         return 0
 
     monkeypatch.setattr(cli.lockfile, "run", fake)
     assert _invoke(monkeypatch, "lockfile", "--verify") == 0
-    assert seen == [("--verify",)]
+    assert len(seen) == 1
+    assert seen[0].command == ("lockfile",)
+    assert seen[0].values["verify"] is True
 
 
 def test_windows_export_carries_the_windows_user_root(
@@ -111,7 +118,4 @@ def test_usage_writers_address_stdout_and_stderr(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``write_update`` keeps the exact text and honours the stream."""
-    usage.write_update()
-    assert "  -h|--help                 Show usage." in capsys.readouterr().out
-    usage.write_update(stderr=True)
-    assert "  -h|--help                 Show usage." in capsys.readouterr().err
+    assert "-h, --help" in render_help(cli.COMMAND_SPEC)

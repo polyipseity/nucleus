@@ -39,9 +39,9 @@ def test_one_profile_lists_its_models(
 def test_the_ai_profile_alias_filters_the_same_way(
     invoke: Callable[[list[str]], int], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``--ai-profile`` is the documented alias for ``--profile``."""
-    assert invoke(["list", "--ai-profile", "NixOS"]) == 0
-    assert "Profile: NixOS\n" in capsys.readouterr().out
+    """The retired ``--ai-profile`` spelling is not an alias."""
+    assert invoke(["list", "--ai-profile", "NixOS"]) == 2
+    assert "unknown option '--ai-profile'" in capsys.readouterr().err
 
 
 def test_the_json_document_names_every_profile(

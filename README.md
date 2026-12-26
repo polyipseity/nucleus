@@ -58,7 +58,7 @@ Domain packages own their Nix modules and configs: `src/nucleus_ai/`, `src/nucle
 
 MacBook and NixOS keep `.nix` modules, `activation.nix` and `MANUAL.md` in their `host/` directories. `MANUAL.md` covers steps that cannot be automated. Windows keeps DSC YAML in `src/nucleus_windows/host/system/` and `src/nucleus_windows/host/user/`, platform payloads in `src/nucleus_windows/platform/`, and Python code in `src/nucleus_windows/`.
 
-Command logic is Python. `src/flake.nix` builds one package and exposes one `nucleus` flake app, so every command runs the same Python on every host. Commands register through `nucleus.commands` entry points in `pyproject.toml` and `COMMAND_FLAGS` in `src/nucleus/core/flags.py`. `src/nucleus_check/completions/nucleus-apps.json` holds the single command manifest `["nucleus"]`. `packages.nucleus-apps` builds it, and checks compare it byte for byte.
+Command logic is Python. `src/flake.nix` builds one package and exposes one `nucleus` flake app, so every command runs the same Python on every host. Commands register through `nucleus.commands` entry points in `pyproject.toml` and declare `CommandSpec` in `src/nucleus/core/cli.py`. `src/nucleus_check/completions/nucleus-apps.json` holds the single command manifest `["nucleus"]`. `packages.nucleus-apps` builds it, and checks compare it byte for byte.
 
 ### Scripts directory
 

@@ -23,10 +23,11 @@ to survive a rebuild, so they point at the resolved checkout, exactly as
 
 import os
 import sys
-from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import fs, output, repo, roots, user_overlay
+from nucleus.core.cli import Parsed
 from nucleus.core.output import Printer
 from nucleus.core.platform_ import current_host
 from nucleus.core.symlinks import (
@@ -39,8 +40,7 @@ from nucleus.core.symlinks import (
     seed_writable_symlink,
     unprotect_symlink,
 )
-from nucleus_utils import usage
-from nucleus_utils.console import error
+from nucleus_utils.spec import require_action
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -96,25 +96,23 @@ class AgentStepError(RuntimeError):
     """An agent tree step cannot converge, so the activation must stop."""
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Dispatch one ``agents`` verb and return its exit code.
-
-    A bare invocation and ``-h``/``--help`` print the verb usage and exit 0, and
-    an unknown verb is refused with status 1. A step that cannot finish reports
-    why through the F1 grammar and exits 1.
-    """
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.AGENTS)
-        return 0
-    verb = args[0]
-    handler = _HANDLERS.get(verb)
-    if handler is None:
-        error(f"unknown verb: {verb}")
-        sys.stderr.write(usage.AGENTS)
-        return 1
+def run(parsed: Parsed) -> int:
+    """Dispatch one ``agents`` verb from the parsed invocation."""
+    verb = require_action(
+        parsed,
+        ("sync-config", "sync-pi", "link-superpowers", "link-superpowers-opencode"),
+    )
     printer = _printer(verb)
     try:
-        return handler(args[1:], printer)
+        if verb == "sync-config":
+            return _sync_config(parsed, printer)
+        if verb == "sync-pi":
+            return _sync_pi(parsed, printer)
+        if verb == "link-superpowers":
+            return _link_superpowers(parsed, printer)
+        if verb == "link-superpowers-opencode":
+            return _link_superpowers_opencode(printer)
+        raise RuntimeError(f"unexpected agents command {verb}")
     except (
         AgentStepError,
         ManagedSymlinkError,
@@ -126,7 +124,7 @@ def run(args: tuple[str, ...]) -> int:
         return printer.error(str(cause))
 
 
-def _sync_config(args: tuple[str, ...], printer: Printer) -> int:
+def _sync_config(parsed: Parsed, printer: Printer) -> int:
     """Converge ``~/.agents`` onto the overlay and bridge the opencode config.
 
     Raises:
@@ -135,8 +133,8 @@ def _sync_config(args: tuple[str, ...], printer: Printer) -> int:
         ManagedSymlinkError: When an unmanaged path occupies a link.
         SymlinkFlagError: When a stale link's flag cannot be cleared.
     """
-    repo_root, user = _arguments(args, 2)
-    live = repo.live_root(Path(repo_root))
+    live = repo.live_root(Path(core_cli.value(parsed, "repo_root")))
+    user = core_cli.value(parsed, "user")
     home = Path.home()
     directory = home / ".agents"
     _ensure_directory(directory, printer)
@@ -170,7 +168,7 @@ def _sync_config(args: tuple[str, ...], printer: Printer) -> int:
     return 0
 
 
-def _sync_pi(args: tuple[str, ...], printer: Printer) -> int:
+def _sync_pi(parsed: Parsed, printer: Printer) -> int:
     """Seed Pi's config from the live checkout and link the superpowers extension.
 
     Raises:
@@ -178,10 +176,9 @@ def _sync_pi(args: tuple[str, ...], printer: Printer) -> int:
             resolved, or a real file occupies a seed target.
         SymlinkFlagError: When clearing a stale link's flag is refused.
     """
-    (repo_root,) = _arguments(args, 1)
     # WHY resolved here: a store snapshot is refused before any seed reads it,
     # rather than once per seeded entry.
-    repo.live_root(Path(repo_root))
+    repo.live_root(Path(core_cli.value(parsed, "repo_root")))
     host = os.environ.get("NUCLEUS_HOST", "")
     pi_dir = Path.home() / ".pi" / "agent"
     if not pi_dir.is_dir():
@@ -199,15 +196,14 @@ def _sync_pi(args: tuple[str, ...], printer: Printer) -> int:
     return 0
 
 
-def _link_superpowers(args: tuple[str, ...], printer: Printer) -> int:
+def _link_superpowers(parsed: Parsed, printer: Printer) -> int:
     """Point the USER root's superpowers checkout link at the pinned source.
 
     Raises:
         AgentStepError: When a real path occupies the link, which an apply must
             not replace: the link has to stay a link for the two bridges to read.
     """
-    (source_text,) = _arguments(args, 1)
-    source = Path(source_text)
+    source = Path(core_cli.value(parsed, "source"))
     target = roots.user_root(current_host()).joinpath(*_SUPERPOWERS)
     # WHY the resolve: Windows reports a link's absolute target in its
     # extended-length form, so the stored text never equals the source there.
@@ -226,7 +222,7 @@ def _link_superpowers(args: tuple[str, ...], printer: Printer) -> int:
     return 0
 
 
-def _link_superpowers_opencode(args: tuple[str, ...], printer: Printer) -> int:
+def _link_superpowers_opencode(printer: Printer) -> int:
     """Bridge opencode's global plugin directory onto the superpowers checkout.
 
     The plugin is read through the USER root's checkout link, so an absent
@@ -236,7 +232,6 @@ def _link_superpowers_opencode(args: tuple[str, ...], printer: Printer) -> int:
     Raises:
         SymlinkFlagError: When clearing a stale link's flag is refused.
     """
-    _arguments(args, 0)
     plugin = roots.user_root(current_host()).joinpath(
         *_SUPERPOWERS, *_SUPERPOWERS_OPENCODE
     )
@@ -331,17 +326,6 @@ def _link_superpowers_extension(printer: Printer, link: Path) -> None:
         printer.say(f"linked {link} -> {source}")
 
 
-def _arguments(args: tuple[str, ...], count: int) -> tuple[str, ...]:
-    """Return exactly ``count`` arguments, or report the usage.
-
-    Raises:
-        AgentStepError: When the count differs, so a verb never half-converges.
-    """
-    if len(args) != count:
-        raise AgentStepError(usage.AGENTS.strip().splitlines()[0])
-    return args
-
-
 def _printer(verb: str) -> Printer:
     """Return the F1 printer every line of ``verb`` is written through."""
     return Printer(
@@ -350,12 +334,3 @@ def _printer(verb: str) -> Printer:
         stdout=sys.stdout,
         stderr=sys.stderr,
     )
-
-
-"""The verbs this command dispatches, keyed by the token a caller writes."""
-_HANDLERS: Mapping[str, Callable[[tuple[str, ...], Printer], int]] = {
-    "link-superpowers": _link_superpowers,
-    "link-superpowers-opencode": _link_superpowers_opencode,
-    "sync-config": _sync_config,
-    "sync-pi": _sync_pi,
-}

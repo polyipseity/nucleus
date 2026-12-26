@@ -5,6 +5,7 @@ from typing import cast
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core import cli
 from nucleus.core.cli import (
     CommandSpec,
@@ -283,6 +284,25 @@ def test_hidden_option_is_rejected_unless_explicitly_allowed() -> None:
     assert caught.value.message == "unknown option '--internal'"
     allowed = cli.parse(spec, ("--internal", "input.txt"), allow_hidden=True)
     assert cli.flag(allowed, "internal") is True
+
+
+def test_hidden_subcommand_is_rejected_unless_explicitly_allowed() -> None:
+    """A hidden subcommand is refused by default and parses only with the opt-in."""
+    spec = _command(
+        subcommands=(
+            Subcommand(
+                name="internal",
+                summary="Run an internal hook.",
+                handler="demo.internal",
+                hidden=True,
+            ),
+        )
+    )
+    with pytest.raises(UsageError) as caught:
+        cli.parse(spec, ("internal",))
+    assert caught.value.message == "unknown command 'internal'"
+    allowed = cli.parse(spec, ("internal",), allow_hidden=True)
+    assert allowed.command == ("internal",)
 
 
 def test_dashdash_passthrough_is_rejected_unless_declared() -> None:
@@ -568,3 +588,173 @@ def test_option_signature_accepts_the_declared_keyword_fields() -> None:
     )
     assert option.long == "--scope"
     assert option.metavar == "SCOPE"
+
+
+def test_repeatable_value_options_mark_help_placeholders() -> None:
+    """Repeatable value options carry a trailing ellipsis in their help label."""
+    spec = _command(
+        options=(
+            _option(
+                "--tag",
+                "tag",
+                takes_value=True,
+                repeatable=True,
+                help_text="Tag",
+            ),
+            _option(
+                "--stage",
+                "stage",
+                takes_value=True,
+                repeatable=True,
+                optional_value=True,
+                help_text="Stage",
+                metavar="STAGE",
+            ),
+        )
+    )
+    help_text = cli.render_help(spec)
+    assert "--tag   <TAG>..." in help_text
+    assert "--stage [<STAGE>]..." in help_text
+    assert cli.render_help(_value_spec())
+
+
+def test_parse_invocation_merges_repeatable_prefix_and_post_values() -> None:
+    """Pre-command repeatable values merge with post-command values in order."""
+    spec = _command(
+        options=(
+            _option(
+                "--tag",
+                "tag",
+                takes_value=True,
+                repeatable=True,
+                help_text="Tag",
+            ),
+            _option(
+                "--stage",
+                "stage",
+                takes_value=True,
+                repeatable=True,
+                optional_value=True,
+                help_text="Stage",
+            ),
+        ),
+    )
+    invocation = Invocation(
+        "demo",
+        ("--tag=post", "--stage=rebuild"),
+        frozenset(),
+        {},
+        prefix=(("tag", "pre"), ("stage", "preflight")),
+    )
+    parsed = cli.parse_invocation(spec, invocation)
+    assert cli.values(parsed, "tag") == ("pre", "post")
+    assert cli.values(parsed, "stage") == ("preflight", "rebuild")
+    bare = Invocation(
+        "demo",
+        ("--stage=rebuild",),
+        frozenset(),
+        {},
+        prefix=(("stage", "preflight"), ("stage", True)),
+    )
+    assert cli.parse_invocation(spec, bare).values["stage"] is True
+
+
+def test_parse_invocation_merges_hyphenated_long_names_by_dest() -> None:
+    """A hyphenated long option merges under its underscore destination."""
+    spec = _command(
+        options=(
+            _option(
+                "--config-file",
+                "config_file",
+                takes_value=True,
+                repeatable=True,
+                help_text="Config file",
+            ),
+            _option(
+                "--user",
+                "target_user",
+                takes_value=True,
+                repeatable=True,
+                help_text="Target user",
+            ),
+        ),
+    )
+    invocation = Invocation(
+        "demo",
+        ("--config-file=post.yml", "--user=after"),
+        frozenset(),
+        {},
+        prefix=(("config-file", "pre.yml"), ("user", "before")),
+    )
+    parsed = cli.parse_invocation(spec, invocation)
+    assert cli.values(parsed, "config_file") == ("pre.yml", "post.yml")
+    assert cli.values(parsed, "target_user") == ("before", "after")
+
+
+def test_replay_arguments_reconstructs_prefix_forms_and_keeps_post_args() -> None:
+    """Replay emits long prefix forms in order before the post-command arguments."""
+    spec = _command(
+        options=(
+            _option(
+                "--user",
+                "target_user",
+                short="-u",
+                takes_value=True,
+                help_text="Target user",
+            ),
+            _option(
+                "--verbose",
+                "verbose",
+                takes_value=True,
+                optional_value=True,
+                repeatable=True,
+                help_text="Stages",
+                metavar="STAGE",
+            ),
+            _option(
+                "--min-free-bytes",
+                "min_free_bytes",
+                takes_value=True,
+                help_text="Free bytes",
+            ),
+        )
+    )
+    invocation = Invocation(
+        "demo",
+        ("--no-health-check",),
+        frozenset(),
+        {},
+        prefix=(
+            ("user", "alice"),
+            ("verbose", True),
+            ("verbose", "preflight"),
+            ("min-free-bytes", "123"),
+        ),
+    )
+    assert cli.replay_arguments(spec, invocation) == (
+        "--user=alice",
+        "--verbose",
+        "--verbose=preflight",
+        "--min-free-bytes=123",
+        "--no-health-check",
+    )
+
+
+def test_replay_arguments_skips_help_and_guards_hidden_options() -> None:
+    """Replay skips a help marker and rejects hidden options without the opt-in."""
+    spec = _command(
+        options=(_option("--secret", "secret", takes_value=True, hidden=True),)
+    )
+    help_invocation = Invocation(
+        "demo", ("status",), frozenset(), {}, prefix=(("help", True),)
+    )
+    assert cli.replay_arguments(spec, help_invocation) == ("status",)
+    hidden_invocation = Invocation(
+        "demo", (), frozenset(), {}, prefix=(("secret", "value"),)
+    )
+    with pytest.raises(UsageError) as caught:
+        cli.replay_arguments(spec, hidden_invocation)
+    assert caught.value.message == "--secret is not supported by nucleus demo"
+    assert cli.replay_arguments(spec, hidden_invocation, allow_hidden=True) == (
+        "--secret=value",
+    )

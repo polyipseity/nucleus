@@ -238,7 +238,7 @@ def test_harness_decision_stdout_remains_json_only(
     monkeypatch.setattr(decide_call.stream, "run", run)
     payload = json.dumps({"tool_name": "bash", "command": "ls"})
 
-    assert decide_call.run(("cursor",), payload) == 0
+    assert decide_call.run("cursor", payload) == 0
 
     captured = capsys.readouterr()
     assert json.loads(captured.out) == {"permission": "allow"}

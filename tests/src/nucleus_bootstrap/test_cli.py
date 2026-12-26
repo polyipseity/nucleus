@@ -30,10 +30,11 @@ def _parsed(*args: str):
 
 
 def test_usage_text_matches_the_shared_resource() -> None:
-    """The usage constant and the shared renderer agree byte for byte."""
+    """The usage snapshot and the shared renderer agree byte for byte."""
     resource = Path(cli.__file__).with_name("usage.txt")
-    assert cli._USAGE == resource.read_text(encoding="utf-8")
-    assert cli._USAGE == core_cli.render_help(cli.COMMAND_SPEC)
+    assert resource.read_text(encoding="utf-8") == core_cli.render_help(
+        cli.COMMAND_SPEC
+    )
 
 
 def test_deps_usage_text_matches_the_shared_resource() -> None:
@@ -44,31 +45,23 @@ def test_deps_usage_text_matches_the_shared_resource() -> None:
     )
 
 
-def test_apply_help_reaches_the_handoff_after_dependencies(
+def test_apply_help_prints_the_apply_help_without_handoff(
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``bootstrap apply --help`` converges dependencies and hands off the tokens."""
+    """``bootstrap apply --help`` prints the bootstrap apply help without handoff."""
     calls: list[str] = []
-    seen: list[tuple[str, ...] | None] = []
 
     monkeypatch.setattr(cli, "current_host", lambda: Host.LINUX)
     monkeypatch.setattr(cli, "_refuse_elevated", lambda options: None)
     monkeypatch.setattr(cli, "_repository_root", lambda: Path("/repo"))
     monkeypatch.setattr(cli.versions, "load", lambda directory, platform: object())
     monkeypatch.setattr(
-        cli.posix,
-        "run",
-        lambda root, options, pinned: (
-            (
-                calls.append("posix"),
-                seen.append(options.apply_arguments),
-            )[1]
-            or 7
-        ),
+        cli.posix, "run", lambda root, options, pinned: calls.append("posix") or 7
     )
-    assert cli.main(_invocation("apply", "--help")) == 7
-    assert calls == ["posix"]
-    assert seen == [("--help",)]
+    assert cli.main(_invocation("apply", "--help")) == 0
+    assert calls == []
+    assert "usage: nucleus bootstrap apply" in capsys.readouterr().out
 
 
 def test_help_prints_the_shared_usage(
@@ -76,7 +69,7 @@ def test_help_prints_the_shared_usage(
 ) -> None:
     """``--help`` prints the shared usage text byte for byte and exits 0."""
     assert cli.main(_invocation("--help")) == 0
-    assert capsys.readouterr().out == cli._USAGE
+    assert capsys.readouterr().out == core_cli.render_help(cli.COMMAND_SPEC)
 
 
 def test_deps_help_prints_the_nested_usage(

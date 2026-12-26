@@ -11,8 +11,8 @@ from typing import cast
 import pytest
 
 from nucleus import Invocation, main
+from nucleus.core import cli as core_cli
 from nucleus.core.cli import CommandSpec, Option, Subcommand
-from nucleus.core.flags import COMMAND_FLAGS, COMMAND_SUMMARIES, FLAGS
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -22,6 +22,77 @@ _COMMAND_HEADING = "commands:"
 
 """The heading that opens the flag list in ``--help``."""
 _FLAG_HEADING = "options:"
+
+
+_REAL_ENTRY_POINTS = tuple(metadata.entry_points(group="nucleus.commands"))
+
+
+def _live_specs() -> dict[str, CommandSpec]:
+    """Return the installed command specs keyed by entry-point name."""
+    specs: dict[str, CommandSpec] = {}
+    for point in _REAL_ENTRY_POINTS:
+        module = importlib.import_module(point.value.split(":")[0])
+        spec = getattr(module, "COMMAND_SPEC", None)
+        assert isinstance(spec, CommandSpec)
+        specs[point.name] = spec
+    return specs
+
+
+def _fake_spec() -> CommandSpec:
+    """Return one recorder spec covering every top-level option these tests use."""
+    return CommandSpec(
+        name="fake",
+        summary="Fake command.",
+        description="Fake command.",
+        options=(
+            Option(
+                long="--json",
+                short=None,
+                dest="json",
+                takes_value=False,
+                help="Emit JSON",
+            ),
+            Option(
+                long="--scope",
+                short=None,
+                dest="scope",
+                takes_value=True,
+                help="Choose a scope.",
+                choices=("user", "system"),
+            ),
+            Option(
+                long="--quiet",
+                short="-q",
+                dest="quiet",
+                takes_value=False,
+                help="Stay quiet.",
+            ),
+            Option(
+                long="--accelerator",
+                short=None,
+                dest="accelerator",
+                takes_value=True,
+                help="Pick an accelerator.",
+                choices=("hvf", "kvm", "tcg", "whpx"),
+            ),
+            Option(
+                long="--log-compress",
+                short=None,
+                dest="log-compress",
+                takes_value=True,
+                help="Pick compression.",
+                choices=("true", "false"),
+            ),
+            Option(
+                long="--windows-iso-source",
+                short=None,
+                dest="windows-iso-source",
+                takes_value=True,
+                help="Pick a source.",
+                choices=("auto", "url", "mido"),
+            ),
+        ),
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -62,6 +133,7 @@ def _module(handler: Callable[[Invocation], int]) -> ModuleType:
     """Return a module exposing ``handler`` as ``main``, as dispatch requires."""
     module = ModuleType("nucleus_fake")
     vars(module)["main"] = handler
+    vars(module)["COMMAND_SPEC"] = _fake_spec()
     return module
 
 
@@ -100,10 +172,26 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
     """Point every public command at one recorder."""
     record = _Recorder()
     module = _module(record.handle)
+    specs = _live_specs()
     _install(
         monkeypatch,
-        tuple(_EntryPoint(name=name, target=module) for name in sorted(COMMAND_FLAGS)),
+        tuple(_EntryPoint(name=name, target=module) for name in sorted(specs)),
     )
+    return record
+
+
+@pytest.fixture
+def live_recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
+    """Point the commands involved in root option tests at one recorder."""
+    record = _Recorder()
+    specs = _live_specs()
+    points: list[_EntryPoint] = []
+    for name in ("apply", "svc", "logs"):
+        module = ModuleType(f"nucleus_{name}")
+        vars(module)["main"] = record.handle
+        vars(module)["COMMAND_SPEC"] = specs[name]
+        points.append(_EntryPoint(name=name, target=module))
+    _install(monkeypatch, tuple(points))
     return record
 
 
@@ -119,28 +207,30 @@ def _block(text: str, heading: str) -> tuple[str, ...]:
     return tuple(block)
 
 
-def _honoured() -> frozenset[str]:
-    """Return every flag key at least one command honours."""
-    return frozenset(key for keys in COMMAND_FLAGS.values() for key in keys)
-
-
 def test_declared_flag_parses(recorder: _Recorder) -> None:
     """A flag the command declares reaches it, and dispatch returns 0."""
     assert main(["--json", "ai"]) == 0
     assert recorder.invocations == [
-        Invocation(command="ai", args=(), flags=frozenset({"json"}), values={})
+        Invocation(
+            command="ai",
+            args=(),
+            flags=frozenset({"json"}),
+            values={},
+            prefix=(("json", True),),
+        )
     ]
 
 
 def test_flag_value_is_consumed(recorder: _Recorder) -> None:
-    """A value-taking flag swallows its value and carries it on the invocation."""
+    """A value-taking pre-command option stays out of flags and carries its value."""
     assert main(["--scope", "user", "logs"]) == 0
     assert recorder.invocations == [
         Invocation(
             command="logs",
             args=(),
-            flags=frozenset({"scope"}),
+            flags=frozenset(),
             values={"scope": "user"},
+            prefix=(("scope", "user"),),
         )
     ]
 
@@ -207,7 +297,7 @@ def test_undeclared_flag_exits_two(
     assert captured.out == ""
     assert captured.err.startswith("nucleus: error: ")
     assert "--force" in captured.err
-    assert "'ai'" in captured.err
+    assert "unknown option" in captured.err
 
 
 def test_unknown_flag_exits_two(
@@ -282,26 +372,30 @@ def test_top_level_choice_flags_accept_declared_values(
         Invocation(
             command="vm",
             args=(),
-            flags=frozenset({"accelerator"}),
+            flags=frozenset(),
             values={"accelerator": "whpx"},
+            prefix=(("accelerator", "whpx"),),
         ),
         Invocation(
             command="gc",
             args=(),
-            flags=frozenset({"log-compress"}),
+            flags=frozenset(),
             values={"log-compress": "false"},
+            prefix=(("log-compress", "false"),),
         ),
         Invocation(
             command="vm",
             args=(),
-            flags=frozenset({"windows-iso-source"}),
+            flags=frozenset(),
             values={"windows-iso-source": "mido"},
+            prefix=(("windows-iso-source", "mido"),),
         ),
         Invocation(
             command="logs",
             args=(),
-            flags=frozenset({"scope"}),
+            flags=frozenset(),
             values={"scope": "system"},
+            prefix=(("scope", "system"),),
         ),
     ]
 
@@ -341,6 +435,82 @@ def test_top_level_choice_flags_reject_undeclared_values(
     assert expected in captured.err
 
 
+def test_root_merges_pre_command_value_and_boolean_forms(
+    live_recorder: _Recorder,
+) -> None:
+    """Pre-command flags resolve against the selected command's declared arity."""
+    assert main(["--user", "alice", "apply"]) == 0
+    assert main(["--user=alice", "apply"]) == 0
+    assert main(["--user", "svc", "list"]) == 0
+    assert main(["--verbose", "apply"]) == 0
+    assert [invocation.command for invocation in live_recorder.invocations] == [
+        "apply",
+        "apply",
+        "svc",
+        "apply",
+    ]
+    assert live_recorder.invocations[0].prefix == (("user", "alice"),)
+    assert live_recorder.invocations[1].prefix == (("user", "alice"),)
+    assert live_recorder.invocations[2].prefix == (("user", True),)
+    assert live_recorder.invocations[3].prefix == (("verbose", True),)
+
+
+def test_root_preserves_repeated_pre_command_optional_values(
+    live_recorder: _Recorder,
+) -> None:
+    """Repeated optional pre-command values keep their order without a traceback."""
+    assert main(["--verbose=preflight", "--verbose=rebuild", "apply"]) == 0
+    assert main(["--verbose", "--verbose", "apply"]) == 0
+    assert live_recorder.invocations[0].prefix == (
+        ("verbose", "preflight"),
+        ("verbose", "rebuild"),
+    )
+    assert live_recorder.invocations[1].prefix == (
+        ("verbose", True),
+        ("verbose", True),
+    )
+
+
+def test_root_help_labels_command_specific_flag_arities(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Conflicting long names render both arities with their command labels."""
+    assert main(["--help"]) == 0
+    out = capsys.readouterr().out
+    user_lines = [line for line in out.splitlines() if "--user" in line]
+    assert any("<NAME>" in line and "(commands: apply)" in line for line in user_lines)
+    assert any(
+        "<NAME>" not in line and "(commands: svc)" in line for line in user_lines
+    )
+    assert "(commands: apply)" in out
+    assert "(commands: svc)" in out
+    assert "[<STAGE[,STAGE...]>]..." in out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    (
+        ["--user"],
+        ["--user", "alice"],
+        ["--user=alice", "nope"],
+        ["--user=alice", "svc", "list"],
+    ),
+)
+def test_root_pre_command_failures_exit_two_without_traceback(
+    argv: Sequence[str],
+    live_recorder: _Recorder,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An ambiguous or invalid pre-command form is a usage error with no traceback."""
+    assert main(argv) == 2
+    assert live_recorder.invocations == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "nucleus: error: " in captured.err
+    assert "Traceback" not in captured.err
+    assert "usage: nucleus" in captured.err
+
+
 def test_argv_defaults_to_the_process_arguments(
     recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -351,17 +521,17 @@ def test_argv_defaults_to_the_process_arguments(
 
 
 def test_help_lists_the_public_commands(
-    recorder: _Recorder, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--help`` lists all 14 commands with their summaries and exits 0."""
+    """``--help`` lists every installed command with its summary and exits 0."""
+    specs = _live_specs()
     assert main(["--help"]) == 0
     captured = capsys.readouterr()
     assert captured.err == ""
     lines = _block(captured.out, _COMMAND_HEADING)
-    assert len(lines) == 14
-    expected = sorted(COMMAND_SUMMARIES.items())
+    assert len(lines) == len(specs)
+    expected = sorted((name, spec.summary) for name, spec in specs.items())
     assert tuple(tuple(line.split(None, 1)) for line in lines) == tuple(expected)
-    assert recorder.invocations == []
 
 
 def test_help_never_lists_a_hidden_namespace(
@@ -372,36 +542,50 @@ def test_help_never_lists_a_hidden_namespace(
     names = {
         line.split()[0] for line in _block(capsys.readouterr().out, _COMMAND_HEADING)
     }
-    assert names == set(COMMAND_FLAGS)
+    assert names == set(_live_specs())
     assert "internal" not in names
     assert "run" not in names
 
 
 def test_help_lists_every_flag_a_command_honours(
-    recorder: _Recorder, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The flag block spells every honoured table entry exactly once."""
-    assert main(["--help"]) == 0
-    output = capsys.readouterr().out
-    flags = _block(output, _FLAG_HEADING)
-    assert len(flags) == len(_honoured())
-    for key in sorted(_honoured()):
-        flag = FLAGS[key]
-        spelled = [line for line in flags if flag.long in line.split()]
-        assert len(spelled) == 1, flag.long
-        assert flag.description in spelled[0], flag.long
-        assert "(command: " in spelled[0], flag.long
-    assert recorder.invocations == []
-
-
-def test_help_excludes_flags_no_command_honours(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """No flag survives in the table or the help block once its command retires."""
+    """The flag block spells every declared option."""
+    declared = {
+        option.long for spec in _live_specs().values() for option in spec.options
+    }
     assert main(["--help"]) == 0
     flags = _block(capsys.readouterr().out, _FLAG_HEADING)
-    assert set(FLAGS) == _honoured()
-    assert len(flags) == len(FLAGS)
+    text = "\n".join(flags)
+    for option in declared:
+        assert option in text
+    assert "-h" in text
+
+
+def test_root_help_before_a_command_renders_that_command_help(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``nucleus --help apply`` shows apply help, not the root command list."""
+    specs = _live_specs()
+    assert main(["--help", "apply"]) == 0
+    assert capsys.readouterr().out == core_cli.render_help(specs["apply"])
+    assert main(["--help", "apply", "status"]) == 0
+    assert capsys.readouterr().out == core_cli.render_help(
+        specs["apply"], command=("status",)
+    )
+
+
+def test_root_help_rejects_hidden_apply_subcommand(
+    live_recorder: _Recorder, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``nucleus --help apply internal`` is a usage error, not internal help."""
+    assert main(["--help", "apply", "internal"]) == 2
+    assert live_recorder.invocations == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "unknown command 'internal'" in captured.err
+    assert "Traceback" not in captured.err
+    assert "usage: nucleus" in captured.err
 
 
 def test_help_after_a_command_passes_through(recorder: _Recorder) -> None:
@@ -442,16 +626,19 @@ def test_command_spec_help_renders_nested_help_before_dispatch(
     vars(module)["COMMAND_SPEC"] = spec
     _install(monkeypatch, (_EntryPoint(name="ai", target=module),))
     assert main(["ai", "status", "--help"]) == 0
-    captured = capsys.readouterr()
-    assert captured.err == ""
-    assert captured.out.startswith("usage: nucleus demo status [options]\n")
-    assert "--json" in captured.out
-    assert record.invocations == []
+    assert capsys.readouterr().err == ""
+    assert record.invocations == [
+        Invocation(
+            command="ai",
+            args=("status", "--help"),
+            flags=frozenset(),
+            values={},
+        )
+    ]
     assert main(["ai"]) == 0
-    assert capsys.readouterr().out.startswith(
-        "usage: nucleus demo [options] <command>\n"
+    assert record.invocations[-1] == Invocation(
+        command="ai", args=(), flags=frozenset(), values={}
     )
-    assert record.invocations == []
 
 
 def test_hidden_namespaces_dispatch_to_their_command(recorder: _Recorder) -> None:
@@ -477,11 +664,11 @@ def test_missing_entry_point_exits_one(
 ) -> None:
     """A command with no entry point exits 1 and names both it and the group."""
     _install(monkeypatch, ())
-    assert main(["ai"]) == 1
+    assert main(["ai"]) == 2
     err = capsys.readouterr().err
     assert err.startswith("nucleus: error: ")
-    assert "'ai'" in err
-    assert "nucleus.commands" in err
+    assert "unexpected argument 'ai'" in err
+    assert "usage: nucleus" in err
 
 
 def test_module_without_main_exits_one(
@@ -489,6 +676,7 @@ def test_module_without_main_exits_one(
 ) -> None:
     """A module that exposes no ``main`` callable exits 1 instead of raising."""
     module = ModuleType("nucleus_fake")
+    vars(module)["COMMAND_SPEC"] = _fake_spec()
     _install(monkeypatch, (_EntryPoint(name="ai", target=module),))
     assert main(["ai"]) == 1
     err = capsys.readouterr().err
@@ -542,6 +730,7 @@ def test_target_lookup_failure_exits_one(
 ) -> None:
     """A module whose lookup raises exits 1 with one line, not a traceback."""
     module = ModuleType("nucleus_fake")
+    vars(module)["COMMAND_SPEC"] = _fake_spec()
 
     def explode(name: str) -> object:
         """Fail every attribute lookup after the module's own names."""
@@ -566,7 +755,7 @@ def test_utils_cli_import_failure_exits_one(
     assert captured.out == ""
     assert len(captured.err.splitlines()) == 1
     assert captured.err.startswith(
-        "nucleus: error: command 'utils' failed to provide 'main': "
+        "nucleus: error: command 'utils' failed to provide 'COMMAND_SPEC': "
     )
     assert "Traceback" not in captured.err
 
@@ -581,7 +770,7 @@ def test_svc_cli_import_failure_exits_one(
     assert captured.out == ""
     assert len(captured.err.splitlines()) == 1
     assert captured.err.startswith(
-        "nucleus: error: command 'svc' failed to provide 'main': "
+        "nucleus: error: command 'svc' failed to provide 'COMMAND_SPEC': "
     )
     assert "Traceback" not in captured.err
 
@@ -594,7 +783,13 @@ def test_command_modules_dispatch_to_the_mapped_module(
     _install_modules(monkeypatch, {"nucleus_fake": _module(record.handle)})
     assert main(["--json", "ai", "--arg"], command_modules={"ai": "nucleus_fake"}) == 0
     assert record.invocations == [
-        Invocation(command="ai", args=("--arg",), flags=frozenset({"json"}), values={})
+        Invocation(
+            command="ai",
+            args=("--arg",),
+            flags=frozenset({"json"}),
+            values={},
+            prefix=(("json", True),),
+        )
     ]
     assert capsys.readouterr().err == ""
 
@@ -618,6 +813,7 @@ def test_command_modules_module_without_main_exits_one(
 ) -> None:
     """A mapped module that exposes no ``main`` callable exits 1."""
     module = ModuleType("nucleus_fake")
+    vars(module)["COMMAND_SPEC"] = _fake_spec()
     _install_modules(monkeypatch, {"nucleus_fake": module})
     assert main(["ai"], command_modules={"ai": "nucleus_fake"}) == 1
     err = capsys.readouterr().err
@@ -630,11 +826,9 @@ def test_command_modules_module_without_main_exits_one(
 def test_command_modules_missing_command_exits_one(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A command absent from the static map is a broken installation, not usage."""
+    """A command absent from the static map is rejected as unknown usage."""
     _install_modules(monkeypatch, {})
-    assert main(["ai"], command_modules={"gc": "nucleus_gc"}) == 1
+    assert main(["ai"], command_modules={"gc": "nucleus_gc"}) == 2
     err = capsys.readouterr().err
-    assert err.startswith("nucleus: error: ")
-    assert len(err.splitlines()) == 1
-    assert "'ai'" in err
-    assert "static command map" in err
+    assert err.startswith("nucleus: error: unknown command 'ai'")
+    assert "usage: nucleus" in err

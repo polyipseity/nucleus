@@ -350,15 +350,15 @@ def test_an_unknown_format_is_refused(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An unsupported output format exits non-zero and names the format."""
-    assert _run(monkeypatch, "pi", "--format", "bogus") == 1
+    assert _run(monkeypatch, "pi", "--format", "bogus") == 2
 
-    assert "unknown report-sandbox format: bogus" in capsys.readouterr().err
+    assert "must be one of: text, claude, cursor, check" in capsys.readouterr().err
 
 
 def test_a_missing_harness_name_is_refused(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The verb needs a harness name to address a record."""
-    assert _run(monkeypatch) == 1
+    assert _run(monkeypatch) == 2
 
-    assert "report-sandbox requires a harness name" in capsys.readouterr().err
+    assert "missing required argument 'harness'" in capsys.readouterr().err

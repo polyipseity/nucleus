@@ -7,6 +7,7 @@ import pytest
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
 from nucleus.core import jsonio
+from nucleus.core.cli import Parsed
 from nucleus_windows import entry
 
 """Public API of this module."""
@@ -53,23 +54,16 @@ def test_every_switch_is_carried_to_the_apply():
     assert options.switches == frozenset(entry._SWITCHES)
 
 
-def test_status_subcommand_hands_its_trailing_flags_to_the_apply_command(
+def test_status_subcommand_dispatches_the_parsed_status_options(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """``status --json`` hands every later token to ``nucleus apply status`` unchanged."""
-    seen: list[Invocation] = []
-    monkeypatch.setattr(
-        entry, "nucleus_apply_main", lambda invocation: seen.append(invocation) or 0
-    )
+    """``status --json`` reaches the shared status handler already parsed once."""
+    seen: list[Parsed] = []
+    monkeypatch.setattr(entry, "run_status", lambda parsed: seen.append(parsed) or 0)
     assert entry.main(_invocation("status", "--json", "--history", "2")) == 0
-    assert seen == [
-        Invocation(
-            "status",
-            ("status", "--json", "--history", "2"),
-            frozenset(),
-            {},
-        )
-    ]
+    assert len(seen) == 1
+    assert seen[0].command == ("status",)
+    assert seen[0].values == {"json": True, "history": "2"}
 
 
 def test_a_removed_action_flag_is_an_unknown_option(capsys):
@@ -81,18 +75,55 @@ def test_a_removed_action_flag_is_an_unknown_option(capsys):
     assert "usage: nucleus apply" in captured.err
 
 
+@pytest.mark.parametrize(
+    ("prefix", "field", "expected"),
+    (
+        ((("user", "alice"),), "users", ("alice",)),
+        ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
+        ((("verbose", True),), "verbose", ("preflight", "rebuild", "post-apply")),
+        (
+            (("verbose", "preflight"), ("verbose", "rebuild")),
+            "verbose",
+            ("preflight", "rebuild"),
+        ),
+    ),
+)
+def test_pre_command_options_reach_the_real_entry_handler(
+    prefix: tuple[tuple[str, core_cli.OptionValue], ...],
+    field: str,
+    expected: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pre-command options reach the real Windows entry handler's parsed options."""
+    seen: list[entry._Options] = []
+
+    def capture(options: entry._Options) -> int:
+        """Record the options instead of checking elevation or launching."""
+        seen.append(options)
+        return 0
+
+    monkeypatch.setattr(entry, "_apply", capture)
+    invocation = Invocation("apply", (), frozenset(), {}, prefix=prefix)
+    assert entry.main(invocation) == 0
+    assert len(seen) == 1
+    assert getattr(seen[0], field) == expected
+
+
 def test_help_answers_the_shared_usage_text(capsys):
     """``-h`` prints the shared Windows apply usage and exits zero."""
     assert entry.main(_invocation("-h")) == 0
     out = capsys.readouterr().out
-    assert out == entry._USAGE
     assert out == core_cli.render_help(entry.COMMAND_SPEC)
     assert "usage: nucleus apply" in out
     assert "status" in out
     assert "health-check" not in out
     assert "audit-store" not in out
     assert "--params-json" not in out
-    assert entry._USAGE == (
+    assert "--min-free-bytes" in out
+    assert "Require this many free bytes on the system drive (default: " in out
+    assert "--user                 <NAME>..." in out
+    assert "--verbose              [<STAGE[,STAGE...]>]..." in out
+    assert out == (
         Path(entry.__file__).with_name("apply-usage.txt").read_text(encoding="utf-8")
     )
 

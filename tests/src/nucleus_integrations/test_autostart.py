@@ -66,7 +66,7 @@ def test_declared_and_observed_are_separate_questions(
 ) -> None:
     """A declaration of false with an absent plist is converged, not drifted."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
-    monkeypatch.setattr(autostart, "_launchagents_dir", lambda: tmp_path / "agents")
+    monkeypatch.setattr(autostart, "_launchagents_dir", lambda **_: tmp_path / "agents")
     entries = autostart.load(_registry(tmp_path, {"demo": _entry(enabled=False)}))
 
     current = autostart.state(entries[0])
@@ -82,7 +82,7 @@ def test_converge_writes_then_removes_the_launchagent(
     """The plist opens the bundle by id, and disabling removes it."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     agents = tmp_path / "agents"
-    monkeypatch.setattr(autostart, "_launchagents_dir", lambda: agents)
+    monkeypatch.setattr(autostart, "_launchagents_dir", lambda **_: agents)
     entries = autostart.load(_registry(tmp_path, {"demo": _entry(enabled=True)}))
     entry = entries[0]
 
@@ -105,7 +105,7 @@ def test_converge_removes_an_app_owned_plist_pointing_at_the_app(
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     agents = tmp_path / "agents"
     agents.mkdir()
-    monkeypatch.setattr(autostart, "_launchagents_dir", lambda: agents)
+    monkeypatch.setattr(autostart, "_launchagents_dir", lambda **_: agents)
     owned = agents / "com.example.demo.plist"
     owned.write_bytes(
         plistlib.dumps(
@@ -129,7 +129,7 @@ def test_converge_keeps_an_app_owned_plist_for_another_program(
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     agents = tmp_path / "agents"
     agents.mkdir()
-    monkeypatch.setattr(autostart, "_launchagents_dir", lambda: agents)
+    monkeypatch.setattr(autostart, "_launchagents_dir", lambda **_: agents)
     owned = agents / "com.example.demo.plist"
     owned.write_bytes(
         plistlib.dumps({"Label": "com.example.demo", "Program": "/usr/bin/other"})
@@ -192,7 +192,7 @@ def test_verify_reports_drift_and_succeeds_when_converged(
 ) -> None:
     """A declaration the tree contradicts is a failure, not a warning."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
-    monkeypatch.setattr(autostart, "_launchagents_dir", lambda: tmp_path / "agents")
+    monkeypatch.setattr(autostart, "_launchagents_dir", lambda **_: tmp_path / "agents")
     entries = autostart.load(_registry(tmp_path, {"demo": _entry(enabled=True)}))
 
     assert autostart.verify(entries) == 1
@@ -241,7 +241,7 @@ def test_enable_overrides_the_declaration_for_one_run(
     """Enable converges against the declared-false entry without editing it."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     agents = tmp_path / "agents"
-    monkeypatch.setattr(autostart, "_launchagents_dir", lambda: agents)
+    monkeypatch.setattr(autostart, "_launchagents_dir", lambda **_: agents)
     root = _registry(tmp_path, {"demo": _entry(enabled=False)})
 
     assert autostart.run(("enable", "demo"), root=root) == 0

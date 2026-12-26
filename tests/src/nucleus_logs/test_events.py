@@ -264,11 +264,12 @@ def test_label_refuses_an_unknown_verdict(
     capsys: pytest.CaptureFixture[str], logs_dir: Path
 ) -> None:
     """The verdict vocabulary is enforced before anything is written."""
-    assert _invoke(["label", "one", "maybe"]) == 1
-    assert capsys.readouterr().err == (
-        "logs: error: invalid verdict 'maybe' (expected: correct false-allow "
-        "false-deny)\n"
+    assert _invoke(["label", "one", "maybe"]) == 2
+    captured = capsys.readouterr()
+    assert captured.err.startswith(
+        "logs: error: verdict must be one of: correct, false-allow, false-deny\n"
     )
+    assert "usage: nucleus logs label" in captured.err
     assert not (logs_dir / "harness.log").exists()
 
 

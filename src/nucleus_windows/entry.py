@@ -27,7 +27,7 @@ from nucleus.core import jsonio, output, stream
 from nucleus.core.cli import Parsed, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_apply import main as nucleus_apply_main
+from nucleus_apply import run_status
 from nucleus_svc import log_management
 from nucleus_windows import apply as windows_apply
 
@@ -74,7 +74,6 @@ _SW_SHOWNORMAL = 1
 _INFINITE = 0xFFFFFFFF
 
 """The usage text ``-h`` and ``--help`` print."""
-_USAGE = Path(__file__).with_name("apply-usage.txt").read_text(encoding="utf-8")
 
 """The declarative grammar shared with the Windows apply."""
 COMMAND_SPEC = windows_apply.COMMAND_SPEC
@@ -197,7 +196,9 @@ def main(invocation: Invocation) -> int:
     """Run the Windows apply entry and return its exit code."""
     try:
         try:
-            parsed = core_cli.parse(COMMAND_SPEC, invocation.args, allow_hidden=True)
+            parsed = core_cli.parse_invocation(
+                COMMAND_SPEC, invocation, allow_hidden=True
+            )
         except UsageError as error:
             return core_cli.fail_usage(COMMAND_SPEC, error)
         if parsed.help:
@@ -205,9 +206,7 @@ def main(invocation: Invocation) -> int:
         if parsed.command == ("status",):
             # WHY the handover: status is the Python command's, and it exits with
             # the status that command returned.
-            return nucleus_apply_main(
-                Invocation("status", ("status", *parsed.args), frozenset(), {})
-            )
+            return run_status(parsed)
         options = _options_from_parsed(parsed)
         return _run(options)
     except _EntryError as error:

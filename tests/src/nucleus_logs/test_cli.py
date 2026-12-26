@@ -6,7 +6,10 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core.cli import render_help
 from nucleus_logs import cli
+
+_USAGE = render_help(cli.COMMAND_SPEC)
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -22,17 +25,14 @@ def _invoke(
     return cli.main(Invocation("logs", tuple(args), flags, values or {}))
 
 
-@pytest.mark.parametrize("token", ("-h", "--help", "help"))
+@pytest.mark.parametrize("token", ("-h", "--help"))
 def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str], token: str) -> None:
     """Every help spelling prints the full usage block to stdout and exits 0."""
     assert _invoke([token]) == 0
     out = capsys.readouterr().out
-    assert out == cli._USAGE
-    assert out.startswith(
-        "usage: nucleus logs <subcommand> [options] | --list-logs [--scope "
-        "<user|system>]\n"
-    )
-    assert out.endswith("  -h|--help                Show usage.\n")
+    assert out == _USAGE
+    assert "--list-logs" in out
+    assert "-h, --help" in out
 
 
 def test_list_logs_prints_each_name_once(
@@ -75,55 +75,50 @@ def test_list_logs_rejects_an_unknown_option(
     capsys: pytest.CaptureFixture[str], logs_dir: Path
 ) -> None:
     """A token the name list does not act on is refused, not ignored."""
-    assert _invoke(["--list-logs", "stray"]) == 1
+    assert _invoke(["--list-logs", "stray"]) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "logs: error: unsupported option 'stray' for --list-logs\n"
+    assert "logs: error: unknown command 'stray'" in captured.err
 
 
 def test_missing_subcommand_prints_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A bare invocation writes one error line, then the usage, and exits 1."""
-    assert _invoke([]) == 1
+    """A bare invocation prints the shared help and exits zero."""
+    assert _invoke([]) == 0
     captured = capsys.readouterr()
-    assert captured.out == ""
-    assert captured.err == (
-        "logs: error: missing subcommand (append, expire, gc, label, "
-        "provision-tree, rotate, show, stats, tail)\n" + cli._USAGE
-    )
+    assert captured.out == _USAGE
+    assert captured.err == ""
 
 
 def test_unknown_subcommand_prints_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A word outside the subcommand set is refused the same way."""
-    assert _invoke(["frobnicate"]) == 1
+    """A word outside the subcommand set is refused the shared way."""
+    assert _invoke(["frobnicate"]) == 2
     captured = capsys.readouterr()
-    assert captured.err == (
-        "logs: error: unknown subcommand 'frobnicate' (append, expire, gc, label, "
-        "provision-tree, rotate, show, stats, tail)\n" + cli._USAGE
-    )
+    assert captured.err.startswith("logs: error: unknown command 'frobnicate'\n")
+    assert "usage: nucleus logs [options] <command>" in captured.err
 
 
 @pytest.mark.parametrize(
     ("args", "message"),
     (
-        (["append", "app", "--compress", "true"], "unsupported option"),
-        (["label", "id", "correct", "--scope", "user"], "unsupported option"),
-        (["rotate", "stray"], "takes no positional argument"),
-        (["show", "one", "two"], "takes exactly one log name"),
-        (["stats", "--scope"], "requires a value"),
-        (["append"], "requires a log name"),
-        (["label", "id"], "requires an id and a verdict"),
-        (["label", "id", "correct", "extra"], "takes an id and a verdict"),
+        (["append", "app", "--compress", "true"], "unknown option '--compress'"),
+        (["label", "id", "correct", "--scope", "user"], "unknown option '--scope'"),
+        (["rotate", "stray"], "unexpected argument 'stray'"),
+        (["show", "one", "two"], "unexpected argument 'two'"),
+        (["stats", "--scope"], "--scope needs a value"),
+        (["append"], "missing required argument 'log-name'"),
+        (["label", "id"], "missing required argument 'verdict'"),
+        (["label", "id", "correct", "extra"], "unexpected argument 'extra'"),
     ),
 )
-def test_argument_errors_exit_one(
+def test_argument_errors_exit_two(
     capsys: pytest.CaptureFixture[str], args: list[str], message: str
 ) -> None:
-    """Each refusal prints its message and exits 1."""
-    assert _invoke(args) == 1
+    """Each refusal prints its message and exits 2."""
+    assert _invoke(args) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("logs: error: ")
@@ -141,20 +136,16 @@ def test_unknown_scope_is_refused(
     capsys: pytest.CaptureFixture[str], args: list[str]
 ) -> None:
     """A typo in ``--scope`` fails instead of reading the USER tree."""
-    assert _invoke(args) == 1
-    assert capsys.readouterr().err == (
-        "logs: error: unknown scope 'bogus' (expected user or system)\n"
-    )
+    assert _invoke(args) == 2
+    assert "--scope must be one of: user, system" in capsys.readouterr().err
 
 
 def test_a_scope_before_the_subcommand_is_validated(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The global spelling of ``--scope`` is checked even for a group that ignores it."""
-    assert _invoke(["label", "id", "correct"], values={"scope": "bogus"}) == 1
-    assert capsys.readouterr().err == (
-        "logs: error: unknown scope 'bogus' (expected user or system)\n"
-    )
+    """The global spelling of ``--scope`` is validated before dispatch."""
+    assert _invoke(["label", "id", "correct"], values={"scope": "bogus"}) == 2
+    assert "--scope must be one of: user, system" in capsys.readouterr().err
 
 
 def test_an_interrupt_exits_130(
@@ -169,3 +160,27 @@ def test_an_interrupt_exits_130(
     monkeypatch.setattr(cli, "_dispatch", interrupt)
     assert _invoke(["tail", "app"]) == 130
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    "invocation",
+    (
+        Invocation("logs", ("--scope", "user"), frozenset(), {}),
+        Invocation(
+            "logs",
+            (),
+            frozenset({"scope"}),
+            {"scope": "user"},
+            prefix=(("scope", "user"),),
+        ),
+    ),
+)
+def test_option_only_missing_action_exits_two_with_usage(
+    invocation: Invocation, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An option-only or pre-command invocation names the missing action."""
+    assert cli.main(invocation) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "logs: error: missing action (" in captured.err
+    assert "usage: nucleus logs " in captured.err

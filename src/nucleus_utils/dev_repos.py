@@ -7,18 +7,19 @@ the verb parses it with :mod:`nucleus.core.jsonio`.
 """
 
 import os
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import cli as core_cli
 from nucleus.core import dev_repos, jsonio
+from nucleus.core.cli import Parsed
 from nucleus.core.dev_repos import CatalogError, report, run_git
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.symlinks import SymlinkFlagError, protect_symlink, unprotect_symlink
-from nucleus_utils import usage
 from nucleus_utils.console import error
+from nucleus_utils.spec import require_action
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -27,35 +28,22 @@ __all__ = ("run",)
 _PROTECTION = dev_repos.Protection(set=protect_symlink, clear=unprotect_symlink)
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Dispatch one dev-repos verb and return its exit code."""
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.DEV_REPOS)
-        return 0
-    verb = args[0]
-    rest = args[1:]
-    if verb == "provision":
-        return _provision(rest)
-    error(f"unknown verb: {verb}")
-    sys.stderr.write(usage.DEV_REPOS)
-    return 1
-
-
-def _provision(args: tuple[str, ...]) -> int:
+def run(parsed: Parsed) -> int:
     """Provision each declared repository and submodule directory."""
-    if len(args) != 4:
-        sys.stderr.write(usage.DEV_REPOS)
-        return 1
-    document = _document(args[3])
+    require_action(parsed, ("provision",))
+    document = _document(core_cli.value(parsed, "json"))
     if document is None:
         return 1
     try:
         failures = dev_repos.converge(
-            Path(args[0]),
+            Path(core_cli.value(parsed, "home")),
             _rows(document, "repositories"),
             enabled=document.get("enable") is True,
             submodule_directories=_rows(document, "submoduleDirectories"),
-            effects=_effects(args[1], args[2]),
+            effects=_effects(
+                core_cli.value(parsed, "git"),
+                core_cli.value(parsed, "ssh-command"),
+            ),
             protection=_PROTECTION,
         )
     except CatalogError as cause:

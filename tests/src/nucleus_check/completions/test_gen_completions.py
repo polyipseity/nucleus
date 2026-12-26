@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.cli import CommandSpec, Option, Positional, Subcommand
 from nucleus_check.completions import generate
 from tests.scripts_support import REPO_ROOT, capture, require_tool
 
@@ -454,45 +455,34 @@ def test_nucleus_dispatcher_lists_commands() -> None:
     )
 
 
-def _write_metacharacter_fixture(root: Path) -> None:
-    """Write a fixture repository whose subcommand description has metacharacters."""
-    _write(root / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE_MARKERS)
-    spec = {
-        "$schema": "./nucleus-cli-spec.schema.json",
-        "apps": [
-            {
-                "name": "utils",
-                "summary": "Grouped nucleus user utilities.",
-                "globalFlags": [
-                    {
-                        "long": "--help",
-                        "takesValue": False,
-                        "short": "-h",
-                        "description": "Show usage",
-                    }
-                ],
-                "subcommands": [
-                    {
-                        "name": "optimize-pdf",
-                        "description": _METACHAR_DESCRIPTION,
-                        "flags": [],
-                        "positionals": [],
-                    }
-                ],
-            }
-        ],
-    }
-    _write(
-        root / "src/nucleus_check/completions/nucleus-cli-spec.json",
-        json.dumps(spec) + "\n",
+def _metacharacter_spec() -> CommandSpec:
+    """Return a live spec whose subcommand summary has shell metacharacters."""
+    return CommandSpec(
+        name="utils",
+        summary="Grouped nucleus user utilities.",
+        description="Grouped nucleus user utilities.",
+        options=(Option("--help", "-h", "help", False, help="Show usage"),),
+        subcommands=(
+            Subcommand(
+                name="optimize-pdf",
+                summary=_METACHAR_DESCRIPTION,
+                handler="optimize-pdf",
+            ),
+        ),
     )
+
+
+def _write_metacharacter_fixture(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """Write the profile markers and install the metacharacter live spec."""
+    _write(root / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE_MARKERS)
+    monkeypatch.setattr(generate, "live_specs", lambda source: (_metacharacter_spec(),))
 
 
 def _generate_metacharacter_fixture(
     monkeypatch: pytest.MonkeyPatch, root: Path
 ) -> Path:
     """Generate the metacharacter fixture repository and return its output file."""
-    _write_metacharacter_fixture(root)
+    _write_metacharacter_fixture(monkeypatch, root)
     code = _run_generator(monkeypatch, root, ())
     assert code == 0, (
         "gen-completions: metacharacters in a subcommand description: "
@@ -820,41 +810,49 @@ def test_ported_command_subcommand_lists_match(command: str) -> None:
     )
 
 
-def _write_provider_fixture(root: Path) -> Path:
-    """Write the schema valueSource fixture and return its expected output path."""
-    _write(root / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE_MARKERS)
-    _write(
-        root / "src/nucleus_check/completions/nucleus-cli-spec.json",
-        """{
-  "$schema": "./nucleus-cli-spec.schema.json",
-  "apps": [{
-    "name": "prov",
-    "summary": "Provider coverage fixture.",
-    "globalFlags": [],
-    "subcommands": [
-      {
-        "name": "lockfile",
-        "flags": [
-          {"long":"--sections","takesValue":true,"valueType":"string","valueSource":"sections","description":"s"},
-          {"long":"--steps","takesValue":true,"valueType":"string","valueSource":"steps","description":"s"},
-          {"long":"--vm","takesValue":true,"valueType":"string","valueSource":"vm-ids","description":"s"},
-          {"long":"--log","takesValue":true,"valueType":"string","valueSource":"log-names","description":"s"},
-          {"long":"--config","takesValue":true,"valueType":"string","valueSource":"config-keys","description":"s"},
-          {"long":"--replica","takesValue":true,"valueType":"string","valueSource":"replicas","description":"s"},
-          {"long":"--profile","takesValue":true,"valueType":"string","valueSource":"profiles","description":"s"},
-          {"long":"--verdict","takesValue":true,"valueType":"enum","valueSource":"verdicts","choices":["ok","bad"],"description":"s"}
-        ],
-        "positionals": [
-          {"name":"svc","valueSource":"services","description":"s"},
-          {"name":"endpoint","valueSource":"endpoints","description":"s"}
-        ],
-        "description": "provider fixture"
-      }
-    ]
-  }]
-}
-""",
+def _provider_option(long: str, source: str, choices: tuple[str, ...] = ()) -> Option:
+    """Return one fixture option carrying a dynamic completion source."""
+    return Option(
+        long=long,
+        short=None,
+        dest=long.removeprefix("--").replace("-", "_"),
+        takes_value=True,
+        choices=choices,
+        help="s",
+        value_type="string",
+        value_source=source,
     )
+
+
+def _write_provider_fixture(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Write the profile markers, install the provider live spec, and return output path."""
+    _write(root / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE_MARKERS)
+    lockfile = Subcommand(
+        name="lockfile",
+        summary="provider fixture",
+        handler="lockfile",
+        options=(
+            _provider_option("--sections", "sections"),
+            _provider_option("--steps", "steps"),
+            _provider_option("--vm", "vm-ids"),
+            _provider_option("--log", "log-names"),
+            _provider_option("--config", "config-keys"),
+            _provider_option("--replica", "replicas"),
+            _provider_option("--profile", "profiles"),
+            _provider_option("--verdict", "verdicts", ("ok", "bad")),
+        ),
+        positionals=(
+            Positional(name="svc", help="s", value_source="services"),
+            Positional(name="endpoint", help="s", value_source="endpoints"),
+        ),
+    )
+    spec = CommandSpec(
+        name="prov",
+        summary="Provider coverage fixture.",
+        description="Provider coverage fixture.",
+        subcommands=(lockfile,),
+    )
+    monkeypatch.setattr(generate, "live_specs", lambda source: (spec,))
     return root / "src/nucleus_check/completions/zsh/_nucleus"
 
 
@@ -863,7 +861,7 @@ def test_schema_value_source_tokens_have_generator_arms(
 ) -> None:
     """Every schema valueSource token has a representative generator arm."""
     root = tmp_path / "repo"
-    output = _write_provider_fixture(root)
+    output = _write_provider_fixture(root, monkeypatch)
     code = _run_generator(monkeypatch, root, ())
     assert code == 0 and output.is_file(), (
         "gen-completions: schema valueSource generator arms: "
@@ -922,7 +920,7 @@ def test_schema_value_source_fixture_passes_zsh_syntax(
     """The provider fixture completion file parses under ``zsh -n``."""
     zsh = require_tool("zsh")
     root = tmp_path / "repo"
-    output = _write_provider_fixture(root)
+    output = _write_provider_fixture(root, monkeypatch)
     code = _run_generator(monkeypatch, root, ())
     assert code == 0 and output.is_file(), (
         "gen-completions: schema valueSource generator arms: "
@@ -941,31 +939,21 @@ def test_extra_spec_command_fails_check_naming_the_single_file(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A temporary extra spec app makes check fail naming the generated single file."""
+    """A temporary extra live spec makes check fail naming the generated file."""
     root = tmp_path / "repo"
     target = root / "src/nucleus_check/completions/zsh"
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(_COMPLETIONS_DIR, target)
-    spec = _json_document(_SPEC)
-    apps = spec.get("apps")
-    if not isinstance(apps, list):
-        raise TypeError(f"{_SPEC}: 'apps' must be a list")
-    spec["apps"] = [
-        *apps,
-        {
-            "name": "zzz-extra-command",
-            "summary": "Extra command.",
-            "globalFlags": [],
-            "subcommands": [],
-        },
-    ]
-    _write(
-        root / "src/nucleus_check/completions/nucleus-cli-spec.json",
-        json.dumps(spec, indent=2) + "\n",
-    )
     profile = root / "src/nucleus_utils/shell/profile.ps1.in"
     profile.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(_PROFILE, profile)
+    original = generate.live_specs(root)
+    extra = CommandSpec(
+        name="zzz-extra-command",
+        summary="Extra command.",
+        description="Extra command.",
+    )
+    monkeypatch.setattr(generate, "live_specs", lambda source: (*original, extra))
     code = _run_generator(monkeypatch, root, ("--check",))
     captured = capsys.readouterr()
     output = captured.out + captured.err
@@ -987,26 +975,32 @@ def test_platform_scoped_flags_split_between_zsh_and_pwsh(
     """A posix-only flag stays in zsh and a windows-only flag in the inventory."""
     root = tmp_path / "repo"
     _write(root / "src/nucleus_utils/shell/profile.ps1.in", _PROFILE_MARKERS)
-    _write(
-        root / "src/nucleus_check/completions/nucleus-cli-spec.json",
-        """{
-  "$schema": "./nucleus-cli-spec.schema.json",
-  "apps": [
-    {
-      "name": "demo",
-      "summary": "Platform fixture.",
-      "globalFlags": [
-        {"long":"--help","takesValue":false,"short":"-h","description":"Show usage"},
-        {"long":"--posix-only","takesValue":false,"platforms":["posix"],"description":"POSIX only flag"},
-        {"long":"--windows-only","takesValue":false,"platforms":["windows"],"description":"Windows only flag"},
-        {"long":"--both","takesValue":false,"description":"Both platforms"}
-      ],
-      "subcommands": []
-    }
-  ]
-}
-""",
+    spec = CommandSpec(
+        name="demo",
+        summary="Platform fixture.",
+        description="Platform fixture.",
+        options=(
+            Option("--help", "-h", "help", False, help="Show usage"),
+            Option(
+                "--posix-only",
+                None,
+                "posix_only",
+                False,
+                help="POSIX only flag",
+                platforms=("posix",),
+            ),
+            Option(
+                "--windows-only",
+                None,
+                "windows_only",
+                False,
+                help="Windows only flag",
+                platforms=("windows",),
+            ),
+            Option("--both", None, "both", False, help="Both platforms"),
+        ),
     )
+    monkeypatch.setattr(generate, "live_specs", lambda source: (spec,))
     code = _run_generator(monkeypatch, root, ())
     zsh_path = root / "src/nucleus_check/completions/zsh/_nucleus"
     zsh_text = zsh_path.read_text(encoding="utf-8") if zsh_path.is_file() else ""
@@ -1041,6 +1035,6 @@ def test_platform_scoped_flags_split_between_zsh_and_pwsh(
         f"windows={_count_lines(profile_text, '--windows-only')}"
     )
     assert profile_ok, (
-        "gen-completions: posix-only flag absent from pwsh inventory, "
-        "windows-only present: " + profile_detail
+        "gen-completions: posix-only flag absent from profile, windows-only present: "
+        + profile_detail
     )

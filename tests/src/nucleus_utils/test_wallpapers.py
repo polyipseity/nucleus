@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process
-from nucleus_utils import usage, wallpapers
+from nucleus.core.cli import render_help
+from nucleus_utils import wallpapers
+from nucleus_utils.spec import COMMAND_SPEC
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -85,17 +88,17 @@ def test_bare_and_help_invocations_print_the_verb_help(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A first run is discoverable and harmless."""
-    assert wallpapers.run(()) == 0
-    assert capsys.readouterr().out == usage.WALLPAPER
+    assert invoke_utils(wallpapers, ()) == 0
+    assert capsys.readouterr().out == render_help(COMMAND_SPEC, command=("wallpaper",))
 
-    assert wallpapers.run(("--help",)) == 0
-    assert capsys.readouterr().out == usage.WALLPAPER
+    assert invoke_utils(wallpapers, ("--help",)) == 0
+    assert capsys.readouterr().out == render_help(COMMAND_SPEC, command=("wallpaper",))
 
 
 def test_unknown_verb_is_an_error(capsys: pytest.CaptureFixture[str]) -> None:
     """A mistyped verb converges nothing silently."""
-    assert wallpapers.run(("prune",)) == 1
-    assert "utils: error: unknown verb: prune" in capsys.readouterr().err
+    assert invoke_utils(wallpapers, ("prune",)) == 2
+    assert "unknown command 'prune'" in capsys.readouterr().err
 
 
 def test_a_missing_option_is_an_error(
@@ -103,8 +106,8 @@ def test_a_missing_option_is_an_error(
 ) -> None:
     """A call site that loses an argument reports which one rather than guessing."""
     args = _args(tmp_path / "gallery", tmp_path / "sops")
-    assert wallpapers.run(args[:-2]) == 1
-    assert "utils: error: missing option: --converge" in capsys.readouterr().err
+    assert invoke_utils(wallpapers, args[:-2]) == 2
+    assert "missing required option: --converge" in capsys.readouterr().err
 
 
 def test_an_unknown_option_is_an_error(
@@ -112,8 +115,8 @@ def test_an_unknown_option_is_an_error(
 ) -> None:
     """An option this verb does not read never passes silently."""
     args = _args(tmp_path / "gallery", tmp_path / "sops") + ("--desktopp", "x")
-    assert wallpapers.run(args) == 1
-    assert "utils: error: unknown option: --desktopp" in capsys.readouterr().err
+    assert invoke_utils(wallpapers, args) == 2
+    assert "unknown option '--desktopp'" in capsys.readouterr().err
 
 
 def test_a_missing_secret_warns_and_stops_the_pass(
@@ -123,7 +126,12 @@ def test_a_missing_secret_warns_and_stops_the_pass(
     pictures = tmp_path / "gallery"
     sops_dir = tmp_path / "sops"
     sops_dir.mkdir()
-    assert wallpapers.run(_args(pictures, sops_dir, items=(("gone", "gone.jpg"),))) == 1
+    assert (
+        invoke_utils(
+            wallpapers, _args(pictures, sops_dir, items=(("gone", "gone.jpg"),))
+        )
+        == 1
+    )
     captured = capsys.readouterr()
     assert "missing decrypted secret at" in captured.err
     assert "warning" in captured.err
@@ -136,14 +144,14 @@ def test_the_copy_is_read_only_and_follows_a_changed_secret(tmp_path: Path) -> N
     sops_dir = tmp_path / "sops"
     secret = _secret(sops_dir, "wallpaper_one", "first")
     args = _args(pictures, sops_dir, items=(("wallpaper_one", "one.png"),))
-    assert wallpapers.run(args) == 0
+    assert invoke_utils(wallpapers, args) == 0
 
     deployed = pictures / "one.png"
     assert deployed.read_text(encoding="utf-8") == "first"
     assert deployed.stat().st_mode & 0o777 == 0o444
 
     secret.write_text("second", encoding="utf-8")
-    assert wallpapers.run(args) == 0
+    assert invoke_utils(wallpapers, args) == 0
     assert deployed.read_text(encoding="utf-8") == "second"
 
 
@@ -156,7 +164,7 @@ def test_a_symlinked_gallery_path_is_refused(
     pictures = tmp_path / "gallery"
     pictures.symlink_to(target)
 
-    assert wallpapers.run(_args(pictures, tmp_path / "sops")) == 1
+    assert invoke_utils(wallpapers, _args(pictures, tmp_path / "sops")) == 1
     assert "is a symlink; refusing to manage wallpapers there." in (
         capsys.readouterr().err
     )
@@ -170,7 +178,7 @@ def test_a_plain_file_at_the_gallery_path_is_refused(
     pictures = tmp_path / "gallery"
     pictures.write_text("not a folder", encoding="utf-8")
 
-    assert wallpapers.run(_args(pictures, tmp_path / "sops")) == 1
+    assert invoke_utils(wallpapers, _args(pictures, tmp_path / "sops")) == 1
     assert "exists but is not a directory" in capsys.readouterr().err
 
 
@@ -187,8 +195,9 @@ def test_stale_entries_go_and_the_descriptor_stays(
     (pictures / "wallpaper-gallery.xml").write_text("<background/>", encoding="utf-8")
 
     assert (
-        wallpapers.run(
-            _args(pictures, sops_dir, items=(("wallpaper_kept", "kept.png"),))
+        invoke_utils(
+            wallpapers,
+            _args(pictures, sops_dir, items=(("wallpaper_kept", "kept.png"),)),
         )
         == 0
     )
@@ -216,13 +225,14 @@ def test_a_stale_link_is_unprotected_and_removed(
     monkeypatch.setattr(wallpapers.repo, "repository_root", lambda: tmp_path)
 
     assert (
-        wallpapers.run(
+        invoke_utils(
+            wallpapers,
             _args(
                 pictures,
                 sops_dir,
                 items=(("wallpaper_kept", "kept.png"),),
                 plain=(("source.jpg", "source.jpg"),),
-            )
+            ),
         )
         == 0
     )
@@ -240,7 +250,7 @@ def test_a_gallery_with_no_wallpaper_is_a_failure(
     pictures.mkdir()
     (pictures / "wallpaper-gallery.xml").write_text("<background/>", encoding="utf-8")
 
-    assert wallpapers.run(_args(pictures, tmp_path / "sops")) == 1
+    assert invoke_utils(wallpapers, _args(pictures, tmp_path / "sops")) == 1
     assert "no decrypted wallpapers found in" in capsys.readouterr().err
 
 
@@ -253,13 +263,14 @@ def test_a_missing_plain_source_is_refused(
     _secret(sops_dir, "wallpaper_kept", "kept")
 
     assert (
-        wallpapers.run(
+        invoke_utils(
+            wallpapers,
             _args(
                 pictures,
                 sops_dir,
                 items=(("wallpaper_kept", "kept.png"),),
                 plain=(("gone.jpg", str(tmp_path / "nowhere.jpg")),),
-            )
+            ),
         )
         == 1
     )
@@ -285,12 +296,13 @@ def test_gnome_writes_the_slideshow_and_sets_both_picture_keys(
     )
 
     assert (
-        wallpapers.run(
+        invoke_utils(
+            wallpapers,
             _args(
                 pictures,
                 sops_dir,
                 items=(("wallpaper_one", "one.png"), ("wallpaper_two", "two.png")),
-            )
+            ),
         )
         == 0
     )
@@ -332,7 +344,9 @@ def test_gnome_refuses_a_failed_picture_key(
     monkeypatch.setattr(wallpapers.stream, "run", lambda argv, **options: _completed(1))
 
     assert (
-        wallpapers.run(_args(pictures, sops_dir, items=(("wallpaper_one", "one.png"),)))
+        invoke_utils(
+            wallpapers, _args(pictures, sops_dir, items=(("wallpaper_one", "one.png"),))
+        )
         == 1
     )
     assert "failed to set GNOME picture-uri to wallpaper gallery XML." in (
@@ -361,14 +375,15 @@ def test_macos_sets_desktoppr_and_the_immutable_lock(
     )
 
     assert (
-        wallpapers.run(
+        invoke_utils(
+            wallpapers,
             _args(
                 pictures,
                 sops_dir,
                 items=(("wallpaper_one", "one.png"),),
                 desktoppr=desktoppr,
                 converge=converge,
-            )
+            ),
         )
         == 0
     )
@@ -398,13 +413,14 @@ def test_macos_reports_a_missing_desktoppr(
     monkeypatch.setattr(wallpapers.stream, "run", lambda argv, **options: _completed())
 
     assert (
-        wallpapers.run(
+        invoke_utils(
+            wallpapers,
             _args(
                 pictures,
                 sops_dir,
                 items=(("wallpaper_one", "one.png"),),
                 desktoppr=tmp_path / "missing-desktoppr",
-            )
+            ),
         )
         == 1
     )
@@ -431,14 +447,15 @@ def test_macos_store_refusal_is_a_warning(
     monkeypatch.setattr(wallpapers.stream, "run", fake)
 
     assert (
-        wallpapers.run(
+        invoke_utils(
+            wallpapers,
             _args(
                 pictures,
                 sops_dir,
                 items=(("wallpaper_one", "one.png"),),
                 desktoppr=desktoppr,
                 converge=converge,
-            )
+            ),
         )
         == 0
     )
@@ -467,14 +484,15 @@ def test_macos_store_failure_is_an_error(
     monkeypatch.setattr(wallpapers.stream, "run", fake)
 
     assert (
-        wallpapers.run(
+        invoke_utils(
+            wallpapers,
             _args(
                 pictures,
                 sops_dir,
                 items=(("wallpaper_one", "one.png"),),
                 desktoppr=desktoppr,
                 converge=converge,
-            )
+            ),
         )
         == 1
     )
@@ -487,7 +505,7 @@ def test_a_malformed_item_list_is_an_error(
     """A row without its wallpaper name is reported rather than narrowed to a default."""
     args = list(_args(tmp_path / "gallery", tmp_path / "sops"))
     args[args.index("--items") + 1] = json.dumps([{"secretName": "only"}])
-    assert wallpapers.run(tuple(args)) == 1
+    assert invoke_utils(wallpapers, tuple(args)) == 2
     assert (
         "utils: error: --items: each entry needs a non-empty string 'wallpaperName'"
         in capsys.readouterr().err

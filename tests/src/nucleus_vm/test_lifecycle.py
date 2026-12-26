@@ -132,10 +132,11 @@ def test_start_refuses_an_unknown_vm(
 def test_start_without_a_name_repeats_the_usage(
     tree: Tree, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A missing name is a caller mistake and prints the contract."""
-    assert _run(*_repo(tree), "start") == 1
+    """A missing name is a shared usage mistake and prints the contract."""
+    assert _run(*_repo(tree), "start") == 2
     captured = capsys.readouterr()
-    assert captured.err.startswith("vm: error: start requires a VM name\n")
+    assert captured.err.startswith("vm: error: missing required argument 'vm'\n")
+    assert "usage: nucleus vm start" in captured.err
 
 
 @posix_double
@@ -196,9 +197,11 @@ def test_resize_refuses_a_running_vm(
 def test_resize_requires_two_arguments(
     tree: Tree, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The size is mandatory and the message names the shape."""
-    assert _run(*_repo(tree), "resize", "NixOS") == 1
-    assert "resize requires a VM name and a size" in capsys.readouterr().err
+    """The size is mandatory and the shared parser names it."""
+    assert _run(*_repo(tree), "resize", "NixOS") == 2
+    captured = capsys.readouterr()
+    assert "vm: error: missing required argument 'size'" in captured.err
+    assert "usage: nucleus vm resize" in captured.err
 
 
 @posix_double

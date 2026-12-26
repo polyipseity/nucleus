@@ -8,9 +8,12 @@ under the ``system/services`` label so service logs keep a stable command name.
 import sys
 from collections.abc import Sequence
 
+from nucleus.core import cli as core_cli
 from nucleus.core import output, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.output import Level
 from nucleus_svc import watchdog
+from nucleus_svc.daemon_spec import DAEMON_SPEC
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -18,43 +21,37 @@ __all__ = ("main",)
 """The command name every error line reports under."""
 _COMMAND = "system/services"
 
-"""The optional flags the watchdog accepts, each followed by one value."""
-_FLAGS = ("--oneshot", "--scope")
-
 
 def main(
     argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> int:
-    """Run the watchdog once or forever from the parsed command-line flags."""
-    parsed = _parse(argv)
-    if parsed is None:
-        return 2
-    oneshot_value = parsed.get("--oneshot")
-    oneshot = False if oneshot_value is None else _flag(oneshot_value)
+    """Run the watchdog once or forever from the shared daemon parser."""
     try:
-        return watchdog.run(
-            oneshot=oneshot, scope=parsed.get("--scope"), report=report, stage=stage
+        parsed = core_cli.parse(
+            DAEMON_SPEC, ("daemon", "watchdog", *argv), allow_hidden=True
         )
+    except core_cli.UsageError as error:
+        return core_cli.fail_usage(DAEMON_SPEC, error)
+    if parsed.help:
+        return core_cli.write_help(DAEMON_SPEC, parsed.command)
+    return run(parsed, report=report, stage=stage)
+
+
+def run(
+    parsed: Parsed, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
+    """Run the watchdog with the options already parsed by the shared grammar."""
+    oneshot = (
+        _flag(core_cli.value(parsed, "oneshot"))
+        if "oneshot" in parsed.values
+        else False
+    )
+    scope = core_cli.value(parsed, "scope") if "scope" in parsed.values else None
+    try:
+        return watchdog.run(oneshot=oneshot, scope=scope, report=report, stage=stage)
     except watchdog.WatchdogError as cause:
         _error(str(cause))
         return 1
-
-
-def _parse(argv: Sequence[str]) -> dict[str, str] | None:
-    """Return ``name -> value`` flags, or ``None`` after reporting misuse."""
-    found: dict[str, str] = {}
-    index = 0
-    while index < len(argv):
-        token = argv[index]
-        if token not in _FLAGS:
-            _error(f"unknown argument: {token}")
-            return None
-        if index + 1 >= len(argv):
-            _error(f"{token} requires a value")
-            return None
-        found[token] = argv[index + 1]
-        index += 2
-    return found
 
 
 def _flag(value: str) -> bool:

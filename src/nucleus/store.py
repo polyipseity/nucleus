@@ -12,13 +12,30 @@ from types import MappingProxyType
 
 import nucleus
 from nucleus import Invocation
-from nucleus.core.flags import COMMAND_FLAGS
 
 """Public API of this module."""
 __all__ = ("command_modules", "main")
 
 """The command that runs its own entry module on Windows."""
 _WINDOWS_APPLY = "nucleus_windows.entry"
+
+"""The public command names, matching the ``nucleus.commands`` entry points."""
+_COMMANDS: tuple[str, ...] = (
+    "ai",
+    "apply",
+    "bootstrap",
+    "check",
+    "cloud",
+    "config",
+    "gc",
+    "logs",
+    "packages",
+    "svc",
+    "test",
+    "update",
+    "utils",
+    "vm",
+)
 
 
 def command_modules(platform: str = sys.platform) -> Mapping[str, str]:
@@ -33,7 +50,7 @@ def command_modules(platform: str = sys.platform) -> Mapping[str, str]:
     return MappingProxyType(
         {
             name: _WINDOWS_APPLY if windows and name == "apply" else f"nucleus_{name}"
-            for name in COMMAND_FLAGS
+            for name in _COMMANDS
         }
     )
 

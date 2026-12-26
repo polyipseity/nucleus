@@ -28,10 +28,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import cli as core_cli
 from nucleus.core import fs, jsonio, sops, stream
+from nucleus.core.cli import Parsed, UsageError
 from nucleus.core.jsonio import JSON
-from nucleus_utils import secret_verify, usage
+from nucleus_utils import secret_verify
 from nucleus_utils.console import error, say, warn
+from nucleus_utils.spec import COMMAND_SPEC, require_action
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -137,69 +140,60 @@ class _Owner:
     """The final mode the key carries."""
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Dispatch one ``secrets`` verb and return its exit code."""
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.SECRETS)
-        return 0
-    if args[0] == "materialize":
-        request = _parse(args[1:])
-        if request is None:
-            return 1
-        return _materialize(request)
-    if args[0] == "verify":
-        return secret_verify.run(args[1:])
-    if args[0] == "configure-gpg-agent":
-        return _configure_gpg_agent(args[1:])
-    if args[0] == "derive-host-age-key":
-        return _derive_host_age_key(args[1:])
-    if args[0] == "wait-for-sops":
-        return _wait_for_sops(args[1:])
-    error(f"unknown verb: {args[0]}")
-    sys.stderr.write(usage.SECRETS)
-    return 1
-
-
-def _parse(args: Sequence[str]) -> _Request | None:
-    """Return the request ``args`` name, or ``None`` after reporting a bad one."""
-    values = _values(args, _OPTIONS)
-    if values is None:
-        return None
-    return _Request(
-        repo_root=Path(values["--repo-root"]),
-        username=values["--username"],
-        gpg=values["--gpg"],
-        git=values["--git"],
-        ssh_keygen=values["--ssh-keygen"],
-        ssh_add=values["--ssh-add"],
-        sops=values["--sops"],
-        host_key_path=Path(values["--host-key-path"]),
-        machine_age_key_path=Path(values["--machine-age-key-path"]),
+def run(parsed: Parsed) -> int:
+    """Dispatch one ``secrets`` verb from the parsed invocation."""
+    verb = require_action(
+        parsed,
+        (
+            "materialize",
+            "verify",
+            "configure-gpg-agent",
+            "derive-host-age-key",
+            "wait-for-sops",
+        ),
     )
+    if verb == "materialize":
+        _require_options(parsed, _OPTIONS)
+        request = _Request(
+            repo_root=Path(core_cli.value(parsed, "repo_root")),
+            username=core_cli.value(parsed, "username"),
+            gpg=core_cli.value(parsed, "gpg"),
+            git=core_cli.value(parsed, "git"),
+            ssh_keygen=core_cli.value(parsed, "ssh_keygen"),
+            ssh_add=core_cli.value(parsed, "ssh_add"),
+            sops=core_cli.value(parsed, "sops"),
+            host_key_path=Path(core_cli.value(parsed, "host_key_path")),
+            machine_age_key_path=Path(core_cli.value(parsed, "machine_age_key_path")),
+        )
+        return _materialize(request)
+    if verb == "verify":
+        return secret_verify.run(parsed)
+    if verb == "configure-gpg-agent":
+        _require_options(parsed, _AGENT_OPTIONS)
+        return _configure_gpg_agent(core_cli.value(parsed, "pinentry"))
+    if verb == "derive-host-age-key":
+        _require_options(parsed, _DERIVE_OPTIONS)
+        return _derive_host_age_key(
+            core_cli.value(parsed, "ssh_to_age"),
+            core_cli.value(parsed, "owner"),
+            Path(core_cli.value(parsed, "destination")),
+        )
+    if verb == "wait-for-sops":
+        return _wait_for_sops(
+            core_cli.values(parsed, "path") if "path" in parsed.values else ()
+        )
+    raise RuntimeError(f"unexpected secrets command {verb}")
 
 
-def _values(args: Sequence[str], options: Sequence[str]) -> dict[str, str] | None:
-    """Read every ``options`` entry as a ``--name value`` pair.
-
-    Returns ``None`` after reporting the first unknown or missing option, so a
-    verb never acts on a partial request.
-    """
-    values: dict[str, str] = {}
-    index = 0
-    while index < len(args):
-        token = args[index]
-        if token not in options or index + 1 >= len(args):
-            error(f"unknown option: {token}")
-            sys.stderr.write(usage.SECRETS)
-            return None
-        values[token] = args[index + 1]
-        index += 2
+def _require_options(parsed: Parsed, options: Sequence[str]) -> None:
+    """Require every declared option destination in ``parsed``."""
     for option in options:
-        if option not in values:
-            error(f"missing option: {option}")
-            sys.stderr.write(usage.SECRETS)
-            return None
-    return values
+        dest = option.removeprefix("--").replace("-", "_")
+        if dest not in parsed.values:
+            raise UsageError(
+                f"missing required option: {option}",
+                core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+            )
 
 
 def _materialize(request: _Request) -> int:
@@ -578,15 +572,10 @@ def _ssh_fingerprint(public_key: Path, ssh_keygen: str) -> str | None:
     return fields[1] if len(fields) > 1 else None
 
 
-def _derive_host_age_key(args: Sequence[str]) -> int:
+def _derive_host_age_key(ssh_to_age: str, owner: str, destination: Path) -> int:
     """Write the machine age identity derived from the SSH host key."""
-    values = _values(args, _DERIVE_OPTIONS)
-    if values is None:
-        return 1
     try:
-        _derive_identity(
-            values["--ssh-to-age"], values["--owner"], Path(values["--destination"])
-        )
+        _derive_identity(ssh_to_age, owner, destination)
     except (OSError, SecretsError) as cause:
         error(str(cause))
         return 1
@@ -652,9 +641,9 @@ def _owner(spec: str) -> _Owner:
     )
 
 
-def _wait_for_sops(args: Sequence[str]) -> int:
+def _wait_for_sops(paths: Sequence[str]) -> int:
     """Wait for every named path to exist, or fail at the deadline."""
-    if not args:
+    if not paths:
         error("no secret paths given; nothing to wait for")
         return 1
     try:
@@ -664,9 +653,9 @@ def _wait_for_sops(args: Sequence[str]) -> int:
         return 1
     waited = 0
     while True:
-        missing = [path for path in args if not os.path.exists(path)]
+        missing = [path for path in paths if not os.path.exists(path)]
         if not missing:
-            say(f"materialized {len(args)} secret file(s) after {waited} s")
+            say(f"materialized {len(paths)} secret file(s) after {waited} s")
             return 0
         if waited >= deadline:
             names = "".join(f" {path}" for path in missing)
@@ -680,7 +669,7 @@ def _wait_for_sops(args: Sequence[str]) -> int:
         waited += 1
 
 
-def _configure_gpg_agent(args: Sequence[str]) -> int:
+def _configure_gpg_agent(pinentry: str) -> int:
     """Point the console user's GnuPG agent at pinentry-mac.
 
     macOS only: the Nix module that calls this is gated on Darwin, pinentry-mac
@@ -688,9 +677,6 @@ def _configure_gpg_agent(args: Sequence[str]) -> int:
     A headless or root-owned console has no agent to configure, so it is skipped
     rather than written below the wrong home.
     """
-    values = _values(args, _AGENT_OPTIONS)
-    if values is None:
-        return 1
     user = _console_user()
     if user is None:
         return 0
@@ -699,7 +685,7 @@ def _configure_gpg_agent(args: Sequence[str]) -> int:
     directory.chmod(_DIRECTORY_MODE)
     fs.write_text(
         directory / _AGENT_CONF,
-        f"pinentry-program {values['--pinentry']}\nallow-loopback-pinentry\n",
+        f"pinentry-program {pinentry}\nallow-loopback-pinentry\n",
     )
     return 0
 

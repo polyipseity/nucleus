@@ -14,8 +14,9 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
 from nucleus.core.process import Completed
-from nucleus_vm import android, android_config, console, context, identity
+from nucleus_vm import android, android_config, cli, console, context, identity
 from nucleus_vm.options import Options
 
 """Public API of this test module."""
@@ -180,37 +181,44 @@ def test_no_flag_prints_the_manual(
     assert capsys.readouterr().out == android_config.MANUAL
 
 
-def test_help_prints_the_usage() -> None:
-    """``--help`` writes the usage text and ends the run."""
-    assert android_config.USAGE.endswith("Show usage.\n")
-    assert android_config._steps(["--help"]) is None
-    assert android_config._steps(["-h"]) is None
+def test_the_shared_parser_declares_every_step_flag(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Workflow flags come from STEPS and resolve to the ordered step names."""
+    parsed = cli.parse(
+        Invocation(
+            "vm",
+            (
+                "android-config",
+                "Android",
+                "--fake-wifi",
+                "--root",
+                "--magisk",
+                "--adb-keys",
+                "--gapps",
+            ),
+            frozenset(),
+            {},
+        )
+    )
+    assert parsed.android_steps == ("gapps", "adb-keys", "magisk", "root", "fake-wifi")
+    assert capsys.readouterr().err == ""
 
 
-def test_adb_debug_names_the_flag_it_meant() -> None:
-    """``--adb-debug`` reports the near miss instead of a bare refusal."""
-    with pytest.raises(
-        console.VmError, match=r"--adb-debug \(did you mean --adb-keys\?\)"
-    ):
-        android_config._steps(["--adb-debug"])
-
-
-def test_an_unknown_flag_is_refused() -> None:
-    """An unsupported flag is named, not ignored."""
-    with pytest.raises(console.VmError, match="unsupported flag: --bogus"):
-        android_config._steps(["--bogus"])
-
-
-def test_the_steps_run_in_declared_order() -> None:
-    """Flags are reordered into the order ``STEPS`` declares."""
-    assert android_config._steps(
-        ["--fake-wifi", "--root", "--magisk", "--adb-keys", "--gapps"]
-    ) == ["gapps", "adb-keys", "magisk", "root", "fake-wifi"]
-
-
-def test_each_flag_is_one_step() -> None:
-    """A repeated flag stays one step."""
-    assert android_config._steps(["--magisk", "--magisk"]) == ["magisk"]
+def test_repeated_step_flags_collapse_once(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A repeated flag stays one ordered step."""
+    parsed = cli.parse(
+        Invocation(
+            "vm",
+            ("android-config", "Android", "--magisk", "--magisk"),
+            frozenset(),
+            {},
+        )
+    )
+    assert parsed.android_steps == ("magisk",)
+    assert capsys.readouterr().err == ""
 
 
 def test_a_missing_vm_name_is_an_error() -> None:
@@ -246,7 +254,8 @@ def test_the_required_tools_are_all_asked_for(
         options = Options(
             repo_root=str(resolved.repo_root),
             vm_dir_override=str(resolved.vm_dir),
-            arguments=("Android", "--gapps"),
+            arguments=("Android",),
+            android_steps=("gapps",),
         )
         assert android_config.run(options) == 0
     assert asked == ["adb", "curl", "fastboot", "unzip"]

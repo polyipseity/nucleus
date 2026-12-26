@@ -207,7 +207,7 @@ def test_a_missing_cargo_binstall_argument_is_an_error(
     argv = _argv(tmp_path, [])
     argv[5] = ""
 
-    assert _invoke(argv) == 1
+    assert _invoke(argv) == 2
     assert runner.calls == []
     assert "arg 5) is required" in capsys.readouterr().err
 

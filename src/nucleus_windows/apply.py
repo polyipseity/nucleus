@@ -24,10 +24,10 @@ from typing import cast
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
 from nucleus.core import output, process, space, stream, users
-from nucleus.core.cli import CommandSpec, Option, Parsed, Subcommand, UsageError
+from nucleus.core.cli import CommandSpec, Option, Parsed, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_apply import history, runlog
+from nucleus_apply import STATUS_SUBCOMMAND, history, runlog
 from nucleus_svc import log_management
 from nucleus_windows import (
     config_deploy,
@@ -54,7 +54,6 @@ _COMMAND = "apply"
 _HOST = "Windows"
 
 """The usage text ``-h`` and ``--help`` print."""
-_USAGE = Path(__file__).with_name("apply-usage.txt").read_text(encoding="utf-8")
 
 """The verbose stages an apply run selects between."""
 _STAGES = ("preflight", "rebuild", "post-apply")
@@ -228,7 +227,10 @@ COMMAND_SPEC = CommandSpec(
             short=None,
             dest="min_free_bytes",
             takes_value=True,
-            help="Require this many free bytes on the system drive.",
+            help=(
+                "Require this many free bytes on the system drive "
+                f"(default: {space.minimum(space.load())})."
+            ),
             metavar="BYTES",
             value_type="bytes",
         ),
@@ -264,14 +266,7 @@ COMMAND_SPEC = CommandSpec(
             platforms=("windows",),
         ),
     ),
-    subcommands=(
-        Subcommand(
-            name="status",
-            summary="Show apply history (read-only).",
-            handler="status",
-            passthrough=True,
-        ),
-    ),
+    subcommands=(STATUS_SUBCOMMAND,),
     default_action="apply",
 )
 
@@ -454,8 +449,8 @@ def main(invocation: Invocation) -> int:
     with log:
         try:
             try:
-                parsed = core_cli.parse(
-                    COMMAND_SPEC, invocation.args, allow_hidden=True
+                parsed = core_cli.parse_invocation(
+                    COMMAND_SPEC, invocation, allow_hidden=True
                 )
             except UsageError as error:
                 return core_cli.fail_usage(COMMAND_SPEC, error)

@@ -12,15 +12,17 @@ import shutil
 import socket
 import sys
 import time
-from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import output, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.output import Level
 from nucleus_cloud import main as cloud_main
 from nucleus_svc import camilladsp_heartbeat as heartbeat
 from nucleus_svc import console, context, watchdog_cli
+from nucleus_svc.daemon_spec import optional_value, usage_error
 
 """Public API of this module."""
 __all__ = (
@@ -69,8 +71,8 @@ _RETRY_SECONDS = 30
 _REDIS_TIMEOUT_SECONDS = 1.0
 
 
-def run(argv: Sequence[str]) -> int:
-    """Dispatch on the leading daemon verb."""
+def run(parsed: Parsed) -> int:
+    """Dispatch on the daemon verb selected by the shared parser."""
     verbs = {
         "caddy": caddy,
         "camilladsp-heartbeat": camilladsp_heartbeat,
@@ -79,15 +81,21 @@ def run(argv: Sequence[str]) -> int:
         "litellm-daemon": litellm_daemon,
         "rclone-mount": rclone_mount,
         "replica-sync": replica_sync,
-        "watchdog": watchdog_cli.main,
+        "watchdog": watchdog,
     }
-    if not argv or argv[0] not in verbs:
-        console.error_line(f"usage: nucleus svc daemon {{{'|'.join(verbs)}}}")
-        return 2
-    return verbs[argv[0]](argv[1:])
+    if len(parsed.command) < 2:
+        raise usage_error(
+            parsed,
+            "missing action (caddy, camilladsp-heartbeat, camilladsp-run, "
+            "jellyfin, litellm-daemon, rclone-mount, replica-sync, watchdog)",
+        )
+    name = parsed.command[1]
+    if name not in verbs:
+        raise RuntimeError(f"shared parser accepted an unknown daemon verb '{name}'")
+    return verbs[name](parsed)
 
 
-def caddy(argv: Sequence[str]) -> int:
+def caddy(parsed: Parsed) -> int:
     """Run ``caddy run`` with its state under the managed root.
 
     ``XDG_CONFIG_HOME`` and ``XDG_DATA_HOME`` are redirected so the CA and the
@@ -100,24 +108,24 @@ def caddy(argv: Sequence[str]) -> int:
         directory.mkdir(parents=True, exist_ok=True)
     os.environ["XDG_CONFIG_HOME"] = str(config_dir)
     os.environ["XDG_DATA_HOME"] = str(data_dir)
-    caddyfile = os.environ.get("CADDYFILE_PATH") or (argv[0] if argv else "")
+    caddyfile = os.environ.get("CADDYFILE_PATH") or optional_value(parsed, "caddyfile")
     return _exec(
         ("caddy", "run", "--config", caddyfile, "--adapter", "caddyfile"),
         _CADDY,
     )
 
 
-def camilladsp_heartbeat(argv: Sequence[str]) -> int:
+def camilladsp_heartbeat(parsed: Parsed) -> int:
     """Run the resident playback-device binding loop.
 
     The loop is the only component that pushes a config, so nothing else here
     resolves a device. It keeps running with both runtime toggles off, which is
     what leaves the websocket API up for camillagui without binding a device.
     """
-    return heartbeat.main(argv)
+    return heartbeat.main(parsed)
 
 
-def camilladsp_run(argv: Sequence[str]) -> int:
+def camilladsp_run(parsed: Parsed) -> int:
     """Run camilladsp with no config and let the supervisor watch it.
 
     This never pushes a config. The heartbeat is the only pusher, which keeps one
@@ -125,26 +133,12 @@ def camilladsp_run(argv: Sequence[str]) -> int:
     place. Pushing here too meant two writers racing at boot, each tearing down
     and rebuilding the CoreAudio graph.
     """
-    port = os.environ.get("WS_PORT") or _DEFAULT_WS_PORT
-    state_file = Path.home() / _DEFAULT_STATE_FILE
-    log_text = ""
-    index = 0
-    while index < len(argv):
-        token = argv[index]
-        index += 1
-        match token:
-            case "--port":
-                port = _option(argv, index, port)
-                index += 1
-            case "--statefile":
-                state_file = Path(_option(argv, index, str(state_file)))
-                index += 1
-            case "--logfile":
-                log_text = _option(argv, index, log_text)
-                index += 1
-            case _:
-                _error(_CAMILLADSP, f"unknown argument: {token}")
-                return 1
+    port = (
+        optional_value(parsed, "port") or os.environ.get("WS_PORT") or _DEFAULT_WS_PORT
+    )
+    state_text = optional_value(parsed, "statefile")
+    state_file = Path(state_text) if state_text else Path.home() / _DEFAULT_STATE_FILE
+    log_text = optional_value(parsed, "logfile")
     log_file = (
         Path(log_text) if log_text else context.log_dir() / "camilladsp/camilladsp.log"
     )
@@ -169,30 +163,28 @@ def camilladsp_run(argv: Sequence[str]) -> int:
     )
 
 
-def litellm_daemon(argv: Sequence[str]) -> int:
+def litellm_daemon(parsed: Parsed) -> int:
     """Start the LiteLLM gateway with SOPS-decrypted API key files.
 
-    Usage: ``litellm-daemon <config> <poll_ticks> [KEYFILE:ENVVAR ...]``.
-    ``LITELLM_CONFIG`` and ``LITELLM_EVAL_TIMEOUT`` may replace the first two
+    ``LITELLM_CONFIG`` and ``LITELLM_EVAL_TIMEOUT`` may replace the two optional
     positionals, and a poll count of zero reads a key file without waiting.
     """
-    usage = "litellm-daemon <config> <poll_timeout> [KEYFILE:ENVVAR ...]"
-    config = os.environ.get("LITELLM_CONFIG") or _argument(argv, 0)
-    poll_text = os.environ.get("LITELLM_EVAL_TIMEOUT") or _argument(argv, 1)
-    if config is None or poll_text is None:
-        console.error_line(f"usage: {usage}")
-        return 2
+    config = os.environ.get("LITELLM_CONFIG") or optional_value(parsed, "config")
+    poll_text = os.environ.get("LITELLM_EVAL_TIMEOUT") or optional_value(
+        parsed, "poll-timeout"
+    )
+    if not config or not poll_text:
+        raise usage_error(parsed, "litellm-daemon requires a config and poll timeout")
     ticks = _integer(poll_text, _LITELLM)
     if ticks is None:
         return 1
-    for spec in argv[2:]:
+    for spec in core_cli.values(parsed, "keyfile"):
         # WHY the last colon: a Windows keyfile path starts with a drive letter,
         # so the first colon there names no variable; a variable name never
         # carries one.
         keyfile, separator, variable = spec.rpartition(":")
         if not separator or not variable:
-            _error(_LITELLM, f"invalid KEYFILE:ENVVAR pair {spec!r}")
-            return 2
+            raise usage_error(parsed, f"invalid KEYFILE:ENVVAR pair {spec!r}")
         value = _wait_for_keyfile(keyfile, ticks) if ticks > 0 else _read_file(keyfile)
         if value is not None:
             os.environ[variable] = value
@@ -238,7 +230,7 @@ def litellm_daemon(argv: Sequence[str]) -> int:
     return _replace(tuple(command), _LITELLM)
 
 
-def rclone_mount(argv: Sequence[str]) -> int:
+def rclone_mount(parsed: Parsed) -> int:
     """Clean stale mount state and hand the mount to rclone.
 
     ``mount <instance> <log-file> <mount-point> <remote-spec> [rclone-flags...]``
@@ -251,23 +243,22 @@ def rclone_mount(argv: Sequence[str]) -> int:
     rclone's own exit plus the retained log is the entire failure surface
     (rclone/rclone#9899: supervisors own backoff).
     """
-    if not argv:
-        _rclone_usage()
-        return 2
-    mode = argv[0]
+    if len(parsed.command) < 3:
+        raise usage_error(
+            parsed,
+            "missing action (rclone-mount clean, rclone-mount mount)",
+        )
+    mode = parsed.command[2]
     if mode == "clean":
-        if len(argv) != 2:
-            _rclone_usage()
-            return 2
         if not _posix_tools():
             return 1
-        _clean_mount_point(argv[1])
+        _clean_mount_point(core_cli.value(parsed, "mount-point"))
         return 0
-    if mode != "mount" or len(argv) < 5:
-        _rclone_usage()
-        return 2
-    instance, log_text, mount_point, remote = argv[1:5]
-    arguments = (remote, mount_point, *argv[5:])
+    instance = core_cli.value(parsed, "instance")
+    log_text = core_cli.value(parsed, "log-file")
+    mount_point = core_cli.value(parsed, "mount-point")
+    remote = core_cli.value(parsed, "remote-spec")
+    arguments = (remote, mount_point, *core_cli.values(parsed, "rclone-flags"))
     log_file = Path(log_text)
     if _windows():
         return _windows_mount(instance, log_file, arguments)
@@ -278,18 +269,20 @@ def rclone_mount(argv: Sequence[str]) -> int:
     return _exec_with_log(("rclone", "mount", *arguments), log_file)
 
 
-def jellyfin(argv: Sequence[str]) -> int:
+def jellyfin(parsed: Parsed) -> int:
     """Run the media server with its config, data, cache, and log dirs pointed."""
     state = Path(
         os.environ.get("JELLYFIN_STATE_ROOT")
-        or (argv[0] if argv else _JELLYFIN_STATE_DEFAULT)
+        or optional_value(parsed, "state-root")
+        or _JELLYFIN_STATE_DEFAULT
     )
     log_dir = Path(
         os.environ.get("JELLYFIN_LOG_DIR")
-        or (argv[1] if len(argv) > 1 else context.log_dir() / "jellyfin")
+        or optional_value(parsed, "log-dir")
+        or context.log_dir() / "jellyfin"
     )
-    binary = os.environ.get("JELLYFIN_BIN") or (
-        argv[2] if len(argv) > 2 else "jellyfin"
+    binary = (
+        os.environ.get("JELLYFIN_BIN") or optional_value(parsed, "binary") or "jellyfin"
     )
     config_dir = state / "config"
     data_dir = state / "data"
@@ -312,14 +305,14 @@ def jellyfin(argv: Sequence[str]) -> int:
     )
 
 
-def replica_sync(argv: Sequence[str]) -> int:
+def replica_sync(_parsed: Parsed) -> int:
     """Run one scheduled replica sync through the cloud command.
 
     ``NUCLEUS_REPLICA_ID`` is required: a timer without it would sync every
     replica, which is not what a per-replica unit means.
     """
     replica_id = os.environ.get("NUCLEUS_REPLICA_ID")
-    if not bool(replica_id):
+    if replica_id is None:
         console.error_line("NUCLEUS_REPLICA_ID is required for a replica sync")
         return 2
     os.environ["NUCLEUS_REPO_ROOT"] = str(context.repository_root())
@@ -338,6 +331,11 @@ def replica_sync(argv: Sequence[str]) -> int:
             {},
         )
     )
+
+
+def watchdog(parsed: Parsed) -> int:
+    """Run the service watchdog through its parsed daemon options."""
+    return watchdog_cli.run(parsed)
 
 
 def _wait_for_keyfile(path: str, ticks: int) -> str | None:
@@ -437,11 +435,6 @@ def _redis_reachable(host: str, port: int) -> bool:
         return False
 
 
-def _argument(argv: Sequence[str], index: int) -> str | None:
-    """Return ``argv[index]``, or ``None`` when the caller omitted it."""
-    return argv[index] if index < len(argv) else None
-
-
 def _integer(text: str, label: str) -> int | None:
     """Parse a whole number, reporting a bad value under ``label``."""
     try:
@@ -449,11 +442,6 @@ def _integer(text: str, label: str) -> int | None:
     except ValueError:
         _error(label, f"expected a whole number, got {text!r}")
         return None
-
-
-def _option(argv: Sequence[str], index: int, default: str) -> str:
-    """Return the option's value, or ``default`` when the flag ends the line."""
-    return argv[index] if index < len(argv) else default
 
 
 def _windows() -> bool:
@@ -579,15 +567,6 @@ def _stream(argv: tuple[str, ...], log_file: Path) -> int:
         log=log_file,
         check=False,
     ).returncode
-
-
-def _rclone_usage() -> None:
-    """Write the two accepted forms to stderr."""
-    sys.stderr.write(
-        "usage: nucleus svc daemon rclone-mount "
-        "mount <instance> <log-file> <mount-point> <remote-spec> [rclone-flags...]\n"
-    )
-    sys.stderr.write("usage: nucleus svc daemon rclone-mount clean <mount-point>\n")
 
 
 def _error(label: str, message: str) -> None:

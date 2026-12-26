@@ -12,8 +12,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, process, stream
-from nucleus_cloud import console, context, registry, usage
+from nucleus_cloud import console, context, registry
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -37,20 +38,9 @@ _PROVIDER_TYPES: Mapping[str, str] = MappingProxyType(
 )
 
 
-def run(arguments: Sequence[str]) -> int:
+def run(parsed: core_cli.Parsed) -> int:
     """Run ``cloud setup`` and return its exit code."""
-    apply_after = False
-    for token in arguments:
-        match token:
-            case "-h" | "--help":
-                usage.write()
-                return 0
-            case "--apply":
-                apply_after = True
-            case "--no-apply":
-                apply_after = False
-            case _:
-                console.error(f"unsupported argument '{token}'", show_usage=True)
+    apply_after = core_cli.flag(parsed, "apply")
     if shutil.which("rclone") is None:
         console.error(
             "rclone not found on PATH. Run apply/bootstrap first, then retry."

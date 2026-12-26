@@ -54,18 +54,10 @@ from nucleus_macos import cli as macos_cli
 from nucleus_svc import caddy_trust
 
 """Public API of this module."""
-__all__ = ("COMMAND_SPEC", "main")
+__all__ = ("COMMAND_SPEC", "STATUS_SUBCOMMAND", "main", "run_status")
 
 """The label every line this command writes carries."""
 _COMMAND = "apply"
-
-"""The usage text ``nucleus apply --help`` prints."""
-_USAGE = (
-    Path(__file__)
-    .with_name("usage.txt")
-    .read_text(encoding="utf-8")
-    .replace("{min_free_bytes}", str(space.minimum(space.load())))
-)
 
 """The exit code for a caller mistake, which retrying correctly can fix."""
 _USAGE_EXIT = 2
@@ -238,6 +230,33 @@ _HELP_OPTION = Option(
     help="Show help.",
 )
 
+"""The status subcommand shared by the POSIX and Windows apply grammars."""
+STATUS_SUBCOMMAND = Subcommand(
+    name="status",
+    summary="Show apply history (read-only).",
+    handler="status",
+    options=(
+        Option(
+            long="--history",
+            short=None,
+            dest="history",
+            takes_value=True,
+            help="Show the N newest records, most recent first.",
+            metavar="N",
+            value_type="count",
+            platforms=("posix",),
+        ),
+        Option(
+            long="--json",
+            short=None,
+            dest="json",
+            takes_value=False,
+            help="Emit JSON output.",
+            platforms=("posix",),
+        ),
+    ),
+)
+
 """The declarative grammar of ``nucleus apply``."""
 COMMAND_SPEC = CommandSpec(
     name="apply",
@@ -280,31 +299,7 @@ COMMAND_SPEC = CommandSpec(
                 ),
             ),
         ),
-        Subcommand(
-            name="status",
-            summary="Show apply history (read-only).",
-            handler="status",
-            options=(
-                Option(
-                    long="--history",
-                    short=None,
-                    dest="history",
-                    takes_value=True,
-                    help="Show the N newest records, most recent first.",
-                    metavar="N",
-                    value_type="count",
-                    platforms=("posix",),
-                ),
-                Option(
-                    long="--json",
-                    short=None,
-                    dest="json",
-                    takes_value=False,
-                    help="Emit JSON output.",
-                    platforms=("posix",),
-                ),
-            ),
-        ),
+        STATUS_SUBCOMMAND,
         Subcommand(
             name="health-check",
             summary="Run pre-flight health checks.",
@@ -433,7 +428,9 @@ def main(invocation: Invocation) -> int:
     state = _RunState()
     try:
         try:
-            parsed = core_cli.parse(COMMAND_SPEC, invocation.args, allow_hidden=True)
+            parsed = core_cli.parse_invocation(
+                COMMAND_SPEC, invocation, allow_hidden=True
+            )
         except UsageError as error:
             return core_cli.fail_usage(COMMAND_SPEC, error)
         if parsed.help:
@@ -443,13 +440,24 @@ def main(invocation: Invocation) -> int:
         # root included. It reads and writes one report file and changes nothing,
         # and the pre-flight's git assumptions do not hold there.
         if parsed.command == ("diagnostics",):
-            return diagnostics.run(_diagnostics_arguments(parsed))
+            if not core_cli.value(parsed, "output-file"):
+                return core_cli.fail_usage(
+                    COMMAND_SPEC,
+                    UsageError(
+                        "missing required argument 'output-file'",
+                        core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+                    ),
+                )
+            return diagnostics.run(parsed)
         if parsed.command == ("internal",):
             state.stage = "internal"
             return _internal(parsed.args)
         root = env.repository_root()
         os.environ["NUCLEUS_REPO_ROOT"] = str(root)
-        preflight.ensure_live_checkout(root, invocation.args)
+        preflight.ensure_live_checkout(
+            root,
+            core_cli.replay_arguments(COMMAND_SPEC, invocation, allow_hidden=True),
+        )
         env.ensure_environment(root)
         wants_log = parsed.command in ((), ("apply",), ("health-check",))
         if not wants_log:
@@ -467,17 +475,6 @@ def main(invocation: Invocation) -> int:
         return interruption.status
     except Exception as error:  # noqa: BLE001 - pre-log failure boundary
         return _report_failure(error, state)
-
-
-def _diagnostics_arguments(parsed: Parsed) -> tuple[str, ...]:
-    """Return the positional arguments the diagnostics subcommand carries."""
-    arguments = [core_cli.value(parsed, "output-file")]
-    failure = parsed.values.get("failure-message-file")
-    if failure is not None:
-        if not isinstance(failure, str):
-            raise TypeError("failure-message-file is not a scalar string value")
-        arguments.append(failure)
-    return tuple(arguments)
 
 
 def _report_failure(error: Exception, state: _RunState) -> int:
@@ -659,6 +656,11 @@ def _record(parsed: Parsed) -> int:
 def _host_name() -> str:
     """Return the host name the history records for this machine."""
     return platform_.host_name()
+
+
+def run_status(parsed: Parsed) -> int:
+    """Print the apply history for a parsed status invocation."""
+    return _status(parsed)
 
 
 def _status(parsed: Parsed) -> int:

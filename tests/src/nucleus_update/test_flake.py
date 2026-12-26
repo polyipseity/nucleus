@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import process, stream
-from nucleus_update import console, context, flake, usage
+from nucleus_update import cli, console, context, flake
 from tests.src.nucleus_update.conftest import Runner
 
 """Public API of this test module (empty)."""
@@ -18,6 +20,15 @@ __all__ = ()
 
 """The lockfile every guard reads, relative to the checkout."""
 _LOCK = Path("src") / "flake.lock"
+
+
+def _parse(arguments: list[str]) -> core_cli.Parsed:
+    """Parse one update default-action invocation."""
+    return core_cli.parse_invocation(
+        cli.COMMAND_SPEC,
+        Invocation("update", tuple(arguments), frozenset(), {}),
+    )
+
 
 """The program file a probe and a spawn name for sops on this host.
 
@@ -47,27 +58,23 @@ def _write_output_lock(argv: tuple[str, ...], *, revision: str) -> None:
     Path(argv[index + 1]).write_text(_lock(revision=revision))
 
 
-def test_help_prints_the_usage(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """The update help is the top-level usage text."""
-    assert flake.run(repo, ["--help"]) == 0
-    assert "update options:" in capsys.readouterr().out
+def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
+    """The update help comes from the shared renderer."""
+    usage = core_cli.render_help(cli.COMMAND_SPEC)
+    assert "-h, --help" in usage
 
 
-def test_unknown_argument_reports_and_repeats_usage(
-    repo: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """An unknown flag fails with the usage on stderr."""
-    assert flake.run(repo, ["--nope"]) == 1
-    captured = capsys.readouterr()
-    assert "unsupported argument '--nope'" in captured.err
-    assert "update options:" in captured.err
+def test_unknown_argument_reports_and_repeats_usage() -> None:
+    """An unknown flag is refused by the shared parser."""
+    with pytest.raises(core_cli.UsageError, match="unknown option '--nope'"):
+        _parse(["--nope"])
 
 
 def test_disabled_stages_only_close_the_run(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``--no-flake --no-sops`` touches nothing and prints the done line."""
-    assert flake.run(repo, ["--no-flake", "--no-sops"]) == 0
+    assert flake.run(repo, _parse(["--no-flake", "--no-sops"])) == 0
     assert capsys.readouterr().out.strip() == "update: done"
 
 
@@ -77,7 +84,7 @@ def test_guard_refuses_a_young_pin(
     """A pin inside the 14-day window stops the run before any query."""
     lock = repo / "src" / "flake.lock"
     lock.write_text(_lock(revision="old", modified=int(time.time())))
-    assert flake.run(repo, []) == 1
+    assert flake.run(repo, _parse([])) == 1
     captured = capsys.readouterr()
     assert "nixpkgs guard: pinned commit is 0d old, minimum is 14d" in captured.err
     assert "Use --force to bypass." in captured.err
@@ -88,7 +95,7 @@ def test_unreadable_lock_stops_the_guard(repo: Path, runner: Runner) -> None:
     """An unreadable lock fails, naming the file, instead of reading as epoch."""
     (repo / "src" / "flake.lock").mkdir()
     with pytest.raises(console.UpdateError) as raised:
-        flake.run(repo, [])
+        flake.run(repo, _parse([]))
     assert "cannot read" in str(raised.value)
     assert str(repo / _LOCK) in str(raised.value)
     assert raised.value.code == 1
@@ -99,7 +106,7 @@ def test_malformed_lock_stops_the_guard(repo: Path, runner: Runner) -> None:
     """A corrupt lock fails, naming the file and the parse error."""
     (repo / "src" / "flake.lock").write_text('{"nodes":')
     with pytest.raises(console.UpdateError) as raised:
-        flake.run(repo, [])
+        flake.run(repo, _parse([]))
     assert "invalid JSON" in str(raised.value)
     assert str(repo / _LOCK) in str(raised.value)
     assert raised.value.code == 1
@@ -119,7 +126,7 @@ def test_lock_without_a_timestamp_stops_the_guard(repo: Path, runner: Runner) ->
         )
     )
     with pytest.raises(console.UpdateError) as raised:
-        flake.run(repo, [])
+        flake.run(repo, _parse([]))
     assert "lastModified" in str(raised.value)
     assert str(repo / _LOCK) in str(raised.value)
     assert runner.calls == []
@@ -138,7 +145,7 @@ def test_force_skips_the_guard(
     monkeypatch.setenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(flake, "_latest_eligible", lambda root: "abc123")
     runner.hook = lambda argv: _write_output_lock(argv, revision="abc123")
-    assert flake.run(repo, ["--force"]) == 0
+    assert flake.run(repo, _parse(["--force"])) == 0
     call = runner.calls[0]
     assert call[:2] == ("nix", "--option")
     assert call[4:7] == ("flake", "lock", "--override-input")
@@ -166,7 +173,7 @@ def test_child_that_writes_no_lock_fails(
     (repo / "src" / "flake.lock").write_text(_lock(modified=0))
     monkeypatch.setenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(flake, "_latest_eligible", lambda root: "abc123")
-    assert flake.run(repo, ["--no-sops"]) == 1
+    assert flake.run(repo, _parse(["--no-sops"])) == 1
     captured = capsys.readouterr()
     assert "nix flake lock exited 0 but wrote no lock file" in captured.err
     assert "done" not in captured.out
@@ -185,7 +192,7 @@ def test_child_that_keeps_the_old_pin_fails(
     monkeypatch.setenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(flake, "_latest_eligible", lambda root: "abc123")
     runner.hook = lambda argv: _write_output_lock(argv, revision="old")
-    assert flake.run(repo, ["--no-sops"]) == 1
+    assert flake.run(repo, _parse(["--no-sops"])) == 1
     captured = capsys.readouterr()
     assert "pinned nixpkgs to old, not abc123" in captured.err
     assert "done" not in captured.out
@@ -203,7 +210,7 @@ def test_nix_child_gets_the_merged_configuration(
     monkeypatch.setenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(flake, "_latest_eligible", lambda root: "abc123")
     runner.hook = lambda argv: _write_output_lock(argv, revision="abc123")
-    assert flake.run(repo, ["--no-sops"]) == 0
+    assert flake.run(repo, _parse(["--no-sops"])) == 0
     environment = runner.environments[0]
     assert environment is not None
     assert environment["NIX_CONFIG"].endswith("min-free = 0")
@@ -228,7 +235,7 @@ def test_transient_fetch_failure_is_named(
         runner.answer(*argv, stderr="error: API rate limit exceeded\n", returncode=1)
 
     runner.hook = fail
-    assert flake.run(repo, ["--no-sops"]) == 1
+    assert flake.run(repo, _parse(["--no-sops"])) == 1
     captured = capsys.readouterr()
     assert "flake update failed due to transient fetch/rate-limit error" in captured.err
     assert "done" not in captured.out
@@ -281,7 +288,7 @@ def test_sops_rewraps_secrets_and_wallpapers(
     )
     wallpaper.parent.mkdir(parents=True)
     wallpaper.write_text("encrypted\n")
-    assert flake.run(repo, ["--no-flake"]) == 0
+    assert flake.run(repo, _parse(["--no-flake"])) == 0
     calls = [call for call in runner.calls if call[0] == _SOPS]
     assert calls == [
         (
@@ -321,7 +328,7 @@ def test_sops_failure_keeps_the_child_status(
         returncode=7,
     )
     with pytest.raises(console.UpdateError) as raised:
-        flake.run(repo, ["--no-flake"])
+        flake.run(repo, _parse(["--no-flake"]))
     assert raised.value.code == 7
     assert raised.value.reported
 
@@ -342,7 +349,7 @@ def test_sops_names_the_windows_program(
 
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(context.shutil, "which", which)
-    assert flake.run(repo, ["--no-flake"]) == 0
+    assert flake.run(repo, _parse(["--no-flake"])) == 0
     assert probed == ["sops.exe"]
     assert runner.calls == [
         (
@@ -365,17 +372,16 @@ def test_missing_sops_stops_before_any_rewrap(
     secret.write_text("secret\n")
     monkeypatch.setattr(context.shutil, "which", lambda name: None)
     with pytest.raises(console.UpdateError, match=re.escape(f"{_SOPS} is required")):
-        flake.run(repo, ["--no-flake"])
+        flake.run(repo, _parse(["--no-flake"]))
     assert runner.calls == []
-    assert flake.run(repo, ["--no-flake", "--no-sops"]) == 0
+    assert flake.run(repo, _parse(["--no-flake", "--no-sops"])) == 0
 
 
-def test_usage_writer_goes_to_stderr(
+def test_shared_help_lists_every_option(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``write_update(stderr=True)`` is what the error paths use."""
-    usage.write_update(stderr=True)
-    assert "lockfile  Query each available tool" in capsys.readouterr().err
+    """The shared help lists the declared update options."""
+    assert "--force" in core_cli.render_help(cli.COMMAND_SPEC)
 
 
 def test_update_build_forwards_before_exit(

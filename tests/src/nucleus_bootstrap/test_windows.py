@@ -13,6 +13,7 @@ from typing import cast
 
 import pytest
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_bootstrap import options, versions, windows
@@ -974,7 +975,19 @@ def test_pwsh_modules_install_a_missing_pin_with_no_privilege(
 
     monkeypatch.setattr(windows.stream, "run", fake_run)
     monkeypatch.setattr(
-        pwsh_module, "run", lambda argv: installed.append(tuple(argv)) or 0
+        pwsh_module,
+        "run",
+        lambda parsed: (
+            installed.append(
+                (
+                    core_cli.value(parsed, "pwsh"),
+                    core_cli.value(parsed, "module"),
+                    core_cli.value(parsed, "version"),
+                    core_cli.value(parsed, "privilege-command"),
+                )
+            )
+            or 0
+        ),
     )
     windows.provision_pwsh_modules(tmp_path)
     out = capsys.readouterr().out

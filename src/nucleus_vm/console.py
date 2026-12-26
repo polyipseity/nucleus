@@ -9,7 +9,6 @@ from typing import NoReturn
 
 from nucleus.core import output
 from nucleus.core.output import Level
-from nucleus_vm import usage
 
 """Public API of this module."""
 __all__ = (
@@ -72,19 +71,13 @@ def error(
     *,
     label: str | None = None,
     code: int = 1,
-    show_usage: bool = False,
 ) -> NoReturn:
     """Write one ``error`` line to stderr and abandon the run.
-
-    ``show_usage`` writes the usage text to stderr after the error line, so a
-    caller mistake prints the whole contract.
 
     Raises:
         VmError: Always, so the caller unwinds to the exit-code boundary.
     """
     error_line(message, label=label)
-    if show_usage:
-        usage.write(sys.stderr)
     raise VmError(message, code, reported=True)
 
 

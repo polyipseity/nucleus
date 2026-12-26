@@ -6,7 +6,8 @@ from types import MappingProxyType
 import pytest
 
 from nucleus import Invocation
-from nucleus_packages import _VERBS, console, main
+from nucleus.core.cli import Parsed, render_help
+from nucleus_packages import _VERBS, COMMAND_SPEC, console, main
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -25,13 +26,8 @@ _VERBS_EXPECTED = {
     "verify-archiving-stack",
 }
 
-"""The usage line in the verbs' declared order."""
-_USAGE = (
-    "usage: nucleus packages [-h|--help] {"
-    "init-rustup|install-bun-packages|install-cargo-binstall-packages|"
-    "install-pi-packages|install-pwsh-module|install-uv-tools|"
-    "install-vagrant-plugins|sync-rv|update-nix-index|verify-archiving-stack}"
-)
+"""The usage block the shared renderer prints."""
+_USAGE = render_help(COMMAND_SPEC)
 
 
 def _invoke(argv: Sequence[str]) -> int:
@@ -45,12 +41,23 @@ def test_the_table_names_every_retired_verb() -> None:
 
 
 def test_help_prints_only_the_usage_line(capsys: pytest.CaptureFixture[str]) -> None:
-    """``-h`` and ``--help`` print the usage line on stdout and exit 0."""
+    """``-h`` and ``--help`` print the usage block on stdout and exit 0."""
     for flag in ("-h", "--help"):
         assert _invoke((flag,)) == 0
         captured = capsys.readouterr()
-        assert captured.out == _USAGE + "\n"
+        assert captured.out == _USAGE
         assert captured.err == ""
+
+
+def test_pre_command_help_is_rendered_by_the_real_packages_handler(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A help occurrence resolved before the command reaches packages dispatch."""
+    invocation = Invocation("packages", (), frozenset(), {}, prefix=(("help", True),))
+    assert main(invocation) == 0
+    captured = capsys.readouterr()
+    assert captured.out == _USAGE
+    assert captured.err == ""
 
 
 def test_an_unknown_verb_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
@@ -58,26 +65,29 @@ def test_an_unknown_verb_is_a_usage_error(capsys: pytest.CaptureFixture[str]) ->
     assert _invoke(("install-bun-package",)) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert _USAGE in captured.err
+    assert "unknown command 'install-bun-package'" in captured.err
+    assert "usage: nucleus packages" in captured.err
 
 
-def test_a_missing_verb_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
-    """The wrapper always passes a verb; a bare call is still a caller mistake."""
-    assert _invoke(()) == 2
+def test_a_bare_invocation_prints_help_and_exits_zero(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A bare invocation prints help and exits zero."""
+    assert _invoke(()) == 0
     captured = capsys.readouterr()
-    assert captured.out == ""
-    assert _USAGE in captured.err
+    assert captured.out == _USAGE
+    assert captured.err == ""
 
 
 def test_the_arguments_after_the_verb_reach_it_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The positional contract belongs to the verb, so the table forwards it whole."""
-    seen: list[tuple[str, ...]] = []
+    """The parsed positional contract reaches the verb unchanged."""
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    def verb(argv: Sequence[str]) -> int:
-        """Record the arguments and report success."""
-        seen.append(tuple(argv))
+    def verb(parsed: Parsed) -> int:
+        """Record the parsed invocation and report success."""
+        seen.append((parsed.command, dict(parsed.values)))
         return 7
 
     monkeypatch.setattr(
@@ -96,7 +106,7 @@ def test_the_arguments_after_the_verb_reach_it_unchanged(
         )
         == 7
     )
-    assert seen == [("/nix/rustup", "/nix/jq")]
+    assert seen == [(("init-rustup",), {"rustup": "/nix/rustup", "jq": "/nix/jq"})]
 
 
 def test_a_reported_failure_becomes_the_exit_status(
@@ -104,7 +114,7 @@ def test_a_reported_failure_becomes_the_exit_status(
 ) -> None:
     """``console.error`` writes its line once and its status reaches the caller."""
 
-    def verb(_argv: Sequence[str]) -> int:
+    def verb(_parsed: Parsed) -> int:
         """Report a failure the way every verb does."""
         console.error("boom", label="rustup", code=4)
 
@@ -112,5 +122,5 @@ def test_a_reported_failure_becomes_the_exit_status(
         "nucleus_packages._VERBS", MappingProxyType({"init-rustup": verb})
     )
 
-    assert _invoke(("init-rustup",)) == 4
+    assert _invoke(("init-rustup", "/nix/rustup")) == 4
     assert capsys.readouterr().err.count("boom") == 1

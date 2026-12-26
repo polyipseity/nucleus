@@ -18,7 +18,7 @@ a stop hook's stdout is its own protocol channel.
 import json
 import shutil
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -58,21 +58,18 @@ _LABEL = "harness"
 _BODY_FIELDS = ("message", "prompt", "text", "tool_name")
 
 
-def run(argv: Sequence[str], payload: str) -> int:
-    """Deliver one lifecycle notification and return 0, whatever happens.
-
-    ``payload`` is the hook's stdin text, already read by the caller so the
-    notification half and any later half see one stream.
-    """
+def run(
+    harness: str,
+    event: str,
+    text: str,
+    as_json: bool,
+    payload: str,
+) -> int:
+    """Deliver one lifecycle notification and return 0, whatever happens."""
     started = harness_audit.now_ms()
-    args, as_json = _split(argv)
-    harness = args[0] if len(args) > 0 else ""
-    event = args[1] if len(args) > 1 else ""
-    text = args[2] if len(args) > 2 else ""
-
     state = _State(harness=harness, event=event, as_json=as_json)
     if not harness or not event:
-        _warn("usage: nucleus utils harness send-notification <harness> <event> [text]")
+        _warn("a harness name and event are required")
         state.emit("invalid")
         return 0
     if event not in EVENTS:
@@ -132,18 +129,6 @@ class _State:
             sys.stdout.write(json.dumps(document, ensure_ascii=False) + "\n")
         except (TypeError, ValueError) as cause:
             _warn(f"could not render the notification document ({cause})")
-
-
-def _split(argv: Sequence[str]) -> tuple[list[str], bool]:
-    """Return ``argv`` without ``--json``, plus whether that flag was present."""
-    as_json = False
-    rest: list[str] = []
-    for token in argv:
-        if token == "--json":
-            as_json = True
-        else:
-            rest.append(token)
-    return rest, as_json
 
 
 def _config() -> Mapping[str, JSON] | None:

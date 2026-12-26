@@ -11,31 +11,58 @@ of the format.
 write one transition.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 
-from nucleus_svc import console, health, health_records
+from nucleus.core import cli as core_cli
+from nucleus.core.cli import Positional, Subcommand
+from nucleus_svc import health, health_records
 
 """Public API of this module."""
-__all__ = ("run",)
+__all__ = ("HEALTH_SUBCOMMANDS", "run")
 
 
-def run(arguments: Sequence[str]) -> int:
-    """Answer one health question, or write one block, and return its status."""
-    if not arguments:
-        console.error_line(f"health needs a verb ({', '.join(sorted(_VERBS))})")
-        return 2
-    verb, rest = arguments[0], tuple(arguments[1:])
-    declared = _VERBS.get(verb)
-    if declared is None:
-        console.error_line(
-            f"unknown health verb '{verb}' ({', '.join(sorted(_VERBS))})"
+_ARITY: Mapping[str, tuple[str, ...]] = {
+    "clear": ("instance",),
+    "field": ("instance", "field"),
+    "is-blocked": ("instance",),
+    "set-blocked": ("instance", "class", "remedy"),
+    "state-file": ("instance",),
+}
+
+_HELP: Mapping[str, str] = {
+    "clear": "Clear block state and restart history for one instance.",
+    "field": "Print one field of an instance health record.",
+    "is-blocked": "Answer by status: 0 when blocked, 1 otherwise.",
+    "set-blocked": "Record a failure class and remedy for one instance.",
+    "state-file": "Print the file holding an instance health record.",
+}
+
+HEALTH_SUBCOMMANDS = tuple(
+    Subcommand(
+        name=name,
+        summary=_HELP[name],
+        handler=name,
+        positionals=tuple(
+            Positional(name=argument, required=True) for argument in _ARITY[name]
+        ),
+    )
+    for name in _ARITY
+)
+
+
+def run(parsed: core_cli.Parsed) -> int:
+    """Execute one parsed health verb and return its status."""
+    if not parsed.command or parsed.command[-1] not in _VERBS:
+        raise core_cli.UsageError(
+            "missing action (clear, field, is-blocked, set-blocked, state-file)",
+            "usage: nucleus svc health <verb>",
         )
-        return 2
-    arity, handler = declared
-    if len(rest) != arity:
-        console.error_line(f"health {verb} takes {arity} argument(s), got {len(rest)}")
-        return 2
-    return handler(rest)
+    verb = parsed.command[-1]
+    arity, handler = _VERBS[verb]
+    arguments = tuple(core_cli.value(parsed, name) for name in _ARITY[verb])
+    if len(arguments) != arity:
+        raise RuntimeError(f"health {verb} expected {arity} arguments")
+    return handler(arguments)
 
 
 def _clear(rest: tuple[str, ...]) -> int:

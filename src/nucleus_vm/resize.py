@@ -21,9 +21,7 @@ def run(options: Options) -> int:
     tools.require("qemu-img")
     if len(options.arguments) != 2:
         console.error(
-            "resize requires a VM name and a size "
-            "(e.g. 'nucleus vm resize NixOS 64GB')",
-            show_usage=True,
+            "resize requires a VM name and a size (e.g. 'nucleus vm resize NixOS 64GB')"
         )
     vm = manifest.require(resolved.vms, options.arguments[0])
     size = parse_size(options.arguments[1])

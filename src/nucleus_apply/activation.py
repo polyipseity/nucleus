@@ -16,6 +16,7 @@ from typing import cast
 
 from nucleus import Invocation
 from nucleus.core import fs, jsonio, output, roots, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.platform_ import Host
@@ -378,10 +379,12 @@ def converge_toolchain_links(paths: ActivationPaths) -> int:
     link_dir = _required(paths.toolchain_link_dir, "toolchainLinkDir")
     targets_json = _required(paths.toolchain_targets_json, "toolchainTargetsJson")
     return configs.run(
-        (
-            "converge-toolchain-links",
-            str(link_dir),
-            targets_json,
+        Parsed(
+            command=("converge-toolchain-links",),
+            values={
+                "link-dir": str(link_dir),
+                "targets-json": targets_json,
+            },
         )
     )
 
@@ -565,7 +568,7 @@ def launch_editors(_paths: ActivationPaths) -> int:
     WHY the empty string: it triggers runtime resolution of the console user's
     profile inside the editors verb.
     """
-    return editors.run(("launch-nvim", ""))
+    return editors.run(Parsed(command=("launch-nvim",), values={"path": ""}))
 
 
 def ensure_camilladsp_log_dir(_paths: ActivationPaths) -> int:
@@ -603,7 +606,12 @@ def launch_nixos_nvim(paths: ActivationPaths) -> int:
     hardcoded (matching useUserPackages = true).
     """
     profile = _required(paths.nvim_profile_dir, "nvimProfileDir")
-    return editors.run(("launch-nvim", str(profile / "bin" / "nvim")))
+    return editors.run(
+        Parsed(
+            command=("launch-nvim",),
+            values={"path": str(profile / "bin" / "nvim")},
+        )
+    )
 
 
 def configure_nixos_root_symlinks(paths: ActivationPaths) -> int:

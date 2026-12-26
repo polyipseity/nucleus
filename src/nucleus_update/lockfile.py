@@ -9,39 +9,28 @@ of a partial file.
 
 import sys
 import tempfile
-from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, stream
-from nucleus_update import console, context, document, sections, updaters, usage, verify
+from nucleus_update import console, context, document, sections, updaters, verify
 
 """Public API of this module."""
-__all__ = ("Options", "run")
+__all__ = ("run",)
 
 """The lockfile the subcommand rewrites, relative to the checkout."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"
 
 
-@dataclass(frozen=True, slots=True)
-class Options:
-    """The parsed ``lockfile`` flags."""
-
-    selection: str = ""
-    verify: bool = False
-    verify_installed: bool = False
-
-
-def run(root: Path, arguments: Sequence[str]) -> int:
+def run(root: Path, parsed: core_cli.Parsed) -> int:
     """Run ``update lockfile`` and return its exit code."""
     lockfile = root / _LOCKFILE
     if not lockfile.is_file():
         console.error(f"lockfile not found at {lockfile}")
-    options = _parse(arguments)
-    if options is None:
-        return 0
-    selection = _selection(options.selection)
-    if options.verify_installed:
+    selection = _selection(
+        core_cli.value(parsed, "sections") if "sections" in parsed.values else ""
+    )
+    if core_cli.flag(parsed, "verify_installed"):
         return verify.run(root, context.host_name())
     body = _load(lockfile)
     state = updaters.State(document=body)
@@ -53,7 +42,7 @@ def run(root: Path, arguments: Sequence[str]) -> int:
         )
         if wanted:
             _apply(name, root, state)
-    if options.verify:
+    if core_cli.flag(parsed, "verify"):
         return _verify(lockfile, body)
     if not state.changed:
         console.say("no changes — lockfile up to date")
@@ -66,41 +55,6 @@ def run(root: Path, arguments: Sequence[str]) -> int:
         return 1
     console.say(f"wrote {_LOCKFILE}")
     return 0
-
-
-def _parse(arguments: Sequence[str]) -> Options | None:
-    """Parse the flags, print a listing, or raise ``UpdateError`` for a bad one."""
-    selection = ""
-    verify_mode = False
-    verify_installed = False
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        match token:
-            case "--help":
-                usage.write_lockfile()
-                return None
-            case "--list-sections":
-                for name in sections.VALID_SECTIONS:
-                    sys.stdout.write(f"{name}\n")
-                return None
-            case "--sections":
-                if index + 1 >= len(arguments):
-                    raise console.UpdateError("--sections needs a value")
-                index += 1
-                selection = arguments[index]
-            case "--verify":
-                verify_mode = True
-            case "--verify-installed":
-                verify_installed = True
-            case _:
-                raise console.UpdateError(f"unknown flag: {token}")
-        index += 1
-    return Options(
-        selection=selection,
-        verify=verify_mode,
-        verify_installed=verify_installed,
-    )
 
 
 def _selection(selection: str) -> tuple[str, ...]:

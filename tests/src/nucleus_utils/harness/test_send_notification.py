@@ -12,6 +12,16 @@ from nucleus.core.jsonio import JSON
 from nucleus_utils.harness import send_notification
 from tests.src.nucleus_utils.support import point_home
 
+
+def _send(argv: tuple[str, ...], payload: str) -> int:
+    """Run ``send-notification`` from its simple positional test argv."""
+    words = [word for word in argv if word != "--json"]
+    harness = words[0] if len(words) > 0 else ""
+    event = words[1] if len(words) > 1 else ""
+    text = words[2] if len(words) > 2 else ""
+    return send_notification.run(harness, event, text, "--json" in argv, payload)
+
+
 """Public API of this test module (empty)."""
 __all__ = ()
 
@@ -41,7 +51,7 @@ def test_a_disabled_bridge_reports_disabled_and_delivers_nothing(
     """The outer gate answers before any transport is consulted."""
     _config(home, {"enable": False})
 
-    assert send_notification.run(("pi", "done", "--json"), "") == 0
+    assert _send(("pi", "done", "--json"), "") == 0
     assert _document(capsys)["status"] == "disabled"
 
 
@@ -49,17 +59,17 @@ def test_an_unknown_event_is_invalid_rather_than_delivered(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A harness typo must not reach a channel."""
-    assert send_notification.run(("pi", "exploded", "--json"), "") == 0
+    assert _send(("pi", "exploded", "--json"), "") == 0
     assert _document(capsys)["status"] == "invalid"
 
 
-def test_a_missing_harness_name_is_a_usage_line(
+def test_a_missing_harness_name_is_an_invalid_document(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A stop hook may not fail, so the usage mistake still exits 0."""
-    assert send_notification.run(("--json",), "") == 0
+    """Runtime validation warns without printing manual usage text."""
+    assert _send(("--json",), "") == 0
     captured = capsys.readouterr()
-    assert "usage:" in captured.err
+    assert "usage:" not in captured.err
     assert json.loads(captured.out)["status"] == "invalid"
 
 
@@ -67,12 +77,7 @@ def test_the_explicit_text_wins_over_the_payload(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An explicit body is what the caller meant; the payload is only a fallback."""
-    assert (
-        send_notification.run(
-            ("pi", "done", "explicit", "--json"), '{"message": "ignored}'
-        )
-        == 0
-    )
+    assert _send(("pi", "done", "explicit", "--json"), '{"message": "ignored}') == 0
     assert _document(capsys)["message"] == "explicit"
 
 
@@ -82,7 +87,7 @@ def test_a_hook_payload_supplies_the_body_from_its_message_field(
     """Every harness funnels its own payload shape through this one extraction."""
     payload = json.dumps({"message": "the build failed"})
 
-    assert send_notification.run(("pi", "done", "--json"), payload) == 0
+    assert _send(("pi", "done", "--json"), payload) == 0
     assert _document(capsys)["message"] == "the build failed"
 
 
@@ -92,7 +97,7 @@ def test_a_payload_with_no_known_field_falls_back_to_the_raw_text(
     """Losing the body entirely would notify nothing useful."""
     payload = json.dumps({"unrelated": 1})
 
-    assert send_notification.run(("pi", "done", "--json"), payload) == 0
+    assert _send(("pi", "done", "--json"), payload) == 0
     assert _document(capsys)["message"] == payload
 
 
@@ -100,7 +105,7 @@ def test_plain_text_payload_is_used_verbatim(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Not every harness sends JSON."""
-    assert send_notification.run(("pi", "done", "--json"), "plain words") == 0
+    assert _send(("pi", "done", "--json"), "plain words") == 0
     assert _document(capsys)["message"] == "plain words"
 
 
@@ -108,7 +113,7 @@ def test_an_empty_body_becomes_the_event_label(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A notification with no body still says what happened."""
-    assert send_notification.run(("pi", "needs-input", "  ", "--json"), "") == 0
+    assert _send(("pi", "needs-input", "  ", "--json"), "") == 0
     assert _document(capsys)["message"] == "needs input"
 
 
@@ -118,7 +123,7 @@ def test_the_body_is_capped_at_the_configured_length(
     """The cap is a config toggle, and it applies to the emitted document too."""
     _config(home, {"max-chars": 5})
 
-    assert send_notification.run(("pi", "done", "abcdefgh", "--json"), "") == 0
+    assert _send(("pi", "done", "abcdefgh", "--json"), "") == 0
     assert _document(capsys)["message"] == "abcde"
 
 
@@ -128,7 +133,7 @@ def test_a_missing_channel_names_the_failure_per_channel(
     """Without a transport the channels are reported failed, not silently skipped."""
     monkeypatch.setattr(send_notification.shutil, "which", lambda _name: None)
 
-    assert send_notification.run(("pi", "done", "--json"), "") == 0
+    assert _send(("pi", "done", "--json"), "") == 0
 
     document = _document(capsys)
     assert document["status"] == "dropped"
@@ -140,7 +145,7 @@ def test_stdout_stays_empty_without_the_json_flag(
     home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A stop hook's stdout is its own protocol channel, so silence is the default."""
-    assert send_notification.run(("pi", "done"), "") == 0
+    assert _send(("pi", "done"), "") == 0
     assert capsys.readouterr().out == ""
 
 
@@ -151,7 +156,7 @@ def test_an_unparsable_config_reports_invalid(
     path = home / ".local" / "state" / "nucleus" / "config.json"
     path.write_text("{broken", encoding="utf-8")
 
-    assert send_notification.run(("pi", "done", "--json"), "") == 0
+    assert _send(("pi", "done", "--json"), "") == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["status"] == "invalid"
     assert "not notifying" in captured.err
@@ -185,7 +190,7 @@ def test_the_desktop_channel_uses_notify_send_on_linux(
     monkeypatch.setattr(send_notification.shutil, "which", which)
     monkeypatch.setattr(send_notification.stream, "run", run)
 
-    assert send_notification.run(("pi", "done", "body", "--json"), "") == 0
+    assert _send(("pi", "done", "body", "--json"), "") == 0
     assert _document(capsys)["delivered"] == ["desktop"]
     assert seen == [("/usr/bin/notify-send", "[pi] finished", "body")]
 
@@ -207,7 +212,7 @@ def test_an_unresolvable_log_root_still_delivers_and_exits_0(
     monkeypatch.setattr(send_notification.shutil, "which", lambda _name: None)
     monkeypatch.setattr("nucleus_svc.context.log_dir", log_dir)
 
-    assert send_notification.run(("pi", "done", "--json"), "") == 0
+    assert _send(("pi", "done", "--json"), "") == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out)["status"] == "dropped"
     assert "could not write the harness audit log" in captured.err
@@ -242,7 +247,7 @@ def test_send_notification_protocol_stays_clean(
 
     monkeypatch.setattr(send_notification.stream, "run", run)
 
-    assert send_notification.run(("pi", "approval", "approval body", "--json"), "") == 0
+    assert _send(("pi", "approval", "approval body", "--json"), "") == 0
 
     captured = capsys.readouterr()
     assert json.loads(captured.out)["status"] == "delivered"

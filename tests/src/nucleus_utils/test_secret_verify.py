@@ -16,6 +16,7 @@ import pytest
 
 from nucleus.core import sops
 from nucleus_utils import secret_verify
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -195,7 +196,9 @@ def _key(path: Path, kind: str) -> Path:
 
 def _run(artifacts: dict[str, Path], private_key: Path, *, ssh_keygen: str) -> int:
     """Run the verify verb over one fixture."""
-    return secret_verify.run(_arguments(artifacts, private_key, ssh_keygen=ssh_keygen))
+    return invoke_utils(
+        secret_verify, _arguments(artifacts, private_key, ssh_keygen=ssh_keygen)
+    )
 
 
 @pytest.mark.parametrize("kind", ("generated", "protected"))
@@ -336,5 +339,5 @@ def test_a_missing_machine_age_key_only_warns(
 
 def test_an_unknown_option_is_rejected(capsys: pytest.CaptureFixture[str]) -> None:
     """A misspelled option is reported instead of ignored."""
-    assert secret_verify.run(("--nope", "value")) == 1
-    assert "unknown option: --nope" in capsys.readouterr().err
+    assert invoke_utils(secret_verify, ("--nope", "value")) == 2
+    assert "unknown option '--nope'" in capsys.readouterr().err

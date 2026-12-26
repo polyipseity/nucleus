@@ -1,72 +1,262 @@
-"""The ``nucleus logs`` entry point: dispatch, the usage text, and the exit code.
-
-The append half lives in :mod:`nucleus_logs.events`, rotation and expiry in
-:mod:`nucleus_logs.rotation`, and this entry point keeps the subcommand surface,
-the flag groups, and the exit status that callers and ``nucleus gc`` observe.
-"""
+"""The ``nucleus logs`` entry point: dispatch, the grammar, and the exit code."""
 
 import os
 import sys
 from pathlib import Path
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
+from nucleus.core.cli import CommandSpec, Option, Parsed, Positional, Subcommand
 from nucleus_logs import console, context, events, options, rotation, store, tree
 from nucleus_logs.options import Options
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main", "run")
 
-"""The usage text this command prints."""
-_USAGE = """usage: nucleus logs <subcommand> [options] | --list-logs [--scope <user|system>]
-  Append, inspect, rotate, and expire nucleus JSONL event logs.
-  append <log-name>                      Append one JSON event object read from stdin.
-  expire [--scope <user|system>]         Delete archives older than the expiry.
-  gc [--scope <user|system>]             Rotate, then expire.
-  label <id> <verdict> [options]         Append a kind=label event (verdict: correct, false-allow, false-deny).
-  provision-tree <system-root> <system-subdirs> <user-subdirs> <chown-subdirs>
-                 [<user-root> [<user-home> [<owner>]]]
-                                         Create the log tree an activation needs before
-                                         any service starts, and chown the user tree.
-  rotate [--scope <user|system>]         Rotate logs larger than the size limit.
-  show <log-name> [options]              Print matching events, oldest first.
-  stats [--scope <user|system>]          Count events, bytes, and archives per log.
-  tail <log-name> [--scope <user|system>]  Print the last events (default: 10).
-
-  --list-logs              Print known log names, one per line.
-  --compress <true|false>  Compress rotated archives (default: services schema).
-  --expiry <duration>      Archive retention, e.g. 7d (default: NUCLEUS_LOG_EXPIRY or 7d).
-  --harness <name>         show: keep events whose harness matches.
-  --json                   Emit one JSON document instead of text.
-  --kind <kind>            show: keep events whose kind matches.
-  --lines <count>          tail: number of events to print (default: 10).
-  --log <name>             label/stats: log name (label default: harness).
-  --max-files <count>      Rotated archives to keep (default: services schema).
-  --max-size <bytes>       Rotation threshold in bytes (default: services schema).
-  --scope <user|system>    Log root to operate on (default: user).
-  --since <iso>            show: keep events at or after an ISO-8601 timestamp.
-  --note <text>            label: free-text justification stored as the note.
-  --dry-run                Report what would change without writing.
-  -h|--help                Show usage.
-"""
-
-"""The subcommand words dispatched before parsing any flag."""
-_SUBCOMMANDS = frozenset(
-    {
-        "append",
-        "expire",
-        "gc",
-        "label",
-        "provision-tree",
-        "rotate",
-        "show",
-        "stats",
-        "tail",
-    }
+_HELP_OPTION = Option(
+    long="--help",
+    short="-h",
+    dest="help",
+    takes_value=False,
+    help="Show help.",
 )
 
-"""The subcommand summary the missing-word and unknown-word errors carry."""
-_SUBCOMMAND_LIST = (
-    "append, expire, gc, label, provision-tree, rotate, show, stats, tail"
+_JSON = Option(
+    long="--json",
+    short=None,
+    dest="json",
+    takes_value=False,
+    help="Emit one JSON document instead of text.",
+)
+
+_DRY_RUN = Option(
+    long="--dry-run",
+    short=None,
+    dest="dry_run",
+    takes_value=False,
+    help="Report what would change without writing.",
+)
+
+_SCOPE = Option(
+    long="--scope",
+    short=None,
+    dest="scope",
+    takes_value=True,
+    choices=("user", "system"),
+    help="Log root to operate on.",
+    metavar="SCOPE",
+    value_type="enum",
+)
+
+_COMPRESS = Option(
+    long="--compress",
+    short=None,
+    dest="compress",
+    takes_value=True,
+    choices=("true", "false"),
+    help="Compress rotated archives.",
+    metavar="true|false",
+    value_type="enum",
+)
+
+_EXPIRY = Option(
+    long="--expiry",
+    short=None,
+    dest="expiry",
+    takes_value=True,
+    help="Archive retention, such as 7d.",
+    metavar="DURATION",
+)
+
+_MAX_FILES = Option(
+    long="--max-files",
+    short=None,
+    dest="max_files",
+    takes_value=True,
+    help="Rotated archives to keep.",
+    metavar="COUNT",
+    value_type="count",
+)
+
+_MAX_SIZE = Option(
+    long="--max-size",
+    short=None,
+    dest="max_size",
+    takes_value=True,
+    help="Rotation threshold in bytes.",
+    metavar="BYTES",
+    value_type="bytes",
+)
+
+_LINES = Option(
+    long="--lines",
+    short=None,
+    dest="lines",
+    takes_value=True,
+    help="Number of events to print.",
+    metavar="COUNT",
+    value_type="count",
+)
+
+_SINCE = Option(
+    long="--since",
+    short=None,
+    dest="since",
+    takes_value=True,
+    help="Keep events at or after an ISO-8601 timestamp.",
+    metavar="TIMESTAMP",
+)
+
+_KIND = Option(
+    long="--kind",
+    short=None,
+    dest="kind",
+    takes_value=True,
+    choices=("event", "label"),
+    help="Keep events whose kind matches.",
+    metavar="KIND",
+    value_type="enum",
+)
+
+_HARNESS = Option(
+    long="--harness",
+    short=None,
+    dest="harness",
+    takes_value=True,
+    choices=("claude", "codex", "cursor", "opencode", "pi", "vscode"),
+    help="Keep events whose harness matches.",
+    metavar="NAME",
+    value_type="enum",
+)
+
+_LOG_NAME = Option(
+    long="--log",
+    short=None,
+    dest="name",
+    takes_value=True,
+    help="Log name.",
+    metavar="NAME",
+    value_source="log-names",
+)
+
+_LABEL_LOG = Option(
+    long="--log",
+    short=None,
+    dest="label_log",
+    takes_value=True,
+    help="Log name to label.",
+    metavar="NAME",
+    value_source="log-names",
+)
+
+_NOTE = Option(
+    long="--note",
+    short=None,
+    dest="note",
+    takes_value=True,
+    help="Free-text justification stored as the note.",
+    metavar="TEXT",
+)
+
+_LIST_LOGS = Option(
+    long="--list-logs",
+    short=None,
+    dest="list_logs",
+    takes_value=False,
+    help="Print known log names, one per line.",
+)
+
+_LOG_POSITIONAL = Positional(
+    name="log-name",
+    required=True,
+    value_source="log-names",
+)
+
+"""The declarative grammar of ``nucleus logs``."""
+COMMAND_SPEC = CommandSpec(
+    name="logs",
+    summary="Append, rotate, query, and label nucleus logs.",
+    description="Append, inspect, rotate, and expire nucleus JSONL event logs.",
+    options=(_LIST_LOGS, _SCOPE, _HELP_OPTION),
+    subcommands=(
+        Subcommand(
+            name="append",
+            summary="Append one JSON event object read from stdin.",
+            handler="append",
+            options=(_SCOPE, _DRY_RUN),
+            positionals=(_LOG_POSITIONAL,),
+        ),
+        Subcommand(
+            name="expire",
+            summary="Delete archives older than the expiry.",
+            handler="expire",
+            options=(_SCOPE, _EXPIRY, _DRY_RUN),
+        ),
+        Subcommand(
+            name="gc",
+            summary="Rotate, then expire.",
+            handler="gc",
+            options=(_SCOPE, _DRY_RUN, _COMPRESS, _EXPIRY, _MAX_FILES, _MAX_SIZE),
+        ),
+        Subcommand(
+            name="label",
+            summary="Append a kind=label event.",
+            handler="label",
+            options=(_LABEL_LOG, _NOTE, _DRY_RUN),
+            positionals=(
+                Positional(name="id", required=True, help="Event id."),
+                Positional(
+                    name="verdict",
+                    required=True,
+                    choices=("correct", "false-allow", "false-deny"),
+                    value_source="verdicts",
+                ),
+            ),
+        ),
+        Subcommand(
+            name="provision-tree",
+            summary=(
+                "Create the log tree an activation needs before any service starts "
+                "and chown the user tree."
+            ),
+            handler="provision-tree",
+            positionals=(
+                Positional(name="system-root", required=True),
+                Positional(name="system-subdirs", required=True),
+                Positional(name="user-subdirs", required=True),
+                Positional(name="chown-subdirs", required=True),
+                Positional(name="user-root", required=False),
+                Positional(name="user-home", required=False),
+                Positional(name="owner", required=False),
+            ),
+        ),
+        Subcommand(
+            name="rotate",
+            summary="Rotate logs larger than the size limit.",
+            handler="rotate",
+            options=(_SCOPE, _DRY_RUN, _COMPRESS, _MAX_FILES, _MAX_SIZE),
+        ),
+        Subcommand(
+            name="show",
+            summary="Print matching events, oldest first.",
+            handler="show",
+            options=(_SCOPE, _HARNESS, _JSON, _KIND, _SINCE),
+            positionals=(_LOG_POSITIONAL,),
+        ),
+        Subcommand(
+            name="stats",
+            summary="Count events, bytes, and archives per log.",
+            handler="stats",
+            options=(_SCOPE, _JSON, _LOG_NAME),
+        ),
+        Subcommand(
+            name="tail",
+            summary="Print the last events (default: 10).",
+            handler="tail",
+            options=(_SCOPE, _LINES),
+            positionals=(_LOG_POSITIONAL,),
+        ),
+    ),
 )
 
 """The retention ``nucleus logs`` and ``nucleus gc`` fall back to.
@@ -90,7 +280,13 @@ _DEFAULT_COMPRESS = "true"
 def main(invocation: Invocation) -> int:
     """Run ``nucleus logs`` and return its exit code, never raising for a caller mistake."""
     try:
-        return _dispatch(invocation)
+        try:
+            parsed = core_cli.parse_invocation(COMMAND_SPEC, invocation)
+            if parsed.help:
+                return core_cli.write_help(COMMAND_SPEC, parsed.command)
+            return _dispatch(parsed)
+        except core_cli.UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
     except console.LogsError as error:
         if not error.reported:
             console.error_line(str(error))
@@ -101,51 +297,44 @@ def main(invocation: Invocation) -> int:
         return 130
 
 
-def _dispatch(invocation: Invocation) -> int:
-    """Route the leading subcommand word, the usage request, or the name list."""
-    scope = invocation.values.get("scope", "user")
-    arguments = invocation.args
-    action = arguments[0] if arguments else ""
-    if action in ("-h", "--help", "help"):
-        sys.stdout.write(_USAGE)
-        return 0
-    if action == "--list-logs":
-        _list_logs(arguments[1:], scope)
-        return 0
-    if not action:
-        if "list-logs" in invocation.flags:
-            _list_logs((), scope)
-            return 0
-        _usage_error(f"missing subcommand ({_SUBCOMMAND_LIST})")
-    if action not in _SUBCOMMANDS:
-        _usage_error(f"unknown subcommand '{action}' ({_SUBCOMMAND_LIST})")
-    # WHY here as well as after the parse: a scope that came before the
-    # subcommand must fail even for a group that never reads it.
+def run(parsed: Parsed) -> int:
+    """Route a parsed logs invocation from a caller holding a parsed value."""
+    return _dispatch(parsed)
+
+
+def _dispatch(parsed: Parsed) -> int:
+    """Route the parsed subcommand, the name list, or the log tree setup."""
+    scope = core_cli.value(parsed, "scope") if "scope" in parsed.values else "user"
     _require_scope(scope)
-    if action == "provision-tree":
-        tree.provision(_tree(arguments[1:]))
-        return 0
-    return _run(action, _parse(action, arguments[1:], scope))
-
-
-def _tree(arguments: tuple[str, ...]) -> tree.Tree:
-    """Return the log tree the host activation declared on the line.
-
-    Four arguments are always present and the last three are optional: macOS
-    names no owner because the console session supplies it, and NixOS names both
-    because its activation runs as root with no console user to infer from.
-
-    Raises:
-        LogsError: When the line does not carry four to seven arguments.
-    """
-    if not 4 <= len(arguments) <= 7:
-        _usage_error(
-            "provision-tree needs <system-root> <system-subdirs> <user-subdirs> "
-            "<chown-subdirs> [<user-root> [<user-home> [<owner>]]]"
+    if not parsed.command:
+        if core_cli.flag(parsed, "list_logs"):
+            for name in store.list_names(context.scope_dir(scope)):
+                sys.stdout.write(name + "\n")
+            return 0
+        raise core_cli.UsageError(
+            "missing action (append, expire, gc, label, provision-tree, rotate, show, stats, tail)",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         )
-    padded = (*arguments, "", "", "")
-    system_root, system_subdirs, user_subdirs, chown_subdirs = padded[:4]
-    user_root, user_home, owner = padded[4:7]
+    action = parsed.command[0]
+    if action == "provision-tree":
+        tree.provision(_tree(parsed))
+        return 0
+    return _run(action, options.from_parsed(parsed, scope=scope))
+
+
+def _tree(parsed: Parsed) -> tree.Tree:
+    """Return the log tree the host activation declared on the line."""
+    system_root = core_cli.value(parsed, "system-root")
+    system_subdirs = core_cli.value(parsed, "system-subdirs")
+    user_subdirs = core_cli.value(parsed, "user-subdirs")
+    chown_subdirs = core_cli.value(parsed, "chown-subdirs")
+    user_root = (
+        core_cli.value(parsed, "user-root") if "user-root" in parsed.values else ""
+    )
+    user_home = (
+        core_cli.value(parsed, "user-home") if "user-home" in parsed.values else ""
+    )
+    owner = core_cli.value(parsed, "owner") if "owner" in parsed.values else ""
     return tree.Tree(
         system_root=Path(system_root) if system_root else None,
         system_subdirs=tuple(system_subdirs.split()),
@@ -157,33 +346,10 @@ def _tree(arguments: tuple[str, ...]) -> tree.Tree:
     )
 
 
-def _parse(action: str, arguments: tuple[str, ...], scope: str) -> Options:
-    """Return the options ``action`` carries, printing the usage on a parse error."""
-    match action:
-        case "label":
-            parsed = options.label(arguments)
-            _require_scope(parsed.scope)
-            return parsed
-        case "append" | "show" | "tail":
-            parsed = options.named(action, arguments, scope=scope)
-        case _:
-            parsed = options.control(action, arguments, scope=scope)
-    _require_scope(parsed.scope)
-    return parsed
-
-
 def _require_scope(scope: str) -> None:
     """Refuse a scope the log roots do not carry, before any arm reads it."""
     if scope not in context.SCOPES:
         raise console.LogsError(f"unknown scope '{scope}' (expected user or system)")
-
-
-def _list_logs(arguments: tuple[str, ...], scope: str) -> None:
-    """Print the live log names under the resolved root, one per line."""
-    selected = options.scope_only(arguments, scope=scope)
-    _require_scope(selected)
-    for name in store.list_names(context.scope_dir(selected)):
-        sys.stdout.write(name + "\n")
 
 
 def _run(action: str, parsed: Options) -> int:
@@ -249,14 +415,3 @@ def _retention(action: str, parsed: Options) -> None:
         )
     if action != "rotate":
         rotation.expire(directory, expiry=expiry, dry_run=parsed.dry_run)
-
-
-def _usage_error(message: str) -> None:
-    """Write one error line, then the usage to stderr, then abandon the run.
-
-    Raises:
-        LogsError: Always, already reported, so the caller only returns the code.
-    """
-    console.error_line(message)
-    sys.stderr.write(_USAGE)
-    raise console.LogsError(message, 1, reported=True)

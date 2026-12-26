@@ -30,7 +30,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import cli as core_cli
 from nucleus.core import fs, jsonio, repo, stream, user_overlay
+from nucleus.core.cli import Parsed, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.symlinks import (
     ManagedLinkSource,
@@ -42,8 +44,8 @@ from nucleus.core.symlinks import (
     remove_stale_links,
     unprotect_symlink,
 )
-from nucleus_utils import usage
 from nucleus_utils.console import error, say, warn
+from nucleus_utils.spec import COMMAND_SPEC, require_action
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -173,34 +175,60 @@ class _CursorRequest:
     user: str
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Dispatch one ``editors`` verb and return its exit code."""
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.EDITORS)
-        return 0
-    if args[0] == "sync-vscode":
-        request = _parse(args[1:])
-        if request is None:
-            return 1
-        return _converge_vscode(request)
-    if args[0] == "sync-cursor":
-        cursor = _parse_cursor(args[1:])
-        if cursor is None:
-            return 1
-        return _converge_cursor(cursor)
-    if args[0] == "sync-vscode-extensions":
-        return _sync_extensions(
-            args[1:], label=_VSCODE_LABEL, homes=_VSCODE_EXTENSION_HOMES
+def run(parsed: Parsed) -> int:
+    """Dispatch one ``editors`` verb from the parsed invocation."""
+    verb = require_action(
+        parsed,
+        (
+            "sync-vscode",
+            "sync-cursor",
+            "sync-vscode-extensions",
+            "sync-cursor-extensions",
+            "launch-nvim",
+        ),
+    )
+    if verb == "sync-vscode":
+        _require_options(parsed, _OPTIONS)
+        return _converge_vscode(
+            _Request(
+                repo_root=Path(core_cli.value(parsed, "repo_root")),
+                user=core_cli.value(parsed, "user"),
+                stable_base=Path(core_cli.value(parsed, "stable_base")),
+                insiders_base=Path(core_cli.value(parsed, "insiders_base")),
+                keybindings=core_cli.value(parsed, "keybindings"),
+                chat_language_models=core_cli.value(parsed, "chat_language_models"),
+            )
         )
-    if args[0] == "sync-cursor-extensions":
-        return _sync_extensions(
-            args[1:], label=_CURSOR_EXTENSION_LABEL, homes=_CURSOR_EXTENSION_HOMES
+    if verb == "sync-cursor":
+        _require_options(parsed, _CURSOR_OPTIONS)
+        return _converge_cursor(
+            _CursorRequest(
+                repo_root=Path(core_cli.value(parsed, "repo_root")),
+                user=core_cli.value(parsed, "user"),
+            )
         )
-    if args[0] == "launch-nvim":
-        return _launch_nvim(args[1:])
-    error(f"unknown verb: {args[0]}")
-    sys.stderr.write(usage.EDITORS)
-    return 1
+    if verb == "sync-vscode-extensions":
+        return _sync_extensions(
+            parsed, label=_VSCODE_LABEL, homes=_VSCODE_EXTENSION_HOMES
+        )
+    if verb == "sync-cursor-extensions":
+        return _sync_extensions(
+            parsed, label=_CURSOR_EXTENSION_LABEL, homes=_CURSOR_EXTENSION_HOMES
+        )
+    if verb == "launch-nvim":
+        return _launch_nvim(core_cli.value(parsed, "path"))
+    raise RuntimeError(f"unexpected editors command {verb}")
+
+
+def _require_options(parsed: Parsed, options: Sequence[str]) -> None:
+    """Require every option destination in ``parsed``."""
+    for option in options:
+        dest = option.removeprefix("--").replace("-", "_")
+        if dest not in parsed.values:
+            raise UsageError(
+                f"missing required option: {option}",
+                core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+            )
 
 
 def _converge_vscode(request: _Request) -> int:
@@ -234,56 +262,6 @@ def _converge_cursor(request: _CursorRequest) -> int:
         error(str(cause))
         return 1
     return 0
-
-
-def _parse(args: Sequence[str]) -> _Request | None:
-    """Return the request ``args`` name, or ``None`` after reporting a bad one."""
-    values = _values(args, _OPTIONS)
-    if values is None:
-        return None
-    return _Request(
-        repo_root=Path(values["--repo-root"]),
-        user=values["--user"],
-        stable_base=Path(values["--stable-base"]),
-        insiders_base=Path(values["--insiders-base"]),
-        keybindings=values["--keybindings"],
-        chat_language_models=values["--chat-language-models"],
-    )
-
-
-def _parse_cursor(args: Sequence[str]) -> _CursorRequest | None:
-    """Return the request ``args`` name, or ``None`` after reporting a bad one."""
-    values = _values(args, _CURSOR_OPTIONS)
-    if values is None:
-        return None
-    return _CursorRequest(
-        repo_root=Path(values["--repo-root"]),
-        user=values["--user"],
-    )
-
-
-def _values(args: Sequence[str], options: Sequence[str]) -> dict[str, str] | None:
-    """Read every ``options`` entry as a ``--name value`` pair.
-
-    Returns ``None`` after reporting the first unknown or missing option, so a
-    verb never converges a partial request.
-    """
-    values: dict[str, str] = {}
-    index = 0
-    while index < len(args):
-        token = args[index]
-        if token not in options or index + 1 >= len(args):
-            error(f"unknown option: {token}")
-            sys.stderr.write(usage.EDITORS)
-            return None
-        values[token] = args[index + 1]
-        index += 2
-    for option in options:
-        if option not in values:
-            error(f"missing option: {option}")
-            sys.stderr.write(usage.EDITORS)
-            return None
-    return values
 
 
 def _sync(request: _Request) -> None:
@@ -569,12 +547,10 @@ def _index_of(rows: Sequence[JSON], name: str | None) -> int | None:
     return None
 
 
-def _sync_extensions(args: Sequence[str], *, label: str, homes: Sequence[str]) -> int:
+def _sync_extensions(parsed: Parsed, *, label: str, homes: Sequence[str]) -> int:
     """Converge every channel's extension directory onto the managed store."""
-    values = _values(args, _EXTENSION_OPTIONS)
-    if values is None:
-        return 1
-    source = Path(values["--extension-store"]) / _EXTENSION_STORE_SUBPATH
+    _require_options(parsed, _EXTENSION_OPTIONS)
+    source = Path(core_cli.value(parsed, "extension_store")) / _EXTENSION_STORE_SUBPATH
     try:
         for home in homes:
             channel = Path.home() / home
@@ -667,17 +643,9 @@ def _unmanaged_entries(directory: Path, source: Path) -> tuple[Path, ...]:
     )
 
 
-def _launch_nvim(args: Sequence[str]) -> int:
-    """Point ``/etc/nucleus/bin/nvim`` at the nvim vscode-neovim should run.
-
-    ``args[0]`` is the Nix-known nvim path, or empty to resolve the console
-    user's profile at runtime. vscode-neovim does not expand ``~`` or a user
-    home, so the link is the only stable path it can be told.
-    """
-    if len(args) != 1:
-        sys.stderr.write(usage.EDITORS)
-        return 1
-    target = args[0] or _console_nvim()
+def _launch_nvim(target_path: str) -> int:
+    """Point ``/etc/nucleus/bin/nvim`` at the nvim vscode-neovim should run."""
+    target = target_path or _console_nvim()
     if not target or not os.access(target, os.X_OK):
         return 0
     link = _NUCLEUS_BIN / _NVIM_LINK

@@ -270,8 +270,8 @@ def test_a_missing_argument_is_a_usage_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The desired list is the fifth argument and nothing else supplies it."""
-    assert _invoke(("install-uv-tools", "/nix/uv")) == 1
-    assert "usage: install-uv-tools" in capsys.readouterr().err
+    assert _invoke(("install-uv-tools", "/nix/uv")) == 2
+    assert "usage: nucleus packages install-uv-tools" in capsys.readouterr().err
 
 
 def test_a_malformed_desired_list_is_reported(

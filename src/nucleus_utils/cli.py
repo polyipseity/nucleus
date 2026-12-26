@@ -1,10 +1,11 @@
-"""The ``nucleus utils`` subcommand table and its two usage-first paths."""
+"""The ``nucleus utils`` command: declarative grammar and dispatch."""
 
-import sys
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
+from nucleus.core.cli import CommandSpec, Parsed, Subcommand
 from nucleus_utils import (
     agents,
     artifacts,
@@ -22,17 +23,16 @@ from nucleus_utils import (
     shell,
     skills,
     symlinks,
-    usage,
     user_config,
     wallpapers,
 )
-from nucleus_utils.console import error
+from nucleus_utils.spec import COMMAND_SPEC
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main")
 
 """How a subcommand receives the arguments after its name."""
-type Handler = Callable[[tuple[str, ...]], int]
+type Handler = Callable[[Parsed], int]
 
 """The subcommands this command dispatches, keyed by the token a caller writes."""
 _SUBCOMMANDS: Mapping[str, Handler] = MappingProxyType(
@@ -61,20 +61,31 @@ _SUBCOMMANDS: Mapping[str, Handler] = MappingProxyType(
 
 
 def main(invocation: Invocation) -> int:
-    """Dispatch one ``nucleus utils`` call and return its exit code.
-
-    A bare invocation and ``-h``/``--help`` print the top-level usage and exit
-    0, so the first run is discoverable and harmless. An unknown subcommand is
-    an error and exits 1.
-    """
-    args = invocation.args
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.COMMAND)
-        return 0
-    subcommand = args[0]
-    handler = _SUBCOMMANDS.get(subcommand)
-    if handler is None:
-        error(f"unknown subcommand: {subcommand}")
-        sys.stderr.write(usage.COMMAND)
-        return 1
-    return handler(args[1:])
+    """Run ``nucleus utils`` and return its exit code."""
+    try:
+        parsed = core_cli.parse_invocation(COMMAND_SPEC, invocation)
+        if parsed.help:
+            return core_cli.write_help(COMMAND_SPEC, parsed.command)
+        if not parsed.command:
+            raise core_cli.UsageError(
+                "missing subcommand", core_cli.render_usage(COMMAND_SPEC)
+            )
+        name = parsed.command[0]
+        handler = _SUBCOMMANDS.get(name)
+        if handler is None:
+            raise core_cli.UsageError(
+                f"unknown command '{name}'", core_cli.render_usage(COMMAND_SPEC)
+            )
+        node: CommandSpec | Subcommand = COMMAND_SPEC
+        for part in parsed.command:
+            match = next(
+                (child for child in node.subcommands if child.name == part), None
+            )
+            if match is None:
+                break
+            node = match
+        if node.subcommands:
+            return core_cli.write_help(COMMAND_SPEC, parsed.command)
+        return handler(parsed)
+    except core_cli.UsageError as failure:
+        return core_cli.fail_usage(COMMAND_SPEC, failure)

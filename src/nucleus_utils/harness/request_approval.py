@@ -31,7 +31,7 @@ import select
 import sys
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TextIO, cast
 
@@ -88,25 +88,21 @@ def resolve(
         return None
 
 
-def run(argv: Sequence[str], payload: str) -> int:
-    """Ask for one approval, print its document, and return 0.
-
-    Positional tool and summary values win; when either is absent, a JSON stdin
-    payload may supply valid string values for the missing fields.
-    """
+def run(
+    harness: str,
+    tool: str,
+    summary: str,
+    timeout: str,
+    payload: str,
+) -> int:
+    """Ask for one approval, print its document, and return 0."""
     started = harness_audit.now_ms()
-    fields = _payload_fields(payload) if len(argv) < 3 else {}
-    harness = argv[0] if len(argv) > 0 else ""
-    tool = argv[1] if len(argv) > 1 else _payload_string(fields, "tool")
-    summary = argv[2] if len(argv) > 2 else _payload_string(fields, "summary")
-    timeout = argv[3] if len(argv) > 3 else ""
+    fields = _payload_fields(payload) if not tool or not summary else {}
+    if not tool:
+        tool = _payload_string(fields, "tool")
+    if not summary:
+        summary = _payload_string(fields, "summary")
 
-    if not harness or not tool:
-        sys.stderr.write(
-            "usage: nucleus utils harness request-approval <harness> "
-            "[tool [summary [timeout-seconds]]]\n"
-            "       (tool and summary may come from stdin JSON)\n"
-        )
     try:
         decision = _resolve(harness, tool, summary, timeout)
     except _ResolverError as cause:
@@ -478,7 +474,7 @@ class _Bridge:
             ) from cause
 
         body = f"{self.tool}: {self.summary} (reply /harness approve {self.identifier})"
-        if send_notification.run((self.harness, "approval", body), "") != 0:
+        if send_notification.run(self.harness, "approval", body, False, "") != 0:
             _warn(
                 "approval notification failed: the request is still visible via "
                 "/harness status"

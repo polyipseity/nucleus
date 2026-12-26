@@ -20,9 +20,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import process, stream
-from nucleus_utils import usage
+from nucleus.core.cli import Parsed, UsageError
 from nucleus_utils.console import error, say, warn
+from nucleus_utils.spec import COMMAND_SPEC
 
 """Public API of this module."""
 __all__ = ("Generation", "run")
@@ -56,21 +58,22 @@ _GENERATIONS: tuple[Generation, ...] = (
 )
 
 
-def run(args: tuple[str, ...]) -> int:
+def run(parsed: Parsed) -> int:
     """Deploy every completion file, generating each tool's file when stale."""
-    if args and args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.COMPLETIONS)
-        return 0
-    if len(args) != len(_GENERATIONS) + 1:
-        sys.stderr.write(usage.COMPLETIONS)
-        return 1
+    binaries = core_cli.values(parsed, "bin")
+    directory = core_cli.value(parsed, "dir")
+    if len(binaries) != len(_GENERATIONS):
+        raise UsageError(
+            "install-zsh-completions needs nine tool binaries and one directory",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        )
     target = Path.home() / _COMPLETIONS_DIR
     target.mkdir(parents=True, exist_ok=True)
     failed = False
-    for generation, binary in zip(_GENERATIONS, args[:-1], strict=True):
+    for generation, binary in zip(_GENERATIONS, binaries, strict=True):
         if not _generate_if_stale(Path(binary), target, generation):
             failed = True
-    if not _deploy_committed(Path(args[-1]), target):
+    if not _deploy_committed(Path(directory), target):
         failed = True
     if failed:
         return 1

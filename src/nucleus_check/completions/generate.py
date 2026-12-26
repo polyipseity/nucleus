@@ -12,16 +12,21 @@ shows up as stale completions.
 """
 
 import difflib
+import importlib
 import json
 import os
 import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from importlib import metadata
 from pathlib import Path
+from types import ModuleType
 from typing import cast
 
 from nucleus.core import cli_schema
+from nucleus.core.cli import CommandSpec
+from nucleus.core.jsonio import JSON
 
 """Public API of this module."""
 __all__ = (
@@ -62,8 +67,8 @@ _DYNAMIC_SOURCES = (
 """The helper the generated file calls for a live service list."""
 _SVC_GLUE = """_nucleus_svc_services() {
   local -a svc_names
-  svc_names=("${(@f)$(nucleus svc --list-services 2>/dev/null)}")
-  (( ${#svc_names} )) || svc_names=("${(@f)$(nucleus svc logs --json 2>/dev/null | jq -r '.[]?' 2>/dev/null)}")
+  svc_names=("${(@f)$(nucleus svc --list-services)}")
+  (( ${#svc_names} )) || svc_names=("${(@f)$(nucleus svc logs --json | jq -r '.[]?')}")
   (( ${#svc_names} )) && _describe -t services 'service' svc_names
 }
 """
@@ -163,15 +168,9 @@ def provider_action(command: str, source: str) -> str:
             if command == "ai":
                 return (
                     f"_call_program 'profiles' nucleus {command} list --json "
-                    "2>/dev/null | jq -r '.profiles[]?.profile // empty'"
+                    "| jq -r '.profiles[]?.profile // empty'"
                 )
-            # WHY the `|| true`: not every command exposes a profile list, and a
-            # failing probe must leave the completion empty rather than abort the
-            # shell.
-            return (
-                f"_call_program 'profiles' nucleus {command} --list-profiles "
-                "2>/dev/null || true"
-            )
+            return f"_call_program 'profiles' nucleus {command} --list-profiles"
         case "endpoints":
             return (
                 f"_call_program 'endpoints' nucleus {command} endpoint "
@@ -610,36 +609,70 @@ def _render_file(spec: Mapping[str, _Node]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def read_spec(root: Path) -> dict[str, _Node]:
-    """Return each command name mapped to its spec entry, in spec order.
+def _command_module(name: str) -> ModuleType:
+    """Return the registered entry-point module for ``name``."""
+    for point in metadata.entry_points(group="nucleus.commands"):
+        if point.name == name:
+            loaded = point.load()
+            if isinstance(loaded, ModuleType):
+                return loaded
+            raise TypeError(f"command '{name}' entry point did not load a module")
+    raise LookupError(f"command '{name}' has no nucleus.commands entry point")
 
-    The temporary legacy loader materializes ``CommandSpec`` objects and this
-    function renders the deterministic completion document from them, so the
-    generator never reads the legacy JSON structure directly.
+
+def live_specs(root: Path) -> tuple[CommandSpec, ...]:
+    """Return every command's live CommandSpec from the installed entry points.
+
+    ``apply`` has a POSIX and a Windows declaration; both are included so the
+    platform-scoped flags merge into one completion app.
     """
-    source = root / _SPEC_FILE
-    specs = cli_schema.load_legacy_specs(source)
-    document = cli_schema.completion_document(specs)
+    names = sorted(
+        point.name for point in metadata.entry_points(group="nucleus.commands")
+    )
+    specs: list[CommandSpec] = []
+    for name in names:
+        module = _command_module(name)
+        spec = getattr(module, "COMMAND_SPEC", None)
+        if not isinstance(spec, CommandSpec):
+            raise TypeError(f"command '{name}' exposes no CommandSpec")
+        specs.append(spec)
+        if name == "apply":
+            windows = importlib.import_module("nucleus_windows.entry")
+            platform_spec = getattr(windows, "COMMAND_SPEC", None)
+            if not isinstance(platform_spec, CommandSpec):
+                raise TypeError("nucleus_windows.entry exposes no CommandSpec")
+            specs.append(platform_spec)
+    return tuple(specs)
+
+
+def _document(root: Path) -> dict[str, JSON]:
+    """Return the completion document for the live command specs."""
+    return cli_schema.completion_document(live_specs(root))
+
+
+def read_spec(root: Path) -> dict[str, _Node]:
+    """Return each command name mapped to its live spec entry, in spec order."""
+    document = _document(root)
     apps = document.get("apps")
     if not isinstance(apps, list):
-        raise TypeError(f"{source}: 'apps' must be a list")
+        raise TypeError(f"{root / _SPEC_FILE}: 'apps' must be a list")
     entries: dict[str, _Node] = {}
     for app in apps:
         if not isinstance(app, Mapping):
-            raise TypeError(f"{source}: every app must be an object")
+            raise TypeError(f"{root / _SPEC_FILE}: every app must be an object")
         # WHY: the completion document is typed as recursive `JSON`, which does
         # not carry the narrower `_Node` field types this renderer expects.
         entry = cast("_Node", app)
         name = entry.get("name")
         if not isinstance(name, str):
-            raise TypeError(f"{source}: every app needs a string 'name'")
+            raise TypeError(f"{root / _SPEC_FILE}: every app needs a string 'name'")
         entries[name] = entry
     return entries
 
 
 def render_spec(root: Path) -> str:
-    """Return the deterministic JSON text for the root's command specs."""
-    return cli_schema.completion_text(cli_schema.load_legacy_specs(root / _SPEC_FILE))
+    """Return the deterministic JSON text for the live command specs."""
+    return cli_schema.completion_text(live_specs(root))
 
 
 def render_all(root: Path) -> dict[str, str]:

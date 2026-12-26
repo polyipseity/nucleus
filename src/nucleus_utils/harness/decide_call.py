@@ -59,10 +59,9 @@ _LABEL = "harness"
 _DESCRIPTION_CHARS = 200
 
 
-def run(argv: Sequence[str], payload: str) -> int:
-    """Decide one call for ``argv[0]``, print its document, and return 0."""
+def run(harness: str, payload: str) -> int:
+    """Decide one call for ``harness``, print its document, and return 0."""
     started = harness_audit.now_ms()
-    harness = argv[0] if argv else ""
     _report_sandbox(harness, payload)
 
     tool, description = _describe(payload)
@@ -520,7 +519,7 @@ def _report_sandbox(harness: str, payload: str) -> None:
         return
 
     _ = payload
-    sandbox.run((harness, "--format", "check"))
+    sandbox.report(harness, output_format="check")
 
 
 def _text(value: JSON) -> str:

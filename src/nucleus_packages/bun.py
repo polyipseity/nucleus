@@ -4,7 +4,9 @@ import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks, tools
 
@@ -17,14 +19,8 @@ _LABEL = "bun"
 """The lockfile section holding the global package pins."""
 _SECTION = "bun"
 
-"""The argument list every caller must satisfy."""
-_USAGE = (
-    "usage: install-bun-packages <jq> <bun> <awk> <node-gyp> <python3> <make> "
-    "<desired-json>"
-)
 
-
-def run(argv: Sequence[str]) -> int:
+def run(parsed: Parsed) -> int:
     """Install the desired global packages and remove everything else.
 
     Positional contract: ``<jq> <bun> <awk> <node-gyp> <python3> <make>
@@ -36,9 +32,10 @@ def run(argv: Sequence[str]) -> int:
     whose prebuild metadata it ignores. Activation's PATH carries neither a Python
     interpreter nor make, so gyp's find-python step would abort the whole run.
     """
-    if len(argv) != 7:
-        console.error(_USAGE, label=_LABEL)
-    bun, node_gyp, python3, make = argv[1], argv[3], argv[4], argv[5]
+    bun = core_cli.value(parsed, "bun")
+    node_gyp = core_cli.value(parsed, "node-gyp")
+    python3 = core_cli.value(parsed, "python3")
+    make = core_cli.value(parsed, "make")
     environment = _environment(bun, node_gyp, python3, make)
     _require(bun, "cannot install bun global packages")
     _require(node_gyp, "cannot rebuild native dependencies of allowlisted bun packages")
@@ -53,7 +50,7 @@ def run(argv: Sequence[str]) -> int:
     paths = locks.discover()
     document = locks.read(paths.lockfile)
     allowlist = locks.read(paths.allowlist)
-    wanted = _desired(argv[6])
+    wanted = _desired(core_cli.value(parsed, "desired-json"))
     binaries = dict(wanted)
     recorded = _recorded()
     to_remove = [name for name in recorded if name not in binaries]

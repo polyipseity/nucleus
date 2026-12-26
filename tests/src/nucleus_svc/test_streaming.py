@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import process, stream
 from nucleus_svc import (
     actions,
@@ -127,7 +128,13 @@ def test_daemon_actions_announce_inputs_and_stream(
     seen, completed = _spy(monkeypatch, gate, "caddy-marker", exit_code=0)
     assert (
         _run_gated(
-            lambda: daemons.caddy(("/etc/caddy/Caddyfile",)),
+            lambda: daemons.caddy(
+                core_cli.parse(
+                    cli.COMMAND_SPEC,
+                    ("daemon", "caddy", "/etc/caddy/Caddyfile"),
+                    allow_hidden=True,
+                )
+            ),
             gate,
             "caddy-marker",
             out_buf,

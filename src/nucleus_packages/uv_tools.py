@@ -6,7 +6,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks
 
@@ -18,9 +20,6 @@ _LABEL = "uv"
 
 """The lockfile section holding the tool pins."""
 _SECTION = "uv"
-
-"""The argument list every caller must satisfy."""
-_USAGE = "usage: install-uv-tools <uv> <awk> <grep> <jq> <desired-json>"
 
 """The shape a tool name must have before it reaches an install or uninstall argv."""
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -46,19 +45,17 @@ class Row:
     """The pin source, ``flake:<node>`` or ``""`` for the lockfile's own pin."""
 
 
-def run(argv: Sequence[str]) -> int:
+def run(parsed: Parsed) -> int:
     """Install the desired tools and uninstall the rest.
 
     Positional contract: ``<uv> <awk> <grep> <jq> <desired-json>``. ``awk``,
     ``grep``, and ``jq`` stay in the list so Nix keeps passing the same argv; the
     JSON documents are read here.
     """
-    if len(argv) != 5:
-        console.error(_USAGE, label=_LABEL)
-    uv = argv[0]
+    uv = core_cli.value(parsed, "uv")
     paths = locks.discover()
     document = locks.read(paths.lockfile)
-    rows = _desired(argv[4])
+    rows = _desired(core_cli.value(parsed, "desired-json"))
     _install_pythons(uv, rows)
     recorded = _recorded(uv)
     to_remove = [name for name in recorded if name not in rows]

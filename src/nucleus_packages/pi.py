@@ -6,7 +6,9 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, process, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks, tools
 
@@ -18,9 +20,6 @@ _LABEL = "pi"
 
 """The lockfile section holding the package pins."""
 _SECTION = "pi"
-
-"""The argument list every caller must satisfy."""
-_USAGE = "usage: install-pi-packages <jq> <pi> <awk> <sed> <desired-json> <bun-bin-dir>"
 
 """Pi's settings file, below the home directory."""
 _SETTINGS = Path(".pi", "agent", "settings.json")
@@ -105,17 +104,16 @@ _PRELOAD_HEADER_NEW = (
 )
 
 
-def run(argv: Sequence[str]) -> int:
+def run(parsed: Parsed) -> int:
     """Install the desired packages, remove the rest, and patch pi-subagents.
 
     Positional contract: ``<jq> <pi> <awk> <sed> <desired-json> <bun-bin-dir>``.
     ``jq`` and ``awk`` stay in the list so Nix keeps passing the same argv; the
     JSON documents are read here.
     """
-    if len(argv) != 6:
-        console.error(_USAGE, label=_LABEL)
-    pi_binary, bun_dir = argv[1], argv[5]
-    environment = _environment(pi_binary, bun_dir, argv[3])
+    pi_binary = core_cli.value(parsed, "pi")
+    bun_dir = core_cli.value(parsed, "bun-bin-dir")
+    environment = _environment(pi_binary, bun_dir, core_cli.value(parsed, "sed"))
     if not tools.executable(pi_binary):
         console.error(
             f"{pi_binary} not found in nix store; cannot install pi packages",
@@ -123,7 +121,7 @@ def run(argv: Sequence[str]) -> int:
         )
     _require_bun(bun_dir, environment)
     document = locks.read(locks.discover().lockfile)
-    wanted = _desired(argv[4])
+    wanted = _desired(core_cli.value(parsed, "desired-json"))
     present, versions = _installed()
     to_remove = [name for name in present if name not in wanted]
     to_install = [

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus_cloud import cli, usage
+from nucleus_cloud import cli
 
 from .conftest import Runner, set_registry
 
@@ -72,9 +72,9 @@ def test_sync_rejects_an_unknown_argument(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """An unknown token aborts before any tree is unlocked."""
-    assert _run("sync", "--force") == 1
-    assert capsys.readouterr().err == (
-        "cloud: error: unsupported argument '--force'\n" + usage.TEXT
+    assert _run("sync", "--force") == 2
+    assert capsys.readouterr().err.startswith(
+        "cloud: error: unknown option '--force'\n"
     )
 
 
@@ -82,21 +82,18 @@ def test_sync_requires_a_replica_id_value(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """A value flag at the end of the line is a caller mistake."""
-    assert _run("sync", "--replica-id") == 1
-    assert capsys.readouterr().err == "cloud: error: --replica-id requires a value\n"
+    assert _run("sync", "--replica-id") == 2
+    assert "--replica-id needs a value" in capsys.readouterr().err
 
 
 def test_sync_requires_a_repo_root_value(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """Both spellings of the value flag refuse an empty value."""
-    assert _run("sync", "--repo-root") == 1
-    assert capsys.readouterr().err == "cloud: error: --repo-root requires a value\n"
-    assert _run("sync", "--repo-root=") == 1
-    assert (
-        capsys.readouterr().err
-        == "cloud: error: --repo-root requires a non-empty value\n"
-    )
+    assert _run("sync", "--repo-root") == 2
+    assert "--repo-root needs a value" in capsys.readouterr().err
+    assert _run("sync", "--repo-root=") == 2
+    assert "--repo-root requires a non-empty value" in capsys.readouterr().err
 
 
 def test_sync_reports_a_missing_users_root(

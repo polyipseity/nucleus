@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core.cli import render_help
 from nucleus_svc import cli, liveness
 
 from .conftest import Runner
@@ -45,25 +46,24 @@ def _running_agent(runner: Runner) -> None:
 def test_help_prints_the_usage_contract_and_exits_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--help`` prints the 43-line contract with no registry read."""
+    """``--help`` prints the shared contract with no registry read."""
     assert _run("--help") == 0
     captured = capsys.readouterr()
-    assert captured.out.startswith("usage: nucleus svc list|status|")
-    assert len(captured.out.splitlines()) == 43
+    assert captured.out == render_help(cli.COMMAND_SPEC)
     assert "--list-services" in captured.out
     assert "--list-endpoints" in captured.out
     assert captured.err == ""
     assert _run("-h") == 0
-    assert capsys.readouterr().out.startswith("usage: nucleus svc ")
+    assert capsys.readouterr().out == render_help(cli.COMMAND_SPEC)
 
 
 def test_unsupported_argument_reports_it_and_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An unknown leading token is a caller mistake, not a service name."""
-    assert _run("--nope") == 1
+    assert _run("--nope") == 2
     captured = capsys.readouterr()
-    assert captured.err.startswith("svc: error: unsupported argument '--nope'\n")
+    assert captured.err.startswith("svc: error: unknown option '--nope'\n")
     assert "usage: nucleus svc " in captured.err
 
 
@@ -76,7 +76,7 @@ def test_missing_action_reports_it_and_the_usage(
     does not serve is refused before the usage is chosen, so the fixture pins a
     served host and the sudo binary the run looks for.
     """
-    assert _run("--json") == 1
+    assert _run("--json") == 2
     captured = capsys.readouterr()
     assert "missing action (list, status, start, stop" in captured.err
     assert "usage: nucleus svc " in captured.err
@@ -100,8 +100,8 @@ def test_a_remedy_flag_is_refused_on_the_wrong_action(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Each remedy flag names the action it belongs to."""
-    assert _run(action, "demo-agent", *flags) == 1
-    assert message in capsys.readouterr().err
+    assert _run(action, "demo-agent", *flags) == 2
+    assert f"unknown option '{flags[0]}'" in capsys.readouterr().err
 
 
 def test_svc_domain_filter_is_validated(
@@ -513,3 +513,18 @@ def test_start_unblock_clears_the_record_first(
     assert _run("start", "demo-agent", "--unblock") == 0
     assert json.loads(record.read_text())["state"] == "stopped"
     assert capsys.readouterr().err == ""
+
+
+def test_verbose_is_declared_only_on_start_and_restart(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--verbose`` is scoped to the actions that emit its summaries."""
+    assert _run("list", "--verbose") == 2
+    assert "unknown option '--verbose'" in capsys.readouterr().err
+    assert _run("start", "demo-agent", "--help") == 0
+    out = capsys.readouterr().out
+    assert "--verbose" in out
+    assert _run("restart", "demo-agent", "--help") == 0
+    assert "--verbose" in capsys.readouterr().out
+    assert _run("list", "--help") == 0
+    assert "--verbose" not in capsys.readouterr().out
