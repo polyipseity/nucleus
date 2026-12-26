@@ -15,12 +15,13 @@ the profile, so that host refuses a target that escapes it. The POSIX option
 documents an absolute target as used as-is, so Home Manager does not confine.
 """
 
+import os
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import fs, output, process, repo
+from nucleus.core import fs, output, repo, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
@@ -535,8 +536,17 @@ def report(level: Level | None, message: str) -> None:
 def run_git(
     git: str, arguments: Sequence[str], env: Mapping[str, str] | None = None
 ) -> GitResult:
-    """Run one git command, keeping both streams so a diagnostic is never hidden."""
-    completed = process.run((git, *arguments), env=env, check=False)
+    """Run one git command, streaming it live and keeping both streams."""
+    completed = stream.run(
+        (git, *arguments),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        env=env,
+        unset_env=(
+            () if env is None else tuple(name for name in os.environ if name not in env)
+        ),
+        check=False,
+    )
     combined = "\n".join(part for part in (completed.stdout, completed.stderr) if part)
     return GitResult(
         ok=completed.ok, returncode=completed.returncode, output=combined.strip()

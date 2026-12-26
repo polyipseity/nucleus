@@ -8,8 +8,9 @@ from typing import cast
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
-from nucleus_utils.harness import contract, request_approval
+from nucleus_utils.harness import contract, request_approval, send_notification
 from tests.src.nucleus_utils.support import point_home
 
 """Public API of this test module (empty)."""
@@ -347,3 +348,68 @@ def test_a_missing_harness_name_is_a_typed_deny(
     document = _run(capsys, "", "bash", "rm x")
     assert document["decision"] == "deny"
     assert document["source"] == "resolver-error"
+
+
+def test_request_approval_prompt_streams_without_child_leak(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Approval publishes through a hidden child while stdout stays one JSON document."""
+    path = home / ".local" / "state" / "nucleus" / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "harness-approval": {
+                    "enable": True,
+                    "sources": ["hermes"],
+                    "timeout-seconds": {"hermes": 5},
+                },
+                "harness-notify": {"enable": True, "channels": ["telegram"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        send_notification.shutil,
+        "which",
+        lambda name: "/fake/hermes" if name == "hermes" else None,
+    )
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the hidden notifier child and return its protocol and diagnostic."""
+        calls.append((tuple(argv), options))
+        return process.Completed(
+            argv=tuple(argv),
+            returncode=0,
+            stdout="CHILD-PROTOCOL-SENTINEL\n",
+            stderr="CHILD-DIAGNOSTIC\n",
+        )
+
+    monkeypatch.setattr(send_notification.stream, "run", run)
+    monkeypatch.setattr(
+        request_approval._Bridge,
+        "poll",
+        lambda _self: request_approval._Reply("allow", "approved"),
+    )
+
+    assert request_approval.run(("pi", "bash", "rm x", "5"), "") == 0
+
+    captured = capsys.readouterr()
+    document = cast("dict[str, JSON]", json.loads(captured.out))
+    assert document["decision"] == "allow"
+    assert document["source"] == "hermes"
+    assert "CHILD-PROTOCOL-SENTINEL" not in captured.out
+    assert "CHILD-PROTOCOL-SENTINEL" not in captured.err
+    assert "CHILD-DIAGNOSTIC" in captured.err
+    assert "reply /harness approve" not in captured.out
+    assert "reply /harness approve" not in captured.err
+    assert len(calls) == 1
+    _command, options = calls[0]
+    assert options["display"] is stream.Display.HIDDEN
+    assert options["label"] == "harness"
+    assert options["reason"] is stream.HiddenReason.PROTOCOL
+    body = options["input"]
+    assert isinstance(body, str)
+    assert body.startswith("bash: rm x (reply /harness approve ")

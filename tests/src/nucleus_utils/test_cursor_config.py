@@ -44,7 +44,7 @@ def flag_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     a temporary directory survives the cleanup that removes it.
     """
     calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(symlinks.process, "run", _recorder(calls))
+    monkeypatch.setattr(symlinks.stream, "run", _recorder(calls))
     return calls
 
 

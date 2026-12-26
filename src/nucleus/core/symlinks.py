@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
-from nucleus.core import fs, process, repo, user_overlay
+from nucleus.core import fs, repo, stream, user_overlay
 
 """Public API of this module."""
 __all__ = (
@@ -63,6 +63,9 @@ __all__ = (
     "verify_managed_paths",
     "write_method1_manifest",
 )
+
+"""The label every symlink command line carries."""
+_LABEL = "symlinks"
 
 """The tool that reads and writes the Darwin immutable flag."""
 _CHFLAGS = "/usr/bin/chflags"
@@ -160,7 +163,12 @@ def _flag(context: str, path: Path, flag: str, action: str) -> None:
         return
     if not path.exists() and not path.is_symlink():
         return
-    completed = process.run((_CHFLAGS, "-h", flag, str(path)), check=False)
+    completed = stream.run(
+        (_CHFLAGS, "-h", flag, str(path)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     if not completed.ok:
         message = f"could not {action} symlink {path} with {flag}"
         if completed.stderr.strip():

@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_logs import console, deletion, store
 
 """Public API of this module."""
@@ -26,6 +26,9 @@ _DAY_SECONDS = 86400
 
 """The retention used when ``expiry`` carries no ``d`` or ``h`` suffix."""
 _DEFAULT_DAYS = 7
+
+"""The label every log command line carries."""
+_LABEL = "logs"
 
 
 def rotate(
@@ -161,7 +164,12 @@ def _truncate(path: Path) -> None:
 
 def _compress(archive: Path, *, warn: Callable[[str], None]) -> None:
     """Compress ``archive`` with gzip, warning when the child cannot."""
-    completed = process.run(("gzip", "-f", str(archive)), check=False)
+    completed = stream.run(
+        ("gzip", "-f", str(archive)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     if not completed.ok:
         warn(f"failed to compress '{archive}': {completed.stderr.strip()}")
 

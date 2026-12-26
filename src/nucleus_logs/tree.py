@@ -22,8 +22,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import fs, process
+from nucleus.core import fs, stream
 from nucleus_logs import console
+
+"""The label every log command line carries."""
+_LABEL = "logs"
 
 """Public API of this module."""
 __all__ = ("Owner", "Resolution", "Tree", "provision")
@@ -164,8 +167,13 @@ def _console_user() -> str | None:
     headless or SSH session, which is the case this step defers rather than fixes.
     """
     try:
-        completed = process.run(
-            ("/usr/bin/stat", "-f%Su", _CONSOLE_DEVICE), check=False
+        completed = stream.run(
+            ("/usr/bin/stat", "-f%Su", _CONSOLE_DEVICE),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
     except OSError:
         return None

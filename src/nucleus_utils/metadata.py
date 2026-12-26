@@ -10,7 +10,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from nucleus.core import process, stream
+from nucleus.core import stream
 from nucleus_utils import usage
 from nucleus_utils.console import error, say, warn
 from nucleus_utils.dialogs import notify, popup
@@ -23,6 +23,9 @@ _OOXML = frozenset({".docx", ".pptx", ".xlsx"})
 
 """The legacy OLE2 extensions no command-line writer supports."""
 _OLE2 = frozenset({".doc", ".ppt", ".xls"})
+
+"""The label every strip-metadata command line carries."""
+_LABEL = "strip-metadata"
 
 """How many skipped inputs one dialog lists before it summarizes the rest."""
 _DIALOG_LIMIT = 10
@@ -139,15 +142,17 @@ def _strip(
     """Back up ``raw``, run ``argv`` in place, and return the updated counters."""
     shutil.copy2(raw, backup)
     try:
-        completed = process.run(argv, check=False)
+        completed = stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
     except OSError as exc:
         error(f"cannot run {argv[0]}: {exc}")
         completed = None
-    # WHY: the tool's own message is the diagnostic, so it is printed before
+    # WHY: the tool's own message is the diagnostic, so it is streamed before
     # the restore branch and a failure still explains itself.
-    if completed is not None:
-        stream.forward_text(sys.stdout, completed.stdout)
-        stream.forward_text(sys.stderr, completed.stderr)
     if completed is None or completed.returncode != 0:
         Path(backup).replace(raw)
         error(f"metadata stripping failed, restored original: {raw}")

@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, jsonio, process, sops, stream
+from nucleus.core import fs, jsonio, sops, stream
 from nucleus.core.jsonio import JSON
 from nucleus_utils import secret_verify, usage
 from nucleus_utils.console import error, say, warn
@@ -89,6 +89,9 @@ _AGENT_OPTIONS = ("--pinentry",)
 
 """The environment variable naming the GPG home."""
 _GNUPG_HOME_ENV = "GNUPGHOME"
+
+"""The label every secrets command line carries."""
+_LABEL = "secrets"
 
 """The options :func:`_parse` accepts, each taking one value."""
 _OPTIONS = (
@@ -368,17 +371,24 @@ def _import_gpg_keys(keyring: Path, gpg: str, secret_paths: Sequence[Path]) -> N
         fingerprints.append(fingerprint)
     _remove_stale_gpg_keys(gpg, manifest, fingerprints)
     for path in secret_paths:
-        completed = process.run((gpg, "--import", str(path)), check=False)
-        _forward(completed)
+        completed = stream.run(
+            (gpg, "--import", str(path)),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
         if not completed.ok:
             raise SecretsError(f"gpg import failed for GPG secret '{path}'.")
     config_dir.mkdir(parents=True, exist_ok=True)
     _write(manifest, "".join(f"{value}\n" for value in fingerprints), _MANIFEST_MODE)
     for fingerprint in fingerprints:
-        completed = process.run(
-            (gpg, "--import-ownertrust"), input=f"{fingerprint}:6:\n", check=False
+        completed = stream.run(
+            (gpg, "--import-ownertrust"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            input=f"{fingerprint}:6:\n",
+            check=False,
         )
-        _forward(completed)
         if not completed.ok:
             raise SecretsError(
                 "failed to enforce ultimate ownertrust for managed primary "
@@ -396,7 +406,7 @@ def _gpg_fingerprint(gpg: str, path: Path) -> str | None:
     caller turns into a hard failure, so masking the status cannot mask the
     error.
     """
-    completed = process.run(
+    completed = stream.run(
         (
             gpg,
             "--batch",
@@ -407,9 +417,11 @@ def _gpg_fingerprint(gpg: str, path: Path) -> str | None:
             "--import",
             str(path),
         ),
+        display=stream.Display.HIDDEN,
+        label=_LABEL,
+        reason=stream.HiddenReason.SECRET,
         check=False,
     )
-    stream.forward_text(sys.stderr, completed.stderr)
     for line in completed.stdout.splitlines():
         fields = line.split(":")
         if fields[0] == "fpr":
@@ -424,16 +436,21 @@ def _remove_stale_gpg_keys(gpg: str, manifest: Path, current: Sequence[str]) -> 
     for fingerprint in manifest.read_text(encoding="utf-8").splitlines():
         if not fingerprint or fingerprint in current:
             continue
-        listed = process.run(
-            (gpg, "--batch", "--list-secret-keys", fingerprint), check=False
+        listed = stream.run(
+            (gpg, "--batch", "--list-secret-keys", fingerprint),
+            display=stream.Display.HIDDEN,
+            label=_LABEL,
+            reason=stream.HiddenReason.SECRET,
+            check=False,
         )
         if not listed.ok:
             continue
-        completed = process.run(
+        completed = stream.run(
             (gpg, "--batch", "--yes", "--delete-secret-and-public-key", fingerprint),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=False,
         )
-        _forward(completed)
         if not completed.ok:
             raise SecretsError(
                 f"failed to delete stale managed GPG key {fingerprint} from keyring."
@@ -457,8 +474,10 @@ def _configure_git_identity(payload: str, git: str) -> None:
     identity_file.touch(mode=_PRIVATE_KEY_MODE, exist_ok=True)
     identity_file.chmod(_PRIVATE_KEY_MODE)
     for option, value in values:
-        completed = process.run(
+        completed = stream.run(
             (git, "config", "--file", str(identity_file), option, value),
+            display=stream.Display.LIVE,
+            label=_LABEL,
             check=False,
         )
         if not completed.ok:
@@ -521,7 +540,12 @@ def _adopt_ssh_key(public_key: Path, ssh_keygen: str, ssh_add: str) -> None:
         # WHY the status is ignored: ssh-add refuses when no agent is running,
         # which means nothing needs flushing and the next connection loads the
         # key itself.
-        process.run((ssh_add, "-D"), check=False)
+        stream.run(
+            (ssh_add, "-D"),
+            display=stream.Display.LIVE,
+            label=_LABEL,
+            check=False,
+        )
     manifest.parent.mkdir(parents=True, exist_ok=True)
     _write(manifest, f"{fingerprint}\n", _MANIFEST_MODE)
 
@@ -533,17 +557,17 @@ def _ssh_fingerprint(public_key: Path, ssh_keygen: str) -> str | None:
     is checked, and an empty field is the same hard-to-report outcome the
     caller warns about.
     """
-    completed = process.run((ssh_keygen, "-lf", str(public_key)), check=False)
+    completed = stream.run(
+        (ssh_keygen, "-lf", str(public_key)),
+        display=stream.Display.HIDDEN,
+        label=_LABEL,
+        reason=stream.HiddenReason.SECRET,
+        check=False,
+    )
     if not completed.ok:
         return None
     fields = completed.stdout.split()
     return fields[1] if len(fields) > 1 else None
-
-
-def _forward(completed: process.Completed) -> None:
-    """Write a child's captured streams through, keeping them separate."""
-    stream.forward_text(sys.stdout, completed.stdout)
-    stream.forward_text(sys.stderr, completed.stderr)
 
 
 def _derive_host_age_key(args: Sequence[str]) -> int:
@@ -581,8 +605,12 @@ def _derive_identity(ssh_to_age: str, owner_spec: str, destination: Path) -> Non
         return
     owner = _owner(owner_spec)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    completed = process.run(
-        (ssh_to_age, "-private-key", "-i", str(_HOST_KEY)), check=False
+    completed = stream.run(
+        (ssh_to_age, "-private-key", "-i", str(_HOST_KEY)),
+        display=stream.Display.HIDDEN,
+        label=_LABEL,
+        reason=stream.HiddenReason.SECRET,
+        check=False,
     )
     age_key = completed.stdout.strip()
     if not completed.ok or not age_key:
@@ -591,7 +619,12 @@ def _derive_identity(ssh_to_age: str, owner_spec: str, destination: Path) -> Non
             f"{destination} not written."
         )
     _write(destination, f"{age_key}\n", owner.mode)
-    chowned = process.run(("chown", owner.name, str(destination)), check=False)
+    chowned = stream.run(
+        ("chown", owner.name, str(destination)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
     if not chowned.ok:
         raise SecretsError(
             f"could not chown {destination} to {owner.name}: {chowned.stderr.strip()}"
@@ -671,8 +704,13 @@ def _console_user() -> str | None:
     root-owned one means nothing is attached. The probe is macOS-shaped because
     its only callers are gated on Darwin.
     """
-    completed = process.run(
-        ("/usr/bin/stat", "-f%Su", str(_CONSOLE_DEVICE)), check=False
+    completed = stream.run(
+        ("/usr/bin/stat", "-f%Su", str(_CONSOLE_DEVICE)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if not completed.ok:
         return None

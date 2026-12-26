@@ -1,6 +1,7 @@
 """Behaviour of ``hermes-backup`` and ``hermes-restore``."""
 
 import os
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -15,9 +16,16 @@ __all__ = ()
 
 
 def _record(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
-    """Capture the argv the command asks to replace itself with."""
+    """Capture the argv the backup hands hermes, with a zero exit status."""
     seen: list[tuple[str, ...]] = []
-    monkeypatch.setattr(hermes, "_replace", lambda argv, _label: seen.append(argv) or 0)
+
+    def fake_run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Record the backup instead of spawning the CLI."""
+        del _options
+        seen.append(tuple(argv))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(hermes.stream, "run", fake_run)
     return seen
 
 
@@ -102,12 +110,13 @@ def _import(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     """Capture the argv the restore hands hermes, with a zero exit status."""
     seen: list[tuple[str, ...]] = []
 
-    def fake_run(argv, *, check=True):
+    def fake_run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record the import instead of spawning the CLI."""
+        del _options
         seen.append(tuple(argv))
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(hermes.process, "run", fake_run)
+    monkeypatch.setattr(hermes.stream, "run", fake_run)
     return seen
 
 

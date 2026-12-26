@@ -6,12 +6,14 @@ defect and refuses to delete rather than reaching for ``rm``.
 """
 
 import shutil
-import sys
 from pathlib import Path
 
-from nucleus.core import process, stream
+from nucleus.core import stream
 from nucleus.core.deletion import DELETION_TRANSPORTS
 from nucleus_logs import console
+
+"""The label every log command line carries."""
+_LABEL = "logs"
 
 """Public API of this module."""
 __all__ = ("remove",)
@@ -24,11 +26,13 @@ def remove(path: Path) -> bool:
     caller's warning keeps the reason.
     """
     executable, name = _transport()
-    completed = process.run((executable, *_flags(name), "--", str(path)), check=False)
-    if not completed.ok:
-        stream.forward_text(sys.stderr, completed.stderr)
-        return False
-    return True
+    completed = stream.run(
+        (executable, *_flags(name), "--", str(path)),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
+    return completed.ok
 
 
 def _transport() -> tuple[str, str]:

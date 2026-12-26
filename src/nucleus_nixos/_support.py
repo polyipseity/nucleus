@@ -49,7 +49,7 @@ def require_executable(label: str, value: str) -> str:
     """Return ``value`` when it names an executable file, else fail in one line.
 
     WHY up front: an absent or non-executable interpreter otherwise escapes
-    ``subprocess.run`` as an ``OSError`` traceback instead of an F1 error line.
+    ``stream.run`` as an ``OSError`` traceback instead of an F1 error line.
     """
     path = Path(value)
     if not path.is_file():

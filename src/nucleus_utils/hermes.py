@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from nucleus.core import process, stream
+from nucleus.core import stream
 
 """Public API of this module."""
 __all__ = ("run", "run_restore")
@@ -55,11 +55,19 @@ def run(argv: Sequence[str]) -> int:
         sys.stderr.write(f"{_LABEL}: hermes is not on PATH\n")
         return 1
     if arguments[0] == "quick":
-        return _replace((hermes, "backup", "--quick"), _LABEL)
-    backup_dir = Path.home() / "data" / "hermes-agent" / "backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    archive = backup_dir / f"hermes-backup-full-{_now():%Y%m%d-%H%M%S}.zip"
-    return _replace((hermes, "backup", "-o", str(archive), "-k", _RETENTION), _LABEL)
+        argv = (hermes, "backup", "--quick")
+    else:
+        backup_dir = Path.home() / "data" / "hermes-agent" / "backups"
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        archive = backup_dir / f"hermes-backup-full-{_now():%Y%m%d-%H%M%S}.zip"
+        argv = (hermes, "backup", "-o", str(archive), "-k", _RETENTION)
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
+    return completed.returncode
 
 
 def run_restore(argv: Sequence[str]) -> int:
@@ -103,11 +111,14 @@ def run_restore(argv: Sequence[str]) -> int:
         sys.stderr.write(f"{_RESTORE_LABEL}: hermes is not on PATH\n")
         return 1
     # WHY not execv: the caller is an activation step as well as a person, and a
-    # step must return so the rest of the activation continues. Forwarding both
-    # streams keeps hermes's own output and its exit status.
-    completed = process.run((hermes, "import", str(newest), "--force"), check=False)
-    stream.forward_text(sys.stdout, completed.stdout)
-    stream.forward_text(sys.stderr, completed.stderr)
+    # step must return so the rest of the activation continues. stream.run keeps
+    # hermes's own output streamed live and returns its exit status.
+    completed = stream.run(
+        (hermes, "import", str(newest), "--force"),
+        display=stream.Display.LIVE,
+        label=_RESTORE_LABEL,
+        check=False,
+    )
     return completed.returncode
 
 
@@ -124,17 +135,3 @@ def _hermes_home() -> Path:
 def _now() -> datetime:
     """Return the local time the archive name is stamped with."""
     return datetime.now()
-
-
-def _replace(argv: tuple[str, ...], label: str) -> int:
-    """Replace this process with ``argv`` so its exit status is the command's.
-
-    WHY exec: the backup wrapper is a scheduled one-shot, so the task's status
-    must be hermes's own, not a Python wrapper's reinterpretation of it.
-    """
-    try:
-        os.execv(argv[0], list(argv))
-    except OSError as error:
-        sys.stderr.write(f"{label}: {argv[0]} could not be started ({error})\n")
-        return 1
-    return 1

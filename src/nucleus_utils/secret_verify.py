@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, sops
+from nucleus.core import jsonio, sops, stream
 from nucleus.core.jsonio import JSON
 from nucleus_utils import usage
 from nucleus_utils.console import error, warn
@@ -36,6 +36,9 @@ _FINGERPRINT_MARKER = re.compile(r"\sfp: |\"fp\": ")
 
 """The GPG recipient fingerprint a SOPS file names."""
 _FINGERPRINT = re.compile(r"[0-9A-Fa-f]{40,}")
+
+"""The label every secrets command line carries."""
+_LABEL = "secrets"
 
 """The options :func:`run` accepts, each taking one value."""
 _OPTIONS = (
@@ -235,8 +238,13 @@ def _probe_private_key(private_key: Path, ssh_keygen: str) -> None:
                 "OpenSSH private key (no private-key PEM header); fix the SOPS "
                 "value or re-run the secret materialization."
             )
-        completed = process.run(
-            (ssh_keygen, "-l", "-f", str(probe)), input="", check=False
+        completed = stream.run(
+            (ssh_keygen, "-l", "-f", str(probe)),
+            display=stream.Display.HIDDEN,
+            label=_LABEL,
+            reason=stream.HiddenReason.SECRET,
+            input="",
+            check=False,
         )
         if not completed.ok or not completed.stdout.strip():
             raise VerifyError(
@@ -252,8 +260,11 @@ def _secret_keyring(request: _Request) -> str:
     A keyring that does not exist yet is empty rather than fatal, because the
     fingerprint check below reports the key it could not find.
     """
-    completed = process.run(
+    completed = stream.run(
         (request.gpg, "--with-colons", "--no-autostart", "--list-secret-keys"),
+        display=stream.Display.HIDDEN,
+        label=_LABEL,
+        reason=stream.HiddenReason.SECRET,
         env={**os.environ, "GNUPGHOME": str(request.gnupg_home)},
         check=False,
     )
@@ -301,8 +312,13 @@ def _recipient_fingerprint(path: Path) -> str | None:
 
 def _ssh_age_recipient(request: _Request) -> str:
     """Return the age recipient this host's personal SSH public key derives."""
-    completed = process.run(
-        (request.ssh_to_age, "-i", str(request.ssh_public_key)), input="", check=False
+    completed = stream.run(
+        (request.ssh_to_age, "-i", str(request.ssh_public_key)),
+        display=stream.Display.HIDDEN,
+        label=_LABEL,
+        reason=stream.HiddenReason.SECRET,
+        input="",
+        check=False,
     )
     recipient = completed.stdout.strip()
     if not recipient:

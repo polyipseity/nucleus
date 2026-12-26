@@ -106,7 +106,7 @@ def _rows(document: Mapping[str, JSON], key: str) -> tuple[Mapping[str, JSON], .
 
 def _effects(git: str, ssh_command: str) -> dev_repos.Effects:
     """Return the effects bound to ``git`` and to the calling user's filesystem."""
-    # WHY the whole environment: `process.run` passes `env` in place of the
+    # WHY the whole environment: `stream.run` passes `env` in place of the
     # inherited one, and git reads its own configuration from it.
     env = {**os.environ, "GIT_SSH_COMMAND": ssh_command} if ssh_command else None
     return dev_repos.Effects(

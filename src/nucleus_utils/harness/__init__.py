@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import harness_models, merge_harness_models, process, stream
+from nucleus.core import harness_models, merge_harness_models, stream
 from nucleus_utils import sandbox, usage
 from nucleus_utils.console import error
 from nucleus_utils.harness import (
@@ -21,6 +21,9 @@ from nucleus_utils.harness import (
 
 """Public API of this module."""
 __all__ = ("run",)
+
+"""The label every harness hook command line carries."""
+_LABEL = "harness"
 
 """The shipped deletion filter beside this package."""
 _FILTER = Path(__file__).resolve().parent / "filters" / "safe-delete.ts"
@@ -120,7 +123,13 @@ def _read_payload() -> str:
 def _execute(argv: tuple[str, ...]) -> int:
     """Run ``argv``, forward its streams, and return its exit code."""
     try:
-        completed = process.run(argv, check=False)
+        completed = stream.run(
+            argv,
+            display=stream.Display.HIDDEN,
+            label=_LABEL,
+            reason=stream.HiddenReason.PROTOCOL,
+            check=False,
+        )
     except OSError as exc:
         error(f"cannot run {argv[0]}: {exc}")
         return 1

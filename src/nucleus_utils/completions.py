@@ -16,11 +16,11 @@ completion subcommand in the pinned versions (confirmed 2026-07-01), and ``git``
 """
 
 import shutil
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from nucleus.core import process, stream
 from nucleus_utils import usage
 from nucleus_utils.console import error, say, warn
 
@@ -29,6 +29,9 @@ __all__ = ("Generation", "run")
 
 """The completion directory, relative to the home directory."""
 _COMPLETIONS_DIR = Path(".local/share/zsh/completions")
+
+"""The label every completion command line carries."""
+_LABEL = "install-zsh-completions"
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,11 +92,13 @@ def _generate_if_stale(binary: Path, target: Path, generation: Generation) -> bo
     if completion.is_file() and completion.stat().st_mtime > binary.stat().st_mtime:
         return True
     say(f"generating {completion.name}")
-    completed = subprocess.run(
+    completed = stream.run(
         [str(binary), *generation.arguments],
-        capture_output=True,
-        text=True,
+        display=stream.Display.LIVE,
+        label=_LABEL,
         check=False,
+        out=sys.stderr,
+        err=sys.stderr,
     )
     if completed.returncode != 0:
         warn(f"generating {completion.name}: failed, skipping ({_failure(completed)})")
@@ -103,7 +108,7 @@ def _generate_if_stale(binary: Path, target: Path, generation: Generation) -> bo
     return True
 
 
-def _failure(completed: subprocess.CompletedProcess[str]) -> str:
+def _failure(completed: process.Completed) -> str:
     """Return the child's last stderr line, or its exit status when silent."""
     lines = [line.strip() for line in completed.stderr.splitlines() if line.strip()]
     if not lines:

@@ -3,6 +3,8 @@
 import os
 import shlex
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -89,7 +91,7 @@ def test_default_preset_runs_ghostscript_once_with_the_documented_argv(
             f"-sOutputFile={pdf} {pdf}.bak"
         )
     ]
-    assert capsys.readouterr().err == ""
+    assert capsys.readouterr().err.startswith("optimize-pdf: running ")
 
 
 @pytest.mark.parametrize("preset", _PRESETS)
@@ -108,7 +110,7 @@ def test_every_documented_preset_reaches_ghostscript_as_one_argv_word(
 
     words = _recorded(log)[0].split(" ")
     assert f"-dPDFSETTINGS=/{preset}" in words
-    assert capsys.readouterr().err == ""
+    assert capsys.readouterr().err.startswith("optimize-pdf: running ")
 
 
 def test_each_input_produces_its_own_invocation_and_output(
@@ -127,7 +129,7 @@ def test_each_input_produces_its_own_invocation_and_output(
     assert len(_recorded(log)) == 2
     assert first.read_text(encoding="utf-8") == "optimized-by-stub\n"
     assert second.read_text(encoding="utf-8") == "optimized-by-stub\n"
-    assert capsys.readouterr().err == ""
+    assert capsys.readouterr().err.count("optimize-pdf: running ") == 2
 
 
 def test_the_original_is_kept_as_backup_after_a_successful_run(
@@ -157,7 +159,7 @@ def test_rm_bak_removes_the_backup_after_success(
 
     assert not Path(f"{pdf}.bak").exists()
     assert pdf.read_text(encoding="utf-8") == "optimized-by-stub\n"
-    assert capsys.readouterr().err == ""
+    assert capsys.readouterr().err.startswith("optimize-pdf: running ")
 
 
 def test_an_unknown_preset_fails_before_ghostscript_runs(
@@ -290,3 +292,66 @@ def test_pdf_only_omits_an_input_the_mime_probe_does_not_call_pdf(
     assert len(recorded) == 1
     assert str(pdf) in recorded[0]
     assert str(text) not in recorded[0]
+
+
+def test_pdf_streams_render_before_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The wait on Ghostscript announces and streams both channels before exit."""
+    bin_dir, _ = _prepare(monkeypatch, tmp_path)
+    ready = tmp_path / "gs.ready"
+    gate = tmp_path / "gs.gate"
+    gs = bin_dir / "gs"
+    gs.write_text(
+        "#!/bin/sh\n"
+        "printf 'gs-start\\n'\n"
+        f"printf 'ready\\n' >{shlex.quote(str(ready))}\n"
+        f"while [ ! -f {shlex.quote(str(gate))} ]; do sleep 0.02; done\n"
+        'for _arg in "$@"; do\n'
+        '  case "$_arg" in\n'
+        "  -sOutputFile=*)\n"
+        "    printf '%s\\n' 'optimized-by-stub' >\"${_arg#-sOutputFile=}\"\n"
+        "    ;;\n"
+        "  esac\n"
+        "done\n"
+        "printf 'gs-end\\n' >&2\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    gs.chmod(0o755)
+    pdf = _fixture(tmp_path)
+    result: list[int] = []
+
+    def invoke() -> None:
+        result.append(_invoke("optimize-pdf", str(pdf)))
+
+    thread = threading.Thread(target=invoke, daemon=True)
+    thread.start()
+    stdout, stderr = "", ""
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            captured = capsys.readouterr()
+            stdout += captured.out
+            stderr += captured.err
+            if (
+                ready.exists()
+                and "optimize-pdf: running " in stderr
+                and "optimize-pdf: gs-start" in stdout
+            ):
+                break
+            time.sleep(0.02)
+        assert thread.is_alive(), "the render returned before the child was released"
+        assert "optimize-pdf: running " in stderr
+        assert "optimize-pdf: gs-start" in stdout
+        assert "optimize-pdf: gs-end" not in stderr
+    finally:
+        gate.write_text("release\n", encoding="utf-8")
+        thread.join(timeout=10)
+    captured = capsys.readouterr()
+    stdout += captured.out
+    stderr += captured.err
+    assert not thread.is_alive()
+    assert result == [0]
+    assert "optimize-pdf: gs-end" in stderr
+    assert pdf.read_text(encoding="utf-8") == "optimized-by-stub\n"

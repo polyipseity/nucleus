@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, sops
+from nucleus.core import process, sops, stream
 from nucleus_utils import secrets
 
 """Public API of this test module (empty)."""
@@ -131,6 +131,7 @@ class _Runner:
         """Hold the argv prefix whose invocation fails."""
         self.failing = failing
         self.calls: list[tuple[tuple[str, ...], str | None]] = []
+        self.records: list[tuple[tuple[str, ...], str | None, dict[str, object]]] = []
 
     def __call__(
         self,
@@ -140,9 +141,9 @@ class _Runner:
         **options: object,
     ) -> process.Completed:
         """Record one invocation and answer it as the real tool would."""
-        del options
         command = tuple(argv)
         self.calls.append((command, input))
+        self.records.append((command, input, dict(options)))
         failed = (
             self.failing is not None and command[: len(self.failing)] == self.failing
         )
@@ -187,7 +188,7 @@ def _setup(
     decryptor = _Decrypter() if decrypter is None else decrypter
     child = _Runner() if runner is None else runner
     monkeypatch.setattr(secrets.sops, "decrypt", decryptor)
-    monkeypatch.setattr(secrets.process, "run", child)
+    monkeypatch.setattr(secrets.stream, "run", child)
     return root, home, decryptor, child
 
 
@@ -442,7 +443,7 @@ def test_derive_writes_the_identity_at_the_private_mode(
     host_key.write_text("host", encoding="utf-8")
     monkeypatch.setattr(secrets, "_HOST_KEY", host_key)
     seen: list[tuple[str, ...]] = []
-    monkeypatch.setattr(secrets.process, "run", _age_key_runner(seen))
+    monkeypatch.setattr(secrets.stream, "run", _age_key_runner(seen))
     destination = tmp_path / "sops" / "age" / "machine.txt"
     assert _derive(destination, "user:tester") == 0
     assert destination.read_text(encoding="utf-8") == "AGE-SECRET-KEY-1FIXTURE\n"
@@ -460,7 +461,7 @@ def test_derive_gives_a_group_shared_identity_the_group_mode(
     host_key.write_text("host", encoding="utf-8")
     monkeypatch.setattr(secrets, "_HOST_KEY", host_key)
     seen: list[tuple[str, ...]] = []
-    monkeypatch.setattr(secrets.process, "run", _age_key_runner(seen))
+    monkeypatch.setattr(secrets.stream, "run", _age_key_runner(seen))
     destination = tmp_path / "machine.txt"
     assert _derive(destination, "group:nucleus-sops") == 0
     assert stat.S_IMODE(destination.stat().st_mode) == 0o640
@@ -473,7 +474,7 @@ def test_derive_without_a_host_key_warns_and_writes_nothing(
     """A host with no SSH host key cannot be an age device recipient yet."""
     monkeypatch.setattr(secrets, "_HOST_KEY", tmp_path / "absent")
     seen: list[tuple[str, ...]] = []
-    monkeypatch.setattr(secrets.process, "run", _age_key_runner(seen))
+    monkeypatch.setattr(secrets.stream, "run", _age_key_runner(seen))
     destination = tmp_path / "machine.txt"
     assert _derive(destination, "user:tester") == 0
     assert not destination.exists()
@@ -489,7 +490,7 @@ def test_derive_rejects_a_bad_owner_spec_before_writing(
     host_key.write_text("host", encoding="utf-8")
     monkeypatch.setattr(secrets, "_HOST_KEY", host_key)
     seen: list[tuple[str, ...]] = []
-    monkeypatch.setattr(secrets.process, "run", _age_key_runner(seen))
+    monkeypatch.setattr(secrets.stream, "run", _age_key_runner(seen))
     destination = tmp_path / "machine.txt"
     assert _derive(destination, "world:everyone") == 1
     assert not destination.exists()
@@ -551,3 +552,33 @@ def test_configure_gpg_agent_skips_a_headless_console(
     monkeypatch.setattr(secrets, "_CONSOLE_HOME_PARENT", tmp_path)
     assert secrets.run(("configure-gpg-agent", "--pinentry", "/nix/pinentry-mac")) == 0
     assert sorted(tmp_path.iterdir()) == []
+
+
+def test_secrets_apply_user_command_streams(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Import and config commands go live while secret probes stay hidden."""
+    root, _home, _decryptor, runner = _setup(tmp_path, monkeypatch)
+
+    assert _run(root) == 0
+
+    live_prefixes = ("gpg", "git", "ssh-add")
+    hidden_prefixes = (("gpg", "--batch"), ("ssh-keygen", "-lf"))
+    live = [
+        record
+        for record in runner.records
+        if record[0][0] in live_prefixes and record[0][:2] != ("gpg", "--batch")
+    ]
+    hidden = [record for record in runner.records if record[0][:2] in hidden_prefixes]
+    assert {record[0][0] for record in live} == {"gpg", "git", "ssh-add"}
+    assert {record[0][0] for record in hidden} == {"gpg", "ssh-keygen"}
+    for _command, _input, options in live:
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == "secrets"
+        assert "reason" not in options
+        assert options["check"] is False
+    for _command, _input, options in hidden:
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["label"] == "secrets"
+        assert options["reason"] is stream.HiddenReason.SECRET
+        assert options["check"] is False

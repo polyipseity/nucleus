@@ -1,18 +1,20 @@
 """Talking to the Ollama client: readiness, the installed list, and one command.
 
 Every call passes the resolved endpoint as ``OLLAMA_HOST`` and keeps the rest of
-the environment. ``list`` and ``show`` are captured because their output is
-parsed; ``pull`` and ``rm`` stream because their progress belongs on the
-terminal while the command runs.
+the environment. ``list`` and ``show`` are hidden protocol reads because their
+output is parsed; ``pull`` and ``rm`` stream live because their progress belongs
+on the terminal while the command runs.
 """
 
 import os
 import shutil
-import subprocess
 from collections.abc import Mapping, Sequence
 from typing import cast
 
 from nucleus.core import jsonio, process
+
+# WHY the alias: this module exports its own ``stream`` command wrapper.
+from nucleus.core import stream as core_stream
 from nucleus.core.jsonio import JSON
 from nucleus_ai import console, context
 
@@ -25,6 +27,9 @@ __all__ = (
     "show_digest",
     "stream",
 )
+
+"""The label every AI command line carries."""
+_LABEL = "ai"
 
 
 def available() -> bool:
@@ -81,15 +86,27 @@ def show_digest(model: str, environment: context.Environment) -> str | None:
 
 def capture(argv: Sequence[str], environment: context.Environment) -> process.Completed:
     """Run ``argv`` and return both captured streams without raising."""
-    return process.run(argv, env=_child_environment(environment), check=False)
+    return core_stream.run(
+        argv,
+        display=core_stream.Display.HIDDEN,
+        label=_LABEL,
+        reason=core_stream.HiddenReason.PROTOCOL,
+        env=_child_environment(environment),
+        check=False,
+    )
 
 
 def stream(argv: Sequence[str], environment: context.Environment) -> int:
     """Run ``argv`` with both streams inherited and return its exit status."""
     # WHY inherited streams: `ollama pull` reports progress while it runs, and a
     # captured pipe would hold that output until the transfer finished.
-    return subprocess.run(
-        tuple(argv), env=_child_environment(environment), check=False
+    return core_stream.run(
+        tuple(argv),
+        display=core_stream.Display.LIVE,
+        label=_LABEL,
+        env=_child_environment(environment),
+        check=False,
+        stdio=core_stream.Stdio.INHERIT,
     ).returncode
 
 

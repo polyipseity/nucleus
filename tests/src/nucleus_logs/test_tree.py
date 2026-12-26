@@ -200,7 +200,7 @@ def test_macos_uses_the_console_user_and_staff_group(
     """The console session's own user owns the tree, whatever ``$HOME`` is."""
     monkeypatch.setattr(tree.sys, "platform", "darwin")
     monkeypatch.setattr(
-        tree.process, "run", lambda *_args, **_options: _console("admin")
+        tree.stream, "run", lambda *_args, **_options: _console("admin")
     )
     calls = _chowned(monkeypatch)
     root = tmp_path / "logs"
@@ -226,7 +226,7 @@ def test_macos_without_a_console_session_provisions_nothing(
     """A headless or root-owned console defers the tree to the next apply."""
     monkeypatch.setattr(tree.sys, "platform", "darwin")
     monkeypatch.setattr(
-        tree.process, "run", lambda *_args, **_options: _console(reported)
+        tree.stream, "run", lambda *_args, **_options: _console(reported)
     )
     calls = _chowned(monkeypatch)
     tree.provision(
@@ -254,7 +254,7 @@ def test_macos_without_even_a_stat_binary_provisions_nothing(
         """Refuse the probe as a missing binary would."""
         raise FileNotFoundError(2, "No such file or directory", "/usr/bin/stat")
 
-    monkeypatch.setattr(tree.process, "run", run)
+    monkeypatch.setattr(tree.stream, "run", run)
     calls = _chowned(monkeypatch)
     tree.provision(
         tree.Tree(

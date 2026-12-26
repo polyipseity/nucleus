@@ -6,12 +6,22 @@ import shlex
 import sys
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import (
+    dev_repos,
+    process,
+    repo,
+    rv_packages,
+    skills,
+    stream,
+    symlinks,
+    tree,
+)
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -712,3 +722,69 @@ def test_forward_text_leaves_a_sink_without_an_encoding_alone() -> None:
     sink = io.StringIO()
     stream.forward_text(sink, "\u2713\n")
     assert sink.getvalue() == "\u2713\n"
+
+
+def test_core_git_tree_repo_symlink_skills_and_rv_probes_stream_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every core probe and git wait selects LIVE with its stable module label."""
+    checkout = tmp_path / "checkout"
+    (checkout / "src").mkdir(parents=True)
+    (checkout / "src" / "flake.nix").write_text("{}\n", encoding="utf-8")
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one probe and answer with its expected content."""
+        command = tuple(argv)
+        calls.append((command, options))
+        if "--show-toplevel" in command:
+            stdout = f"{checkout}\n"
+        elif "--is-inside-work-tree" in command:
+            stdout = "true\n"
+        else:
+            stdout = "probe-out\n"
+        return process.Completed(
+            argv=command, returncode=0, stdout=stdout, stderr="probe-err\n"
+        )
+
+    monkeypatch.setattr(stream, "run", fake_run)
+    monkeypatch.setattr(repo.shutil, "which", lambda _name: "git")
+    monkeypatch.setattr(symlinks.sys, "platform", "darwin")
+    link = tmp_path / "link"
+    link.write_text("fixture\n", encoding="utf-8")
+
+    result = dev_repos.run_git("git", ("status",), env={"PATH": "/bin"})
+    assert result.ok is True
+    assert repo._git_root() == checkout
+    assert tree.Tree(checkout, {"PATH": "/bin"}, 7.0)._in_work_tree() is True
+    symlinks.protect_symlink("test", link)
+    assert skills._clawhub_install("alpha", tmp_path / "work").returncode == 0
+    assert rv_packages._run(("rv", "sync")) == 0
+
+    assert [command[0] for command, _options in calls] == [
+        "git",
+        "git",
+        "git",
+        "/usr/bin/chflags",
+        "clawhub",
+        "rv",
+    ]
+    labels = [
+        "dev-repos",
+        "repo",
+        "tree",
+        "symlinks",
+        "clawhub-skills",
+        "rv-packages",
+    ]
+    for (_command, options), label in zip(calls, labels, strict=True):
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == label
+        assert options["check"] is False
+        assert "reason" not in options
+    for index in (1, 2):
+        assert calls[index][1]["out"] is sys.stderr
+        assert calls[index][1]["err"] is sys.stderr
+    tree_options = calls[2][1]
+    assert tree_options["cwd"] == checkout
+    assert tree_options["timeout"] == 7.0

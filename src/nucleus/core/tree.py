@@ -11,17 +11,21 @@ that order needs the same walk rather than a sort.
 """
 
 import os
+import sys
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus.core.steps.child import ChildContext
 
 """Public API of this module."""
 __all__ = ("Tree", "TreeError", "split_lines")
+
+"""The label every tree probe command line carries."""
+_LABEL = "tree"
 
 """How many paths one ``git check-ignore`` child receives."""
 _CHUNK = 512
@@ -169,12 +173,19 @@ class Tree:
 
     def _git(self, argv: tuple[str, ...]) -> Completed:
         """Run one git child with this tree's settings and return its result."""
-        return process.run(
+        return stream.run(
             argv,
+            display=stream.Display.LIVE,
+            label=_LABEL,
             cwd=self.root,
             env=self.environment,
+            unset_env=tuple(
+                name for name in os.environ if name not in self.environment
+            ),
             timeout=self.timeout,
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         )
 
     def _in_work_tree(self) -> bool:

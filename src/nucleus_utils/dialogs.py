@@ -10,7 +10,7 @@ import os
 import shutil
 import sys
 
-from nucleus.core import process
+from nucleus.core import stream
 
 """Public API of this module."""
 __all__ = ("notify", "popup")
@@ -25,6 +25,9 @@ _OSASCRIPT_POPUP = (
 _OSASCRIPT_NOTIFICATION = (
     "display notification (item 2 of argv) with title (item 1 of argv)"
 )
+
+"""The label every best-effort notifier command line carries."""
+_LABEL = "notify"
 
 """The Windows MessageBox the notification and popup paths share.
 
@@ -129,4 +132,12 @@ def _attempt(argv: tuple[str, ...], title: str, body: str) -> None:
         merged[_WINDOWS_BODY] = body
         env = merged
     with contextlib.suppress(OSError):
-        process.run(argv, env=env, check=False)
+        stream.run(
+            argv,
+            display=stream.Display.HIDDEN,
+            label=_LABEL,
+            reason=stream.HiddenReason.BACKGROUND,
+            env=env,
+            check=False,
+            stdio=stream.Stdio.DEVNULL,
+        )

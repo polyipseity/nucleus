@@ -12,10 +12,11 @@ never silently replaced.
 
 import os
 import shutil
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from nucleus.core import process, roots
+from nucleus.core import roots, stream
 from nucleus.core.platform_ import current_host
 
 """Public API of this module."""
@@ -28,6 +29,9 @@ __all__ = (
     "repository_root",
     "script_repository_root",
 )
+
+"""The label every repo probe command line carries."""
+_LABEL = "repo"
 
 """The environment variable that relocates the recorded system repo-root file."""
 REPO_ROOT_FILE_ENV = "NUCLEUS_REPO_ROOT_SYSTEM_FILE"
@@ -214,7 +218,14 @@ def _git_root() -> Path | None:
     """Return the checkout ``git`` names for the working directory, or none."""
     if shutil.which("git") is None:
         return None
-    completed = process.run(("git", "rev-parse", "--show-toplevel"), check=False)
+    completed = stream.run(
+        ("git", "rev-parse", "--show-toplevel"),
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     if not completed.ok:
         return None
     candidate = Path(completed.stdout.strip())
