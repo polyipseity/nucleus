@@ -11,6 +11,8 @@ Subcommands:
   health-check [options]    Run pre-flight health checks.
                             --min-free-bytes <bytes>
                                                   minimum free bytes required on the filesystem holding the Nix store (default: {min_free_bytes})
+                            --verbose[=<stage>[,<stage>...]]
+                                                  stream announcements and child lines live; --verbose alone selects all stages (health)
                             --secret-health|--no-secret-health
                                                   enable or disable secret decryption checks (default: on)
                             --log-health          enable log health checks
@@ -27,15 +29,15 @@ Subcommands:
                             process list. Reads nothing and changes nothing.
 
 Apply options:
-  --ai-sync|--no-ai-sync
-  --replica-sync|--no-replica-sync
-  --store-audit|--no-store-audit
-  --health-check|--no-health-check
-                            run or skip pre-rebuild/pre-build health checks (default: on)
+  --no-ai-sync              skip the post-apply model sync
+  --replica-sync            run the post-apply replica sync now
+  --vm-setup                provision the VMs fully in the post-apply
+  --no-vm-sync              skip the post-apply VM config refresh
+  --no-health-check         skip pre-rebuild/pre-build health checks
+  --store-audit             run the Nix store baseline report during health checks
   --min-free-bytes <bytes>
                             forward the minimum free-bytes threshold to apply-time health checks
-  --target-user=<name>
-  --username=<name>
-  --vm-sync|--no-vm-sync
-  --vm-setup|--no-vm-setup
+  --user <name>             target this user for a standalone Home Manager rebuild
+  --verbose[=<stage>[,<stage>...]]
+                            stream announcements and child lines live; --verbose alone selects all stages (preflight, rebuild, post-apply)
   -h, --help                Show this help.

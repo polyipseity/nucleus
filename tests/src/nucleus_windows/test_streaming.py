@@ -130,6 +130,8 @@ def _spy(
         merge: bool = False,
         out: TextIO | None = None,
         err: TextIO | None = None,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
     ) -> process.Completed:
         """Record one call, then stream the gated child under the same options."""
         record = _Seen(
@@ -172,6 +174,8 @@ def _spy(
             merge=record.merge,
             out=record.out,
             err=record.err,
+            report=report,
+            stage=stage,
         )
         completed.append(result)
         return result

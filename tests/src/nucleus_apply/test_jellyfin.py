@@ -193,7 +193,9 @@ def fixture_secrets(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     """Replace the identity chain with a fake that returns one decrypted pair."""
     decrypted: list[Path] = []
 
-    def secret(_root: Path, secret_file: Path, _sops: str) -> Mapping[str, JSON]:
+    def secret(
+        _root: Path, secret_file: Path, _sops: str, **kwargs: object
+    ) -> Mapping[str, JSON]:
         """Return the one secret pair the declaration names."""
         decrypted.append(secret_file)
         return {"jellyfin_username": "poly", "jellyfin_password": "secret"}
@@ -340,7 +342,9 @@ def test_the_secret_comes_from_the_shared_decryptor(
     """The identity chain, not a bare sops call, produces the credentials."""
     calls: list[tuple[Path, Path, str]] = []
 
-    def decrypted(*, secret_file: Path, repo_root: Path, sops: str) -> str:
+    def decrypted(
+        *, secret_file: Path, repo_root: Path, sops: str, **kwargs: object
+    ) -> str:
         """Record the delegation and return the declared secret pair."""
         calls.append((secret_file, repo_root, sops))
         return '{"jellyfin_username": "poly", "jellyfin_password": "secret"}'

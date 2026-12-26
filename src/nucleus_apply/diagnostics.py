@@ -108,7 +108,12 @@ class _Report:
         self.stream.write(text + "\n")
 
 
-def run(arguments: Sequence[str]) -> int:
+def run(
+    arguments: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "diagnostics",
+) -> int:
     """Collect the evidence bundle ``arguments`` names and return its exit code.
 
     ``-h``/``--help`` prints the usage and exits 0. A missing report path is a
@@ -123,13 +128,19 @@ def run(arguments: Sequence[str]) -> int:
         return 2
     failure = Path(arguments[1]) if len(arguments) == 2 and arguments[1] else None
     try:
-        collect(Path(arguments[0]), failure)
+        collect(Path(arguments[0]), failure, report=report, stage=stage)
     except OSError as error:
         console.error(f"cannot write {arguments[0]}: {error}")
     return 0
 
 
-def collect(evidence: Path, failure_message: Path | None) -> None:
+def collect(
+    evidence: Path,
+    failure_message: Path | None,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "diagnostics",
+) -> None:
     """Write the evidence bundle for one failed apply to ``evidence``.
 
     A ``failure_message`` that does not exist is reported inside the report rather
@@ -140,93 +151,124 @@ def collect(evidence: Path, failure_message: Path | None) -> None:
             failure that would leave no evidence anywhere.
     """
     with evidence.open("w", encoding="utf-8") as stream:
-        report = _Report(stream)
-        _nix_identity(report)
-        _effective_config(report)
-        _failing_derivation(report, failure_message)
-        _current_deriver(report)
-        _cache_listing(report)
-        _processes(report)
+        document = _Report(stream)
+        _nix_identity(document, report=report, stage=stage)
+        _effective_config(document)
+        _failing_derivation(document, failure_message, report=report, stage=stage)
+        _current_deriver(document, report=report, stage=stage)
+        _cache_listing(document, report=report, stage=stage)
+        _processes(document, report=report, stage=stage)
 
 
-def _nix_identity(report: _Report) -> None:
+def _nix_identity(
+    document: _Report,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "diagnostics",
+) -> None:
     """Write the nix version and the configuration keys caching depends on."""
-    report.section("nix version")
-    output, ok = _output(("nix", "--version"))
-    report.line(output if ok else "nix version query failed")
-    report.section("nix config")
-    output, ok = _output(("nix", "config", "show", *_CONFIG_KEYS))
-    report.line(output if ok else "nix config query failed")
+    document.section("nix version")
+    output, ok = _output(("nix", "--version"), report=report, stage=stage)
+    document.line(output if ok else "nix version query failed")
+    document.section("nix config")
+    output, ok = _output(
+        ("nix", "config", "show", *_CONFIG_KEYS), report=report, stage=stage
+    )
+    document.line(output if ok else "nix config query failed")
 
 
-def _effective_config(report: _Report) -> None:
+def _effective_config(document: _Report) -> None:
     """Write each configuration file the daemon reads, or that it is absent."""
-    report.section("effective config files")
+    document.section("effective config files")
     for name in _CONFIG_FILES:
-        report.line(f"--- {name} ---")
+        document.line(f"--- {name} ---")
         path = Path(name)
         if path.is_file():
-            report.stream.write(path.read_text(encoding="utf-8", errors="replace"))
-            report.stream.write("\n")
+            document.stream.write(path.read_text(encoding="utf-8", errors="replace"))
+            document.stream.write("\n")
         else:
-            report.line("absent")
+            document.line("absent")
 
 
-def _failing_derivation(report: _Report, failure_message: Path | None) -> None:
+def _failing_derivation(
+    document: _Report,
+    failure_message: Path | None,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "diagnostics",
+) -> None:
     """Write the derivation the captured failure message names, and its store state."""
-    report.section("failing derivation")
+    document.section("failing derivation")
     if failure_message is None:
-        report.line("no failure message supplied; failing derivation not discovered")
+        document.line("no failure message supplied; failing derivation not discovered")
         return
     if not failure_message.is_file():
-        report.line(f"failure message file not found: {failure_message}")
+        document.line(f"failure message file not found: {failure_message}")
         return
     text = failure_message.read_text(encoding="utf-8", errors="replace")
     found = _DERIVATION.search(text)
     if found is None:
-        report.line(f"no derivation path in failure message: {failure_message}")
+        document.line(f"no derivation path in failure message: {failure_message}")
         return
-    report.line("source=failure-message")
-    _store_state(report, found.group())
+    document.line("source=failure-message")
+    _store_state(document, found.group(), report=report, stage=stage)
 
 
-def _current_deriver(report: _Report) -> None:
+def _current_deriver(
+    document: _Report,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "diagnostics",
+) -> None:
     """Write the deriver the newest eval-cache database records, and its store state."""
-    report.section("current generation deriver")
+    document.section("current generation deriver")
     cache = Path.home() / _CACHE
     for database in sorted(cache.glob("eval-cache-v*/*.sqlite")):
         deriver, failure = _query(database)
         if failure is not None:
-            report.line(f"eval-cache query failed for {database}: {failure}")
+            document.line(f"eval-cache query failed for {database}: {failure}")
             continue
         if not deriver:
             continue
-        report.line("source=eval-cache-db")
-        report.line(f"db={database}")
-        _store_state(report, deriver)
+        document.line("source=eval-cache-db")
+        document.line(f"db={database}")
+        _store_state(document, deriver, report=report, stage=stage)
         return
-    report.line("no eval-cache DB deriver found")
+    document.line("no eval-cache DB deriver found")
 
 
-def _store_state(report: _Report, deriver: str) -> None:
+def _store_state(
+    document: _Report,
+    deriver: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "diagnostics",
+) -> None:
     """Write a derivation path, whether it exists, and its store hash."""
-    report.line(f"path={deriver}")
-    report.line("present" if Path(deriver).exists() else "absent")
-    output, ok = _output(("nix-store", "-q", "--hash", deriver))
-    report.line(output if ok else "nix-store query failed")
+    document.line(f"path={deriver}")
+    document.line("present" if Path(deriver).exists() else "absent")
+    output, ok = _output(
+        ("nix-store", "-q", "--hash", deriver), report=report, stage=stage
+    )
+    document.line(output if ok else "nix-store query failed")
 
 
-def _cache_listing(report: _Report) -> None:
+def _cache_listing(
+    document: _Report,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "diagnostics",
+) -> None:
     """Write the eval-cache directory's entries, or that the directory is unavailable."""
-    report.section("eval cache listing")
+    document.section("eval cache listing")
     cache = Path.home() / _CACHE
     try:
         entries = sorted(cache.iterdir())
     except OSError as error:
-        report.line(f"eval cache directory unavailable: {error}")
+        document.line(f"eval cache directory unavailable: {error}")
         return
     for entry in entries:
-        report.line(_describe(entry))
+        document.line(_describe(entry))
 
 
 def _describe(entry: Path) -> str:
@@ -244,11 +286,16 @@ def _describe(entry: Path) -> str:
     return f"{stat.filemode(status.st_mode)} {status.st_size:>12} {stamp} {entry.name}"
 
 
-def _processes(report: _Report) -> None:
+def _processes(
+    document: _Report,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "diagnostics",
+) -> None:
     """Write the process list, so a stalled collector or a lock holder is visible."""
-    report.section("gc processes")
-    output, ok = _output(_PROCESS_LISTING)
-    report.line(output if ok else "process list unavailable in this context")
+    document.section("gc processes")
+    output, ok = _output(_PROCESS_LISTING, report=report, stage=stage)
+    document.line(output if ok else "process list unavailable in this context")
 
 
 def _query(database: Path) -> tuple[str, str | None]:
@@ -267,7 +314,12 @@ def _query(database: Path) -> tuple[str, str | None]:
     return (value if isinstance(value, str) else ""), None
 
 
-def _output(argv: Sequence[str]) -> tuple[str, bool]:
+def _output(
+    argv: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "diagnostics",
+) -> tuple[str, bool]:
     """Return the combined output of ``argv`` and whether it exited zero."""
     try:
         completed = stream.run(
@@ -277,6 +329,8 @@ def _output(argv: Sequence[str]) -> tuple[str, bool]:
             check=False,
             out=sys.stderr,
             err=sys.stderr,
+            report=report,
+            stage=stage,
         )
     except OSError as error:
         return str(error), False

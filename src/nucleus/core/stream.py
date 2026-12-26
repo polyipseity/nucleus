@@ -118,7 +118,14 @@ class Report:
     """The visibility policy and log destination of one reported command run."""
 
     verbose_stages: frozenset[str]
-    log_path: Path
+    log_path: Path | None
+    """Where hidden child lines are appended, or ``None`` when no log is owned."""
+    stream_failure_tail: bool = True
+    """Whether ``stream.run`` prints its own hidden-failure summary and tail.
+
+    Apply's CLI sets this false because it owns the one final F1 summary and keeps
+    its derived tail console-only; standalone callers keep the default true.
+    """
 
     def shows(self, stage: str) -> bool:
         """Return whether ``stage`` streams announcements and child output live."""
@@ -129,7 +136,9 @@ class Report:
         cls,
         stages: Sequence[str],
         selected: Sequence[str] | str,
-        log_path: Path,
+        log_path: Path | None,
+        *,
+        stream_failure_tail: bool = True,
     ) -> Report:
         """Build the report for ``stages`` after validating the selected tokens.
 
@@ -147,7 +156,7 @@ class Report:
                 raise ValueError("empty stage token")
             if token not in known:
                 raise ValueError(f"unknown stage: {token!r}")
-        return cls(frozenset(tokens), log_path)
+        return cls(frozenset(tokens), log_path, stream_failure_tail)
 
 
 def run(
@@ -202,7 +211,12 @@ def run(
     shown = live and (report is None or report.shows(stage))
     secret = display is Display.HIDDEN and reason is HiddenReason.SECRET
     report_log_path = (
-        report.log_path if report is not None and not shown and not secret else None
+        report.log_path
+        if report is not None
+        and report.log_path is not None
+        and not shown
+        and not secret
+        else None
     )
 
     if shown:
@@ -249,7 +263,7 @@ def run(
     try:
         if log is not None and live:
             log_handle = _open_log(log)
-        if report is not None:
+        if report is not None and report.log_path is not None:
             report_handle = _open_log(report.log_path)
     except BaseException:
         _close(log_handle)
@@ -282,7 +296,8 @@ def run(
         _close(log_handle)
         raise
 
-    tail = _Tail() if report_log_path is not None else None
+    emit_failure_tail = report is None or report.stream_failure_tail
+    tail = _Tail() if report_log_path is not None and emit_failure_tail else None
     try:
         return _supervise(
             child,

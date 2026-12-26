@@ -11,5 +11,8 @@ Options:
   --replica-sync             run the post-apply replica sync now
   --no-vm-sync               skip the post-apply VM config refresh
   --vm-setup                 provision the VMs fully in the post-apply
+  --min-free-bytes <bytes>   require this many free bytes on the system drive
+  --verbose[=<stage>[,<stage>...]]
+                             stream announcements and child lines live; --verbose alone selects all stages (preflight, rebuild, post-apply)
   --action status            show the apply history instead of applying
   -h, --help                 show this help

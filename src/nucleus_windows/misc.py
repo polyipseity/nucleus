@@ -102,7 +102,9 @@ class KeySpec:
     """The environment variable the gateway reads the key from."""
 
 
-def check_archiving_stack() -> bool:
+def check_archiving_stack(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether the 7-Zip CLI and application are both usable.
 
     Every miss reports on stderr and clears the result, so the apply ends with
@@ -123,7 +125,7 @@ def check_archiving_stack() -> bool:
         )
         healthy = False
     else:
-        failure = _seven_zip_help(seven_zip)
+        failure = _seven_zip_help(seven_zip, report=report, stage=stage)
         if failure is not None:
             _emit(
                 f"warning — {_SEVEN_ZIP} exists but --help failed: {failure}",
@@ -151,7 +153,9 @@ def check_archiving_stack() -> bool:
     return healthy
 
 
-def _seven_zip_help(seven_zip: str) -> str | None:
+def _seven_zip_help(
+    seven_zip: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str | None:
     """Return the failure text of ``seven_zip --help``, or ``None`` when it ran.
 
     WHY one function: this spawns the 7-Zip command line, which exists on a
@@ -166,6 +170,8 @@ def _seven_zip_help(seven_zip: str) -> str | None:
             out=sys.stderr,
             err=sys.stderr,
             check=False,
+            report=report,
+            stage=stage,
         )
     except OSError as error:
         return str(error)
@@ -192,6 +198,8 @@ def set_nucleus_service(
     start_type: Literal["Automatic", "Manual", "Disabled"] = "Automatic",
     *,
     dry_run: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Create or update the managed service ``name`` and start it.
 
@@ -203,7 +211,7 @@ def set_nucleus_service(
 
     ``dry_run`` reports each gated step instead of performing it.
     """
-    status = _service_status(name)
+    status = _service_status(name, report=report, stage=stage)
     if status is None:
         if dry_run:
             _report(name, "Create service")
@@ -217,71 +225,104 @@ def set_nucleus_service(
                 start_type,
                 "DisplayName=",
                 display_name,
+                report=report,
+                stage=stage,
             )
             if description:
-                _sc("description", name, description)
+                _sc("description", name, description, report=report, stage=stage)
     elif dry_run:
         _report(name, "Update service")
     else:
         if status != "Stopped":
-            _change_service_state(name, starting=False)
-        _sc("config", name, "binPath=", binary_path, "start=", start_type)
+            _change_service_state(name, starting=False, report=report, stage=stage)
+        _sc(
+            "config",
+            name,
+            "binPath=",
+            binary_path,
+            "start=",
+            start_type,
+            report=report,
+            stage=stage,
+        )
 
     if dry_run:
         _report(name, "Start service")
     else:
-        _change_service_state(name, starting=True)
+        _change_service_state(name, starting=True, report=report, stage=stage)
 
 
-def remove_nucleus_service(name: str, *, dry_run: bool = False) -> None:
+def remove_nucleus_service(
+    name: str,
+    *,
+    dry_run: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Stop and delete the managed service ``name`` when it exists.
 
     An absent service is left alone silently. ``dry_run`` reports the removal and
     neither stops nor deletes.
     """
-    status = _service_status(name)
+    status = _service_status(name, report=report, stage=stage)
     if status is None:
         return
     if dry_run:
         _report(name, "Remove service")
         return
     if status != "Stopped":
-        _change_service_state(name, starting=False)
-    _sc("delete", name)
+        _change_service_state(name, starting=False, report=report, stage=stage)
+    _sc("delete", name, report=report, stage=stage)
 
 
-def service_exists(name: str) -> bool:
+def service_exists(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether the SCM knows ``name``.
 
     A caller that is about to create or remove a service needs to know which of
     the two it is doing, and ``sc.exe query`` answering is that fact.
     """
-    return _service_status(name) is not None
+    return _service_status(name, report=report, stage=stage) is not None
 
 
-def _service_status(name: str) -> str | None:
+def _service_status(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str | None:
     """Return the SCM status of ``name``, or ``None`` when no such service exists.
 
     WHY a PowerShell child: ``Get-Service`` is the only live read of the service
     control manager, and keeping it behind this one function leaves the
     create-or-update rule testable off Windows.
     """
-    completed = _powershell(_SERVICE_STATUS_SCRIPT.replace("__NAME__", _quote(name)))
+    completed = _powershell(
+        _SERVICE_STATUS_SCRIPT.replace("__NAME__", _quote(name)),
+        report=report,
+        stage=stage,
+    )
     reported = completed.stdout.strip()
     return reported or None
 
 
-def _change_service_state(name: str, *, starting: bool) -> None:
+def _change_service_state(
+    name: str,
+    *,
+    starting: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Start or stop the service ``name``, raising when the SCM refuses.
 
     WHY a PowerShell child: ``Start-Service`` and ``Stop-Service`` exist only
     inside a PowerShell session, which this process does not have.
     """
     script = _START_SCRIPT if starting else _STOP_SCRIPT
-    _powershell(script.replace("__NAME__", _quote(name)))
+    _powershell(script.replace("__NAME__", _quote(name)), report=report, stage=stage)
 
 
-def _sc(*arguments: str) -> None:
+def _sc(
+    *arguments: str, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Run one ``sc.exe`` invocation, streaming both streams live under its label.
 
     The exit status is never read, so a refusal is left to the ``Get-Service``
@@ -295,10 +336,14 @@ def _sc(*arguments: str) -> None:
         display=stream.Display.LIVE,
         label="system-service",
         check=False,
+        report=report,
+        stage=stage,
     )
 
 
-def _powershell(script: str) -> process.Completed:
+def _powershell(
+    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> process.Completed:
     """Run one PowerShell program and return its captured result."""
     # WHY one function: Get-Service, Start-Service, and Stop-Service exist only
     # inside a PowerShell session, which this process does not have, so the
@@ -310,6 +355,8 @@ def _powershell(script: str) -> process.Completed:
         out=sys.stderr,
         err=sys.stderr,
         check=True,
+        report=report,
+        stage=stage,
     )
 
 

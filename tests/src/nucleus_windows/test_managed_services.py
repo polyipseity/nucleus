@@ -216,7 +216,7 @@ def test_a_prefix_match_entry_expands_to_live_instances(
     monkeypatch.setattr(
         managed_services.service_instance,
         "scheduled_tasks",
-        lambda: (
+        lambda **kwargs: (
             ("\\NucleusCloudMount", "NucleusCloudMount-work"),
             ("\\NucleusCloudMount", "NucleusCloudMount-iCloud"),
             ("\\NucleusOther", "unrelated"),
@@ -240,7 +240,7 @@ def test_a_prefix_match_entry_expands_to_live_instances(
     monkeypatch.setattr(
         managed_services,
         "_clear_gate",
-        lambda row: displays.append(row.display_name),
+        lambda row, **kwargs: displays.append(row.display_name),
     )
 
     assert enable_managed_service_set(path, "Windows") == (

@@ -15,8 +15,8 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the shared USER root at ``tmp_path`` and return the record directory."""
     monkeypatch.setattr(health_records.context, "user_root", lambda: tmp_path)
     monkeypatch.setattr(health.context, "user_root", lambda: tmp_path)
-    monkeypatch.setattr(health.context, "boot_id", lambda: "boot-1")
-    monkeypatch.setattr(health_records, "boot_id", lambda: "boot-1")
+    monkeypatch.setattr(health.context, "boot_id", lambda **kwargs: "boot-1")
+    monkeypatch.setattr(health_records, "boot_id", lambda **kwargs: "boot-1")
     return tmp_path / "state" / "service-stats"
 
 

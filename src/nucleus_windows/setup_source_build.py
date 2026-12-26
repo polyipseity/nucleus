@@ -101,7 +101,12 @@ class _Package:
     """The build-time commands that must already be on ``PATH``."""
 
 
-def setup_source_build(*, repo_root: Path | None = None) -> None:
+def setup_source_build(
+    *,
+    repo_root: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Converge every declaratively source-built package on this Windows host.
 
     ``repo_root`` locates the registry and ``src/lockfiles/lockfile.json``; a
@@ -126,7 +131,14 @@ def setup_source_build(*, repo_root: Path | None = None) -> None:
     pins = _source_build_pins(root / _LOCKFILE)
     _prune(install_root, packages)
     for package in packages:
-        _converge(package, pins, install_root=install_root, cache_root=cache_root)
+        _converge(
+            package,
+            pins,
+            install_root=install_root,
+            cache_root=cache_root,
+            report=report,
+            stage=stage,
+        )
 
     _extend_session_path(install_root)
 
@@ -211,6 +223,8 @@ def _converge(
     *,
     install_root: Path,
     cache_root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Build and install ``package`` at the revision ``pins`` holds for it."""
     pin = _lookup(pins, package.id)
@@ -240,7 +254,9 @@ def _converge(
         )
         return
 
-    if _already_installed(install_dir, binary_path, rev, package):
+    if _already_installed(
+        install_dir, binary_path, rev, package, report=report, stage=stage
+    ):
         _emit(
             _COMMAND,
             f"'{package.id}' v{version} already installed at '{install_dir}'",
@@ -257,6 +273,8 @@ def _converge(
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _emit(_COMMAND, f"git clone failed for '{package.id}'", Level.ERROR)
@@ -268,6 +286,8 @@ def _converge(
         label=_COMMAND,
         cwd=cache_dir,
         check=False,
+        report=report,
+        stage=stage,
     )
     completed = stream.run(
         (_GIT, "checkout", rev),
@@ -275,6 +295,8 @@ def _converge(
         label=_COMMAND,
         cwd=cache_dir,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         _emit(_COMMAND, f"git checkout {rev} failed for '{package.id}'", Level.ERROR)
@@ -298,6 +320,8 @@ def _converge(
         label=_COMMAND,
         cwd=cache_dir,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         _emit(_COMMAND, f"zig build failed for '{package.id}'", Level.ERROR)
@@ -319,7 +343,13 @@ def _converge(
 
 
 def _already_installed(
-    install_dir: Path, binary_path: Path, rev: str, package: _Package
+    install_dir: Path,
+    binary_path: Path,
+    rev: str,
+    package: _Package,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> bool:
     """Return whether ``install_dir`` holds ``rev`` and a binary that reports it.
 
@@ -345,6 +375,8 @@ def _already_installed(
             out=sys.stderr,
             err=sys.stderr,
             check=False,
+            report=report,
+            stage=stage,
         )
     except OSError:
         return False

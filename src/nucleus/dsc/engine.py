@@ -34,7 +34,13 @@ class DscEngineError(RuntimeError):
     """The DSC v3 engine is missing or a ``dsc config`` invocation failed."""
 
 
-def run_config(verb: Verb, document: Path) -> process.Completed:
+def run_config(
+    verb: Verb,
+    document: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> process.Completed:
     """Run ``dsc config <verb> --file <document>`` and return its result.
 
     Raises:
@@ -48,6 +54,8 @@ def run_config(verb: Verb, document: Path) -> process.Completed:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         raise DscEngineError(_failure_message(verb, document, completed))

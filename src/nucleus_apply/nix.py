@@ -17,7 +17,7 @@ from typing import NoReturn
 from nucleus.core import nix as eval_cache
 from nucleus.core import process, stream
 from nucleus_apply import env
-from nucleus_apply.console import error, warn
+from nucleus_apply.console import ApplyError, error, warn
 
 """Public API of this module."""
 __all__ = (
@@ -25,9 +25,6 @@ __all__ = (
     "expired",
     "run",
 )
-
-"""The ``<nixpkgs>`` path used when the flake-input eval yields nothing."""
-_PLACEHOLDER_NIXPKGS = "/nix/store/placeholder-nixpkgs"
 
 """The installable this command evaluates for the flake-locked nixpkgs path."""
 _PIN_INSTALLABLE = "#{self.flakeInputs.nixpkgs.outPath}"
@@ -42,12 +39,15 @@ def run(
     *,
     as_root: bool,
     watch: stream.LockWatch | None = None,
+    report: stream.Report | None = None,
+    stage: str = "",
 ) -> int:
     """Run ``nix arguments`` and return its status, repairing the eval cache once.
 
     A non-zero status whose stderr carries the keep-derivations GC signature is
     retried once with ``eval-cache = false``, and only then.
     """
+    pinned = _nixpkgs(as_root, report=report, stage=stage)
 
     def attempt(repair: bool) -> process.Completed:
         """Run one attempt with the configuration that attempt needs."""
@@ -57,6 +57,9 @@ def run(
             as_root=as_root,
             repair=repair,
             watch=watch,
+            nixpkgs=pinned,
+            report=report,
+            stage=stage,
         )
 
     return eval_cache.run_repairing_eval_cache(attempt, warn=warn)
@@ -68,6 +71,9 @@ def argv(
     *,
     as_root: bool,
     config: str | None = None,
+    nixpkgs: str | None = None,
+    report: stream.Report | None = None,
+    stage: str = "",
 ) -> tuple[str, ...]:
     """Return the command line for one Nix invocation.
 
@@ -76,11 +82,15 @@ def argv(
     setting, and ``NIX_CONFIG`` through ``sudo -H env`` so a root-owned HOME
     never inherits the user's.
     """
-    nixpkgs = _nixpkgs(as_root)
+    resolved = (
+        nixpkgs
+        if nixpkgs is not None
+        else _nixpkgs(as_root, report=report, stage=stage)
+    )
     if not as_root:
         return ("nix", "--option", "warn-dirty", "false", *arguments)
     escalated = [f"NIX_CONFIG={config if config is not None else _config()}"]
-    escalated.append(f"NIX_PATH=nixpkgs={nixpkgs}")
+    escalated.append(f"NIX_PATH=nixpkgs={resolved}")
     escalated.extend(f"{name}={os.environ.get(name, '')}" for name in _COLOR_VARIABLES)
     return (
         "sudo",
@@ -96,29 +106,43 @@ def argv(
     )
 
 
-def _nixpkgs(as_root: bool) -> str:
-    """Return the flake-locked nixpkgs path, or the placeholder.
-
-    WHY the fallback: a flake-ref build never reads ``<nixpkgs>``; the eval is a
-    hint, so its failure is not a build failure.
-    """
+def _nixpkgs(
+    as_root: bool,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "",
+) -> str:
+    """Return the flake-locked nixpkgs path, failing loudly when the eval cannot answer."""
     pinned = os.environ.get(env.PIN_ENV)
     if bool(pinned):
         return pinned
     evaluation = ["eval", "--raw", "--impure", _PIN_INSTALLABLE]
     if as_root:
         evaluation.extend(("--apply", "p: p"))
-    completed = stream.run(
-        ("nix", *evaluation),
-        display=stream.Display.LIVE,
-        label="apply",
-        check=False,
-        out=sys.stderr,
-        err=sys.stderr,
-    )
-    if completed.ok and completed.stdout:
-        return completed.stdout.rstrip("\n")
-    return _PLACEHOLDER_NIXPKGS
+    try:
+        completed = stream.run(
+            ("nix", *evaluation),
+            display=stream.Display.LIVE,
+            label="apply",
+            check=True,
+            out=sys.stderr,
+            err=sys.stderr,
+            report=report,
+            stage=stage,
+        )
+    except process.CommandFailed as failure:
+        detail = failure.completed.stderr.strip() or str(failure)
+        raise ApplyError(
+            f"cannot resolve the flake-locked nixpkgs path outside a flake: {detail}"
+        ) from failure
+    if not completed.ok:
+        detail = completed.stderr.strip() or str(completed.returncode)
+        raise ApplyError(
+            f"cannot resolve the flake-locked nixpkgs path outside a flake: {detail}"
+        )
+    if not completed.stdout.strip():
+        raise ApplyError("flake-locked nixpkgs evaluation produced an empty store path")
+    return completed.stdout.rstrip("\n")
 
 
 def _attempt(
@@ -128,6 +152,9 @@ def _attempt(
     as_root: bool,
     repair: bool,
     watch: stream.LockWatch | None = None,
+    nixpkgs: str | None = None,
+    report: stream.Report | None = None,
+    stage: str = "",
 ) -> process.Completed:
     """Run one attempt with the configuration that attempt needs.
 
@@ -137,15 +164,30 @@ def _attempt(
     config = eval_cache.repair_config(_config()) if repair else _config()
     environment = dict(os.environ)
     environment["NIX_CONFIG"] = config
+    resolved = (
+        nixpkgs
+        if nixpkgs is not None
+        else _nixpkgs(as_root, report=report, stage=stage)
+    )
     if not as_root:
-        environment["NIX_PATH"] = f"nixpkgs={_nixpkgs(as_root=False)}"
+        environment["NIX_PATH"] = f"nixpkgs={resolved}"
     return stream.run(
-        argv(root, arguments, as_root=as_root, config=config),
+        argv(
+            root,
+            arguments,
+            as_root=as_root,
+            config=config,
+            nixpkgs=resolved,
+            report=report,
+            stage=stage,
+        ),
         display=stream.Display.LIVE,
         label="apply",
         env=environment,
         watch=watch,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 

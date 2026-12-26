@@ -122,6 +122,8 @@ def converge(
     enabled: bool,
     environ: Mapping[str, str] | None = None,
     effects: _Effects | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Deploy or remove the shims, their manifest, and the two shell hooks.
 
@@ -132,7 +134,9 @@ def converge(
         SafeDeleteError: When ``rip.exe`` is missing while enabled, so a manifest
             never outlives the binary whose hash it records.
     """
-    applied = _default_effects() if effects is None else effects
+    applied = (
+        _default_effects(report=report, stage=stage) if effects is None else effects
+    )
     bin_dir = user_root / "bin"
     shim_dir = user_profile / ".local" / "bin"
     clink_dir = _clink_dir(environ)
@@ -206,12 +210,16 @@ def _copy(source: Path, target: Path) -> None:
     shutil.copy2(source, target)
 
 
-def _default_effects() -> _Effects:
+def _default_effects(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> _Effects:
     """Return the effects bound to the real filesystem."""
     return _Effects(
         copy=_copy,
         digest=_sha256,
-        note_autorun=_note_autorun,
+        note_autorun=lambda *args, **kwargs: _note_autorun(
+            *args, **kwargs, report=report, stage=stage
+        ),
         note_bashrc=_note_bashrc,
         remove=_remove,
     )
@@ -230,7 +238,9 @@ def _remove(path: Path) -> None:
         path.unlink()
 
 
-def _note_autorun(doskey: Path) -> None:
+def _note_autorun(
+    doskey: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Write the doskey aliases and register them in cmd.exe's AutoRun.
 
     The file is written and registered unconditionally rather than only when
@@ -238,7 +248,7 @@ def _note_autorun(doskey: Path) -> None:
     filter, so cmd.exe needs the mapping either way.
     """
     fs.write_text(doskey, _DOSKEY)
-    _append_autorun(f'"{doskey}"', "cmd_aliases")
+    _append_autorun(f'"{doskey}"', "cmd_aliases", report=report, stage=stage)
 
 
 def _note_bashrc(bashrc: Path) -> None:
@@ -249,7 +259,13 @@ def _note_bashrc(bashrc: Path) -> None:
     fs.write_text(bashrc, existing + _BASHRC)
 
 
-def _append_autorun(entry: str, marker: str) -> None:
+def _append_autorun(
+    entry: str,
+    marker: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Append ``entry`` to ``HKCU``'s AutoRun value unless ``marker`` is there.
 
     The value is read and written through ``powershell``, which is how the rest of
@@ -268,6 +284,8 @@ def _append_autorun(entry: str, marker: str) -> None:
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         raise SafeDeleteError(

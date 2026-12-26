@@ -108,7 +108,12 @@ class PiSetupError(Exception):
     """A pi extension convergence step that cannot be completed."""
 
 
-def setup_pi(*, repo_root: Path | None = None) -> None:
+def setup_pi(
+    *,
+    repo_root: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Converge the declared pi extension set declaratively.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json`` and
@@ -185,6 +190,8 @@ def setup_pi(*, repo_root: Path | None = None) -> None:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _fail(
@@ -201,6 +208,8 @@ def setup_pi(*, repo_root: Path | None = None) -> None:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _fail(

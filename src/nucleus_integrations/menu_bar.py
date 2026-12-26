@@ -133,7 +133,9 @@ def load(root: Path) -> list[dict[str, jsonio.JSON]]:
     return _entries(document, _host())
 
 
-def _console_user() -> tuple[str, int] | None:
+def _console_user(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> tuple[str, int] | None:
     """Return the logged-in console user's name and uid, or ``None``.
 
     WHY the console user: an activation runs as root, whose ``defaults`` domain
@@ -153,6 +155,8 @@ def _console_user() -> tuple[str, int] | None:
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
     name = completed.stdout.strip()
     if not name or name == "root":
@@ -161,13 +165,19 @@ def _console_user() -> tuple[str, int] | None:
     return _CONSOLE
 
 
-def _asuser(argv: Sequence[str], *, root_user: bool = False) -> str | None:
+def _asuser(
+    argv: Sequence[str],
+    *,
+    root_user: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> str | None:
     """Run a ``defaults`` command as the console user, returning its stdout.
 
     Returns ``None`` when there is no console user or the command fails, so a
     headless session reports an unknown state instead of a false one.
     """
-    resolved = _console_user()
+    resolved = _console_user(report=report, stage=stage)
     if resolved is None:
         return None
     name, uid = resolved
@@ -182,6 +192,8 @@ def _asuser(argv: Sequence[str], *, root_user: bool = False) -> str | None:
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
     if completed.returncode != 0:
         return None
@@ -211,7 +223,14 @@ def _flag(status: Mapping[str, jsonio.JSON]) -> str:
 
 
 def _write_defaults(
-    domain: str, key: str, value: str, flag: str, *, root_user: bool
+    domain: str,
+    key: str,
+    value: str,
+    flag: str,
+    *,
+    root_user: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Write one ``defaults`` value, failing when the write does not happen."""
     argv = ("/usr/bin/defaults", "write", domain, key, flag, value)
@@ -223,13 +242,15 @@ def _write_defaults(
             check=False,
             out=sys.stderr,
             err=sys.stderr,
+            report=report,
+            stage=stage,
         )
         if completed.returncode != 0:
             raise RegistryError(
                 f"could not write {domain} {key}: {completed.stderr.strip()}"
             )
         return
-    resolved = _console_user()
+    resolved = _console_user(report=report, stage=stage)
     if resolved is None:
         console.warn(
             "no console user; skipping this icon until someone is logged in",
@@ -254,6 +275,8 @@ def _write_defaults(
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
     if completed.returncode != 0:
         raise RegistryError(
@@ -261,7 +284,9 @@ def _write_defaults(
         )
 
 
-def _restart_daemon(bundle_id: str) -> None:
+def _restart_daemon(
+    bundle_id: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Restart the owning daemon so a plist preference takes effect.
 
     WHY best-effort: the daemon may already be stopping, and a failed restart
@@ -276,6 +301,8 @@ def _restart_daemon(bundle_id: str) -> None:
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
     if found.returncode != 0:
         return
@@ -286,6 +313,8 @@ def _restart_daemon(bundle_id: str) -> None:
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
 
 
@@ -352,7 +381,13 @@ def _write_json_key(status: Mapping[str, jsonio.JSON], visible: bool) -> None:
     jsonio.write_atomic(location, document)
 
 
-def converge(entry: Mapping[str, jsonio.JSON], *, root: Path) -> None:
+def converge(
+    entry: Mapping[str, jsonio.JSON],
+    *,
+    root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Set one app's icon preference to its declared state."""
     status = _status(entry)
     kind = _text(status, "kind")
@@ -374,6 +409,8 @@ def converge(entry: Mapping[str, jsonio.JSON], *, root: Path) -> None:
             _value_for(status, visible),
             _flag(status),
             root_user=True,
+            report=report,
+            stage=stage,
         )
         return
     if kind == "macos-plist":
@@ -383,15 +420,22 @@ def converge(entry: Mapping[str, jsonio.JSON], *, root: Path) -> None:
             _value_for(status, visible),
             _flag(status),
             root_user=False,
+            report=report,
+            stage=stage,
         )
         host_entry = _object(entry.get("hostEntry"))
         if host_entry is not None:
-            _restart_daemon(_text(host_entry, "bundleId"))
+            _restart_daemon(_text(host_entry, "bundleId"), report=report, stage=stage)
         return
     raise RegistryError(f"{name}: unsupported statusIcon kind {kind!r}")
 
 
-def _current(status: Mapping[str, jsonio.JSON]) -> str | None:
+def _current(
+    status: Mapping[str, jsonio.JSON],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> str | None:
     """Return the app's current preference value, or ``None`` unreadably."""
     kind = _text(status, "kind")
     if kind == "macos-defaults-key":
@@ -403,6 +447,8 @@ def _current(status: Mapping[str, jsonio.JSON]) -> str | None:
                 _text(status, "key"),
             ),
             root_user=True,
+            report=report,
+            stage=stage,
         )
     if kind == "macos-plist":
         return _asuser(
@@ -411,14 +457,21 @@ def _current(status: Mapping[str, jsonio.JSON]) -> str | None:
                 "read",
                 _text(status, "plistPath"),
                 _text(status, "key"),
-            )
+            ),
+            report=report,
+            stage=stage,
         )
     if kind == "json-file-key":
         return _read_json_key(status)
     return None
 
 
-def state(entry: Mapping[str, jsonio.JSON]) -> State:
+def state(
+    entry: Mapping[str, jsonio.JSON],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> State:
     """Return the declared and observed icon state of one entry."""
     status = _status(entry)
     kind = _text(status, "kind")
@@ -428,7 +481,7 @@ def state(entry: Mapping[str, jsonio.JSON]) -> State:
     elif kind not in _KINDS:
         actual = "unknown"
     else:
-        current = _current(status)
+        current = _current(status, report=report, stage=stage)
         if current is None:
             actual = "unknown"
         else:
@@ -484,12 +537,14 @@ def _action_list(
     names: Sequence[str],
     *,
     root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """List every app and its menu-bar icon state."""
     del root
     json_output = "--json" in names
     for entry in entries:
-        _emit(state(entry), json_output)
+        _emit(state(entry, report=report, stage=stage), json_output)
     return 0
 
 
@@ -498,13 +553,15 @@ def _action_status(
     names: Sequence[str],
     *,
     root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Show the icon state of the named apps, or of every app."""
     del root
     json_output = "--json" in names
     wanted = [name for name in names if not name.startswith("--")]
     for entry in _entries_for(entries, wanted):
-        _emit(state(entry), json_output)
+        _emit(state(entry, report=report, stage=stage), json_output)
     return 0
 
 
@@ -514,6 +571,8 @@ def _set(
     *,
     root: Path,
     visible: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Write the requested visibility for the named apps."""
     wanted = [name for name in names if not name.startswith("--")]
@@ -524,7 +583,9 @@ def _set(
     for name in wanted:
         try:
             entry = _entries_for(entries, (name,))[0]
-            converge(_with_visibility(entry, visible), root=root)
+            converge(
+                _with_visibility(entry, visible), root=root, report=report, stage=stage
+            )
         except RegistryError as cause:
             console.warn(str(cause), label="menu-bar")
             status = 1
@@ -553,13 +614,15 @@ def _action_apply(
     names: Sequence[str],
     *,
     root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Converge every app to its declared icon state."""
     del names
     status = 0
     for entry in entries:
         try:
-            converge(entry, root=root)
+            converge(entry, root=root, report=report, stage=stage)
         except RegistryError as cause:
             console.warn(str(cause), label="menu-bar")
             status = 1
@@ -571,6 +634,8 @@ def _action_disable_all(
     names: Sequence[str],
     *,
     root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Hide every icon this module can write.
 
@@ -581,7 +646,9 @@ def _action_disable_all(
     status = 0
     for entry in entries:
         try:
-            converge(_with_visibility(entry, False), root=root)
+            converge(
+                _with_visibility(entry, False), root=root, report=report, stage=stage
+            )
         except RegistryError as cause:
             console.warn(str(cause), label="menu-bar")
             status = 1
@@ -593,13 +660,18 @@ def _action_verify(
     names: Sequence[str],
     *,
     root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Fail when any app's icon contradicts its declaration."""
     del root
     wanted = [name for name in names if not name.startswith("--")]
     drifted = [
         current
-        for current in (state(entry) for entry in _entries_for(entries, wanted))
+        for current in (
+            state(entry, report=report, stage=stage)
+            for entry in _entries_for(entries, wanted)
+        )
         if not current.converged
     ]
     for current in drifted:
@@ -618,7 +690,13 @@ def _action_verify(
 _ACTIONS = ("apply", "disable-all", "hide", "list", "show", "status", "verify")
 
 
-def run(argv: Sequence[str], *, root: Path) -> int:
+def run(
+    argv: Sequence[str],
+    *,
+    root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> int:
     """Run one menu-bar action over the registry at ``root``."""
     if not argv:
         print(
@@ -633,26 +711,44 @@ def run(argv: Sequence[str], *, root: Path) -> int:
     try:
         entries = load(root)
         if action == "list":
-            return _action_list(entries, rest, root=root)
+            return _action_list(entries, rest, root=root, report=report, stage=stage)
         if action == "status":
-            return _action_status(entries, rest, root=root)
+            return _action_status(entries, rest, root=root, report=report, stage=stage)
         if action == "apply":
-            return _action_apply(entries, rest, root=root)
+            return _action_apply(entries, rest, root=root, report=report, stage=stage)
         if action == "verify":
-            return _action_verify(entries, rest, root=root)
+            return _action_verify(entries, rest, root=root, report=report, stage=stage)
         if action == "disable-all":
-            return _action_disable_all(entries, rest, root=root)
-        return _set(entries, rest, root=root, visible=action == "show")
+            return _action_disable_all(
+                entries, rest, root=root, report=report, stage=stage
+            )
+        return _set(
+            entries,
+            rest,
+            root=root,
+            visible=action == "show",
+            report=report,
+            stage=stage,
+        )
     except (OSError, ValueError, RegistryError) as cause:
         console.error(str(cause), label="menu-bar")
         return 1
 
 
-def main(argv: Sequence[str]) -> int:
+def main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Run one action against this checkout's registry."""
-    return run(argv, root=Path(__file__).resolve().parents[2])
+    return run(
+        argv, root=Path(__file__).resolve().parents[2], report=report, stage=stage
+    )
 
 
-def verify(entries: Sequence[Mapping[str, jsonio.JSON]]) -> int:
+def verify(
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> int:
     """Fail when any entry drifted, for callers holding their own registry."""
-    return _action_verify(entries, (), root=Path())
+    return _action_verify(entries, (), root=Path(), report=report, stage=stage)

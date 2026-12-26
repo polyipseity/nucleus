@@ -45,7 +45,9 @@ def test_check_system_drive_names_the_drive_and_bytes_below_the_floor(
 ) -> None:
     """A shortfall is an error naming the system drive with MiB and GiB text."""
     monkeypatch.setenv("SystemDrive", "C:")
-    monkeypatch.setattr(space, "system_drive_free_bytes", lambda drive: 1_500_000_000)
+    monkeypatch.setattr(
+        space, "system_drive_free_bytes", lambda drive, **kwargs: 1_500_000_000
+    )
     with pytest.raises(space.SpaceCheckError) as raised:
         space.check_system_drive(16000000000)
     message = str(raised.value)
@@ -58,7 +60,9 @@ def test_check_system_drive_passes_when_free_meets_the_floor(
 ) -> None:
     """Enough free space succeeds without an error."""
     monkeypatch.setenv("SystemDrive", "C:")
-    monkeypatch.setattr(space, "system_drive_free_bytes", lambda drive: 20_000_000_000)
+    monkeypatch.setattr(
+        space, "system_drive_free_bytes", lambda drive, **kwargs: 20_000_000_000
+    )
     space.check_system_drive(16000000000)
 
 

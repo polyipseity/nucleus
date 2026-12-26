@@ -8,7 +8,7 @@ under the ``system/services`` label so service logs keep a stable command name.
 import sys
 from collections.abc import Sequence
 
-from nucleus.core import output
+from nucleus.core import output, stream
 from nucleus.core.output import Level
 from nucleus_svc import watchdog
 
@@ -22,7 +22,9 @@ _COMMAND = "system/services"
 _FLAGS = ("--oneshot", "--scope")
 
 
-def main(argv: Sequence[str]) -> int:
+def main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Run the watchdog once or forever from the parsed command-line flags."""
     parsed = _parse(argv)
     if parsed is None:
@@ -30,7 +32,9 @@ def main(argv: Sequence[str]) -> int:
     oneshot_value = parsed.get("--oneshot")
     oneshot = False if oneshot_value is None else _flag(oneshot_value)
     try:
-        return watchdog.run(oneshot=oneshot, scope=parsed.get("--scope"))
+        return watchdog.run(
+            oneshot=oneshot, scope=parsed.get("--scope"), report=report, stage=stage
+        )
     except watchdog.WatchdogError as cause:
         _error(str(cause))
         return 1

@@ -19,7 +19,12 @@ _LABEL = "logs"
 __all__ = ("remove",)
 
 
-def remove(path: Path) -> bool:
+def remove(
+    path: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> bool:
     """Move ``path`` to the recoverable graveyard, returning whether it left.
 
     A non-zero transport writes the transport's own stderr through, so the
@@ -31,6 +36,8 @@ def remove(path: Path) -> bool:
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.ok
 

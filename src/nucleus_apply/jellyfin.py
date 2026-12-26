@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, sops, users
+from nucleus.core import jsonio, sops, stream, users
 from nucleus.core.jsonio import JSON
 from nucleus_apply import console, env, jellyfin_accounts, jellyfin_libraries
 
@@ -38,7 +38,13 @@ _AUTHORIZATION = (
 _PRIMARY_USER = "primaryUser"
 
 
-def sync(root: Path, *, wait: Callable[[float], None] = time.sleep) -> None:
+def sync(
+    root: Path,
+    *,
+    wait: Callable[[float], None] = time.sleep,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> None:
     """Converge the accounts and libraries ``root``'s registry declares.
 
     A checkout without ``src/users`` declares nothing and is a no-op. A server
@@ -56,7 +62,7 @@ def sync(root: Path, *, wait: Callable[[float], None] = time.sleep) -> None:
         console.say("sops is not available; skipping sync", label=_COMMAND)
         return
     records = _records(_registry(root))
-    decrypt = _decryption(root, sops)
+    decrypt = _decryption(root, sops, report=report, stage=stage)
     server = jellyfin_accounts.Server(
         base_url=_base_url(root), authorization=_AUTHORIZATION
     )
@@ -108,20 +114,35 @@ def _base_url(root: Path) -> str:
     return f"http://{host}:{port}"
 
 
-def _decryption(root: Path, sops: str) -> Callable[[Path], Mapping[str, JSON]]:
+def _decryption(
+    root: Path,
+    sops: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> Callable[[Path], Mapping[str, JSON]]:
     """Return the decryptor both passes share, reading each secret file once."""
     cached: dict[Path, Mapping[str, JSON]] = {}
 
     def decrypt(secret_file: Path) -> Mapping[str, JSON]:
         """Return ``secret_file``'s plaintext, decrypting it at most once."""
         if secret_file not in cached:
-            cached[secret_file] = _secret(root, secret_file, sops)
+            cached[secret_file] = _secret(
+                root, secret_file, sops, report=report, stage=stage
+            )
         return cached[secret_file]
 
     return decrypt
 
 
-def _secret(root: Path, secret_file: Path, sops_exe: str) -> Mapping[str, JSON]:
+def _secret(
+    root: Path,
+    secret_file: Path,
+    sops_exe: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> Mapping[str, JSON]:
     """Return the plaintext secret document the shared decryptor produces.
 
     Raises:
@@ -129,7 +150,13 @@ def _secret(root: Path, secret_file: Path, sops_exe: str) -> Mapping[str, JSON]:
             failure the Jellyfin passes report and skip a user for.
     """
     try:
-        plaintext = sops.decrypt(secret_file=secret_file, repo_root=root, sops=sops_exe)
+        plaintext = sops.decrypt(
+            secret_file=secret_file,
+            repo_root=root,
+            sops=sops_exe,
+            report=report,
+            stage=stage,
+        )
     except sops.SopsError as cause:
         raise OSError(str(cause)) from cause
     document = _object(jsonio.loads(plaintext, source=str(secret_file)))

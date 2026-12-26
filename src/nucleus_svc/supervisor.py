@@ -45,7 +45,7 @@ _DEFINITIVE = (
 SUPPORTED_TYPES = frozenset({"macos-launchctl", "nixos-systemctl"})
 
 
-def session_uid() -> int:
+def session_uid(*, report: stream.Report | None = None, stage: str = "rebuild") -> int:
     """Return the console user's uid, which a root process needs for the gui domain."""
     uid = context.uid()
     if uid != 0:
@@ -57,6 +57,8 @@ def session_uid() -> int:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     answer = completed.stdout.strip()
     return int(answer) if answer.isdigit() else 0
@@ -73,11 +75,18 @@ def target(domain: str, uid: int, label: str) -> str:
             return f"{domain}/{uid}/{label}"
 
 
-def resolve_target(scope: str, domain: str, label: str) -> str:
+def resolve_target(
+    scope: str,
+    domain: str,
+    label: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> str:
     """Return the target for ``scope``, ignoring a per-user domain for the system scope."""
     if scope == "system":
         return target("system", 0, label)
-    return target(domain or "gui", session_uid(), label)
+    return target(domain or "gui", session_uid(report=report, stage=stage), label)
 
 
 def bootstrap_domain(domain: str, uid: int) -> str:
@@ -91,7 +100,13 @@ def bootstrap_domain(domain: str, uid: int) -> str:
             return f"{domain}/{uid}"
 
 
-def job_loaded(service_target: str, prefix: Sequence[str] = ()) -> bool:
+def job_loaded(
+    service_target: str,
+    prefix: Sequence[str] = (),
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Return whether launchd holds ``service_target``, telling absence from a failed read."""
     completed = stream.run(
         (*prefix, "launchctl", "print", service_target),
@@ -100,11 +115,20 @@ def job_loaded(service_target: str, prefix: Sequence[str] = ()) -> bool:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.ok
 
 
-def service_enabled(domain_target: str, label: str, prefix: Sequence[str]) -> str:
+def service_enabled(
+    domain_target: str,
+    label: str,
+    prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> str:
     """Return ``enabled``, ``disabled``, or ``unknown``, reading only that exact pair of lines."""
     completed = stream.run(
         (*prefix, "launchctl", "print-disabled", domain_target),
@@ -113,6 +137,8 @@ def service_enabled(domain_target: str, label: str, prefix: Sequence[str]) -> st
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         return "unknown"
@@ -158,7 +184,13 @@ def service_disable(service_target: str, prefix: Sequence[str]) -> tuple[bool, s
     return True, ""
 
 
-def bootout_wait(service_target: str, prefix: Sequence[str]) -> bool:
+def bootout_wait(
+    service_target: str,
+    prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Unload ``service_target`` and wait until launchd no longer knows it.
 
     macOS 26+ unloads asynchronously, so a bootstrap issued right after a
@@ -180,6 +212,8 @@ def bootout_wait(service_target: str, prefix: Sequence[str]) -> bool:
             out=sys.stderr,
             err=sys.stderr,
             check=False,
+            report=report,
+            stage=stage,
         )
     else:
         stream.run(
@@ -189,20 +223,28 @@ def bootout_wait(service_target: str, prefix: Sequence[str]) -> bool:
             out=sys.stderr,
             err=sys.stderr,
             check=False,
+            report=report,
+            stage=stage,
         )
     interval = _poll_interval(0.5)
     for _ in range(_attempts(5.0, interval)):
-        if not job_loaded(service_target, prefix):
+        if not job_loaded(service_target, prefix, report=report, stage=stage):
             return True
         timing.sleep(interval)
     return False
 
 
 def bootstrap_plist(
-    domain: str, plist: str, service_target: str, prefix: Sequence[str]
+    domain: str,
+    plist: str,
+    service_target: str,
+    prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> tuple[bool, str]:
     """Load ``plist`` into ``domain``, retrying the asynchronous-unload race."""
-    if job_loaded(service_target, prefix):
+    if job_loaded(service_target, prefix, report=report, stage=stage):
         return True, ""
     output = ""
     for _ in range(3):
@@ -213,18 +255,28 @@ def bootstrap_plist(
             out=sys.stderr,
             err=sys.stderr,
             check=False,
+            report=report,
+            stage=stage,
         )
         if completed.ok:
             return True, ""
         output = (completed.stdout + completed.stderr).strip()
         if "Bootstrap failed: 5:" in output:
-            bootout_wait(service_target, prefix)
+            bootout_wait(service_target, prefix, report=report, stage=stage)
             continue
         break
     return False, output
 
 
-def recover(domain: str, label: str, prefix: Sequence[str], uid: int) -> bool:
+def recover(
+    domain: str,
+    label: str,
+    prefix: Sequence[str],
+    uid: int,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Reload a job stuck in a state ``launchctl start`` cannot clear.
 
     Spawn-scheduled, waiting, and exit 78 (``EX_CONFIG``, which launchd will not
@@ -238,6 +290,8 @@ def recover(domain: str, label: str, prefix: Sequence[str], uid: int) -> bool:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     output = completed.stdout
     if not any(
@@ -253,13 +307,18 @@ def recover(domain: str, label: str, prefix: Sequence[str], uid: int) -> bool:
         plist = f"/Library/LaunchDaemons/{label}.plist"
     else:
         plist = f"{os.environ.get('HOME', '')}/Library/LaunchAgents/{label}.plist"
-    if not bootout_wait(service_target, prefix):
+    if not bootout_wait(service_target, prefix, report=report, stage=stage):
         console.error_line(
             f"{label} — launchctl bootout did not unload {service_target}"
         )
         return False
     loaded, output = bootstrap_plist(
-        bootstrap_domain(domain, uid), plist, service_target, prefix
+        bootstrap_domain(domain, uid),
+        plist,
+        service_target,
+        prefix,
+        report=report,
+        stage=stage,
     )
     if loaded:
         return True
@@ -270,6 +329,9 @@ def recover(domain: str, label: str, prefix: Sequence[str], uid: int) -> bool:
 def live_instances(
     entry: Mapping[str, jsonio.JSON],
     sudo_prefix: Sequence[str] = (),
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> tuple[str, ...]:
     """Return the live runtime ids ``entry`` stands for, sorted as ``LC_ALL=C`` sorts."""
     if entry.get("prefixMatch") is not True:
@@ -279,9 +341,11 @@ def live_instances(
         return ()
     match entry.get("type"):
         case "macos-launchctl":
-            matches = _launchd_instances(entry, prefix, sudo_prefix)
+            matches = _launchd_instances(
+                entry, prefix, sudo_prefix, report=report, stage=stage
+            )
         case "nixos-systemctl":
-            matches = _systemd_instances(entry, prefix)
+            matches = _systemd_instances(entry, prefix, report=report, stage=stage)
         case _:
             return ()
     if not matches:
@@ -379,7 +443,14 @@ def diagnostic(
             return "unreadable"
 
 
-def systemd_state(scope_flag: Sequence[str], verb: str, unit: str) -> str:
+def systemd_state(
+    scope_flag: Sequence[str],
+    verb: str,
+    unit: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> str:
     """Return one ``systemctl is-`` answer, empty when the unit does not exist."""
     completed = stream.run(
         ("systemctl", *scope_flag, verb, unit),
@@ -388,11 +459,20 @@ def systemd_state(scope_flag: Sequence[str], verb: str, unit: str) -> str:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.stdout.strip()
 
 
-def systemd_show(scope_flag: Sequence[str], unit: str, prop: str) -> str:
+def systemd_show(
+    scope_flag: Sequence[str],
+    unit: str,
+    prop: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> str:
     """Return one ``systemctl show -p`` value, empty when the unit does not exist."""
     completed = stream.run(
         ("systemctl", *scope_flag, "show", "-p", prop, unit),
@@ -401,12 +481,21 @@ def systemd_show(scope_flag: Sequence[str], unit: str, prop: str) -> str:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     value = completed.stdout.strip()
     return value.removeprefix(f"{prop}=")
 
 
-def systemd_run(scope_flag: Sequence[str], verb: str, unit: str) -> process.Completed:
+def systemd_run(
+    scope_flag: Sequence[str],
+    verb: str,
+    unit: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> process.Completed:
     """Run one ``systemctl`` verb without raising on a non-zero status."""
     return stream.run(
         ("systemctl", *scope_flag, verb, unit),
@@ -415,6 +504,8 @@ def systemd_run(scope_flag: Sequence[str], verb: str, unit: str) -> process.Comp
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 
@@ -561,6 +652,9 @@ def _launchd_instances(
     entry: Mapping[str, jsonio.JSON],
     prefix: str,
     sudo_prefix: Sequence[str] = (),
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> tuple[str, ...]:
     """Return the launchd labels that start with ``prefix``."""
     scope = entries.text(entry, "scope", "system")
@@ -582,6 +676,8 @@ def _launchd_instances(
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         return ()
@@ -594,7 +690,11 @@ def _launchd_instances(
 
 
 def _systemd_instances(
-    entry: Mapping[str, jsonio.JSON], prefix: str
+    entry: Mapping[str, jsonio.JSON],
+    prefix: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> tuple[str, ...]:
     """Return the systemd units that start with ``prefix``."""
     scope_flag = ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
@@ -613,6 +713,8 @@ def _systemd_instances(
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         return ()

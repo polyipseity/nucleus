@@ -42,23 +42,25 @@ class _Tasks:
         self.running = running
         self.calls: list[tuple[str, ...]] = []
 
-    def existing(self, name: str) -> user_services.TaskState | None:
+    def existing(self, name: str, **kwargs: object) -> user_services.TaskState | None:
         """Return the state of ``name``, or ``None`` when absent."""
         if name not in self.registered:
             return None
         return user_services.TaskState(running=self.running)
 
-    def unregister(self, name: str) -> None:
+    def unregister(self, name: str, **kwargs: object) -> None:
         """Remove ``name`` and record the call."""
         self.registered.discard(name)
         self.calls.append(("unregister", name))
 
-    def register(self, name: str, execute: str, argument: str) -> None:
+    def register(
+        self, name: str, execute: str, argument: str, **kwargs: object
+    ) -> None:
         """Add ``name`` and record the call."""
         self.registered.add(name)
         self.calls.append(("register", name, execute, argument))
 
-    def restart(self, name: str) -> None:
+    def restart(self, name: str, **kwargs: object) -> None:
         """Record a restart of ``name``."""
         self.calls.append(("restart", name))
 

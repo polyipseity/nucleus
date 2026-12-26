@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus_logs import deletion
 
 """Public API of this test module (empty)."""
@@ -88,3 +89,51 @@ def test_log_deletion_streams_large_removal(
     assert "logs: line-1" in stdout
     assert "logs: line-300" in stdout
     assert "logs: removal-done" in stderr
+
+
+def test_deletion_forwards_report_and_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The deletion transport receives the caller's report and stage."""
+    stub = tmp_path / "safe-rm"
+    stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.setattr(
+        deletion.shutil,
+        "which",
+        lambda name: str(stub) if name == "safe-rm" else None,
+    )
+    report = stream.Report(frozenset(), None)
+    received: dict[str, object] = {}
+
+    def fake_run(
+        argv: tuple[str, ...],
+        *,
+        display: stream.Display,
+        label: str,
+        check: bool,
+        report: stream.Report | None,
+        stage: str,
+    ) -> process.Completed:
+        """Capture the stream.run arguments without spawning a child."""
+        received["argv"] = argv
+        received["display"] = display
+        received["label"] = label
+        received["check"] = check
+        received["report"] = report
+        received["stage"] = stage
+        return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(deletion.stream, "run", fake_run)
+    monkeypatch.setattr(deletion, "remove", _ORIGINAL_REMOVE)
+    old = tmp_path / "old.log"
+    old.write_text("old\n", encoding="utf-8")
+    assert deletion.remove(old, report=report, stage="health")
+    assert received == {
+        "argv": (str(stub), "-f", "--", str(old)),
+        "display": stream.Display.LIVE,
+        "label": "logs",
+        "check": False,
+        "report": report,
+        "stage": "health",
+    }

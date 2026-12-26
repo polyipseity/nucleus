@@ -56,6 +56,8 @@ def register_host_age_key(
     sops_yaml_path: Path,
     secrets_dir: Path,
     repo_root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Register this machine's age recipient in ``sops_yaml_path`` and rewrap.
 
@@ -123,6 +125,8 @@ def register_host_age_key(
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             # Surface sops stderr so the operator can diagnose GPG import failures.

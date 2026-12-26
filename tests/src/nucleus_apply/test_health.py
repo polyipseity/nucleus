@@ -57,9 +57,11 @@ def test_zero_min_free_disables_only_the_disk_check(
 ) -> None:
     """A zero floor emits the explicit notice and still runs the other checks."""
     seen: list[str] = []
-    monkeypatch.setattr(health, "_check_connectivity", lambda: seen.append("network"))
     monkeypatch.setattr(
-        health, "_check_secret_health", lambda root: seen.append("secrets")
+        health, "_check_connectivity", lambda **kwargs: seen.append("network")
+    )
+    monkeypatch.setattr(
+        health, "_check_secret_health", lambda root, **kwargs: seen.append("secrets")
     )
     health.run(Path("/repo"), min_free_bytes=0, secret_health=True)
     assert seen == ["network", "secrets"]
@@ -226,7 +228,7 @@ def _stub_sudo(
             """Return the noninteractive prefix for the store audit."""
             return ("sudo", "-n")
 
-        def start(self) -> Self:
+        def start(self, **kwargs: object) -> Self:
             """Record the start or raise the configured authentication failure."""
             if failure:
                 raise health.sudo.SudoAuthError(failure)
@@ -243,8 +245,8 @@ def _stub_sudo(
 def _stub_checks(monkeypatch: pytest.MonkeyPatch) -> None:
     """Replace the non-store health checks so only the audit path runs."""
     monkeypatch.setattr(health, "_check_disk_space", lambda root, minimum: None)
-    monkeypatch.setattr(health, "_check_connectivity", lambda: None)
-    monkeypatch.setattr(health, "_check_secret_health", lambda root: None)
+    monkeypatch.setattr(health, "_check_connectivity", lambda **kwargs: None)
+    monkeypatch.setattr(health, "_check_secret_health", lambda root, **kwargs: None)
 
 
 def _record_audit(
@@ -253,7 +255,7 @@ def _record_audit(
     """Replace the store audit with one recording its root and prefix."""
     seen: list[tuple[Path, tuple[str, ...]]] = []
 
-    def fake_audit(root: Path, *, sudo_prefix: Sequence[str]) -> None:
+    def fake_audit(root: Path, *, sudo_prefix: Sequence[str], **kwargs: object) -> None:
         """Record the audit root and the prefix it received."""
         seen.append((root, tuple(sudo_prefix)))
 

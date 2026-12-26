@@ -128,7 +128,13 @@ class ManagedPath:
     """Whether the link stays writable, so ``protect`` only clears a stale flag."""
 
 
-def protect_symlink(context: str, path: Path) -> None:
+def protect_symlink(
+    context: str,
+    path: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Make ``path`` immutable on Darwin so nothing outside an apply removes it.
 
     ``context`` labels the failure line a refusal reports. An absent path is not
@@ -137,19 +143,33 @@ def protect_symlink(context: str, path: Path) -> None:
     Raises:
         SymlinkFlagError: When ``chflags`` refuses the flag change.
     """
-    _flag(context, path, "uchg", "protect")
+    _flag(context, path, "uchg", "protect", report=report, stage=stage)
 
 
-def unprotect_symlink(context: str, path: Path) -> None:
+def unprotect_symlink(
+    context: str,
+    path: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Clear the Darwin immutable flag from ``path`` so it can be replaced.
 
     Raises:
         SymlinkFlagError: When ``chflags`` refuses the flag change.
     """
-    _flag(context, path, "nouchg", "clear")
+    _flag(context, path, "nouchg", "clear", report=report, stage=stage)
 
 
-def _flag(context: str, path: Path, flag: str, action: str) -> None:
+def _flag(
+    context: str,
+    path: Path,
+    flag: str,
+    action: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Apply or clear ``flag`` on ``path``, doing nothing off Darwin.
 
     WHY only Darwin: clearing a flag needs the flag to be settable, and a
@@ -168,6 +188,8 @@ def _flag(context: str, path: Path, flag: str, action: str) -> None:
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         message = f"could not {action} symlink {path} with {flag}"

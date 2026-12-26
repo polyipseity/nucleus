@@ -42,13 +42,17 @@ def fixture_service_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ..
     monkeypatch.setattr(
         caddy_service.misc,
         "set_nucleus_service",
-        lambda n, b, d, x: calls.append((n, b, d, x)),
+        lambda n, b, d, x, **kwargs: calls.append((n, b, d, x)),
     )
     monkeypatch.setattr(
-        caddy_service.misc, "remove_nucleus_service", lambda n: calls.append((n,))
+        caddy_service.misc,
+        "remove_nucleus_service",
+        lambda n, **kwargs: calls.append((n,)),
     )
     monkeypatch.setattr(
-        caddy_service.shutil, "which", lambda n: "/bin/caddy" if n == "caddy" else None
+        caddy_service.shutil,
+        "which",
+        lambda n, **kwargs: "/bin/caddy" if n == "caddy" else None,
     )
     return calls
 
@@ -77,7 +81,7 @@ def test_a_secure_service_without_an_upstream_is_skipped(
     """An HTTPS endpoint with no plain one cannot be proxied."""
     warned: list[str] = []
     monkeypatch.setattr(
-        caddy_service, "_report", lambda m, level=None: warned.append(m)
+        caddy_service, "_report", lambda m, level=None, **kwargs: warned.append(m)
     )
     caddy_service.sync_caddy_service(services, tmp_path, enabled=True)
     assert any(
@@ -98,7 +102,7 @@ def test_no_virtual_hosts_warns(
     declaration.write_text('{"plain": {"network": {}}}')
     warned: list[str] = []
     monkeypatch.setattr(
-        caddy_service, "_report", lambda m, level=None: warned.append(m)
+        caddy_service, "_report", lambda m, level=None, **kwargs: warned.append(m)
     )
     assert caddy_service.sync_caddy_service(root, tmp_path, enabled=True) is True
     assert (
@@ -128,7 +132,7 @@ def test_a_missing_binary_warns(
     warned: list[str] = []
     monkeypatch.setattr(caddy_service.shutil, "which", lambda _n: None)
     monkeypatch.setattr(
-        caddy_service, "_report", lambda m, level=None: warned.append(m)
+        caddy_service, "_report", lambda m, level=None, **kwargs: warned.append(m)
     )
     assert caddy_service.sync_caddy_service(services, tmp_path, enabled=True) is False
     assert warned == [
@@ -156,7 +160,7 @@ def test_an_unreadable_declaration_warns(
     declaration.write_text("{ not json")
     warned: list[str] = []
     monkeypatch.setattr(
-        caddy_service, "_report", lambda m, level=None: warned.append(m)
+        caddy_service, "_report", lambda m, level=None, **kwargs: warned.append(m)
     )
     assert caddy_service.sync_caddy_service(root, tmp_path, enabled=True) is False
     assert warned == [

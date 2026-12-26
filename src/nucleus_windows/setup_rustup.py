@@ -62,7 +62,13 @@ _NIGHTLY_ARCHIVE_PIN = re.compile(r"^nightly-\d{4}-\d{2}-\d{2}$", re.IGNORECASE)
 _NIGHTLY_CHANNEL_SPEC = re.compile(r"^nightly(-\d{4}-\d{2}-\d{2})?$", re.IGNORECASE)
 
 
-def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> None:
+def setup_rustup(
+    *,
+    user: str | None = None,
+    repo_root: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Converge the rustup toolchain set declaratively, installing and zapping.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json`` and the ``src/users/``
@@ -92,7 +98,7 @@ def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> N
 
     _add_cargo_bin_to_path()
 
-    installed = _installed_toolchains(rustup)
+    installed = _installed_toolchains(rustup, report=report, stage=stage)
     to_remove = _toolchains_to_remove(installed, pins)
     to_install = _channels_to_install(installed)
 
@@ -103,6 +109,8 @@ def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> N
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _emit(
@@ -122,6 +130,8 @@ def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> N
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _emit(
@@ -144,6 +154,8 @@ def setup_rustup(*, user: str | None = None, repo_root: Path | None = None) -> N
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         _emit(
@@ -192,7 +204,9 @@ def _rustup_pins(repo_root: Path) -> dict[str, str]:
     return {name: pin for name, pin in pins.items() if isinstance(pin, str)}
 
 
-def _installed_toolchains(rustup: str) -> tuple[str, ...]:
+def _installed_toolchains(
+    rustup: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> tuple[str, ...]:
     """Return the toolchain names ``rustup toolchain list`` reports.
 
     Both streams contribute and the exit status is ignored. The active toolchain
@@ -206,6 +220,8 @@ def _installed_toolchains(rustup: str) -> tuple[str, ...]:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     names: list[str] = []
     for line in (completed.stdout + completed.stderr).splitlines():

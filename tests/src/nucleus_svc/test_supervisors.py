@@ -51,7 +51,7 @@ def launchd(monkeypatch: pytest.MonkeyPatch) -> Recording:
     recorder = Recording(answers)
     monkeypatch.setattr(stream, "run", recorder)
     monkeypatch.setattr(supervisors, "_launchd_plist", lambda _scope, _label: _Plist())
-    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda: 501)
+    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda **kwargs: 501)
     return recorder
 
 
@@ -105,7 +105,7 @@ def test_system_launchd_reads_carry_the_session_prefix(
     recorder = Recording(answers)
     monkeypatch.setattr(stream, "run", recorder)
     monkeypatch.setattr(supervisors, "_launchd_plist", lambda _scope, _label: _Plist())
-    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda: 501)
+    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda **kwargs: 501)
     backend = supervisors.adapter(
         {"type": "macos-launchctl", "service": "local.redis", "scope": "system"},
         sudo_prefix=("sudo", "-n"),
@@ -129,7 +129,7 @@ def test_launchd_reads_a_never_exited_job_as_zero(
         ("launchctl", "print", "gui/501/local.redis"): _NEVER
     }
     monkeypatch.setattr(stream, "run", Recording(answers))
-    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda: 501)
+    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda **kwargs: 501)
     backend = supervisors.adapter(
         {"type": "macos-launchctl", "service": "local.redis", "scope": "user"},
         sudo_prefix=(),

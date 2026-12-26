@@ -338,7 +338,12 @@ def provision_log_tree(paths: ActivationPaths) -> int:
     return 0
 
 
-def configure_xcode_select(paths: ActivationPaths) -> int:
+def configure_xcode_select(
+    paths: ActivationPaths,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Select the enhanced apple-sdk as the active developer directory.
 
     WHY before nix-darwin homebrew: brew bundle validates the selected
@@ -351,6 +356,8 @@ def configure_xcode_select(paths: ActivationPaths) -> int:
         display=stream.Display.LIVE,
         label="activation",
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.returncode
 
@@ -455,7 +462,12 @@ def configure_menu_bar(_paths: ActivationPaths) -> int:
     return _run_macos(configure_menu_bar_module.run)
 
 
-def configure_ssh_access(_paths: ActivationPaths) -> int:
+def configure_ssh_access(
+    _paths: ActivationPaths,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Delete the SSH access group so sshd allows every user.
 
     WHY the narrow absent check: only the verified absent-group result counts
@@ -467,6 +479,8 @@ def configure_ssh_access(_paths: ActivationPaths) -> int:
         display=stream.Display.LIVE,
         label="activation",
         check=False,
+        report=report,
+        stage=stage,
     )
     if completed.returncode == 0:
         print(_SSH_REMOVED, flush=True)
@@ -511,7 +525,12 @@ def configure_caps_lock(_paths: ActivationPaths) -> int:
     return _run_macos(configure_caps_lock_module.run, ("0",))
 
 
-def configure_monitor_color_profile(_paths: ActivationPaths) -> int:
+def configure_monitor_color_profile(
+    _paths: ActivationPaths,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Delete the ColorSync device cache when its plist exists.
 
     WHY the guard: ``defaults delete`` on a missing domain prints a noisy
@@ -524,6 +543,8 @@ def configure_monitor_color_profile(_paths: ActivationPaths) -> int:
         display=stream.Display.LIVE,
         label="activation",
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.returncode
 

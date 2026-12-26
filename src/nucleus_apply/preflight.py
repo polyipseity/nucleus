@@ -40,9 +40,11 @@ _LIVE_MARKER = Path("src") / "nucleus_apply" / "__init__.py"
 _HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key")
 
 
-def ensure_not_root() -> None:
+def ensure_not_root(
+    *, report: stream.Report | None = None, stage: str = "preflight"
+) -> None:
     """Refuse to run as root, because the git ownership and sudo prompts assume a user."""
-    if env.is_root():
+    if env.is_root(report=report, stage=stage):
         console.error(
             "this command must not be run as root. Run as a regular user "
             "(sudo is used internally when needed)."
@@ -69,7 +71,12 @@ def ensure_live_checkout(root: Path, arguments: Sequence[str]) -> None:
     )
 
 
-def install_host_keys(root: Path) -> None:
+def install_host_keys(
+    root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "preflight",
+) -> None:
     """Generate the host SSH key when missing, then register its age recipient.
 
     WHY sudo: ``/etc/ssh`` is root-owned, so ``ssh-keygen -A`` needs the
@@ -93,6 +100,8 @@ def install_host_keys(root: Path) -> None:
             display=stream.Display.LIVE,
             label="ssh",
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             console.die(
@@ -104,18 +113,25 @@ def install_host_keys(root: Path) -> None:
             )
         console.say("SSH host keys generated successfully.", label="SSH")
     try:
-        sops.register_machine_age_key(root)
+        sops.register_machine_age_key(root, report=report, stage=stage)
     except sops.RecipientError as cause:
         console.error(str(cause), label="sops")
 
 
-def linux_builder(root: Path) -> bool:
+def linux_builder(
+    root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "preflight",
+) -> bool:
     """Start the linux-builder when ``svc`` knows it, returning whether this call did."""
     if stream.run(
         command_argv(root / "src", "svc", "status", "linux-builder"),
         display=stream.Display.LIVE,
         label="linux-builder",
         check=False,
+        report=report,
+        stage=stage,
     ).ok:
         return False
     console.notice("starting linux-builder (takes ~30-60s)...", label="linux-builder")
@@ -124,6 +140,8 @@ def linux_builder(root: Path) -> bool:
         display=stream.Display.LIVE,
         label="linux-builder",
         check=False,
+        report=report,
+        stage=stage,
     ).ok:
         return True
     console.warn(
@@ -132,11 +150,18 @@ def linux_builder(root: Path) -> bool:
     return False
 
 
-def stop_linux_builder(root: Path) -> None:
+def stop_linux_builder(
+    root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "preflight",
+) -> None:
     """Stop the linux-builder after the apply that started it."""
     stream.run(
         command_argv(root / "src", "svc", "stop", "linux-builder"),
         display=stream.Display.LIVE,
         label="linux-builder",
         check=False,
+        report=report,
+        stage=stage,
     )

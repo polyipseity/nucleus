@@ -147,6 +147,8 @@ def converge(
     confine_to_home: bool = False,
     protection: Protection | None = None,
     effects: Effects | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Provision every declared repository and submodule directory below ``home``.
 
@@ -160,7 +162,9 @@ def converge(
     """
     if not enabled:
         return 0
-    applied = _default_effects() if effects is None else effects
+    applied = (
+        _default_effects(report=report, stage=stage) if effects is None else effects
+    )
     failures = _Failures()
     fs.ensure_dir(home / "dev")
     for entry in repositories:
@@ -534,7 +538,12 @@ def report(level: Level | None, message: str) -> None:
 
 
 def run_git(
-    git: str, arguments: Sequence[str], env: Mapping[str, str] | None = None
+    git: str,
+    arguments: Sequence[str],
+    env: Mapping[str, str] | None = None,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> GitResult:
     """Run one git command, streaming it live and keeping both streams."""
     completed = stream.run(
@@ -546,6 +555,8 @@ def run_git(
             () if env is None else tuple(name for name in os.environ if name not in env)
         ),
         check=False,
+        report=report,
+        stage=stage,
     )
     combined = "\n".join(part for part in (completed.stdout, completed.stderr) if part)
     return GitResult(
@@ -559,10 +570,12 @@ def _text(entry: Mapping[str, JSON], key: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _default_effects() -> Effects:
+def _default_effects(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> Effects:
     """Return the effects bound to the real filesystem and to ``git``."""
     return Effects(
-        git=lambda arguments: run_git("git", arguments),
+        git=lambda arguments: run_git("git", arguments, report=report, stage=stage),
         link=lambda target, source: target.symlink_to(
             source, target_is_directory=source.is_dir()
         ),

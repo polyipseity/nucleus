@@ -55,7 +55,9 @@ def test_missing_config_warns(
 ) -> None:
     """A machine without sshd_config is not a failure."""
     warned: list[str] = []
-    monkeypatch.setattr(system_posture, "_emit", lambda m, level=None: warned.append(m))
+    monkeypatch.setattr(
+        system_posture, "_emit", lambda m, level=None, **kwargs: warned.append(m)
+    )
     assert system_posture.openssh_server(tmp_path) is False
     assert "OpenSSH server config not found at" in warned[0]
 
@@ -69,9 +71,11 @@ def test_enabling_writes_the_managed_lines(
     config.parent.mkdir()
     config.write_text("Port 22\nPasswordAuthentication yes\n")
     calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(system_posture, "_service_known", lambda _n: True)
+    monkeypatch.setattr(system_posture, "_service_known", lambda _n, **kwargs: True)
     monkeypatch.setattr(
-        system_posture, "_service", lambda n, a, *rest: calls.append((n, a, *rest))
+        system_posture,
+        "_service",
+        lambda n, a, *rest, **kwargs: calls.append((n, a, *rest)),
     )
     assert system_posture.openssh_server(program_data, enabled=True) is True
     assert config.read_text().splitlines() == ["Port 22", *system_posture._SSHD_MANAGED]
@@ -86,13 +90,15 @@ def test_disabling_stops_and_disables(
     config.parent.mkdir()
     config.write_text(f"{system_posture._SSHD_MANAGED[0]}\nPort 22\n")
     calls: list[object] = []
-    monkeypatch.setattr(system_posture, "_service_known", lambda _n: True)
-    monkeypatch.setattr(system_posture, "_service_running", lambda _n: True)
+    monkeypatch.setattr(system_posture, "_service_known", lambda _n, **kwargs: True)
+    monkeypatch.setattr(system_posture, "_service_running", lambda _n, **kwargs: True)
     monkeypatch.setattr(
-        system_posture, "_service", lambda n, a, *r: calls.append((n, a, *r))
+        system_posture, "_service", lambda n, a, *r, **kwargs: calls.append((n, a, *r))
     )
     monkeypatch.setattr(
-        system_posture, "_firewall", lambda n, *, enabled: calls.append((n, enabled))
+        system_posture,
+        "_firewall",
+        lambda n, *, enabled, **kwargs: calls.append((n, enabled)),
     )
     assert system_posture.openssh_server(tmp_path, enabled=False) is False
     assert config.read_text().splitlines() == ["Port 22"]
@@ -106,9 +112,11 @@ def test_disabling_stops_and_disables(
 def test_no_interfaces_warns(monkeypatch: pytest.MonkeyPatch) -> None:
     """A machine with no wireless interface is not a failure."""
     warned: list[str] = []
-    monkeypatch.setattr(system_posture, "_registry_exists", lambda _p: False)
-    monkeypatch.setattr(system_posture, "_registry_children", lambda _p: ())
-    monkeypatch.setattr(system_posture, "_emit", lambda m, level=None: warned.append(m))
+    monkeypatch.setattr(system_posture, "_registry_exists", lambda _p, **kwargs: False)
+    monkeypatch.setattr(system_posture, "_registry_children", lambda _p, **kwargs: ())
+    monkeypatch.setattr(
+        system_posture, "_emit", lambda m, level=None, **kwargs: warned.append(m)
+    )
     assert system_posture.wifi_mac_randomization(enabled=True) == ()
     assert warned == [
         "WlanSvc registry path not found; skipping Wi-Fi MAC randomization."
@@ -118,12 +126,14 @@ def test_no_interfaces_warns(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_only_wireless_adapters_are_written(monkeypatch: pytest.MonkeyPatch) -> None:
     """A Bluetooth entry is skipped and the wireless one is set."""
     written: list[tuple[str, str, int]] = []
-    monkeypatch.setattr(system_posture, "_registry_exists", lambda _p: True)
-    monkeypatch.setattr(system_posture, "_registry_children", lambda _p: ("{a}", "{b}"))
+    monkeypatch.setattr(system_posture, "_registry_exists", lambda _p, **kwargs: True)
+    monkeypatch.setattr(
+        system_posture, "_registry_children", lambda _p, **kwargs: ("{a}", "{b}")
+    )
     monkeypatch.setattr(
         system_posture,
         "_registry_value",
-        lambda path, name: (
+        lambda path, name, **kwargs: (
             "Wi-Fi"
             if name == "InterfaceName" and path.endswith("{a}")
             else "Bluetooth Wireless"
@@ -131,13 +141,13 @@ def test_only_wireless_adapters_are_written(monkeypatch: pytest.MonkeyPatch) -> 
             else None
         ),
     )
-    monkeypatch.setattr(system_posture, "_registry_make", lambda _p: None)
+    monkeypatch.setattr(system_posture, "_registry_make", lambda _p, **kwargs: None)
     monkeypatch.setattr(
         system_posture,
         "_registry_set",
-        lambda p, n, v: (written.append((p, n, v)), True)[1],
+        lambda p, n, v, **kwargs: (written.append((p, n, v)), True)[1],
     )
-    monkeypatch.setattr(system_posture, "_emit", lambda m, level=None: None)
+    monkeypatch.setattr(system_posture, "_emit", lambda m, level=None, **kwargs: None)
     assert system_posture.wifi_mac_randomization(enabled=True) == ("Wi-Fi",)
     assert written == [
         (
@@ -234,7 +244,9 @@ def test_a_missing_caddy_warns(
     """Without the binary there is nothing to trust."""
     warned: list[str] = []
     monkeypatch.setattr(system_posture.shutil, "which", lambda _n: None)
-    monkeypatch.setattr(system_posture, "_emit", lambda m, level=None: warned.append(m))
+    monkeypatch.setattr(
+        system_posture, "_emit", lambda m, level=None, **kwargs: warned.append(m)
+    )
     assert system_posture.trust_caddy_local_ca(tmp_path, enabled=True) is False
     assert warned == [
         "caddy binary not found in PATH; skipping local CA trust convergence."
@@ -271,7 +283,9 @@ def test_caddy_exhausting_the_retries_warns(
     monkeypatch.setattr(
         system_posture,
         "_emit",
-        lambda m, level=None: warned.append(m) if level is Level.WARNING else None,
+        lambda m, level=None, **kwargs: (
+            warned.append(m) if level is Level.WARNING else None
+        ),
     )
     monkeypatch.setattr(
         system_posture.stream,

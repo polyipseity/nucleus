@@ -17,7 +17,12 @@ __all__ = ("install_hooks",)
 _LABEL = "prek"
 
 
-def install_hooks(root: Path) -> None:
+def install_hooks(
+    root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> None:
     """Install the hooks of the checkout at ``root``.
 
     A checkout without ``prek.toml`` did not opt in, so nothing runs. A host
@@ -42,6 +47,8 @@ def install_hooks(root: Path) -> None:
         label=_LABEL,
         cwd=root,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         console.error(f"failed to install hooks in {root}", label=_LABEL)

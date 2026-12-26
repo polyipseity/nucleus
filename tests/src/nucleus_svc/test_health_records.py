@@ -26,7 +26,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def boot(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Stub the scheduled-task probe with a boot identity tests may change."""
     value = [_BOOT]
-    monkeypatch.setattr(health_records, "boot_id", lambda: value[0])
+    monkeypatch.setattr(health_records, "boot_id", lambda **kwargs: value[0])
     return value
 
 

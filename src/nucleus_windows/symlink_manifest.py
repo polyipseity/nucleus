@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output
+from nucleus.core import jsonio, output, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows import small
@@ -82,6 +82,8 @@ def converge(
     *,
     enabled: bool,
     effects: _Effects | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Converge ``declared`` for one user and record the links in ``user_root``.
 
@@ -95,7 +97,9 @@ def converge(
         SymlinkManifestError: When a link cannot be created, because a missing
             link would silently leave the projection incomplete.
     """
-    applied = _default_effects() if effects is None else effects
+    applied = (
+        _default_effects(report=report, stage=stage) if effects is None else effects
+    )
     manifest = user_root / _MANIFEST
     previous = _read_manifest(manifest)
     for path in previous:
@@ -219,14 +223,20 @@ def _resolve(home: Path, value: str) -> Path:
     return path if path.is_absolute() else home / path
 
 
-def _default_effects() -> _Effects:
+def _default_effects(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> _Effects:
     """Return the effects bound to the real filesystem and the delete-protection pair."""
     return _Effects(
         exists=lambda path: path.exists() or path.is_symlink(),
         link=lambda target, source: target.symlink_to(source),
         remove=_remove,
-        remove_protection=small.remove_delete_protection,
-        set_protection=small.set_delete_protection,
+        remove_protection=lambda *args, **kwargs: small.remove_delete_protection(
+            *args, **kwargs, report=report, stage=stage
+        ),
+        set_protection=lambda *args, **kwargs: small.set_delete_protection(
+            *args, **kwargs, report=report, stage=stage
+        ),
         target=lambda path: path.resolve() if path.is_symlink() else None,
     )
 

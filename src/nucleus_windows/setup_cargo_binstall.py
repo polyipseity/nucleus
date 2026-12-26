@@ -85,7 +85,12 @@ class _Package:
     """The binary's name, the crate's own unless the entry names another."""
 
 
-def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
+def setup_cargo_binstall(
+    *,
+    repo_root: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Converge the declared cargo-binstall package set declaratively.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json`` and
@@ -142,7 +147,7 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
             )
             return
 
-        installed = _installed_crates()
+        installed = _installed_crates(report=report, stage=stage)
         to_remove = _crates_to_remove(installed, packages)
         to_install = _packages_to_install(packages, installed, pins)
 
@@ -153,6 +158,8 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
                 display=stream.Display.LIVE,
                 label=_COMMAND,
                 check=False,
+                report=report,
+                stage=stage,
             )
             if not completed.ok:
                 _emit(
@@ -164,7 +171,7 @@ def setup_cargo_binstall(*, repo_root: Path | None = None) -> None:
             _emit(_COMMAND, f"{crate} uninstalled", None)
 
         for package in to_install:
-            if not _install(package, pins):
+            if not _install(package, pins, report=report, stage=stage):
                 return
             binary_path = Path(cargo_bin_dir) / f"{package.binary}{_BINARY_SUFFIX}"
             if not binary_path.exists():
@@ -247,7 +254,9 @@ def _desired_packages(entries: Sequence[JSON]) -> tuple[_Package, ...]:
     return tuple(packages)
 
 
-def _installed_crates() -> tuple[tuple[str, str], ...]:
+def _installed_crates(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> tuple[tuple[str, str], ...]:
     """Return every crate ``cargo install --list`` reports, with its version.
 
     Both streams contribute and the exit status is ignored. A
@@ -261,6 +270,8 @@ def _installed_crates() -> tuple[tuple[str, str], ...]:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     installed: list[tuple[str, str]] = []
     for line in (completed.stdout + completed.stderr).splitlines():
@@ -320,7 +331,13 @@ def _installed_version(installed: Sequence[tuple[str, str]], crate: str) -> str 
     return versions[-1].casefold() if versions else None
 
 
-def _install(package: _Package, pins: Mapping[str, JSON]) -> bool:
+def _install(
+    package: _Package,
+    pins: Mapping[str, JSON],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Install ``package`` the way its pin asks, returning whether the child succeeded.
 
     A version pin installs through ``cargo-binstall``, named with the version
@@ -336,6 +353,8 @@ def _install(package: _Package, pins: Mapping[str, JSON]) -> bool:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _emit(
@@ -353,6 +372,8 @@ def _install(package: _Package, pins: Mapping[str, JSON]) -> bool:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         _emit(

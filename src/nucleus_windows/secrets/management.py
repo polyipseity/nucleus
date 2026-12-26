@@ -81,6 +81,8 @@ def sync_user_secret(
     sops_exe: Path,
     username: str,
     ssh_key_fallback_path: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Materialize ``username``'s per-user SOPS file and report the completion.
 
@@ -102,6 +104,8 @@ def sync_user_secret(
         ssh_key_fallback_path=ssh_key_fallback_path,
         user_secret_file=user_secret_file,
         username=username,
+        report=report,
+        stage=stage,
     )
     output.emit(
         _COMMAND,
@@ -152,7 +156,9 @@ def materialize_jit_secrets(
         )
 
 
-def remove_managed_secret(*, users: Sequence[str]) -> None:
+def remove_managed_secret(
+    *, users: Sequence[str], report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Delete the repository-managed secret files of each user in ``users``.
 
     Only the managed SSH key and public key files in the user's ``.ssh``, the Git
@@ -162,7 +168,7 @@ def remove_managed_secret(*, users: Sequence[str]) -> None:
     scope, because selective private key deletion is not reliably reversible.
     """
     for username in users:
-        home = _home(username)
+        home = _home(username, report=report, stage=stage)
         if home is None:
             continue
         for managed_path in _managed_paths(home, username):
@@ -185,6 +191,8 @@ def _materialize(
     ssh_key_fallback_path: Path | None,
     user_secret_file: Path,
     username: str,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Decrypt ``user_secret_file`` into ``username``'s profile, fallback included."""
     sync.sync_secret_file(
@@ -196,6 +204,8 @@ def _materialize(
         username=username,
         run=run,
         ssh_key_fallback_path=ssh_key_fallback_path,
+        report=report,
+        stage=stage,
     )
 
 
@@ -216,7 +226,9 @@ def _managed_paths(home: Path, username: str) -> tuple[Path, ...]:
     )
 
 
-def _home(username: str) -> Path | None:
+def _home(
+    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> Path | None:
     """Return ``username``'s profile directory, or ``None`` when there is none.
 
     The invoking user answers first, then the conventional profile directory, and
@@ -231,11 +243,13 @@ def _home(username: str) -> Path | None:
     candidate = Path(os.environ["SystemDrive"]).joinpath(_PROFILES, username)
     if candidate.is_dir():
         return candidate
-    local_path = _profile_record(username)
+    local_path = _profile_record(username, report=report, stage=stage)
     return Path(local_path) if local_path else None
 
 
-def _profile_record(username: str) -> str:
+def _profile_record(
+    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str:
     """Return the profile directory in ``username``'s profile record, else ``""``.
 
     WHY a PowerShell child: the record is a Windows management-instrumentation
@@ -259,5 +273,7 @@ def _profile_record(username: str) -> str:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.stdout.strip()

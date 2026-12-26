@@ -14,7 +14,7 @@ def test_no_flags_run_one_default_watchdog_pass(
     """No flags forward the default one-shot run with no scope restriction."""
     seen: list[tuple[bool, str | None]] = []
 
-    def run(*, oneshot: bool, scope: str | None) -> int:
+    def run(*, oneshot: bool, scope: str | None, **kwargs: object) -> int:
         """Record the options and return success."""
         seen.append((oneshot, scope))
         return 0
@@ -30,7 +30,7 @@ def test_the_flags_reach_the_watchdog_run(
     """``--oneshot`` reads its boolean and ``--scope`` forwards its value."""
     seen: list[tuple[bool, str | None]] = []
 
-    def run(*, oneshot: bool, scope: str | None) -> int:
+    def run(*, oneshot: bool, scope: str | None, **kwargs: object) -> int:
         """Record the options and return a distinct status."""
         seen.append((oneshot, scope))
         return 4
@@ -45,7 +45,7 @@ def test_an_unknown_flag_reports_one_error_and_exits_two(
 ) -> None:
     """A flag outside the accepted pair is a usage error."""
 
-    def run(*, oneshot: bool, scope: str | None) -> int:
+    def run(*, oneshot: bool, scope: str | None, **kwargs: object) -> int:
         """Fail if the watchdog is reached despite the parse error."""
         raise AssertionError("watchdog.run must not be called")
 
@@ -61,7 +61,7 @@ def test_a_flag_without_a_value_reports_one_error_and_exits_two(
 ) -> None:
     """A dangling flag is a usage error naming the flag."""
 
-    def run(*, oneshot: bool, scope: str | None) -> int:
+    def run(*, oneshot: bool, scope: str | None, **kwargs: object) -> int:
         """Fail if the watchdog is reached despite the parse error."""
         raise AssertionError("watchdog.run must not be called")
 
@@ -77,7 +77,7 @@ def test_a_watchdog_failure_reports_one_error_and_exits_one(
 ) -> None:
     """The watchdog's failure line keeps the service command label."""
 
-    def run(*, oneshot: bool, scope: str | None) -> int:
+    def run(*, oneshot: bool, scope: str | None, **kwargs: object) -> int:
         """Raise the watchdog domain failure."""
         raise watchdog.WatchdogError("iteration failed")
 

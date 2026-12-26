@@ -105,6 +105,8 @@ def converge(
     enabled: bool,
     environ: Mapping[str, str] | None = None,
     effects: _Effects | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Converge the pinned superpowers plugin and its two links.
 
@@ -116,7 +118,9 @@ def converge(
             link path holds something that is not a managed symlink, or the
             checkout cannot be converged to the pinned revision.
     """
-    applied = _default_effects() if effects is None else effects
+    applied = (
+        _default_effects(report=report, stage=stage) if effects is None else effects
+    )
     pin = _pin(repo_root)
     checkout = managed_paths.host_path(
         managed_paths.user_root(_environ(environ))
@@ -134,7 +138,9 @@ def converge(
     _link(opencode_link, checkout.joinpath(*_LINKS[1][1]), applied)
 
 
-def _default_effects() -> _Effects:
+def _default_effects(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> _Effects:
     """Return the effects bound to the real filesystem, git, and ACL pair."""
     return _Effects(
         clone=lambda source, target: stream.run(
@@ -142,25 +148,37 @@ def _default_effects() -> _Effects:
             display=stream.Display.LIVE,
             label=_LABEL,
             check=True,
+            report=report,
+            stage=stage,
         ),
         checkout=lambda target, rev: stream.run(
             ("git", "-C", str(target), "checkout", "--quiet", "--detach", rev),
             display=stream.Display.LIVE,
             label=_LABEL,
             check=True,
+            report=report,
+            stage=stage,
         ),
         fetch=lambda target: stream.run(
             ("git", "-C", str(target), "fetch", "--quiet", "origin"),
             display=stream.Display.LIVE,
             label=_LABEL,
             check=True,
+            report=report,
+            stage=stage,
         ),
-        head=_git_head,
+        head=lambda *args, **kwargs: _git_head(
+            *args, **kwargs, report=report, stage=stage
+        ),
         link=lambda target, source: target.symlink_to(source),
         link_state=_link_state,
         remove=_remove,
-        remove_protection=small.remove_delete_protection,
-        set_protection=small.set_delete_protection,
+        remove_protection=lambda *args, **kwargs: small.remove_delete_protection(
+            *args, **kwargs, report=report, stage=stage
+        ),
+        set_protection=lambda *args, **kwargs: small.set_delete_protection(
+            *args, **kwargs, report=report, stage=stage
+        ),
     )
 
 
@@ -331,7 +349,9 @@ def _remove(path: Path) -> None:
     path.unlink()
 
 
-def _git_head(checkout: Path) -> str | None:
+def _git_head(
+    checkout: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str | None:
     """Return the checkout's current revision, or ``None`` when git says nothing."""
     result = stream.run(
         ("git", "-C", str(checkout), "rev-parse", "HEAD"),
@@ -340,6 +360,8 @@ def _git_head(checkout: Path) -> str | None:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not result.ok:
         return None

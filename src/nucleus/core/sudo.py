@@ -45,17 +45,26 @@ class SudoSession:
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._failure: process.Completed | None = None
+        self._report: stream.Report | None = None
+        self._stage = "preflight"
 
     @property
     def prefix(self) -> tuple[str, ...]:
         """Return the noninteractive sudo prefix later privileged calls carry."""
         return _PREFIX
 
-    def start(self) -> SudoSession:
+    def start(
+        self,
+        *,
+        report: stream.Report | None = None,
+        stage: str = "preflight",
+    ) -> SudoSession:
         """Obtain a ticket once and start this session's single refresher thread."""
         with self._lock:
             if self._thread is not None:
                 return self
+        self._report = report
+        self._stage = stage
         completed = stream.run(
             ("sudo", "-v") if self._interactive else ("sudo", "-n", "-v"),
             display=(
@@ -65,6 +74,8 @@ class SudoSession:
             label="sudo",
             stdio=(stream.Stdio.INHERIT if self._interactive else stream.Stdio.PIPE),
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             raise SudoAuthError(
@@ -76,10 +87,12 @@ class SudoSession:
         self._thread.start()
         return self
 
-    def verify(self) -> None:
+    def verify(self, *, stage: str | None = None) -> None:
         """Confirm the ticket is still valid, raising SudoAuthError when it expired."""
         with self._lock:
-            completed = self._check_ticket()
+            if stage is not None:
+                self._stage = stage
+            completed = self._check_ticket(report=self._report, stage=self._stage)
             if not completed.ok:
                 self._failure = completed
                 raise SudoAuthError(_failure_message(completed))
@@ -97,12 +110,14 @@ class SudoSession:
         """Renew the ticket on the interval until stopped or the renewal fails."""
         while not self._stop.wait(self._interval):
             with self._lock:
-                completed = self._check_ticket()
+                completed = self._check_ticket(report=self._report, stage=self._stage)
                 if not completed.ok:
                     self._failure = completed
                     return
 
-    def _check_ticket(self) -> process.Completed:
+    def _check_ticket(
+        self, *, report: stream.Report | None, stage: str
+    ) -> process.Completed:
         """Run the hidden background ``sudo -n -v`` ticket check."""
         return stream.run(
             ("sudo", "-n", "-v"),
@@ -110,6 +125,8 @@ class SudoSession:
             reason=stream.HiddenReason.BACKGROUND,
             label="sudo",
             check=False,
+            report=report,
+            stage=stage,
         )
 
 

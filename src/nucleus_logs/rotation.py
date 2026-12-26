@@ -38,6 +38,8 @@ def rotate(
     max_files: str,
     compress: str,
     dry_run: bool,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
 ) -> None:
     """Rotate every live log under ``directory`` larger than ``max_size`` bytes."""
     if not directory.is_dir():
@@ -53,10 +55,24 @@ def rotate(
         )
         return
     for path in _rotation_candidates(directory):
-        rotate_file(path, max_size=limit, max_files=keep, compress=compress == "true")
+        rotate_file(
+            path,
+            max_size=limit,
+            max_files=keep,
+            compress=compress == "true",
+            report=report,
+            stage=stage,
+        )
 
 
-def expire(directory: Path, *, expiry: str, dry_run: bool) -> None:
+def expire(
+    directory: Path,
+    *,
+    expiry: str,
+    dry_run: bool,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> None:
     """Delete archives under ``directory`` older than ``expiry``."""
     if not directory.is_dir():
         return
@@ -72,7 +88,7 @@ def expire(directory: Path, *, expiry: str, dry_run: bool) -> None:
     for path in _expiry_candidates(directory):
         if _inspect(path).st_mtime >= cutoff:
             continue
-        if not deletion.remove(path):
+        if not deletion.remove(path, report=report, stage=stage):
             raise console.LogsError(f"failed to remove '{path}'")
 
 
@@ -96,6 +112,8 @@ def rotate_file(
     max_files: int,
     compress: bool,
     warn: Callable[[str], None] = console.warn,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
 ) -> None:
     """Rotate ``path`` when it is larger than ``max_size`` bytes.
 
@@ -118,7 +136,7 @@ def rotate_file(
             "run as root or with sudo"
         )
     if max_files > 0:
-        _shift_archives(path.with_suffix(""), max_files)
+        _shift_archives(path.with_suffix(""), max_files, report=report, stage=stage)
         first = Path(f"{path.with_suffix('')}.1.log")
         try:
             shutil.copyfile(path, first)
@@ -131,15 +149,21 @@ def rotate_file(
             warn(f"failed to rotate '{path}': truncate failed")
             return
         if compress:
-            _compress(first, warn=warn)
+            _compress(first, warn=warn, report=report, stage=stage)
         return
     _truncate(path)
 
 
-def _shift_archives(base: Path, keep: int) -> None:
+def _shift_archives(
+    base: Path,
+    keep: int,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> None:
     """Drop the oldest archive and renumber the rest, leaving ``.1`` free."""
     for doomed in (Path(f"{base}.{keep}.log"), Path(f"{base}.{keep}.log.gz")):
-        if doomed.exists() and not deletion.remove(doomed):
+        if doomed.exists() and not deletion.remove(doomed, report=report, stage=stage):
             raise console.LogsError(f"failed to remove '{doomed}'")
     for index in range(keep - 1, 0, -1):
         for source, target in (
@@ -162,13 +186,21 @@ def _truncate(path: Path) -> None:
         handle.truncate(0)
 
 
-def _compress(archive: Path, *, warn: Callable[[str], None]) -> None:
+def _compress(
+    archive: Path,
+    *,
+    warn: Callable[[str], None],
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> None:
     """Compress ``archive`` with gzip, warning when the child cannot."""
     completed = stream.run(
         ("gzip", "-f", str(archive)),
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         warn(f"failed to compress '{archive}': {completed.stderr.strip()}")

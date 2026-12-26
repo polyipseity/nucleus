@@ -41,8 +41,10 @@ def test_terminal_run_forwards_child_output(
         display: stream.Display,
         label: str,
         check: bool = False,
+        **options: object,
     ) -> process.Completed:
         """Run the real live child while capturing its forwarded output."""
+        del options
         return original(
             argv,
             display=display,

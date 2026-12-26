@@ -122,16 +122,28 @@ _DERIVED_MANIFEST = "extensions.json"
 _OBSOLETE_MARKER = ".obsolete"
 
 
-def sync_cursor_extension_manifest(*, repo_root: Path, enabled: bool) -> None:
+def sync_cursor_extension_manifest(
+    *,
+    repo_root: Path,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Install the managed extensions on Cursor, or remove them.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json``; an absent lockfile, or
     one without ``suggestions.cursor``, leaves every extension unpinned.
     """
-    _converge(_version_pins(repo_root), enabled=enabled)
+    _converge(_version_pins(repo_root), enabled=enabled, report=report, stage=stage)
 
 
-def _converge(pins: Mapping[str, str], *, enabled: bool) -> None:
+def _converge(
+    pins: Mapping[str, str],
+    *,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Converge Cursor's extension set and extension directory on this host.
 
     WHY the guard: everything this function does is Windows state -- the
@@ -147,9 +159,11 @@ def _converge(pins: Mapping[str, str], *, enabled: bool) -> None:
         return
     for extension_id in _MANAGED:
         if enabled:
-            _install(cli, extension_id, pins.get(extension_id))
+            _install(
+                cli, extension_id, pins.get(extension_id), report=report, stage=stage
+            )
         else:
-            _uninstall(cli, extension_id)
+            _uninstall(cli, extension_id, report=report, stage=stage)
     if not enabled:
         return
     extensions_dir = _home() / _EXTENSIONS_DIR
@@ -160,7 +174,14 @@ def _converge(pins: Mapping[str, str], *, enabled: bool) -> None:
     _discard(extensions_dir / _OBSOLETE_MARKER)
 
 
-def _install(cli: str, extension_id: str, version: str | None) -> None:
+def _install(
+    cli: str,
+    extension_id: str,
+    version: str | None,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Install one managed extension, reporting a refusal without aborting."""
     spec = extension_id if version is None else f"{extension_id}@{version}"
     argv = [cli, "--install-extension", spec]
@@ -173,12 +194,20 @@ def _install(cli: str, extension_id: str, version: str | None) -> None:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         ),
         f"Cursor extension install failed: {extension_id}",
     )
 
 
-def _uninstall(cli: str, extension_id: str) -> None:
+def _uninstall(
+    cli: str,
+    extension_id: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Remove one managed extension, reporting a refusal without aborting."""
     _report_refusal(
         stream.run(
@@ -186,6 +215,8 @@ def _uninstall(cli: str, extension_id: str) -> None:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         ),
         f"Cursor extension uninstall failed: {extension_id}",
     )

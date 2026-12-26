@@ -18,7 +18,12 @@ __all__ = ("run",)
 _LABEL = "terminal-activations"
 
 
-def run(user_root: Path) -> None:
+def run(
+    user_root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> None:
     """Run every pending command from the manifest, then delete it."""
     manifest = user_root / "terminal-activations.list"
     if not manifest.is_file():
@@ -40,6 +45,8 @@ def run(user_root: Path) -> None:
             display=stream.Display.LIVE,
             label=_LABEL,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             console.warn("command exited with error (continuing)", label=_LABEL)

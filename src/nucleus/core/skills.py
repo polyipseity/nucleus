@@ -22,6 +22,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 from nucleus.core import jsonio, output, process, stream, symlinks, user_overlay
 from nucleus.core.output import Level
@@ -109,6 +110,8 @@ def committed_skills(
     *,
     enabled: bool,
     effects: Effects | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Link every committed skill from ``sources`` into ``skills_dir``.
 
@@ -120,7 +123,9 @@ def committed_skills(
             name arrives from two sources, or a real directory sits where a
             committed skill's link belongs.
     """
-    applied = default_effects() if effects is None else effects
+    applied = (
+        default_effects(report=report, stage=stage) if effects is None else effects
+    )
     if not enabled:
         _unlink_managed(
             skills_dir, sources, applied, f"removed managed skill symlink: {skills_dir}"
@@ -146,6 +151,8 @@ def clawhub_skills(
     *,
     enabled: bool,
     effects: Effects | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Install the slugs ``manifest`` lists and remove the fetched ones it dropped.
 
@@ -156,7 +163,9 @@ def clawhub_skills(
         ClawHubError: When ``clawhub`` is unavailable or installs a slug with a
             non-zero exit, because a missing skill is not silently skipped.
     """
-    applied = default_effects() if effects is None else effects
+    applied = (
+        default_effects(report=report, stage=stage) if effects is None else effects
+    )
     if not enabled:
         _report(
             _CLAWHUB_LABEL,
@@ -174,16 +183,29 @@ def clawhub_skills(
     _prune_unlisted(skills_dir, slugs, applied)
 
 
-def default_effects() -> Effects:
+def default_effects(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> Effects:
     """Return the effects bound to the real filesystem and the POSIX protections."""
+
+    result = TypeVar("result")
+
+    def bind(callback: Callable[..., result]) -> Callable[..., result]:
+        """Bind the run's report and stage to one default effect callback."""
+
+        def bound(*args: object, **kwargs: object) -> result:
+            return callback(*args, **kwargs, report=report, stage=stage)
+
+        return bound
+
     return Effects(
         exists=lambda path: path.exists() or path.is_symlink(),
-        install=_clawhub_install,
+        install=bind(_clawhub_install),
         link=lambda target, source: target.symlink_to(source),
         list_dir=lambda path: tuple(sorted(path.iterdir())) if path.is_dir() else (),
         remove=_remove,
-        remove_protection=symlinks.unprotect_symlink,
-        set_protection=symlinks.protect_symlink,
+        remove_protection=bind(symlinks.unprotect_symlink),
+        set_protection=bind(symlinks.protect_symlink),
         set_read_only=_set_read_only,
         target=lambda path: path.resolve() if path.is_symlink() else None,
     )
@@ -369,13 +391,21 @@ def _prune_unlisted(skills_dir: Path, slugs: Sequence[str], effects: Effects) ->
     _report(_CLAWHUB_LABEL, Level.NOTICE, "fetched skill sync complete")
 
 
-def _clawhub_install(slug: str, workdir: Path) -> process.Completed:
+def _clawhub_install(
+    slug: str,
+    workdir: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> process.Completed:
     """Install ``slug`` through ``clawhub``, never prompting."""
     return stream.run(
         ("clawhub", "install", "--workdir", str(workdir), "--no-input", slug),
         display=stream.Display.LIVE,
         label=_CLAWHUB_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 

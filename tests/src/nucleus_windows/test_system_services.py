@@ -40,11 +40,15 @@ def fixture_services(
 ) -> list[tuple[str, ...]]:
     """Return the service calls the steps make, intercepted."""
     calls: list[tuple[str, ...]] = []
-    monkeypatch.setattr(misc, "service_exists", lambda _n: False)
+    monkeypatch.setattr(misc, "service_exists", lambda _n, **kwargs: False)
     monkeypatch.setattr(
-        misc, "set_nucleus_service", lambda n, b, d, x: calls.append((n, b, x))
+        misc,
+        "set_nucleus_service",
+        lambda n, b, d, x, **kwargs: calls.append((n, b, x)),
     )
-    monkeypatch.setattr(misc, "remove_nucleus_service", lambda n: calls.append((n,)))
+    monkeypatch.setattr(
+        misc, "remove_nucleus_service", lambda n, **kwargs: calls.append((n,))
+    )
     logs = tmp_path / "logs"
     logs.mkdir()
     monkeypatch.setattr(
@@ -152,7 +156,7 @@ def test_disabling_removes_a_present_service(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A present service is removed once."""
-    monkeypatch.setattr(misc, "service_exists", lambda _n: True)
+    monkeypatch.setattr(misc, "service_exists", lambda _n, **kwargs: True)
     assert (
         system_services.sync_redis_service(repo, _program_data(tmp_path), enabled=False)
         is False
@@ -253,6 +257,8 @@ def test_postgres_bootstrap_psql_is_hidden_secret(
         label: str,
         reason: stream.HiddenReason | None = None,
         check: bool = False,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
     ) -> process.Completed:
         """Record the psql options and run a child that echoes the password."""
         seen.append((tuple(argv), display, label, reason, check))
@@ -425,7 +431,7 @@ def test_litellm_links_the_configuration_and_writes_the_wrapper(
         ' "consumers": ["nucleus"]}]}'
     )
     monkeypatch.setattr(
-        system_services.small, "set_delete_protection", lambda _c, _p: None
+        system_services.small, "set_delete_protection", lambda _c, _p, **kwargs: None
     )
     secrets_dir = repo / "src" / "secrets"
     secrets_dir.mkdir(parents=True)
@@ -468,7 +474,9 @@ def test_litellm_without_its_binary_reports_and_stops(
     monkeypatch.setattr(system_services.shutil, "which", lambda _n: None)
     reported: list[str] = []
     monkeypatch.setattr(
-        system_services, "_report", lambda _c, m, level=None: reported.append(m)
+        system_services,
+        "_report",
+        lambda _c, m, level=None, **kwargs: reported.append(m),
     )
     assert (
         system_services.sync_litellm_service(

@@ -82,7 +82,12 @@ class VSCodeConfigError(Exception):
 
 
 def sync_vscode_config(
-    *, repo_root: Path, enabled: bool, username: str | None = None
+    *,
+    repo_root: Path,
+    enabled: bool,
+    username: str | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Link every managed VS Code config item, or remove the links.
 
@@ -95,35 +100,57 @@ def sync_vscode_config(
     ``chatLanguageModels.json`` as previously managed.
     """
     if enabled:
-        _require_symlink_privilege()
+        _require_symlink_privilege(report=report, stage=stage)
     user = _username() if username is None else username
     for user_dir in _user_dirs():
         for repo_file, link_name in _MANAGED_FILES:
             source = _resolve_file(repo_root, user, repo_file)
             if not _sync_link(
-                source, user_dir / link_name, noun="file", enabled=enabled
+                source,
+                user_dir / link_name,
+                noun="file",
+                enabled=enabled,
+                report=report,
+                stage=stage,
             ):
                 return
         for alias, relative in _MANAGED_DIRS:
             source = _resolve_entry(repo_root, user, alias)
-            if not _sync_link(source, user_dir / relative, noun="dir", enabled=enabled):
+            if not _sync_link(
+                source,
+                user_dir / relative,
+                noun="dir",
+                enabled=enabled,
+                report=report,
+                stage=stage,
+            ):
                 return
-        _sync_chat_language_models(repo_root, user, user_dir, enabled=enabled)
+        _sync_chat_language_models(
+            repo_root, user, user_dir, enabled=enabled, report=report, stage=stage
+        )
 
 
-def _sync_link(source: Path, link: Path, *, noun: str, enabled: bool) -> bool:
+def _sync_link(
+    source: Path,
+    link: Path,
+    *,
+    noun: str,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Converge one managed item and return whether the run may continue."""
     if not enabled:
         # A symlink pointing elsewhere was not created by us, so it is kept.
         if link.is_symlink() and _same_target(link, source):
-            _set_delete_protection(link, remove=True)
+            _set_delete_protection(link, remove=True, report=report, stage=stage)
             link.unlink()
             _emit(f"removed VS Code config {noun} symlink: {link}", None)
         return True
     if link.is_symlink():
         if _same_target(link, source):
             return True
-        _set_delete_protection(link, remove=True)
+        _set_delete_protection(link, remove=True, report=report, stage=stage)
         link.unlink()
     elif link.exists():
         _emit(
@@ -134,13 +161,19 @@ def _sync_link(source: Path, link: Path, *, noun: str, enabled: bool) -> bool:
         return False
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(source)
-    _set_delete_protection(link, remove=False)
+    _set_delete_protection(link, remove=False, report=report, stage=stage)
     _emit(f"linked VS Code config {noun}: {link} -> {source}", None)
     return True
 
 
 def _sync_chat_language_models(
-    repo_root: Path, user: str, user_dir: Path, *, enabled: bool
+    repo_root: Path,
+    user: str,
+    user_dir: Path,
+    *,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Converge the merge-managed ``chatLanguageModels.json`` of one channel."""
     destination = user_dir / "chatLanguageModels.json"
@@ -154,7 +187,7 @@ def _sync_chat_language_models(
         return
     # Remove any old symlink first, so the merge writes a regular file.
     if destination.is_symlink():
-        _set_delete_protection(destination, remove=True)
+        _set_delete_protection(destination, remove=True, report=report, stage=stage)
         destination.unlink()
     _merge_chat_language_models(
         _resolve_file(repo_root, user, _CHAT_LANGUAGE_MODELS), destination
@@ -300,11 +333,13 @@ def _resolve_file(repo_root: Path, user: str, relative: str) -> Path:
     )
 
 
-def _require_symlink_privilege() -> None:
+def _require_symlink_privilege(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Refuse to create symlinks without Developer Mode or an elevated session."""
     if sys.platform != "win32":
         return
-    if _elevated() or _developer_mode():
+    if _elevated() or _developer_mode(report=report, stage=stage):
         return
     raise VSCodeConfigError(
         "Sync-VSCodeConfig requires Developer Mode or an elevated session to create "
@@ -318,7 +353,9 @@ def _elevated() -> bool:
     return bool(windll.shell32.IsUserAnAdmin())
 
 
-def _developer_mode() -> bool:
+def _developer_mode(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether Windows Developer Mode grants unprivileged symlink creation."""
     completed = stream.run(
         (
@@ -333,11 +370,19 @@ def _developer_mode() -> bool:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.ok and "0x1" in completed.stdout
 
 
-def _set_delete_protection(path: Path, *, remove: bool) -> None:
+def _set_delete_protection(
+    path: Path,
+    *,
+    remove: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Deny the invoking user the delete permission on the symlink ``path``, or clear it.
 
     WHY: ``icacls`` with ``/L`` and a deny ACE is an operation on a link's own
@@ -371,6 +416,8 @@ def _set_delete_protection(path: Path, *, remove: bool) -> None:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if completed.ok:
         return

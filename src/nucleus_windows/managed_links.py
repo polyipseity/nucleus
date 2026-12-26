@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import output, user_overlay
+from nucleus.core import output, stream, user_overlay
 from nucleus.core.output import Level
 from nucleus_windows import small
 
@@ -61,6 +61,8 @@ def converge_links(
     label: str,
     enabled: bool,
     protect: bool = True,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> tuple[Path, ...]:
     """Converge ``links``, returning the destinations that changed.
 
@@ -74,14 +76,16 @@ def converge_links(
     changed: list[Path] = []
     for link in links:
         if not enabled:
-            if _unlink_managed(link.destination, label):
+            if _unlink_managed(link.destination, label, report=report, stage=stage):
                 changed.append(link.destination)
             continue
         source = _source(link, user, repo_root)
         if link.destination.is_symlink():
             if link.destination.resolve() == source:
                 continue
-            small.remove_delete_protection(label, link.destination)
+            small.remove_delete_protection(
+                label, link.destination, report=report, stage=stage
+            )
             link.destination.unlink()
         elif link.destination.exists():
             raise LinkError(
@@ -91,7 +95,9 @@ def converge_links(
         link.destination.parent.mkdir(parents=True, exist_ok=True)
         link.destination.symlink_to(source)
         if protect:
-            small.set_delete_protection(label, link.destination)
+            small.set_delete_protection(
+                label, link.destination, report=report, stage=stage
+            )
         _report(label, None, f"linked {link.destination} -> {source}")
         changed.append(link.destination)
     return tuple(changed)
@@ -119,11 +125,17 @@ def _source(link: Link, user: str, repo_root: Path) -> Path:
     return source.resolve()
 
 
-def _unlink_managed(destination: Path, label: str) -> bool:
+def _unlink_managed(
+    destination: Path,
+    label: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Remove ``destination`` when it is a managed symlink, and nothing else."""
     if not destination.is_symlink():
         return False
-    small.remove_delete_protection(label, destination)
+    small.remove_delete_protection(label, destination, report=report, stage=stage)
     destination.unlink()
     _report(label, None, f"removed managed link: {destination}")
     return True

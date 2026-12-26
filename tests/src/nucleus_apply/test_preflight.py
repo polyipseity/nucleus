@@ -23,7 +23,7 @@ def test_root_refusal_reports_the_apply_error_line(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Running as root writes the standard apply error line and ends with status 1."""
-    monkeypatch.setattr(preflight.env, "is_root", lambda: True)
+    monkeypatch.setattr(preflight.env, "is_root", lambda **kwargs: True)
     with pytest.raises(ApplyError) as raised:
         preflight.ensure_not_root()
     assert raised.value.code == 1
@@ -141,7 +141,7 @@ def test_install_host_keys_generates_then_registers(
     monkeypatch.setattr(
         preflight.sops,
         "register_machine_age_key",
-        lambda root: registered.append(root),
+        lambda root, **kwargs: registered.append(root),
     )
     preflight.install_host_keys(tmp_path)
     assert seen == [("sudo", "-n", "env", "PATH=/usr/bin:/bin", "ssh-keygen", "-A")]
@@ -164,7 +164,7 @@ def test_an_existing_host_key_is_not_regenerated(
     monkeypatch.setattr(
         preflight.sops,
         "register_machine_age_key",
-        lambda root: registered.append(root),
+        lambda root, **kwargs: registered.append(root),
     )
     preflight.install_host_keys(tmp_path)
     assert seen == []
@@ -177,9 +177,9 @@ def test_install_host_keys_reports_a_registration_failure(
     """A refused registration ends the run with the sops label and status 1."""
     _host_key(tmp_path, monkeypatch, exists=True)
 
-    def refuse(root: Path) -> None:
+    def refuse(root: Path, **kwargs: object) -> None:
         """Stand in for the registration and refuse it."""
-        del root
+        del root, kwargs
         raise preflight.sops.RecipientError("ssh-to-age failed")
 
     monkeypatch.setattr(preflight.sops, "register_machine_age_key", refuse)
@@ -201,7 +201,7 @@ def test_a_failed_generation_ends_the_run(
     monkeypatch.setattr(
         preflight.sops,
         "register_machine_age_key",
-        lambda root: registered.append(root),
+        lambda root, **kwargs: registered.append(root),
     )
     with pytest.raises(ApplyError) as raised:
         preflight.install_host_keys(tmp_path)

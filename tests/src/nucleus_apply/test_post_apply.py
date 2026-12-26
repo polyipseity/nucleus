@@ -17,14 +17,6 @@ def _result(status: int = 0) -> process.Completed:
     return process.Completed(argv=(), returncode=status, stdout="", stderr="")
 
 
-@pytest.fixture(name="log_root", autouse=True)
-def fixture_log_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the app-wide log root at the temporary tree."""
-    logs = tmp_path / "logs"
-    monkeypatch.setattr(post_apply.env, "log_dir", lambda root: logs)
-    return logs
-
-
 def _script(root: Path, name: str) -> Path:
     """Create an executable step script at ``<root>/scripts/<name>``."""
     script = root / "scripts" / name
@@ -147,7 +139,7 @@ def test_a_failed_jellyfin_sync_warns_and_names_its_phase(
 ) -> None:
     """A Jellyfin convergence the server refused is reported and never raised."""
 
-    def fail(_root: Path) -> None:
+    def fail(_root: Path, **kwargs: object) -> None:
         """Refuse the convergence the way a missing administrator does."""
         raise console.ApplyError("no admin Jellyfin account configured")
 
@@ -170,7 +162,7 @@ def test_the_jellyfin_sync_runs_first(
     monkeypatch.setattr(
         post_apply.jellyfin,
         "sync",
-        lambda root: order.append(f"jellyfin:{root.name}"),
+        lambda root, **kwargs: order.append(f"jellyfin:{root.name}"),
     )
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     monkeypatch.setattr(
@@ -194,28 +186,28 @@ def test_the_manual_block_prints_for_the_named_host(
     assert capsys.readouterr().out.endswith("\nmanual body\n\n")
 
 
-def test_one_log_file_serves_every_step(
+def test_every_step_uses_the_shared_report_and_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The log name is resolved once, so later steps append to the same file."""
-    logs: list[Path] = []
+    """Every step runs through the shared report with no per-step log file."""
+    report = stream.Report(frozenset({"post-apply"}), tmp_path / "apply.log")
+    seen: list[dict[str, object]] = []
 
     def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
-        """Record the log file each step appended to."""
-        log = options["log"]
-        assert isinstance(log, Path)
-        assert options["merge"] is True
-        assert options["display"] is stream.Display.LIVE
-        assert options["label"] == "post-apply"
-        logs.append(log)
+        """Record the report and stage each step received."""
+        seen.append(options)
         return _result()
 
     for name in ("ai.sh", "gc.sh"):
         _script(tmp_path, name)
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     monkeypatch.setattr(post_apply.stream, "run", fake_run)
-    monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path / "root"))
-    post_apply.run(tmp_path)
-    assert len(logs) == 3
-    assert logs[0] == logs[1] == logs[2]
-    assert logs[0].name.startswith("apply-")
+    post_apply.run(tmp_path, report=report)
+    assert len(seen) == 3
+    for options in seen:
+        assert options["report"] is report
+        assert options["stage"] == "post-apply"
+        assert "log" not in options
+        assert options["merge"] is True
+        assert options["display"] is stream.Display.LIVE
+        assert options["label"] == "post-apply"

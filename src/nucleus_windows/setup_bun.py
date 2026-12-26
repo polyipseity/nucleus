@@ -86,7 +86,12 @@ class _Package:
     """The binary's name, the package's own unless the entry names another."""
 
 
-def setup_bun(*, repo_root: Path | None = None) -> None:
+def setup_bun(
+    *,
+    repo_root: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Converge the declared bun global package set declaratively.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json`` and
@@ -153,6 +158,8 @@ def setup_bun(*, repo_root: Path | None = None) -> None:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _emit(
@@ -167,7 +174,7 @@ def setup_bun(*, repo_root: Path | None = None) -> None:
         return
 
     for package in to_install:
-        if not _install(bun, package, pins, bun_bin_dir):
+        if not _install(bun, package, pins, bun_bin_dir, report=report, stage=stage):
             return
 
 
@@ -372,7 +379,13 @@ def _prime_session(bun_bin_dir: str, *, installing: bool) -> bool:
 
 
 def _install(
-    bun: str, package: _Package, pins: Mapping[str, JSON], bun_bin_dir: str
+    bun: str,
+    package: _Package,
+    pins: Mapping[str, JSON],
+    bun_bin_dir: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> bool:
     """Install ``package`` the way its pin asks, returning whether it converged.
 
@@ -403,6 +416,8 @@ def _install(
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         _emit(

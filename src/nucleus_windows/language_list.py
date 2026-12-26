@@ -89,6 +89,8 @@ def converge(
     enabled: bool,
     read: Callable[[], tuple[Language, ...]] | None = None,
     write: Callable[[], process.Completed] | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Rewrite the language list when it differs from :data:`DESIRED`.
 
@@ -96,8 +98,10 @@ def converge(
     """
     if not enabled:
         return
-    applied_read = _read if read is None else read
-    applied_write = _write if write is None else write
+    applied_read = (lambda: _read(report=report, stage=stage)) if read is None else read
+    applied_write = (
+        (lambda: _write(report=report, stage=stage)) if write is None else write
+    )
     current = applied_read()
     if matches(current, DESIRED):
         _report(
@@ -143,9 +147,11 @@ def parse(document: JSON) -> tuple[Language, ...]:
     return tuple(languages)
 
 
-def _read() -> tuple[Language, ...]:
+def _read(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> tuple[Language, ...]:
     """Read the current list through PowerShell and parse it."""
-    completed = _powershell(_READ_SCRIPT)
+    completed = _powershell(_READ_SCRIPT, report=report, stage=stage)
     if not completed.ok:
         raise RuntimeError(
             f"Get-WinUserLanguageList failed (exit {completed.returncode}): {completed.stderr}"
@@ -153,12 +159,16 @@ def _read() -> tuple[Language, ...]:
     return parse(jsonio.loads(completed.stdout, source="Get-WinUserLanguageList"))
 
 
-def _write() -> process.Completed:
+def _write(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> process.Completed:
     """Write the desired list through PowerShell."""
-    return _powershell(_SET_SCRIPT)
+    return _powershell(_SET_SCRIPT, report=report, stage=stage)
 
 
-def _powershell(script: str) -> process.Completed:
+def _powershell(
+    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> process.Completed:
     """Run one PowerShell program and return its captured result."""
     return stream.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),
@@ -167,6 +177,8 @@ def _powershell(script: str) -> process.Completed:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 

@@ -103,7 +103,12 @@ _LITELLM_VALUES = (
 )
 
 
-def camilladsp_autoconfig_main(argv: Sequence[str]) -> int:
+def camilladsp_autoconfig_main(
+    argv: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Supervise ``camilladsp`` until it exits and answer the supervisor's status.
 
     The four parameters are ``-CamillaDSPBin``, ``-Port``, ``-LogFile``, and
@@ -142,13 +147,20 @@ def camilladsp_autoconfig_main(argv: Sequence[str]) -> int:
             # here would only forward the same lines back.
             stdio=stream.Stdio.INHERIT,
             check=False,
+            report=report,
+            stage=stage,
         )
     except OSError:
         return 1
     return 0
 
 
-def camilladsp_heartbeat_run_main(argv: Sequence[str]) -> int:
+def camilladsp_heartbeat_run_main(
+    argv: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Run the heartbeat with its two streams appended to their own files.
 
     The five values are the checkout root, the port, the config file, the
@@ -189,11 +201,18 @@ def camilladsp_heartbeat_run_main(argv: Sequence[str]) -> int:
             out=out,
             err=err,
             check=False,
+            report=report,
+            stage=stage,
         )
     return 0
 
 
-def litellm_run_main(argv: Sequence[str]) -> int:
+def litellm_run_main(
+    argv: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Publish the AI key set into the gateway's environment and start it.
 
     The seven values are the binary, the config link, the port, the host, the
@@ -232,11 +251,18 @@ def litellm_run_main(argv: Sequence[str]) -> int:
             err=err,
             env=environment,
             check=False,
+            report=report,
+            stage=stage,
         )
     return 0
 
 
-def replica_sync_task_action_main(argv: Sequence[str]) -> int:
+def replica_sync_task_action_main(
+    argv: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Run the daily replica sync and answer the status the sync exited with.
 
     The action takes no arguments, so ``argv`` is ignored. ``nucleus cloud`` wins
@@ -255,6 +281,8 @@ def replica_sync_task_action_main(argv: Sequence[str]) -> int:
         display=stream.Display.LIVE,
         label=_REPLICA_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     ).returncode
 
 

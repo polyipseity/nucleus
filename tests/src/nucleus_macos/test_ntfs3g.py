@@ -84,8 +84,11 @@ class Stage:
         log: object,
         *,
         stdin: Path | None = None,
+        report: object = None,
+        stage: str = "",
     ) -> int:
         """Record one stage and answer the next queued status, else success."""
+        del report, stage
         self.calls.append((tuple(argv), dict(environment), stdin))
         return self.codes.pop(0) if self.codes else 0
 
@@ -116,6 +119,9 @@ def _document(tmp_path: Path) -> dict[str, str]:
     source = tmp_path / "ntfs3g-src"
     source.mkdir()
     (source / "configure.ac").write_text("", encoding="utf-8")
+    configure = source / "configure"
+    configure.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    configure.chmod(0o755)
     patches = {}
     for name in ("crypto", "rootbindir", "install-hook", "fuse-provider"):
         path = tmp_path / f"{name}.patch"
@@ -441,7 +447,7 @@ def test_a_stale_install_runs_every_stage_and_records_it(
     document = _document(tmp_path)
     assert build_ntfs3g.run((json.dumps(document),)) == 0
     digests = [call[0] for call in stages.calls]
-    assert digests == [
+    assert digests[:9] == [
         ("patch", "-p1"),
         ("patch", "-p1"),
         ("patch", "-p1"),
@@ -451,13 +457,17 @@ def test_a_stale_install_runs_every_stage_and_records_it(
         ("autoheader", "--force"),
         ("automake", "--add-missing", "--copy", "--force-missing"),
         ("autoconf", "--force"),
-        (
-            "configure",
-            "--with-fuse=external",
-            "--prefix=/usr/local",
-            "--disable-crypto",
-            "--disable-plugins",
-        ),
+    ]
+    configure = digests[9]
+    assert Path(configure[0]).name == "configure"
+    assert Path(configure[0]).is_absolute()
+    assert configure[1:] == (
+        "--with-fuse=external",
+        "--prefix=/usr/local",
+        "--disable-crypto",
+        "--disable-plugins",
+    )
+    assert digests[10:] == [
         ("make", f"-j{os.cpu_count()}", f"LDFLAGS={_LINK_FLAGS}"),
         ("make", "install", f"LDFLAGS={_LINK_FLAGS}"),
     ]
@@ -489,6 +499,35 @@ def test_a_stale_install_runs_every_stage_and_records_it(
     assert "ntfs-3g: installing..." in log
     assert "ntfs-3g: build finished" in log
     assert log.rstrip().endswith("ntfs-3g: build finished")
+
+
+def test_a_missing_configure_raises_a_concrete_build_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, provider: Path
+) -> None:
+    """A source tree without an executable configure fails with its path and source."""
+    record = _state(monkeypatch, tmp_path, provider)
+    _record(record, _OTHER_FINGERPRINT, _DIGEST)
+    document = _document(tmp_path)
+    (Path(document["ntfs3gSrc"]) / "configure").unlink()
+    stages = Stage()
+    monkeypatch.setattr(build_ntfs3g, "_exec", stages)
+    with pytest.raises(build_ntfs3g.BuildError, match="configure"):
+        build_ntfs3g.run((json.dumps(document),))
+
+
+def test_configure_is_invoked_by_its_absolute_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, provider: Path
+) -> None:
+    """The configure stage never relies on a cwd-relative configure file."""
+    record = _state(monkeypatch, tmp_path, provider)
+    _record(record, _OTHER_FINGERPRINT, _DIGEST)
+    document = _document(tmp_path)
+    stages = Stage()
+    monkeypatch.setattr(build_ntfs3g, "_exec", stages)
+    assert build_ntfs3g.run((json.dumps(document),)) == 0
+    configure = stages.calls[9][0]
+    assert Path(configure[0]).is_absolute()
+    assert Path(configure[0]).name == "configure"
 
 
 def test_a_failing_stage_stops_the_build_and_records_nothing(

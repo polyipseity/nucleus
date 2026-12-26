@@ -1606,7 +1606,7 @@ def fixture_protected_links(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     """
     protected: set[str] = set()
 
-    def protect(link: Path, *, remove: bool) -> None:
+    def protect(link: Path, *, remove: bool, **_kwargs: object) -> None:
         """Record the protection the product leaves on ``link``."""
         if remove:
             protected.discard(str(link))

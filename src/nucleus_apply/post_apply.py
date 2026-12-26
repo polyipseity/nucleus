@@ -8,12 +8,11 @@ failing the whole apply.
 import os
 import shutil
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 
 from nucleus.core import stream
 from nucleus.core.command import command_argv
-from nucleus_apply import console, env, jellyfin
+from nucleus_apply import console, jellyfin
 
 """Public API of this module."""
 __all__ = ("PostApply", "run")
@@ -36,16 +35,16 @@ class PostApply:
 
 @dataclass
 class _Steps:
-    """One post-apply pass: the checkout, the failures so far, and the shared log."""
+    """One post-apply pass: the checkout, the failures so far, and the report."""
 
     root: Path
+    report: stream.Report | None = None
     failed: list[str] = field(default_factory=list)
-    log: Path | None = None
 
     def jellyfin(self) -> None:
         """Sync the Jellyfin mirror from every user's declarations, best effort."""
         try:
-            jellyfin.sync(self.root)
+            jellyfin.sync(self.root, report=self.report, stage="post-apply")
         except console.ApplyError as error:
             console.warn(
                 f"Jellyfin sync failed: {error} (system apply succeeded)",
@@ -64,7 +63,7 @@ class _Steps:
             )
             return
         console.say("running post-apply AI model sync...", label="ai")
-        if not self._logged(self._command("ai", "sync")):
+        if not self._logged(self._command("ai", "sync"), report=self.report):
             console.warn(
                 "nucleus ai sync exited with an error; model sync incomplete "
                 "(system apply succeeded)",
@@ -88,7 +87,7 @@ class _Steps:
             )
             return
         console.say("running post-apply replica sync...", label="replica-sync")
-        if not self._logged(self._command("cloud", "sync")):
+        if not self._logged(self._command("cloud", "sync"), report=self.report):
             console.warn(
                 "nucleus cloud sync exited with an error; replica sync incomplete "
                 "(system apply succeeded)",
@@ -102,7 +101,9 @@ class _Steps:
             console.say(
                 "running post-apply VM provisioning (setup)...", label="nucleus vm"
             )
-            if not self._logged(self._command("vm", "setup", "--accept-gsi-license")):
+            if not self._logged(
+                self._command("vm", "setup", "--accept-gsi-license"), report=self.report
+            ):
                 console.warn(
                     "nucleus vm setup exited with an error; VM setup incomplete "
                     "(system apply succeeded)",
@@ -119,7 +120,7 @@ class _Steps:
         console.say(
             "running post-apply VM config refresh (sync)...", label="nucleus vm"
         )
-        if not self._logged(self._command("vm", "sync")):
+        if not self._logged(self._command("vm", "sync"), report=self.report):
             console.warn(
                 "nucleus vm sync exited with an error; VM sync incomplete "
                 "(system apply succeeded)",
@@ -130,7 +131,7 @@ class _Steps:
     def gc(self) -> None:
         """Collect caches and generations so a rebuild does not leave them to pile up."""
         console.say("running post-apply garbage collection...", label="gc")
-        if not self._logged(self._command("gc")):
+        if not self._logged(self._command("gc"), report=self.report):
             console.warn(
                 "nucleus gc exited with an error; GC incomplete "
                 "(system apply succeeded)",
@@ -154,16 +155,17 @@ class _Steps:
         """Return the child argv that runs one nucleus command from this checkout."""
         return command_argv(self.root / "src", command, *arguments)
 
-    def _logged(self, argv: tuple[str, ...]) -> bool:
-        """Run one step whose output also lands in the apply log file."""
+    def _logged(self, argv: tuple[str, ...], *, report: stream.Report | None) -> bool:
+        """Run one step through the shared report and run log."""
         return stream.run(
             argv,
             display=stream.Display.LIVE,
             label="post-apply",
             env=self._environment(),
-            log=self._log_file(),
             merge=True,
             check=False,
+            report=report,
+            stage="post-apply",
         ).ok
 
     def _environment(self) -> dict[str, str]:
@@ -171,13 +173,6 @@ class _Steps:
         environment = dict(os.environ)
         environment["NUCLEUS_REPO_ROOT"] = str(self.root)
         return environment
-
-    def _log_file(self) -> Path:
-        """Return this run's app-wide log file, named once and created on first use."""
-        if self.log is None:
-            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-            self.log = env.log_dir(self.root) / f"apply-{stamp}.log"
-        return self.log
 
 
 def run(
@@ -188,9 +183,12 @@ def run(
     vm_sync: bool = True,
     vm_setup: bool = False,
     manual_host: str = "",
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
 ) -> PostApply:
     """Run every post-apply step in its fixed order and record the failures."""
-    steps = _Steps(root)
+    del stage
+    steps = _Steps(root, report)
     steps.jellyfin()
     steps.models(enabled=ai_sync)
     steps.replica(enabled=replica_sync)

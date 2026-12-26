@@ -112,6 +112,8 @@ def converge(
     gpg_executable: Callable[[], str] | None = None,
     write: Callable[[str, Sequence[RegistryValue]], None] | None = None,
     remove: Callable[[str, Sequence[str]], None] | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Write or remove each user's QtPass settings.
 
@@ -123,8 +125,16 @@ def converge(
             its hive could not be located.
     """
     applied_gpg = _gpg_executable if gpg_executable is None else gpg_executable
-    applied_write = _write if write is None else write
-    applied_remove = _remove if remove is None else remove
+    applied_write = (
+        (lambda user, values: _write(user, values, report=report, stage=stage))
+        if write is None
+        else write
+    )
+    applied_remove = (
+        (lambda user, names: _remove(user, names, report=report, stage=stage))
+        if remove is None
+        else remove
+    )
     if not enabled:
         for record in users:
             user = _required(record, "name")
@@ -171,14 +181,26 @@ def _which(name: str) -> str | None:
     return shutil.which(name)
 
 
-def _write(user: str, values: Sequence[RegistryValue]) -> None:
+def _write(
+    user: str,
+    values: Sequence[RegistryValue],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Write every value below the user's QtPass key."""
-    _powershell(_write_script(user, values))
+    _powershell(_write_script(user, values), report=report, stage=stage)
 
 
-def _remove(user: str, names: Sequence[str]) -> None:
+def _remove(
+    user: str,
+    names: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Remove the named values, and the key itself once it holds nothing else."""
-    _powershell(_remove_script(user, names))
+    _powershell(_remove_script(user, names), report=report, stage=stage)
 
 
 def _write_script(user: str, values: Sequence[RegistryValue]) -> str:
@@ -261,13 +283,17 @@ def _hive_program(user: str, body: Sequence[str]) -> str:
     )
 
 
-def _powershell(script: str) -> None:
+def _powershell(
+    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Run one PowerShell program and fail loudly on a non-zero exit."""
     completed = stream.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         raise QtPassError(

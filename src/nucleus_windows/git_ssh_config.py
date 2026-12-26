@@ -436,7 +436,9 @@ def _report(level: Level | None, message: str) -> None:
     )
 
 
-def enable_agent() -> None:
+def enable_agent(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Start the SSH agent at logon, when the service exists.
 
     The agent is absent on some installs, so its absence is not an error; a failure
@@ -459,6 +461,8 @@ def enable_agent() -> None:
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         raise GitSshError(

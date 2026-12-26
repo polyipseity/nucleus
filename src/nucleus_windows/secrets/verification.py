@@ -104,6 +104,8 @@ def check_managed_ssh_private_key(
     private_key_path: Path,
     ssh_keygen_exe: Path,
     timeout_seconds: int = 15,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Probe one managed SSH private key for validity, raising when it is unusable.
 
@@ -143,7 +145,12 @@ def check_managed_ssh_private_key(
 
     with _staged_probe_link(private_key_path) as probe_link:
         completed = _run_probe(
-            probe_link, private_key_path, ssh_keygen_exe, timeout_seconds
+            probe_link,
+            private_key_path,
+            ssh_keygen_exe,
+            timeout_seconds,
+            report=report,
+            stage=stage,
         )
 
     # WHY stdout only: the exit code is not the signal, an empty fingerprint line
@@ -167,6 +174,8 @@ def verify_secrets(
     secrets_dir: Path,
     ssh_keygen_exe: Path,
     username: str,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Run the five post-apply checks over the managed material of ``username``.
 
@@ -178,7 +187,7 @@ def verify_secrets(
     """
     _emit("running post-apply secret verification...", None)
 
-    home = _home(username)
+    home = _home(username, report=report, stage=stage)
     if home is None:
         raise SecretVerificationError(
             f"{_ERROR}could not resolve home directory for user '{username}'."
@@ -221,7 +230,10 @@ def verify_secrets(
                 f"{_ERROR}managed SSH private key missing or empty: {managed_key_path}"
             )
         check_managed_ssh_private_key(
-            private_key_path=managed_key_path, ssh_keygen_exe=ssh_keygen_exe
+            private_key_path=managed_key_path,
+            ssh_keygen_exe=ssh_keygen_exe,
+            report=report,
+            stage=stage,
         )
     _emit("[1/5] materialization sanity: OK", None)
 
@@ -232,7 +244,9 @@ def verify_secrets(
         raise SecretVerificationError(
             f"{_ERROR}managed-gpg-keys manifest is empty; gpg-import may have failed."
         )
-    all_secret_key_fingerprints = _secret_key_listing(gpg_exe)
+    all_secret_key_fingerprints = _secret_key_listing(
+        gpg_exe, report=report, stage=stage
+    )
     if not _mentions(all_secret_key_fingerprints, managed_fingerprint):
         raise SecretVerificationError(
             f"{_ERROR}managed GPG key {managed_fingerprint} not in keyring after "
@@ -348,6 +362,9 @@ def _run_probe(
     private_key_path: Path,
     ssh_keygen_exe: Path,
     timeout_seconds: int,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> process.Completed:
     """Return the bounded ``ssh-keygen -l`` run over ``probe_link``.
 
@@ -364,6 +381,8 @@ def _run_probe(
             input="",
             timeout=timeout_seconds,
             check=False,
+            report=report,
+            stage=stage,
         )
     except TimeoutError as error:
         raise SecretVerificationError(
@@ -408,7 +427,9 @@ def _encrypted_blob(path: Path) -> bool:
     )
 
 
-def _secret_key_listing(gpg_exe: Path) -> str:
+def _secret_key_listing(
+    gpg_exe: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str:
     """Return the merged stdout and stderr of the keyring's secret-key listing."""
     completed = stream.run(
         (str(gpg_exe), "--with-colons", "--no-autostart", "--list-secret-keys"),
@@ -416,6 +437,8 @@ def _secret_key_listing(gpg_exe: Path) -> str:
         label=_COMMAND,
         reason=stream.HiddenReason.SECRET,
         check=False,
+        report=report,
+        stage=stage,
     )
     return "\n".join(part for part in (completed.stdout, completed.stderr) if part)
 
@@ -441,7 +464,9 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
-def _home(username: str) -> Path | None:
+def _home(
+    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> Path | None:
     """Return ``username``'s profile directory, or ``None`` when there is none.
 
     The invoking user answers first, then the conventional profile directory, and
@@ -453,11 +478,13 @@ def _home(username: str) -> Path | None:
     candidate = Path(os.environ["SystemDrive"]).joinpath(_PROFILES, username)
     if candidate.is_dir():
         return candidate
-    local_path = _profile_record(username)
+    local_path = _profile_record(username, report=report, stage=stage)
     return Path(local_path) if local_path else None
 
 
-def _profile_record(username: str) -> str:
+def _profile_record(
+    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str:
     """Return the profile directory in ``username``'s profile record, else ``""``.
 
     WHY a PowerShell child: the record is a Windows management-instrumentation
@@ -481,6 +508,8 @@ def _profile_record(username: str) -> str:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.stdout.strip()
 

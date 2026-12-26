@@ -298,7 +298,7 @@ def test_the_entry_point_passes_the_parsed_arguments(
     monkeypatch.setattr(
         rv_packages,
         "rv_packages",
-        lambda repo_root, *, enabled, rv_exe: recorded.append(
+        lambda repo_root, *, enabled, rv_exe, **kwargs: recorded.append(
             (repo_root, enabled, rv_exe)
         ),
     )

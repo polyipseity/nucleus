@@ -111,14 +111,23 @@ def limit() -> int:
         return -1
 
 
-def record(result: str, phase: str | None, root: Path, host: str, user: str) -> None:
+def record(
+    result: str,
+    phase: str | None,
+    root: Path,
+    host: str,
+    user: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> None:
     """Append one record for ``result`` at ``phase`` and trim to the retention count."""
     keep = limit()
     if keep == 0:
         return
     path = history_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    entry = _entry(result, phase, root, host, user)
+    entry = _entry(result, phase, root, host, user, report=report, stage=stage)
     line = json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
     mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
     with tempfile.NamedTemporaryFile(
@@ -196,10 +205,17 @@ def _human(entry: Mapping[str, jsonio.JSON]) -> str:
 
 
 def _entry(
-    result: str, phase: str | None, root: Path, host: str, user: str
+    result: str,
+    phase: str | None,
+    root: Path,
+    host: str,
+    user: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
 ) -> dict[str, jsonio.JSON]:
     """Return one record with the documented key order and value shapes."""
-    git = _git_fields(root)
+    git = _git_fields(root, report=report, stage=stage)
     values: dict[str, jsonio.JSON] = {
         "version": 1,
         "appliedAt": _now(),
@@ -227,7 +243,12 @@ def _now() -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
 
-def _git_fields(root: Path) -> dict[str, jsonio.JSON]:
+def _git_fields(
+    root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> dict[str, jsonio.JSON]:
     """Return the git-derived fields, every one null when git cannot answer."""
     nulls: dict[str, jsonio.JSON] = {
         "commitHash": None,
@@ -242,15 +263,27 @@ def _git_fields(root: Path) -> dict[str, jsonio.JSON]:
     }
     if not root.is_dir():
         return nulls
-    inside = _git(root, "rev-parse", "--is-inside-work-tree")
+    inside = _git(
+        root, "rev-parse", "--is-inside-work-tree", report=report, stage=stage
+    )
     if not inside.ok:
         return nulls
-    commit = _git(root, "rev-parse", "--short", "HEAD")
-    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
-    symbolic = _git(root, "symbolic-ref", "-q", "HEAD")
-    tags = _git(root, "tag", "--points-at", "HEAD", "--sort=-creatordate")
-    reachable = _git(root, "describe", "--tags", "--abbrev=0")
-    porcelain = _git(root, "status", "--porcelain")
+    commit = _git(root, "rev-parse", "--short", "HEAD", report=report, stage=stage)
+    branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD", report=report, stage=stage)
+    symbolic = _git(root, "symbolic-ref", "-q", "HEAD", report=report, stage=stage)
+    tags = _git(
+        root,
+        "tag",
+        "--points-at",
+        "HEAD",
+        "--sort=-creatordate",
+        report=report,
+        stage=stage,
+    )
+    reachable = _git(
+        root, "describe", "--tags", "--abbrev=0", report=report, stage=stage
+    )
+    porcelain = _git(root, "status", "--porcelain", report=report, stage=stage)
     staged, unstaged, untracked = _porcelain(porcelain.stdout)
     return {
         "commitHash": _nullable(commit.stdout),
@@ -267,7 +300,12 @@ def _git_fields(root: Path) -> dict[str, jsonio.JSON]:
     }
 
 
-def _git(root: Path, *arguments: str) -> process.Completed:
+def _git(
+    root: Path,
+    *arguments: str,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> process.Completed:
     """Run one ``git -C root`` probe whose failure is an answer, not an error."""
     return stream.run(
         ("git", "-C", str(root), *arguments),
@@ -276,6 +314,8 @@ def _git(root: Path, *arguments: str) -> process.Completed:
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
 
 

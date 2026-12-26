@@ -327,3 +327,28 @@ def test_run_reports_an_unwritable_report(
         diagnostics.run((str(blocked / "report.txt"),))
     assert "cannot write" in str(raised.value)
     assert "cannot write" in capsys.readouterr().err
+
+
+def test_diagnostics_forwards_report_and_stage_to_stream_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every evidence probe runs through the supplied report and stage."""
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record each probe's options and answer success."""
+        del argv
+        calls.append(options)
+        return process.Completed(argv=(), returncode=0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(stream, "run", fake)
+    report = stream.Report(frozenset({"diagnostics"}), tmp_path / "apply.log")
+    diagnostics.collect(
+        tmp_path / "report.txt",
+        None,
+        report=report,
+        stage="diagnostics",
+    )
+    assert calls
+    assert all(options["report"] is report for options in calls)
+    assert all(options["stage"] == "diagnostics" for options in calls)

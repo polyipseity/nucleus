@@ -80,6 +80,8 @@ def sync_secret_file(
     username: str,
     run: decrypt.Runner,
     ssh_key_fallback_path: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Decrypt the SOPS file ``file_path`` and materialize its payloads.
 
@@ -90,7 +92,7 @@ def sync_secret_file(
     directory. ``ssh_key_fallback_path`` is the optional transition key handed to
     :func:`nucleus_windows.secrets.decrypt.secret` as its last SSH identity.
     """
-    home = _home(username)
+    home = _home(username, report=report, stage=stage)
     if home is None:
         raise SyncSecretError(
             f"{_COMMAND}: could not resolve home directory for user '{username}'."
@@ -129,6 +131,8 @@ def sync_secret_file(
             sops_exe=sops_exe,
             run=run,
             primary_ssh_key_path=ssh_key_fallback_path,
+            report=report,
+            stage=stage,
         )
 
         for name, raw in cast("Mapping[str, JSON]", secrets).items():
@@ -142,6 +146,8 @@ def sync_secret_file(
                     manifest=managed_gpg_keys_manifest,
                     name=name,
                     value=value,
+                    report=report,
+                    stage=stage,
                 )
                 continue
 
@@ -152,19 +158,21 @@ def sync_secret_file(
                     ssh_key_paths=private_key_paths,
                     public_manifest=managed_ssh_keys_manifest,
                     value=value,
+                    report=report,
+                    stage=stage,
                 )
                 continue
 
             if name == "git_identity":
                 if _write_ascii(git_identity_path, value):
                     _emit(f"  Updated Git identity payload: {name}", None)
-                _restrict_acl(git_identity_path)
+                _restrict_acl(git_identity_path, report=report, stage=stage)
                 continue
 
             if name == "rclone_config_pass":
                 if not value.strip():
                     continue
-                _sync_rclone_pass(rclone_pass_path, value)
+                _sync_rclone_pass(rclone_pass_path, value, report=report, stage=stage)
 
         if private_key_paths:
             manifest_lines = "".join(
@@ -173,7 +181,7 @@ def sync_secret_file(
             managed_ssh_key_paths_manifest.write_text(
                 manifest_lines, encoding="ascii", errors="replace", newline=""
             )
-            _restrict_acl(managed_ssh_key_paths_manifest)
+            _restrict_acl(managed_ssh_key_paths_manifest, report=report, stage=stage)
     finally:
         if cross_user:
             if previous_gnupg_home is None:
@@ -182,7 +190,15 @@ def sync_secret_file(
                 os.environ[_GNUPG_ENV] = previous_gnupg_home
 
 
-def _sync_gpg_key(*, gpg_exe: Path, manifest: Path, name: str, value: str) -> None:
+def _sync_gpg_key(
+    *,
+    gpg_exe: Path,
+    manifest: Path,
+    name: str,
+    value: str,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Import the GPG material ``value`` and record its primary fingerprint.
 
     The fingerprint is read from a ``--dry-run`` show-only pass before the real
@@ -207,6 +223,8 @@ def _sync_gpg_key(*, gpg_exe: Path, manifest: Path, name: str, value: str) -> No
         reason=stream.HiddenReason.SECRET,
         input=f"{value}\n",
         check=False,
+        report=report,
+        stage=stage,
     )
     fingerprint = _first_fingerprint(shown.stdout)
 
@@ -217,6 +235,8 @@ def _sync_gpg_key(*, gpg_exe: Path, manifest: Path, name: str, value: str) -> No
         reason=stream.HiddenReason.SECRET,
         input=f"{value}\n",
         check=False,
+        report=report,
+        stage=stage,
     )
     if not imported.ok:
         raise SyncSecretError(
@@ -230,7 +250,7 @@ def _sync_gpg_key(*, gpg_exe: Path, manifest: Path, name: str, value: str) -> No
         )
 
     manifest.write_text(fingerprint, encoding="ascii", errors="replace", newline="")
-    _restrict_acl(manifest)
+    _restrict_acl(manifest, report=report, stage=stage)
 
     trusted = stream.run(
         (str(gpg_exe), "--import-ownertrust"),
@@ -239,6 +259,8 @@ def _sync_gpg_key(*, gpg_exe: Path, manifest: Path, name: str, value: str) -> No
         reason=stream.HiddenReason.SECRET,
         input=f"{fingerprint}:{_OWNERTRUST}:\n",
         check=False,
+        report=report,
+        stage=stage,
     )
     if not trusted.ok:
         message = (
@@ -259,6 +281,8 @@ def _sync_ssh_key(
     ssh_key_paths: list[str],
     public_manifest: Path,
     value: str,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Write one ``ssh_*`` payload below ``ssh_dir`` and record what it is.
 
@@ -271,7 +295,7 @@ def _sync_ssh_key(
     if _write_ascii(ssh_key_path, value):
         _emit(f"  Updated SSH key: {relative}", None)
 
-    _restrict_acl(ssh_key_path)
+    _restrict_acl(ssh_key_path, report=report, stage=stage)
 
     if not relative.endswith(_PUBLIC_SUFFIX):
         ssh_key_paths.append(str(ssh_key_path))
@@ -296,6 +320,8 @@ def _sync_ssh_key(
                     display=stream.Display.LIVE,
                     label=_COMMAND,
                     check=False,
+                    report=report,
+                    stage=stage,
                 )
                 _emit(
                     "  Flushed SSH agent due to key rotation "
@@ -305,20 +331,26 @@ def _sync_ssh_key(
         public_manifest.write_text(
             fingerprint, encoding="ascii", errors="replace", newline=""
         )
-        _restrict_acl(public_manifest)
+        _restrict_acl(public_manifest, report=report, stage=stage)
     except Exception as error:
         message = f"could not update SSH fingerprint manifest: {error}"
         _emit(message, Level.ERROR)
         raise SyncSecretError(message) from error
 
 
-def _sync_rclone_pass(path: Path, value: str) -> None:
+def _sync_rclone_pass(
+    path: Path,
+    value: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Write the rclone config passphrase to ``path`` when it differs."""
     existing = path.read_text(encoding="utf-8") if path.is_file() else None
     if existing == value:
         return
     path.write_text(value, encoding="utf-8", newline="")
-    _restrict_acl(path, readable_only=True)
+    _restrict_acl(path, readable_only=True, report=report, stage=stage)
     _emit("  Updated rclone config passphrase", None)
 
 
@@ -351,7 +383,13 @@ def _write_ascii(path: Path, value: str) -> bool:
     return True
 
 
-def _restrict_acl(path: Path, *, readable_only: bool = False) -> None:
+def _restrict_acl(
+    path: Path,
+    *,
+    readable_only: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Restrict the ACL of ``path`` to the invoking user, read-only when asked.
 
     WHY: ``icacls`` with ``/inheritance:r`` and one grant is an operation on a
@@ -372,6 +410,8 @@ def _restrict_acl(path: Path, *, readable_only: bool = False) -> None:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if completed.ok:
         return
@@ -387,7 +427,9 @@ def _principal() -> str:
     return f"{domain}\\{name}" if domain else name
 
 
-def _home(username: str) -> Path | None:
+def _home(
+    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> Path | None:
     """Return ``username``'s profile directory, or ``None`` when there is none.
 
     The invoking user answers first, then the conventional profile directory, and
@@ -420,6 +462,8 @@ def _home(username: str) -> Path | None:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     local_path = completed.stdout.strip()
     return Path(local_path) if local_path else None

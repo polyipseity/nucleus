@@ -112,7 +112,9 @@ _GUI_CONFIG_SOURCE = (
 _VERSION_PATTERN = re.compile(r"CamillaDSP (\S+)", re.IGNORECASE)
 
 
-def install_dsp(*, repo_root: Path) -> None:
+def install_dsp(
+    *, repo_root: Path, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Install or update the CamillaDSP prebuilt binary for Windows.
 
     The binary already reporting the pinned version is reported and left alone,
@@ -129,7 +131,7 @@ def install_dsp(*, repo_root: Path) -> None:
     binary_path = install_dir / _DSP_BINARY
     desired_version = _pinned_version(repo_root, _DSP_PIN, _DSP_FALLBACK_VERSION)
 
-    if _reported_version(binary_path) == desired_version:
+    if _reported_version(binary_path, report=report, stage=stage) == desired_version:
         _emit(_DSP_COMMAND, f"v{desired_version} already installed — skipping", None)
         return
 
@@ -246,7 +248,9 @@ def _pinned_version(repo_root: Path, name: str, fallback: str) -> str:
     return (pin if isinstance(pin, str) else fallback).lstrip("v")
 
 
-def _reported_version(binary_path: Path) -> str | None:
+def _reported_version(
+    binary_path: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str | None:
     """Return the version ``binary_path`` reports, or ``None`` when it reports none.
 
     A non-zero exit, unparseable output, and an ``OSError`` at spawn all mean the
@@ -262,6 +266,8 @@ def _reported_version(binary_path: Path) -> str | None:
             out=sys.stderr,
             err=sys.stderr,
             check=False,
+            report=report,
+            stage=stage,
         )
     except OSError:
         return None

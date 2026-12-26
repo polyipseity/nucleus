@@ -4,10 +4,8 @@ Each function receives the arguments the DSC handover passes for that step and
 delegates the work to the module named in its body.
 """
 
-import importlib
 import os
 import shutil
-import sys
 import time
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
@@ -15,7 +13,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
-import nucleus
 from nucleus.core import (
     dev_repos,
     harness_models,
@@ -28,6 +25,7 @@ from nucleus.core import (
     user_overlay,
     users,
 )
+from nucleus.core.command import command_argv
 from nucleus.core.jsonio import JSON
 from nucleus.dsc import apply as dsc_apply
 from nucleus.dsc import convert as dsc_convert
@@ -167,25 +165,35 @@ def _program_data() -> Path:
     return managed_paths.host_path(managed_paths.program_data(os.environ))
 
 
-def redis_main(argv: Sequence[str]) -> int:
+def redis_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge the Redis service from ``--repo-root`` and ``--enabled``."""
     repo_root, enabled = _common(argv, "redis")
     if repo_root is None:
         return 2
-    system_services.sync_redis_service(repo_root, _program_data(), enabled=enabled)
+    system_services.sync_redis_service(
+        repo_root, _program_data(), enabled=enabled, report=report, stage=stage
+    )
     return 0
 
 
-def postgres_main(argv: Sequence[str]) -> int:
+def postgres_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge the PostgreSQL service from ``--repo-root`` and ``--enabled``."""
     repo_root, enabled = _common(argv, "postgres")
     if repo_root is None:
         return 2
-    system_services.sync_postgres_service(repo_root, _program_data(), enabled=enabled)
+    system_services.sync_postgres_service(
+        repo_root, _program_data(), enabled=enabled, report=report, stage=stage
+    )
     return 0
 
 
-def litellm_main(argv: Sequence[str]) -> int:
+def litellm_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge the LiteLLM service, which also needs the secrets bundle.
 
     The decryption is passed in rather than imported here so this module keeps
@@ -213,7 +221,9 @@ def litellm_main(argv: Sequence[str]) -> int:
         enabled=_flag(parsed["--enabled"]),
         secrets_dir=Path(parsed["--secrets-dir"]),
         secrets_file=repo_root / "src" / "nucleus" / "environment" / "env-secrets.json",
-        decrypt=_chain(parsed, repo_root),
+        decrypt=_chain(parsed, repo_root, report=report, stage=stage),
+        report=report,
+        stage=stage,
     )
     return 0
 
@@ -228,7 +238,13 @@ def _warn(message: str) -> None:
     jellyfin_accounts.report(_COMMAND, output.Level.WARNING, message)
 
 
-def _runner(argv: Sequence[str], env: Mapping[str, str]) -> process.Completed:
+def _runner(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> process.Completed:
     """Run one decryption command hidden with the environment the chain resolved."""
     resolved = dict(env)
     unset = tuple(name for name in os.environ if name not in resolved)
@@ -240,6 +256,8 @@ def _runner(argv: Sequence[str], env: Mapping[str, str]) -> process.Completed:
         env=resolved,
         unset_env=unset,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 
@@ -251,6 +269,8 @@ def decrypted(
     host_key_path: Path,
     sops_exe: Path,
     primary_ssh_key_path: Path | None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> Mapping[str, JSON]:
     """Decrypt one SOPS file through the shared secrets module.
 
@@ -263,8 +283,10 @@ def decrypted(
         host_key_path=host_key_path,
         repo_root=repo_root,
         sops_exe=sops_exe,
-        run=_runner,
+        run=lambda argv, env: _runner(argv, env, report=report, stage=stage),
         primary_ssh_key_path=primary_ssh_key_path,
+        report=report,
+        stage=stage,
     )
     if not isinstance(data, Mapping):
         raise TypeError(f"decrypted {path} is not a mapping")
@@ -272,7 +294,11 @@ def decrypted(
 
 
 def _chain(
-    parsed: Mapping[str, str], repo_root: Path
+    parsed: Mapping[str, str],
+    repo_root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> Callable[[Path], Mapping[str, JSON]]:
     """Return the decryptor every step that reads encrypted config binds."""
     primary = parsed["--primary-ssh-key-path"]
@@ -283,6 +309,8 @@ def _chain(
         host_key_path=Path(parsed["--host-key-path"]),
         sops_exe=Path(parsed["--sops-exe"]),
         primary_ssh_key_path=Path(primary) if primary else None,
+        report=report,
+        stage=stage,
     )
 
 
@@ -347,7 +375,9 @@ def _parse(
     return found
 
 
-def run(argv: Sequence[str]) -> int:
+def run(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Dispatch on ``argv[0]``, which names the service to converge.
 
     Raises:
@@ -357,71 +387,97 @@ def run(argv: Sequence[str]) -> int:
         _error("a service name is required as the first argument")
         return 2
     if argv[0] == "autostart":
-        return autostart.main(argv[1:])
+        return autostart.main(argv[1:], report=report, stage=stage)
     if argv[0] == "menu-bar":
-        return menu_bar.main(argv[1:])
+        return menu_bar.main(argv[1:], report=report, stage=stage)
     target = _ENTRY_POINTS.get(argv[0])
     if target is None:
         _error(f"unknown service: {argv[0]}")
         return 2
-    return target(argv[1:])
+    return target(argv[1:], report=report, stage=stage)
 
 
-def caddy_main(argv: Sequence[str]) -> int:
+def caddy_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge the Caddy TLS ingress from ``--repo-root`` and ``--enabled``."""
     repo_root, enabled = _common(argv, "caddy")
     if repo_root is None:
         return 2
-    caddy_service.sync_caddy_service(repo_root, _program_data(), enabled=enabled)
+    caddy_service.sync_caddy_service(
+        repo_root, _program_data(), enabled=enabled, report=report, stage=stage
+    )
     return 0
 
 
-def caddy_ca_main(argv: Sequence[str]) -> int:
+def caddy_ca_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Trust the local Caddy CA from ``--repo-root`` and ``--enabled``."""
     repo_root, enabled = _common(argv, "caddy-ca")
     if repo_root is None:
         return 2
-    system_posture.trust_caddy_local_ca(repo_root, enabled=enabled)
+    system_posture.trust_caddy_local_ca(
+        repo_root, enabled=enabled, report=report, stage=stage
+    )
     return 0
 
 
-def openssh_main(argv: Sequence[str]) -> int:
+def openssh_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge the OpenSSH Server role from ``--enabled``."""
     parsed = _parse(argv, ("--enabled",))
     if parsed is None:
         return 2
-    system_posture.openssh_server(_program_data(), enabled=_flag(parsed["--enabled"]))
+    system_posture.openssh_server(
+        _program_data(), enabled=_flag(parsed["--enabled"]), report=report, stage=stage
+    )
     return 0
 
 
-def power_policy_main(argv: Sequence[str]) -> int:
+def power_policy_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge the host power policy from ``--enabled``."""
     parsed = _parse(argv, ("--enabled",))
     if parsed is None:
         return 2
-    system_posture.power_policy(_SYSTEM_ROOT, enabled=_flag(parsed["--enabled"]))
+    system_posture.power_policy(
+        _SYSTEM_ROOT, enabled=_flag(parsed["--enabled"]), report=report, stage=stage
+    )
     return 0
 
 
-def wifi_mac_main(argv: Sequence[str]) -> int:
+def wifi_mac_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge Wi-Fi MAC randomization from ``--enabled``."""
     parsed = _parse(argv, ("--enabled",))
     if parsed is None:
         return 2
-    system_posture.wifi_mac_randomization(enabled=_flag(parsed["--enabled"]))
+    system_posture.wifi_mac_randomization(
+        enabled=_flag(parsed["--enabled"]), report=report, stage=stage
+    )
     return 0
 
 
-def rdp_main(argv: Sequence[str]) -> int:
+def rdp_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge Remote Desktop from ``--enabled``."""
     parsed = _parse(argv, ("--enabled",))
     if parsed is None:
         return 2
-    system_keys.windows_rdp(enabled=_flag(parsed["--enabled"]))
+    system_keys.windows_rdp(
+        enabled=_flag(parsed["--enabled"]), report=report, stage=stage
+    )
     return 0
 
 
-def ssh_host_key_main(argv: Sequence[str]) -> int:
+def ssh_host_key_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Make sure the SSH host key exists, generating it when absent."""
     parsed = _parse(argv, ("--key-path", "--timeout-seconds"))
     if parsed is None:
@@ -438,6 +494,8 @@ def ssh_host_key_main(argv: Sequence[str]) -> int:
             Path(parsed["--key-path"]),
             timeout_seconds=timeout,
             present=None,
+            report=report,
+            stage=stage,
         )
     except (OSError, TypeError, ValueError) as error:
         _error(str(error))
@@ -445,7 +503,9 @@ def ssh_host_key_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def ensure_log_dir_main(argv: Sequence[str]) -> int:
+def ensure_log_dir_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Create every declared log directory below ``--services-json``."""
     parsed = _parse(argv, ("--services-json", "--repo-root"))
     if parsed is None:
@@ -456,16 +516,22 @@ def ensure_log_dir_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def terminal_activation_main(argv: Sequence[str]) -> int:
+def terminal_activation_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Run the pending terminal activations for one user profile."""
     parsed = _parse(argv, ("--local-app-data",))
     if parsed is None:
         return 2
-    system_misc.terminal_activations(Path(parsed["--local-app-data"]))
+    system_misc.terminal_activations(
+        Path(parsed["--local-app-data"]), report=report, stage=stage
+    )
     return 0
 
 
-def agent_host_shell_main(argv: Sequence[str]) -> int:
+def agent_host_shell_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Write the agent-host shell wrapper into program data."""
     parsed = _parse(argv, ("--program-data",))
     if parsed is None:
@@ -474,20 +540,26 @@ def agent_host_shell_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def replica_task_main(argv: Sequence[str]) -> int:
+def replica_task_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Register or remove the replica-sync scheduled task."""
     repo_root, enabled = _common(argv, "replica-task")
     if repo_root is None:
         return 2
     try:
-        system_misc.replica_sync_scheduled_task(repo_root, enabled=enabled)
+        system_misc.replica_sync_scheduled_task(
+            repo_root, enabled=enabled, report=report, stage=stage
+        )
     except scheduled_tasks.ScheduledTaskError as error:
         _error(str(error))
         return 1
     return 0
 
 
-def steamcmd_main(argv: Sequence[str]) -> int:
+def steamcmd_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Provision SteamCMD for the users named by repeated ``--user name=home``."""
     parsed = _parse(
         argv, ("--enabled", "--repo-root", "--host-key", "--download", "--user")
@@ -544,7 +616,9 @@ def _repeated(argv: Sequence[str], name: str) -> tuple[str, ...]:
     return tuple(found)
 
 
-def winget_configuration_main(argv: Sequence[str]) -> int:
+def winget_configuration_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Render the DSC configuration from ``--config-path``, wallpaper, and root."""
     parsed = _parse(
         argv,
@@ -566,11 +640,15 @@ def winget_configuration_main(argv: Sequence[str]) -> int:
         repo_root=parsed["--repo-root"],
         temp_dir=Path(parsed["--temp-dir"]),
         fallback_wallpaper=Path(parsed["--fallback-wallpaper"]),
+        report=report,
+        stage=stage,
     )
     return 0
 
 
-def jellyfin_accounts_main(argv: Sequence[str]) -> int:
+def jellyfin_accounts_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge the declared Jellyfin accounts."""
     parsed, repo_root = _jellyfin(argv, "jellyfin-accounts")
     if parsed is None or repo_root is None:
@@ -584,13 +662,15 @@ def jellyfin_accounts_main(argv: Sequence[str]) -> int:
     accounts = jellyfin_accounts.accounts(
         records,
         repo_root,
-        decrypt=_chain(parsed, repo_root),
+        decrypt=_chain(parsed, repo_root, report=report, stage=stage),
     )
     jellyfin_accounts.sync_accounts(server, accounts, wait=time.sleep)
     return 0
 
 
-def jellyfin_libraries_main(argv: Sequence[str]) -> int:
+def jellyfin_libraries_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge the declared Jellyfin libraries."""
     parsed, repo_root = _jellyfin(argv, "jellyfin-libraries")
     if parsed is None or repo_root is None:
@@ -604,7 +684,7 @@ def jellyfin_libraries_main(argv: Sequence[str]) -> int:
     declared, credentials = jellyfin_libraries.libraries(
         records,
         repo_root,
-        decrypt=_chain(parsed, repo_root),
+        decrypt=_chain(parsed, repo_root, report=report, stage=stage),
     )
     jellyfin_libraries.provision_libraries(
         server, declared, credentials, wait=time.sleep
@@ -698,7 +778,9 @@ def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
     return tuple(records)
 
 
-def post_apply_main(argv: Sequence[str]) -> int:
+def post_apply_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Run the best-effort post-apply steps, reporting the ones that failed."""
     parsed = _parse(argv, ("--repo-root",), switches=_POST_APPLY_FLAGS)
     if parsed is None:
@@ -716,42 +798,50 @@ def post_apply_main(argv: Sequence[str]) -> int:
     incomplete = post_apply.post_apply(
         repo_root,
         options=options,
-        run=lambda step, root: _run_step(step, root),
+        run=lambda step, root: _run_step(step, root, report=report, stage=stage),
         available=_on_path,
-        gc=_collect,
+        gc=lambda root: _collect(root, report=report, stage=stage),
     )
     del incomplete
     return 0
 
 
-def _run_step(step: str, repo_root: Path) -> bool:
+def _run_post_apply_child(
+    argv: tuple[str, ...], *, report: stream.Report | None, stage: str
+) -> process.Completed:
+    """Run one post-apply child through the shared report and run log."""
+    return stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="post-apply",
+        merge=True,
+        check=False,
+        report=report,
+        stage=stage,
+    )
+
+
+def _run_step(
+    step: str,
+    repo_root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> bool:
     """Perform one named post-apply step through the nucleus command it maps to.
 
     Raises:
-        RuntimeError: When the step's interpreter or module is unavailable.
+        RuntimeError: When the step has no registered command.
     """
     command = _POST_APPLY_STEPS.get(step)
     if command is None:
         raise RuntimeError(f"post-apply: no command registered for step {step!r}")
-    name, module = command
-    return _invoke(module, name, (), repo_root)
-
-
-def _invoke(module: str, command: str, extra: Sequence[str], repo_root: Path) -> bool:
-    """Run a nucleus command in this interpreter and answer success.
-
-    The interpreter is this process's own, so the import root is the checkout
-    this module already loaded from rather than a second resolution.
-    """
-    sys.path.insert(0, str(repo_root / "src"))
-    try:
-        imported = importlib.import_module(module)
-        invocation = nucleus.Invocation(
-            command=command, args=tuple(extra), flags=frozenset(), values={}
-        )
-        return cast("int", imported.main(invocation)) == 0
-    finally:
-        sys.path.pop(0)
+    completed = _run_post_apply_child(
+        command_argv(repo_root / "src", *command),
+        report=report,
+        stage=stage,
+    )
+    return completed.ok
 
 
 def _on_path(program: str) -> bool:
@@ -761,12 +851,23 @@ def _on_path(program: str) -> bool:
     )
 
 
-def _collect(repo_root: Path) -> int:
+def _collect(
+    repo_root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Run the garbage collector through its nucleus command."""
-    return 0 if _invoke("nucleus_gc", "gc", (), repo_root) else 1
+    return _run_post_apply_child(
+        command_argv(repo_root / "src", "gc"),
+        report=report,
+        stage=stage,
+    ).returncode
 
 
-def winget_dsc_main(argv: Sequence[str]) -> int:
+def winget_dsc_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Convert a WinGet lockfile into a DSC configuration document."""
     parsed = _parse(
         argv,
@@ -792,15 +893,17 @@ _POST_APPLY_FLAGS = ("--no-ai-sync", "--no-vm-sync", "--replica-sync", "--vm-set
 
 """The nucleus command each named post-apply step runs."""
 _POST_APPLY_STEPS = {
-    "ai": ("ai", "nucleus_ai"),
-    "cloud": ("cloud", "nucleus_cloud"),
-    "gc": ("gc", "nucleus_gc"),
-    "svc": ("svc", "nucleus_svc"),
-    "vm": ("vm", "nucleus_vm"),
+    "ai": ("ai", "sync"),
+    "replica-sync": ("cloud", "sync"),
+    "svc": ("svc",),
+    "vm-setup": ("vm", "setup", "--accept-gsi-license"),
+    "vm-sync": ("vm", "sync"),
 }
 
 
-def user_configs_main(argv: Sequence[str]) -> int:
+def user_configs_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Deploy the declared user configs, or the one ``--config`` names."""
     parsed = _parse(
         argv, ("--repo-root",), optional=("--config", "--enabled", "--user")
@@ -831,7 +934,9 @@ def user_configs_main(argv: Sequence[str]) -> int:
     return 2
 
 
-def user_state_main(argv: Sequence[str]) -> int:
+def user_state_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge one user projection: ``menu-bar`` or ``path``."""
     if not argv:
         _error("user-state: a projection name is required")
@@ -874,7 +979,9 @@ def _user_path(argv: Sequence[str]) -> int:
     return 0
 
 
-def rv_packages_main(argv: Sequence[str]) -> int:
+def rv_packages_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Sync the rv project from its lockfile, reporting an unusable root."""
     parsed = _parse(argv, ("--repo-root", "--enabled"), optional=("--rv-exe",))
     if parsed is None:
@@ -888,6 +995,8 @@ def rv_packages_main(argv: Sequence[str]) -> int:
             repo_root,
             enabled=_flag(parsed["--enabled"]),
             rv_exe=parsed.get("--rv-exe", ""),
+            report=report,
+            stage=stage,
         )
     except rv_packages.RvPackagesError as error:
         _error(str(error))
@@ -895,7 +1004,9 @@ def rv_packages_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def artifacts_main(argv: Sequence[str]) -> int:
+def artifacts_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge the pinned model and corpus artifacts by lockfile section."""
     parsed = _parse(argv, ("--repo-root",), optional=("--enabled", "--section"))
     if parsed is None:
@@ -939,7 +1050,9 @@ def artifacts_main(argv: Sequence[str]) -> int:
 """The entry points this module exposes, keyed by the name an apply passes."""
 
 
-def camilladsp_service_main(argv: Sequence[str]) -> int:
+def camilladsp_service_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Register or remove the camilladsp supervisor task."""
     parsed = _parse(
         argv, ("--enabled", "--home", "--port", "--log-root", "--state-dir")
@@ -959,6 +1072,8 @@ def camilladsp_service_main(argv: Sequence[str]) -> int:
             log_file=Path(parsed["--log-root"]) / _CAMILLADSP_LOG,
             state_file=Path(parsed["--state-dir"]) / _CAMILLADSP_STATE,
             repo_root=log_management.repo_root(),
+            report=report,
+            stage=stage,
         )
     except (
         log_management.LogManagementError,
@@ -972,7 +1087,9 @@ def camilladsp_service_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def camilladsp_gui_main(argv: Sequence[str]) -> int:
+def camilladsp_gui_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Register or remove the CamillaGUI backend task."""
     parsed = _parse(argv, ("--enabled", "--home"))
     if parsed is None:
@@ -982,6 +1099,8 @@ def camilladsp_gui_main(argv: Sequence[str]) -> int:
             enabled=_flag(parsed["--enabled"]),
             tasks=scheduled_tasks.LiveTasks(),
             home=Path(parsed["--home"]),
+            report=report,
+            stage=stage,
         )
     except (
         scheduled_tasks.ScheduledTaskError,
@@ -1003,7 +1122,9 @@ def _log_root(parsed: Mapping[str, str], *, system: bool = False) -> Path:
     return log_management.log_dir(root)
 
 
-def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
+def camilladsp_heartbeat_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Register or remove the heartbeat task and write its stream wrapper."""
     parsed = _parse(
         argv, ("--enabled", "--port"), optional=("--config-file", "--log-root")
@@ -1030,6 +1151,8 @@ def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
             config_file=Path(config),
             stdout_log=logs / "stdout.log",
             stderr_log=logs / "stderr.log",
+            report=report,
+            stage=stage,
         )
     except (
         log_management.LogManagementError,
@@ -1044,7 +1167,9 @@ def camilladsp_heartbeat_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def discord_music_rpc_main(argv: Sequence[str]) -> int:
+def discord_music_rpc_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Link the app config file and converge its scheduled task."""
     parsed = _parse(argv, ("--enabled", "--user"))
     if parsed is None:
@@ -1055,6 +1180,8 @@ def discord_music_rpc_main(argv: Sequence[str]) -> int:
             tasks=scheduled_tasks.LiveTasks(),
             deploy=lambda: _discord_config_link(parsed["--user"]),
             on_path=_on_path,
+            report=report,
+            stage=stage,
         )
     except (
         config_deploy.ConfigDeployError,
@@ -1088,7 +1215,9 @@ def _discord_config_link(user: str) -> None:
     )
 
 
-def links_main(argv: Sequence[str]) -> int:
+def links_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge one declaration's managed symlinks for one user."""
     parsed = _parse(argv, ("--repo-root", "--user", "--enabled", "--label"))
     if parsed is None:
@@ -1114,6 +1243,8 @@ def links_main(argv: Sequence[str]) -> int:
             repo_root=Path(parsed["--repo-root"]),
             label=label,
             enabled=_flag(parsed["--enabled"]),
+            report=report,
+            stage=stage,
         )
     except managed_links.LinkError as error:
         _error(str(error))
@@ -1136,20 +1267,24 @@ def _home(user: str, repo_root: str) -> Path:
     raise ValueError(f"no user record is named {user!r}")
 
 
-def superpowers_main(argv: Sequence[str]) -> int:
+def superpowers_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge the pinned superpowers plugin checkout and its two links."""
     repo_root, enabled = _common(argv, "superpowers-plugin")
     if repo_root is None:
         return 2
     try:
-        superpowers.converge(repo_root, enabled=enabled)
+        superpowers.converge(repo_root, enabled=enabled, report=report, stage=stage)
     except superpowers.SuperpowersError as error:
         _error(str(error))
         return 1
     return 0
 
 
-def skills_main(argv: Sequence[str]) -> int:
+def skills_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Link the committed skills, layering any optional extra source on top."""
     parsed = _parse(
         argv,
@@ -1171,10 +1306,18 @@ def skills_main(argv: Sequence[str]) -> int:
             # WHY the ACL pair: a Windows symlink has no write bit to clear, so
             # delete protection there is a deny entry on the link itself.
             effects=replace(
-                skills.default_effects(),
-                remove_protection=small.remove_delete_protection,
-                set_protection=small.set_delete_protection,
+                skills.default_effects(report=report, stage=stage),
+                remove_protection=lambda *args, **kwargs: (
+                    small.remove_delete_protection(
+                        *args, **kwargs, report=report, stage=stage
+                    )
+                ),
+                set_protection=lambda *args, **kwargs: small.set_delete_protection(
+                    *args, **kwargs, report=report, stage=stage
+                ),
             ),
+            report=report,
+            stage=stage,
         )
     except (
         user_overlay.ConfigResolveError,
@@ -1185,7 +1328,9 @@ def skills_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def clawhub_skills_main(argv: Sequence[str]) -> int:
+def clawhub_skills_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Install the fetched skills the manifest lists and drop the ones it dropped."""
     parsed = _parse(argv, ("--repo-root", "--user", "--enabled"))
     if parsed is None:
@@ -1195,6 +1340,8 @@ def clawhub_skills_main(argv: Sequence[str]) -> int:
             skills.skills_dir(),
             skills.manifest_path(parsed["--user"], Path(parsed["--repo-root"])),
             enabled=_flag(parsed["--enabled"]),
+            report=report,
+            stage=stage,
         )
     except (
         user_overlay.ConfigResolveError,
@@ -1205,7 +1352,9 @@ def clawhub_skills_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def app_configs_main(argv: Sequence[str]) -> int:
+def app_configs_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Merge one app's managed keys into every selected user's config."""
     parsed = _parse(argv, ("--repo-root", "--enabled", "--app"), optional=("--host",))
     if parsed is None:
@@ -1234,7 +1383,9 @@ def app_configs_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def app_shim_main(argv: Sequence[str]) -> int:
+def app_shim_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Write or remove the ``nucleus-*`` command shims on the managed PATH.
 
     The managed bin directory uses the same lookup as the PATH projection, so
@@ -1261,7 +1412,9 @@ def app_shim_main(argv: Sequence[str]) -> int:
 _APP_MODULES = {"obsidian": "obsidian", "picard": "picard", "rimsort": "rimsort"}
 
 
-def symlink_manifest_main(argv: Sequence[str]) -> int:
+def symlink_manifest_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge every selected user's declared links and record them."""
     parsed = _parse(argv, ("--repo-root", "--enabled"))
     if parsed is None:
@@ -1282,6 +1435,8 @@ def symlink_manifest_main(argv: Sequence[str]) -> int:
                 Path(home) / "AppData" / "Local" / "nucleus",
                 symlink_manifest.entries(manifest, Path(home)),
                 enabled=enabled,
+                report=report,
+                stage=stage,
             )
     except (
         symlink_manifest.SymlinkManifestError,
@@ -1307,20 +1462,26 @@ def _symlinks(record: Mapping[str, JSON]) -> tuple[Mapping[str, JSON], ...]:
     )
 
 
-def language_list_main(argv: Sequence[str]) -> int:
+def language_list_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Rewrite the Windows input language list when it differs."""
     parsed = _parse(argv, ("--enabled",))
     if parsed is None:
         return 2
     try:
-        language_list.converge(enabled=_flag(parsed["--enabled"]))
+        language_list.converge(
+            enabled=_flag(parsed["--enabled"]), report=report, stage=stage
+        )
     except (RuntimeError, TypeError, ValueError) as error:
         _error(str(error))
         return 1
     return 0
 
 
-def safe_delete_main(argv: Sequence[str]) -> int:
+def safe_delete_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Deploy or remove the ``rip`` shims and the manifest the filter reads."""
     parsed = _parse(argv, ("--repo-root", "--enabled"))
     if parsed is None:
@@ -1331,6 +1492,8 @@ def safe_delete_main(argv: Sequence[str]) -> int:
             managed_paths.host_path(managed_paths.user_root(os.environ)),
             managed_paths.host_path(managed_paths.profile_dir(os.environ)),
             enabled=_flag(parsed["--enabled"]),
+            report=report,
+            stage=stage,
         )
     except (
         managed_paths.ManagedPathError,
@@ -1342,7 +1505,9 @@ def safe_delete_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def shell_profile_main(argv: Sequence[str]) -> int:
+def shell_profile_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Write or remove the managed block in the PowerShell profiles."""
     parsed = _parse(argv, ("--repo-root", "--user", "--enabled"))
     if parsed is None:
@@ -1366,7 +1531,9 @@ def _llvm_bin() -> str:
     return managed_paths.llvm_bin_dir()
 
 
-def harness_models_main(argv: Sequence[str]) -> int:
+def harness_models_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Merge the model slots into each harness's config for this host."""
     parsed = _parse(
         argv,
@@ -1399,7 +1566,9 @@ def harness_models_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def qtpass_main(argv: Sequence[str]) -> int:
+def qtpass_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Write or remove each selected user's QtPass settings in their own hive."""
     parsed = _parse(argv, ("--repo-root", "--enabled"))
     if parsed is None:
@@ -1410,6 +1579,8 @@ def qtpass_main(argv: Sequence[str]) -> int:
             _user_records(repo_root),
             repo_root,
             enabled=_flag(parsed["--enabled"]),
+            report=report,
+            stage=stage,
         )
     except (
         user_overlay.ConfigResolveError,
@@ -1423,7 +1594,9 @@ def qtpass_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def dev_repos_main(argv: Sequence[str]) -> int:
+def dev_repos_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Provision every declared development repository below ``~/dev``."""
     parsed = _parse(argv, ("--repo-root", "--user", "--enabled"))
     if parsed is None:
@@ -1439,9 +1612,15 @@ def dev_repos_main(argv: Sequence[str]) -> int:
             submodule_directories=_declared_rows(declared, "submoduleDirectories"),
             confine_to_home=True,
             protection=dev_repos.Protection(
-                set=small.set_delete_protection,
-                clear=small.remove_delete_protection,
+                set=lambda *args, **kwargs: small.set_delete_protection(
+                    *args, **kwargs, report=report, stage=stage
+                ),
+                clear=lambda *args, **kwargs: small.remove_delete_protection(
+                    *args, **kwargs, report=report, stage=stage
+                ),
             ),
+            report=report,
+            stage=stage,
         )
     except (
         dev_repos.CatalogError,
@@ -1455,7 +1634,9 @@ def dev_repos_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def cloud_drives_main(argv: Sequence[str]) -> int:
+def cloud_drives_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Create each user's mount and replica directories and register the tasks."""
     parsed = _parse(argv, ("--repo-root", "--enabled"))
     if parsed is None:
@@ -1475,6 +1656,8 @@ def cloud_drives_main(argv: Sequence[str]) -> int:
                 Path(_rclone_dir()),
                 logs=logs,
                 cloud_drive_dir=user_root / "cloud-drive",
+                report=report,
+                stage=stage,
             )
     except (
         cloud_drive_catalog.CloudDriveError,
@@ -1545,7 +1728,9 @@ def _record(repo_root: Path, user: str) -> Mapping[str, JSON]:
     raise ValueError(f"no user record is named {user!r}")
 
 
-def libreoffice_main(argv: Sequence[str]) -> int:
+def libreoffice_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Merge or remove each user's managed LibreOffice profile entries."""
     parsed = _parse(argv, ("--repo-root", "--enabled"))
     if parsed is None:
@@ -1568,7 +1753,9 @@ def libreoffice_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def git_ssh_main(argv: Sequence[str]) -> int:
+def git_ssh_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge each managed profile's Git and SSH config, then the system scope."""
     parsed = _parse(argv, ("--repo-root", "--host", "--enabled", "--system-drive"))
     if parsed is None:
@@ -1595,7 +1782,7 @@ def git_ssh_main(argv: Sequence[str]) -> int:
                 Path(executable), repo_root, host, enabled=enabled
             )
             if enabled:
-                git_ssh_config.enable_agent()
+                git_ssh_config.enable_agent(report=report, stage=stage)
     except (
         git_ssh_config.GitSshError,
         user_overlay.ConfigResolveError,
@@ -1608,7 +1795,9 @@ def git_ssh_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def hermes_config_main(argv: Sequence[str]) -> int:
+def hermes_config_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge one user's Hermes profile, its skills, and its autostart.
 
     The profile's ``.env`` files carry the user's declared secrets, so the step
@@ -1633,7 +1822,7 @@ def hermes_config_main(argv: Sequence[str]) -> int:
         _error(f"hermes-config: RepoRoot does not exist: {repo_root}")
         return 2
     user = parsed["--user"]
-    chain = _chain(parsed, repo_root)
+    chain = _chain(parsed, repo_root, report=report, stage=stage)
 
     def decrypt(root: Path, name: str) -> Mapping[str, str]:
         """Decrypt one user's SOPS document into name-to-value pairs."""
@@ -1647,6 +1836,8 @@ def hermes_config_main(argv: Sequence[str]) -> int:
             user,
             enabled=_flag(parsed["--enabled"]),
             decrypt=decrypt,
+            report=report,
+            stage=stage,
         )
     except (
         hermes_config.HermesError,
@@ -1663,7 +1854,9 @@ def hermes_config_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def wallpapers_main(argv: Sequence[str]) -> int:
+def wallpapers_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Deploy the managed wallpapers and remove every stale one."""
     parsed, repo_root = _jellyfin(argv, "wallpapers", user=True, output=True)
     if parsed is None or repo_root is None:
@@ -1674,12 +1867,14 @@ def wallpapers_main(argv: Sequence[str]) -> int:
         _error("wallpapers: --output-dir and --user are required")
         return 2
 
-    chain = _chain(parsed, repo_root)
+    chain = _chain(parsed, repo_root, report=report, stage=stage)
     try:
         deployed = wallpapers.sync_inventory(
             repo_root=repo_root,
             users=(user,),
             decrypt=lambda blob: wallpapers.plaintext(blob, decrypt=chain),
+            report=report,
+            stage=stage,
         )
         wallpapers.remove_stale(Path(output), repo_root=repo_root, user=user)
         if deployed is not None:
@@ -1696,7 +1891,9 @@ def wallpapers_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def user_registry_main(argv: Sequence[str]) -> int:
+def user_registry_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Assemble the Windows user registry and print it as JSON."""
     parsed = _parse(argv, ("--repo-root",))
     if parsed is None:
@@ -1704,7 +1901,9 @@ def user_registry_main(argv: Sequence[str]) -> int:
     return user_registry.main(("--repo-root", parsed["--repo-root"]))
 
 
-def paths_main(argv: Sequence[str]) -> int:
+def paths_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Print one managed path, or resolve one executable name.
 
     The apply needs both as values before it can call anything else, so this
@@ -1741,7 +1940,9 @@ def paths_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def service_health_main(argv: Sequence[str]) -> int:
+def service_health_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Clear every service health record, or report one instance."""
     parsed = _parse(argv, (), optional=("--instance",))
     if parsed is None:
@@ -1754,7 +1955,9 @@ def service_health_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def managed_services_main(argv: Sequence[str]) -> int:
+def managed_services_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Clear or repair the registry's service enable gates for one host."""
     parsed = _parse(
         argv, ("--registry-path", "--host", "--name"), optional=("--targets",)
@@ -1767,7 +1970,7 @@ def managed_services_main(argv: Sequence[str]) -> int:
         match parsed["--name"]:
             case "clear":
                 cleared = managed_services.enable_managed_service_set(
-                    registry_path, host
+                    registry_path, host, report=report, stage=stage
                 )
                 for target in cleared:
                     print(target)
@@ -1775,7 +1978,7 @@ def managed_services_main(argv: Sequence[str]) -> int:
                 declared = parsed.get("--targets", "")
                 targets = tuple(part for part in declared.split(",") if part)
                 managed_services.repair_managed_service_set(
-                    registry_path, host, targets
+                    registry_path, host, targets, report=report, stage=stage
                 )
             case other:
                 _error(f"unknown managed-services step: {other}")
@@ -1786,12 +1989,16 @@ def managed_services_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def watchdog_main(argv: Sequence[str]) -> int:
+def watchdog_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Run the service watchdog through the shared command entry point."""
-    return watchdog_cli.main(argv)
+    return watchdog_cli.main(argv, report=report, stage=stage)
 
 
-def setup_misc_main(argv: Sequence[str]) -> int:
+def setup_misc_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Create the dev root and install the prek hooks of a declared repository."""
     parsed = _parse(
         argv, ("--home", "--enabled"), optional=("--repository", "--prek-exe")
@@ -1822,7 +2029,12 @@ def _exists(path: str | Path) -> bool:
 
 
 def _prek_run(
-    program: str, arguments: tuple[str, ...], cwd: str | Path
+    program: str,
+    arguments: tuple[str, ...],
+    cwd: str | Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> setup_misc._Result:
     """Run one prek invocation from ``cwd`` and answer its status."""
     completed = stream.run(
@@ -1831,11 +2043,15 @@ def _prek_run(
         label="prek",
         cwd=Path(cwd),
         check=False,
+        report=report,
+        stage=stage,
     )
     return setup_misc._Result(ok=completed.ok, returncode=completed.returncode)
 
 
-def editors_main(argv: Sequence[str]) -> int:
+def editors_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Converge every managed editor surface from one named flag."""
     parsed = _parse(
         argv,
@@ -1864,14 +2080,16 @@ def editors_main(argv: Sequence[str]) -> int:
                 repo_root=repo_root,
                 enabled=enabled,
                 username=parsed.get("--username"),
+                report=report,
+                stage=stage,
             )
         if _flag(parsed.get("--vscode-extensions", "false")):
             vscode_extension_manifest.sync_vscode_extension_manifest(
-                repo_root=repo_root, enabled=enabled
+                repo_root=repo_root, enabled=enabled, report=report, stage=stage
             )
         if _flag(parsed.get("--cursor-extensions", "false")):
             cursor_manifest.sync_cursor_extension_manifest(
-                repo_root=repo_root, enabled=enabled
+                repo_root=repo_root, enabled=enabled, report=report, stage=stage
             )
         if _flag(parsed.get("--vscode-settings", "false")):
             vscode_setting_manifest.sync_vscode_setting_manifest(enabled=enabled)
@@ -1893,7 +2111,9 @@ def editors_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def setup_main(argv: Sequence[str]) -> int:
+def setup_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Run the provisioning step ``--name`` selects, in the apply's order."""
     parsed = _parse(
         argv,
@@ -1911,30 +2131,41 @@ def setup_main(argv: Sequence[str]) -> int:
         match parsed["--name"]:
             case "rustup":
                 setup_rustup.setup_rustup(
-                    user=parsed.get("--user"), repo_root=repo_root
+                    user=parsed.get("--user"),
+                    repo_root=repo_root,
+                    report=report,
+                    stage=stage,
                 )
             case "scoop":
-                setup_scoop.setup_scoop(repo_root=repo_root)
+                setup_scoop.setup_scoop(repo_root=repo_root, report=report, stage=stage)
             case "cargo-binstall":
-                setup_cargo_binstall.setup_cargo_binstall(repo_root=repo_root)
+                setup_cargo_binstall.setup_cargo_binstall(
+                    repo_root=repo_root, report=report, stage=stage
+                )
             case "bun":
-                setup_bun.setup_bun(repo_root=repo_root)
+                setup_bun.setup_bun(repo_root=repo_root, report=report, stage=stage)
             case "pi":
-                setup_pi.setup_pi(repo_root=repo_root)
+                setup_pi.setup_pi(repo_root=repo_root, report=report, stage=stage)
             case "uv":
-                setup_uv.setup_uv(repo_root=repo_root)
+                setup_uv.setup_uv(repo_root=repo_root, report=report, stage=stage)
             case "harness-python":
                 setup_harness_python.setup_harness_python(
-                    lockfile_path=Path(lockfile) if lockfile is not None else None
+                    lockfile_path=Path(lockfile) if lockfile is not None else None,
+                    report=report,
+                    stage=stage,
                 )
             case "pwsh-modules":
-                _pwsh_modules(lockfile)
+                _pwsh_modules(lockfile, report=report, stage=stage)
             case "camilladsp":
-                setup_camilla.install_dsp(repo_root=repo_root)
+                setup_camilla.install_dsp(
+                    repo_root=repo_root, report=report, stage=stage
+                )
             case "camillagui":
                 setup_camilla.install_gui(repo_root=repo_root)
             case "source-builds":
-                setup_source_build.setup_source_build(repo_root=repo_root)
+                setup_source_build.setup_source_build(
+                    repo_root=repo_root, report=report, stage=stage
+                )
             case _:
                 _error(f"setup: unknown step: {parsed['--name']}")
                 return 2
@@ -1950,13 +2181,17 @@ def setup_main(argv: Sequence[str]) -> int:
     return 0
 
 
-def _pwsh_modules(lockfile: str | None) -> None:
+def _pwsh_modules(
+    lockfile: str | None, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Install every PSGallery module the lockfile pins."""
     del lockfile
-    pwsh_module_removal.invoke_powershell_module_setup()
+    pwsh_module_removal.invoke_powershell_module_setup(report=report, stage=stage)
 
 
-def secrets_main(argv: Sequence[str]) -> int:
+def secrets_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Run the secret step ``--name`` selects: register, sync, remove, or verify."""
     parsed = _parse(argv, ("--repo-root", "--name"), optional=_SECRET_ARGUMENTS)
     if parsed is None:
@@ -1983,10 +2218,14 @@ def secrets_main(argv: Sequence[str]) -> int:
                     sops_yaml_path=Path(parsed["--sops-yaml-path"]),
                     secrets_dir=Path(parsed["--secrets-dir"]),
                     repo_root=repo_root,
+                    report=report,
+                    stage=stage,
                 )
             case "remove-managed":
                 secrets_management.remove_managed_secret(
-                    users=tuple(part for part in parsed["--users"].split(",") if part)
+                    users=tuple(part for part in parsed["--users"].split(",") if part),
+                    report=report,
+                    stage=stage,
                 )
             case "sync-user":
                 fallback = parsed.get("--ssh-key-fallback-path", "")
@@ -1994,10 +2233,14 @@ def secrets_main(argv: Sequence[str]) -> int:
                     gpg_exe=Path(parsed["--gpg-exe"]),
                     host_key_path=Path(parsed["--host-key-path"]),
                     repo_root=repo_root,
-                    run=_runner,
+                    run=lambda argv, env: _runner(
+                        argv, env, report=report, stage=stage
+                    ),
                     sops_exe=Path(parsed["--sops-exe"]),
                     username=parsed["--user"],
                     ssh_key_fallback_path=Path(fallback) if fallback else None,
+                    report=report,
+                    stage=stage,
                 )
             case _:
                 secrets_verification.verify_secrets(
@@ -2007,6 +2250,8 @@ def secrets_main(argv: Sequence[str]) -> int:
                     secrets_dir=Path(parsed["--secrets-dir"]),
                     ssh_keygen_exe=Path(parsed["--ssh-keygen-exe"]),
                     username=parsed["--user"],
+                    report=report,
+                    stage=stage,
                 )
     except (
         secrets_decrypt.DecryptError,
@@ -2056,7 +2301,9 @@ _SECRET_STEP_ARGUMENTS = {
 }
 
 
-def misc_main(argv: Sequence[str]) -> int:
+def misc_main(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Run the residual helper ``--name`` selects."""
     parsed = _parse(
         argv,
@@ -2076,7 +2323,7 @@ def misc_main(argv: Sequence[str]) -> int:
                     Path(home), dry_run=_flag(parsed.get("--dry-run", "false"))
                 )
             case "archiving":
-                if not misc.check_archiving_stack():
+                if not misc.check_archiving_stack(report=report, stage=stage):
                     return 1
             case "key-specs":
                 catalog = parsed.get("--catalog")

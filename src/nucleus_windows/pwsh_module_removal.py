@@ -171,7 +171,9 @@ def current_user_module_path(
     return str(power_shell_root / _MODULES)
 
 
-def enable_module_tree_removal(path: Path) -> None:
+def enable_module_tree_removal(
+    path: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Make the module tree at ``path`` actually deletable.
 
     A copy found outside the per-user module path was put there by the OS image
@@ -200,6 +202,8 @@ def enable_module_tree_removal(path: Path) -> None:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not taken.ok:
         message = f"could not take ownership of {path} : {taken.stdout}{taken.stderr}"
@@ -220,6 +224,8 @@ def enable_module_tree_removal(path: Path) -> None:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not granted.ok:
         message = (
@@ -230,7 +236,9 @@ def enable_module_tree_removal(path: Path) -> None:
         raise PwshModuleRemovalError(message)
 
 
-def clear_module_tree_read_only_attribute(path: Path) -> None:
+def clear_module_tree_read_only_attribute(
+    path: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Clear the read-only attribute across the module tree at ``path``.
 
     Taking ownership and granting full control does not clear a read-only
@@ -255,6 +263,8 @@ def clear_module_tree_read_only_attribute(path: Path) -> None:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not cleared.ok:
         _emit(
@@ -350,6 +360,8 @@ def invoke_powershell_module_setup(
     *,
     module_path: str | None = None,
     repo_root: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Idempotently install every PowerShell module ``lockfile.json`` pins.
 
@@ -388,7 +400,7 @@ def invoke_powershell_module_setup(
             _emit(f"{module_name} has no pinned version, skipping", Level.WARNING)
             continue
         pin = _version(required_version)
-        listed = _module_copies(module_name)
+        listed = _module_copies(module_name, report=report, stage=stage)
         converged = [
             index
             for index, copy in enumerate(listed)
@@ -415,7 +427,11 @@ def invoke_powershell_module_setup(
             )
             # WHY before the deletes: a copy the session has already loaded keeps
             # its files open, and the delete below then fails on a locked file.
-            _powershell(_UNLOAD_SCRIPT.replace("__NAME__", _quote(module_name)))
+            _powershell(
+                _UNLOAD_SCRIPT.replace("__NAME__", _quote(module_name)),
+                report=report,
+                stage=stage,
+            )
             for copy in targets:
                 # WHY the skip: a copy an earlier run already took is still listed
                 # but gone from disk, so its absence is the converged state rather
@@ -434,10 +450,12 @@ def invoke_powershell_module_setup(
                     # it may be TrustedInstaller-owned and may carry read-only
                     # attributes that an ACL grant does not clear.
                     if not _under(copy.base, per_user):
-                        enable_module_tree_removal(base)
+                        enable_module_tree_removal(base, report=report, stage=stage)
                         # WHY after the grant: clearing an attribute needs the
                         # rights the grant supplies.
-                        clear_module_tree_read_only_attribute(base)
+                        clear_module_tree_read_only_attribute(
+                            base, report=report, stage=stage
+                        )
                     shutil.rmtree(base)
                 except (OSError, PwshModuleRemovalError) as error:
                     failure = str(error)
@@ -472,7 +490,9 @@ def invoke_powershell_module_setup(
         installed_child = _powershell(
             _INSTALL_SCRIPT.replace("__NAME__", _quote(module_name)).replace(
                 "__VERSION__", _quote(required_version)
-            )
+            ),
+            report=report,
+            stage=stage,
         )
         # WHY raised rather than recorded: a failed install ends the function
         # instead of joining the sweep's collected failures.
@@ -481,7 +501,7 @@ def invoke_powershell_module_setup(
 
         # WHY a second listing: the install is the only step that can put the pin
         # under the per-user path, so the listing taken before it proves nothing.
-        available = _module_copies(module_name)
+        available = _module_copies(module_name, report=report, stage=stage)
         if any(
             _version(copy.version) == pin and _under(copy.base, per_user)
             for copy in available
@@ -511,11 +531,11 @@ def invoke_powershell_module_setup(
     # and every reachable pin still installed, so one raise carries the whole
     # picture instead of hiding the copies behind the first one that failed.
     if failures:
-        report = _NEWLINE.join(failures)
+        failure_report = _NEWLINE.join(failures)
         raise PwshModuleRemovalError(
             f"{_COMMAND}: {len(failures)} module convergence failure(s), so this host "
             "is not fully converged. Every sweepable copy was still removed and "
-            f"every reachable pin still installed. Failures:{_NEWLINE}{report}"
+            f"every reachable pin still installed. Failures:{_NEWLINE}{failure_report}"
         )
 
 
@@ -552,14 +572,20 @@ def _module_pins(document: JSON) -> dict[str, str]:
     return pins
 
 
-def _module_copies(module_name: str) -> list[_Copy]:
+def _module_copies(
+    module_name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> list[_Copy]:
     """Return every copy ``Get-Module -ListAvailable`` lists for ``module_name``.
 
     The listing is a child because ``Get-Module`` exists only in a PowerShell
     session, and its ``version|ModuleBase`` lines are parsed here so the rest of
     the convergence is plain Python.
     """
-    listed = _powershell(_LIST_SCRIPT.replace("__NAME__", _quote(module_name)))
+    listed = _powershell(
+        _LIST_SCRIPT.replace("__NAME__", _quote(module_name)),
+        report=report,
+        stage=stage,
+    )
     copies: list[_Copy] = []
     for line in listed.stdout.splitlines():
         version, separator, base = line.partition(_LIST_SEPARATOR)
@@ -569,7 +595,9 @@ def _module_copies(module_name: str) -> list[_Copy]:
     return copies
 
 
-def _powershell(script: str) -> process.Completed:
+def _powershell(
+    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> process.Completed:
     """Run one PowerShell program and return its captured result.
 
     An unchecked non-zero exit is returned rather than raised, so each caller can
@@ -586,6 +614,8 @@ def _powershell(script: str) -> process.Completed:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 

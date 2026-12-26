@@ -21,7 +21,9 @@ class SpaceCheckError(RuntimeError):
     """Raised when the system drive is missing, unreadable, or below the floor."""
 
 
-def system_drive_free_bytes(drive: str) -> int:
+def system_drive_free_bytes(
+    drive: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Return one drive's FreeSpace bytes from ``Win32_LogicalDisk``."""
     drive = _require_drive(drive)
     script = (
@@ -34,6 +36,8 @@ def system_drive_free_bytes(drive: str) -> int:
         reason=stream.HiddenReason.BACKGROUND,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         raise SpaceCheckError(
@@ -49,7 +53,9 @@ def system_drive_free_bytes(drive: str) -> int:
         ) from error
 
 
-def check_system_drive(min_free_bytes: int) -> None:
+def check_system_drive(
+    min_free_bytes: int, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Require the system drive's free space to meet the policy floor."""
     try:
         drive = os.environ["SystemDrive"]
@@ -61,7 +67,7 @@ def check_system_drive(min_free_bytes: int) -> None:
         raise SpaceCheckError(
             "SystemDrive is unset; cannot check system-drive free space"
         )
-    free = system_drive_free_bytes(drive)
+    free = system_drive_free_bytes(drive, report=report, stage=stage)
     if free < min_free_bytes:
         raise SpaceCheckError(
             f"insufficient disk space on system drive '{drive}': "

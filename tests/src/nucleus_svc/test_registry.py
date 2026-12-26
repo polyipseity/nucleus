@@ -133,7 +133,7 @@ def test_gate_targets_lists_exact_rows_and_live_prefix_instances(
     monkeypatch.setattr(
         registry.supervisor,
         "live_instances",
-        lambda entry: (
+        lambda entry, **kwargs: (
             ("local.cloud-mount.a", "local.cloud-mount.c")
             if entry.get("prefixMatch") is True
             else ()
@@ -151,7 +151,9 @@ def test_gate_targets_omits_a_prefix_row_with_no_live_instance(
 ) -> None:
     """A configured-only row contributes nothing: the key names no unit to enable."""
     _services(tmp_path, _gate_registry())
-    monkeypatch.setattr(registry.supervisor, "live_instances", lambda entry: ())
+    monkeypatch.setattr(
+        registry.supervisor, "live_instances", lambda entry, **kwargs: ()
+    )
     assert registry.gate_targets(tmp_path, "MacBook") == ("caddy",)
 
 
@@ -160,7 +162,9 @@ def test_gate_targets_skips_a_host_the_row_omits(
 ) -> None:
     """A row another host owns is not a target here."""
     _services(tmp_path, _gate_registry())
-    monkeypatch.setattr(registry.supervisor, "live_instances", lambda entry: ())
+    monkeypatch.setattr(
+        registry.supervisor, "live_instances", lambda entry, **kwargs: ()
+    )
     assert registry.gate_targets(tmp_path, "NixOS") == ()
 
 
@@ -174,7 +178,9 @@ def test_gate_targets_reads_the_given_checkout_not_the_recorded_one(
         "services_json",
         lambda: tmp_path / "elsewhere" / "services.json",
     )
-    monkeypatch.setattr(registry.supervisor, "live_instances", lambda entry: ())
+    monkeypatch.setattr(
+        registry.supervisor, "live_instances", lambda entry, **kwargs: ()
+    )
     assert registry.gate_targets(tmp_path, "MacBook") == ("caddy",)
 
 
