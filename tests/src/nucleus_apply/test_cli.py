@@ -466,8 +466,10 @@ def test_sudo_auth_failure_returns_an_apply_error(
     assert cli.main(_invocation()) == 1
     assert order == []
     err = capsys.readouterr().err
+    log = next((empty_history / "logs").glob("apply-*.log"))
     assert err.endswith(
         "apply: error: sudo -v failed with status 1: a password is required\n"
+        f"apply: see the full log: {log}\n"
     )
 
 
@@ -555,8 +557,10 @@ def test_health_check_store_audit_auth_failure_is_an_apply_error(
     assert order == []
     err = capsys.readouterr().err
     assert "Traceback" not in err
+    log = next((empty_history / "logs").glob("apply-*.log"))
     assert err.endswith(
         "apply: error: sudo -v failed with status 1: a password is required\n"
+        f"apply: see the full log: {log}\n"
     )
 
 
@@ -572,6 +576,35 @@ def test_an_integration_error_returns_status_one(
     monkeypatch.setattr(cli, "_dispatch", fail)
 
     assert cli.main(_invocation("status")) == 1
+
+
+def test_reported_apply_failure_emits_the_log_hint_once_without_logging_it(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A reported failure keeps its line, adds the console-only log hint once."""
+    root = empty_history.parent / "repo"
+    logs = empty_history / "logs"
+    monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: logs)
+    monkeypatch.setattr(cli.env, "ensure_environment", lambda _root: None)
+
+    def fail(_parsed: object, **_kwargs: object) -> int:
+        """Emit the reported error line and abandon apply with its exception."""
+        cli.console.error("the failure message")
+
+    monkeypatch.setattr(cli, "_dispatch", fail)
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err
+    log = next(logs.glob("apply-*.log"))
+    line = "apply: error: the failure message"
+    hint = f"apply: see the full log: {log}"
+    assert err.count(line) == 1
+    assert err.count(hint) == 1
+    content = log.read_text(encoding="utf-8")
+    assert content.count(line) == 1
+    assert hint not in content
 
 
 def test_an_integration_error_during_phases_returns_status_one(

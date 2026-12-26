@@ -493,6 +493,7 @@ def _report_failure(error: Exception, state: _RunState) -> int:
         return _report_command_failure(error, state)
     if isinstance(error, ApplyError):
         if error.reported:
+            _emit_log_hint(state)
             return error.code
         _failure_summary(str(error), state)
         return error.code
@@ -536,10 +537,16 @@ def _report_command_failure(error: process.CommandFailed, state: _RunState) -> i
             for line in tail.split("\n"):
                 rendered = output.format_stream_line(_COMMAND, line, paint) + "\n"
                 state.log.console_only(rendered, stderr=True)
+        _emit_log_hint(state)
+    return 1
+
+
+def _emit_log_hint(state: _RunState) -> None:
+    """Write the console-only log hint when this run owns a log."""
+    if state.log is not None:
         state.log.console_only(
             f"{_COMMAND}: see the full log: {state.log.path}\n", stderr=True
         )
-    return 1
 
 
 def _bounded_tail(text: str) -> str:
@@ -1135,9 +1142,7 @@ def _apply_options(parsed: Parsed) -> _Options:
     )
     if "target_user" in parsed.values and not target_user:
         _usage_error("--user requires a non-empty value", parsed.command)
-    store_audit = core_cli.flag(parsed, "store_audit") or (
-        os.environ.get("NUCLEUS_HEALTH_CHECK_STORE_AUDIT") == "1"
-    )
+    store_audit = core_cli.flag(parsed, "store_audit")
     return _Options(
         ai_sync=not core_cli.flag(parsed, "no_ai_sync"),
         replica_sync=core_cli.flag(parsed, "replica_sync"),

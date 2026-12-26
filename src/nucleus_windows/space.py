@@ -2,8 +2,9 @@
 
 import os
 import re
+import sys
 
-from nucleus.core import process, stream
+from nucleus.core import output, process, stream
 from nucleus.core import space as core_space
 
 """Public API of this module."""
@@ -57,6 +58,16 @@ def check_system_drive(
     min_free_bytes: int, *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> None:
     """Require the system drive's free space to meet the policy floor."""
+    if min_free_bytes == 0:
+        output.emit(
+            _LABEL,
+            "disk space check disabled (--min-free-bytes 0)",
+            level=None,
+            palette=output.palette(),
+            stdout=sys.stdout,
+            stderr=sys.stderr,
+        )
+        return
     try:
         drive = os.environ["SystemDrive"]
     except KeyError as error:

@@ -38,17 +38,25 @@ _EXPECTED_EXTENSIONS = (
 """The subprocess script that resolves a config path through the selector."""
 _USER_CONFIG_DRIVER = """import sys
 
-from nucleus_utils import user_config
+from nucleus import Invocation
+from nucleus_utils import cli
 
-raise SystemExit(user_config.run(("file", *sys.argv[1:])))
+raise SystemExit(
+    cli.main(Invocation("utils", ("user-config", "file", *sys.argv[1:]), frozenset(), {}))
+)
 """
 
 """The subprocess script that runs the seed-writable verb."""
 _SYMLINKS_DRIVER = """import sys
 
-from nucleus_utils import symlinks
+from nucleus import Invocation
+from nucleus_utils import cli
 
-raise SystemExit(symlinks.run(("seed-writable", *sys.argv[1:])))
+raise SystemExit(
+    cli.main(
+        Invocation("utils", ("symlinks", "seed-writable", *sys.argv[1:]), frozenset(), {})
+    )
+)
 """
 
 

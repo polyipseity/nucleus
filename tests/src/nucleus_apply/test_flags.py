@@ -100,11 +100,10 @@ def test_bad_values_report_an_error(
     assert f"apply: error: {message}" in capsys.readouterr().err
 
 
-def test_store_audit_environment_turns_the_audit_on(
+def test_store_audit_environment_is_ignored(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``NUCLEUS_HEALTH_CHECK_STORE_AUDIT=1`` turns the audit on."""
+    """The legacy environment switch no longer turns the audit on."""
     monkeypatch.setenv("NUCLEUS_HEALTH_CHECK_STORE_AUDIT", "1")
-    assert _parse().store_audit is True
-    monkeypatch.setenv("NUCLEUS_HEALTH_CHECK_STORE_AUDIT", "0")
     assert _parse().store_audit is False
+    assert _parse("--store-audit").store_audit is True

@@ -40,6 +40,23 @@ def test_system_drive_free_space_queries_win32_logical_disk(
     assert options["check"] is False
 
 
+def test_check_system_drive_zero_skips_the_probe_and_emits_the_disabled_notice(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A zero threshold skips PowerShell and emits the shared health notice."""
+    monkeypatch.delenv("SystemDrive", raising=False)
+    monkeypatch.setattr(
+        space,
+        "system_drive_free_bytes",
+        lambda *args, **kwargs: pytest.fail("zero threshold must not probe"),
+    )
+    space.check_system_drive(0)
+    assert (
+        "health: disk space check disabled (--min-free-bytes 0)\n"
+        in capsys.readouterr().out
+    )
+
+
 def test_check_system_drive_names_the_drive_and_bytes_below_the_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

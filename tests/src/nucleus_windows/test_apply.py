@@ -408,6 +408,36 @@ def test_preflight_checks_the_windows_system_drive_space(
     assert seen == [apply_module.space.load().min_free_bytes]
 
 
+def test_preflight_zero_min_free_skips_the_windows_space_probe(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`--min-free-bytes 0` changes nothing and emits the shared health notice."""
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: "admin")
+    monkeypatch.setattr(
+        apply_module.config_deploy,
+        "config_files",
+        lambda records, wanted, options: (),
+    )
+    monkeypatch.setattr(
+        apply_module.windows_space,
+        "system_drive_free_bytes",
+        lambda *args, **kwargs: pytest.fail("zero threshold must not probe"),
+    )
+    monkeypatch.delenv("SystemDrive", raising=False)
+    options = apply_module._options(("--min-free-bytes", "0"))
+    assert options is not None
+    document: Mapping[str, JSON] = {
+        "users": [{"name": "admin", "homeDirectory": "C:/Users/admin"}],
+        "primaryUser": {"name": "admin", "homeDirectory": "C:/Users/admin"},
+    }
+    apply_module._preflight(document, options)
+    assert (
+        "health: disk space check disabled (--min-free-bytes 0)\n"
+        in capsys.readouterr().out
+    )
+
+
 @pytest.mark.parametrize(
     "error_type",
     (apply_module.space.SpaceError, apply_module.windows_space.SpaceCheckError),

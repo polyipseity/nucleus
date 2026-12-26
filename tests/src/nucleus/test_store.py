@@ -84,7 +84,7 @@ def test_store_main_dispatches_to_the_mapped_module(
         Invocation(
             "logs",
             ("detail",),
-            frozenset({"scope"}),
+            frozenset(),
             {"scope": "user"},
             prefix=(("scope", "user"),),
         )

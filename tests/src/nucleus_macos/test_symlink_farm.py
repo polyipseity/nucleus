@@ -166,6 +166,19 @@ def test_a_malformed_entry_is_reported(
     assert "malformed farm entry" in capsys.readouterr().err
 
 
+def test_the_verbose_environment_variable_does_not_duplicate_announcements(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The removed NUCLEUS_VERBOSE switch no longer echoes changed links twice."""
+    directory, log = farm(tmp_path, monkeypatch)
+    monkeypatch.setenv("NUCLEUS_VERBOSE", "1")
+    link = target(tmp_path, "tool")
+    assert symlink_farm.run((f"{link}->tool", str(log))) == 0
+    out = capsys.readouterr().out
+    assert out.count(f"symlink-farm: tool → {link}\n") == 1
+    assert (directory / "tool").is_symlink()
+
+
 def test_symlink_farm_reports_each_changed_link_and_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
