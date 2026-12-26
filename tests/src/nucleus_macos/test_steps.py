@@ -645,7 +645,7 @@ def test_charge_limit_grandchild_does_not_hang_return(
     """A daemon grandchild holding the terminal pipe cannot hang the return."""
     cli = tmp_path / "charge-limit"
     cli.write_text(
-        "#!/bin/sh\n(sleep 30) &\nexit 0\n",
+        "#!/bin/sh\n(sleep 12) &\nexit 0\n",
         encoding="utf-8",
     )
     cli.chmod(0o755)

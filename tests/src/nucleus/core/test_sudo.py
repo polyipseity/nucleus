@@ -137,6 +137,67 @@ def test_start_failure_raises_sudo_auth_error(
     session.stop()
 
 
+class _NoTerminal:
+    """A stream stand-in that fails if a prompt path asks whether it is a tty."""
+
+    def isatty(self) -> bool:
+        """Fail because the noninteractive path must never probe a terminal."""
+        raise AssertionError("noninteractive sudo must not inspect a terminal")
+
+
+def test_noninteractive_start_is_hidden_and_never_checks_a_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Noninteractive start succeeds and fails without reading stdin or stderr."""
+    monkeypatch.setattr(sudo.sys, "stdin", _NoTerminal())
+    monkeypatch.setattr(sudo.sys, "stderr", _NoTerminal())
+    runner = _Runner()
+    monkeypatch.setattr(sudo.stream, "run", runner)
+    session = SudoSession(interactive=False, interval=3600).start()
+    try:
+        argv, options = runner.calls[0]
+        assert argv == ("sudo", "-n", "-v")
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["reason"] is stream.HiddenReason.BACKGROUND
+        assert options["stdio"] is stream.Stdio.PIPE
+        assert options["label"] == "sudo"
+        assert options["check"] is False
+    finally:
+        session.stop()
+
+    failing = _Runner((1,))
+    monkeypatch.setattr(sudo.stream, "run", failing)
+    failed = SudoSession(interactive=False, interval=3600)
+    with pytest.raises(SudoAuthError) as raised:
+        failed.start()
+    assert str(raised.value) == "sudo -n -v failed with status 1"
+    assert failed.failure_reason == "sudo -n -v failed with status 1"
+    assert [argv for argv, _options in failing.calls] == [("sudo", "-n", "-v")]
+    failed.stop()
+
+
+def test_start_failure_is_cached_without_a_second_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed interactive prompt is reused by later starts and stays reported."""
+    runner = _Runner((1,))
+    runner.stderr = "a password is required"
+    monkeypatch.setattr(sudo.stream, "run", runner)
+    session = SudoSession(interactive=True, interval=3600)
+    with pytest.raises(SudoAuthError) as first:
+        session.start()
+    assert str(first.value) == "sudo -v failed with status 1: a password is required"
+    session._failure = None
+    assert (
+        session.failure_reason == "sudo -v failed with status 1: a password is required"
+    )
+    with pytest.raises(SudoAuthError) as second:
+        session.start()
+    assert str(second.value) == str(first.value)
+    assert [argv for argv, _options in runner.calls] == [("sudo", "-v")]
+    session.stop()
+
+
 def test_refresher_runs_sudo_n_v_hidden_background_without_a_new_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -219,6 +280,51 @@ def test_verify_refreshes_under_a_lock_and_reports_expiry(
         session.stop()
 
 
+def test_verify_failure_does_not_poison_a_later_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed verify followed by stop allows a fresh start prompt."""
+    runner = _Runner((0, 1, 0))
+    runner.stderr = "sudo: verification expired"
+    monkeypatch.setattr(sudo.stream, "run", runner)
+    session = SudoSession(interactive=True, interval=3600).start()
+    try:
+        with pytest.raises(SudoAuthError) as raised:
+            session.verify()
+        assert "sudo: verification expired" in str(raised.value)
+        session.stop()
+        runner.stderr = ""
+        assert session.start() is session
+        assert [argv for argv, _options in runner.calls] == [
+            ("sudo", "-v"),
+            ("sudo", "-n", "-v"),
+            ("sudo", "-v"),
+        ]
+    finally:
+        session.stop()
+
+
+def test_verify_success_does_not_clear_the_cached_start_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A successful verify leaves the start-owned failure cache intact."""
+    runner = _Runner((1, 0))
+    runner.stderr = "a password is required"
+    monkeypatch.setattr(sudo.stream, "run", runner)
+    session = SudoSession(interactive=True, interval=3600)
+    with pytest.raises(SudoAuthError) as first:
+        session.start()
+    session.verify()
+    with pytest.raises(SudoAuthError) as second:
+        session.start()
+    assert str(second.value) == str(first.value)
+    assert [argv for argv, _options in runner.calls] == [
+        ("sudo", "-v"),
+        ("sudo", "-n", "-v"),
+    ]
+    session.stop()
+
+
 def test_stop_wakes_the_interval_wait_and_joins(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -284,3 +390,53 @@ def test_watch_child_keeps_apply_session_for_sudo() -> None:
     same_session, own_group = (int(part) for part in completed.stdout.split())
     assert same_session == 1
     assert own_group == 1
+
+
+def test_concurrent_start_prompts_once_and_keeps_failure_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two callers entering start together share one prompt and one failure owner."""
+    entered = threading.Event()
+    release = threading.Event()
+    calls: list[tuple[str, ...]] = []
+
+    def fake(argv: Sequence[str], **options: object) -> process.Completed:
+        """Hold the first prompt until a second start is waiting on the lock."""
+        del options
+        calls.append(tuple(argv))
+        entered.set()
+        assert release.wait(timeout=2)
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(sudo.stream, "run", fake)
+    session = SudoSession(interactive=True, interval=3600)
+    results: list[SudoSession] = []
+
+    def start() -> None:
+        """Call start and retain the returned session."""
+        results.append(session.start())
+
+    first = threading.Thread(target=start)
+    first.start()
+    assert entered.wait(timeout=2)
+    second = threading.Thread(target=start)
+    second.start()
+    time.sleep(0.05)
+    release.set()
+    first.join(timeout=2)
+    second.join(timeout=2)
+    try:
+        assert results == [session, session]
+        assert calls == [("sudo", "-v")]
+    finally:
+        session.stop()
+    failing = _Runner((1,))
+    failing.stderr = "a password is required"
+    monkeypatch.setattr(sudo.stream, "run", failing)
+    failed = SudoSession(interactive=True, interval=3600)
+    with pytest.raises(SudoAuthError) as raised:
+        failed.start()
+    assert str(raised.value) == ("sudo -v failed with status 1: a password is required")
+    assert (
+        failed.failure_reason == "sudo -v failed with status 1: a password is required"
+    )

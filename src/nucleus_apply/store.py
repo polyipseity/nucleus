@@ -96,8 +96,8 @@ def _closures(*, report: stream.Report | None = None, stage: str = "health") -> 
     )
     if not listing.ok:
         _fail_with_output(
-            "nix path-info --json --all --closure-size failed; see output below",
-            listing.stderr,
+            "nix path-info --json --all --closure-size failed; "
+            "output was streamed above"
         )
     parsed = _parsed(listing.stdout)
     sizes = _sizes(parsed)
@@ -216,7 +216,7 @@ def _capture_generations(
             stage=stage,
         )
         if not listing.ok:
-            _fail_with_output("", listing.stdout + listing.stderr)
+            _fail_with_output("")
         text = listing.stdout + listing.stderr
         return text, len(text.splitlines())
     if shutil.which("nix-env") is not None:
@@ -326,8 +326,7 @@ def _gc_roots(*, report: stream.Report | None = None, stage: str = "health") -> 
     )
     if not listing.ok:
         _fail_with_output(
-            "nix-store --gc --print-roots failed; see output below",
-            listing.stdout + listing.stderr,
+            "nix-store --gc --print-roots failed; output was streamed above"
         )
     roots = listing.stdout.splitlines()
     for bucket in _BUCKETS:
@@ -496,7 +495,6 @@ def _builder_ready(
 
 def _ssh_store(*, report: stream.Report | None = None, stage: str = "health") -> str:
     """Return the builder's store listing, making three attempts."""
-    captured = ""
     for attempt in range(1, 4):
         listing = stream.run(
             (
@@ -518,12 +516,11 @@ def _ssh_store(*, report: stream.Report | None = None, stage: str = "health") ->
         )
         if listing.ok:
             return listing.stdout
-        captured = listing.stderr
         if attempt < 3:
             console.say(f"linux-builder ssh attempt {attempt} failed; retrying in 5s")
             time.sleep(5)
     _fail_with_output(
-        "linux-builder store audit failed after 3 attempts; see output below", captured
+        "linux-builder store audit failed after 3 attempts; output was streamed above"
     )
     return ""
 
@@ -541,12 +538,12 @@ def _privileged(
     return (*sudo_prefix, *argv)
 
 
-def _fail_with_output(message: str, output: str) -> None:
-    """Report ``output`` on stderr and abandon the run."""
-    if output and not output.endswith("\n"):
-        output = f"{output}\n"
-    if output:
-        stream.forward_text(sys.stderr, output)
+def _fail_with_output(message: str) -> None:
+    """Report the failure once and abandon the run.
+
+    WHY no output parameter: every child here streams live or logs already, so
+    replaying captured output would duplicate every line.
+    """
     if message:
         console.error(message)
     raise ApplyError("", 1)

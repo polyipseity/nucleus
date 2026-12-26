@@ -170,6 +170,9 @@ class _Options:
     """Whether the caller asked for the usage text instead of a run."""
 
 
+# ref: mingw-w64 `winnt.h` -- HANDLE is `typedef void *HANDLE` (PVOID), so
+# ctypes represents the opaque process HANDLE as `c_void_p` in this structure
+# and in the kernel32 prototypes below.
 class _ShellExecuteInfo(ctypes.Structure):
     """``SHELLEXECUTEINFOW``, the one shell elevation call that answers a process."""
 

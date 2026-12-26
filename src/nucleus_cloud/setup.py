@@ -326,6 +326,8 @@ def _restart_launchd(rows: Sequence[tuple[str, str]]) -> None:
             display=stream.Display.LIVE,
             label=_LABEL,
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         ).ok:
             console.say(f"restarted {label} ({remote})")
         else:
@@ -371,6 +373,8 @@ def _restart_systemd(rows: Sequence[tuple[str, str]]) -> None:
             display=stream.Display.LIVE,
             label=_LABEL,
             check=False,
+            out=sys.stderr,
+            err=sys.stderr,
         ).ok:
             console.say(f"restarted {service} ({remote})")
         else:

@@ -6,6 +6,7 @@ the same labels so an operator's log reads the same.
 
 import os
 import platform
+import sys
 from pathlib import Path
 
 from nucleus.core import stream
@@ -51,6 +52,7 @@ def run_health_check(
     enabled: bool,
     store_audit: bool,
     min_free_bytes: str,
+    sudo_prefix: tuple[str, ...] = (),
     report: stream.Report | None = None,
     stage: str = "preflight",
 ) -> None:
@@ -62,6 +64,8 @@ def run_health_check(
         arguments.append("--store-audit")
     if min_free_bytes:
         arguments.extend(("--min-free-bytes", min_free_bytes))
+    if sudo_prefix:
+        arguments.extend(("--sudo-prefix", " ".join(sudo_prefix)))
     _require(
         nix.run(
             root,
@@ -344,6 +348,8 @@ def _login(*, report: stream.Report | None = None, stage: str = "preflight") -> 
         display=stream.Display.LIVE,
         label="apply",
         check=True,
+        out=sys.stderr,
+        err=sys.stderr,
         report=report,
         stage=stage,
     ).stdout.strip()

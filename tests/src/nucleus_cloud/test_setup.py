@@ -664,3 +664,51 @@ def test_cloud_setup_streams_long_wait(
     assert secret not in error
     assert "must-not-appear" not in output
     assert "must-not-appear" not in error
+
+
+def test_setup_restart_streams_are_labelled_and_sent_to_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Restart probes and actions keep output on stderr under the cloud label."""
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record each restart call and report it succeeded."""
+        seen.append((tuple(argv), options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(setup.stream, "run", run)
+    monkeypatch.setattr(setup.context, "uid", lambda: 501)
+    monkeypatch.setattr(setup.sys, "platform", "darwin")
+    setup._restart_launchd((("GoogleDrive", "GoogleDrive"),))
+    assert [argv for argv, _options in seen] == [
+        ("launchctl", "print", "gui/501/local.cloud-mount.GoogleDrive"),
+        ("launchctl", "print", "gui/501/local.cloud-mount.GoogleDrive"),
+        ("launchctl", "kickstart", "-k", "gui/501/local.cloud-mount.GoogleDrive"),
+    ]
+    monkeypatch.setattr(setup.sys, "platform", "linux")
+    monkeypatch.setattr(setup.shutil, "which", lambda name: f"/usr/bin/{name}")
+    setup._restart_systemd((("GoogleDrive", "GoogleDrive"),))
+    assert [argv for argv, _options in seen[3:]] == [
+        (
+            "systemctl",
+            "--user",
+            "is-active",
+            "--quiet",
+            "cloud-mount-GoogleDrive.service",
+        ),
+        (
+            "systemctl",
+            "--user",
+            "is-enabled",
+            "--quiet",
+            "cloud-mount-GoogleDrive.service",
+        ),
+        ("systemctl", "--user", "restart", "cloud-mount-GoogleDrive.service"),
+    ]
+    for argv, options in seen:
+        assert options["display"] is stream.Display.LIVE, argv
+        assert options["label"] == "cloud", argv
+        assert options["check"] is False, argv
+        assert options["out"] is sys.stderr, argv
+        assert options["err"] is sys.stderr, argv

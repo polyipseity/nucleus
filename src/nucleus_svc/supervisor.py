@@ -52,8 +52,9 @@ def session_uid(*, report: stream.Report | None = None, stage: str = "rebuild") 
         return uid
     completed = stream.run(
         ("/usr/bin/stat", "-f%u", "/dev/console"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label="svc",
+        reason=stream.HiddenReason.BACKGROUND,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -110,8 +111,9 @@ def job_loaded(
     """Return whether launchd holds ``service_target``, telling absence from a failed read."""
     completed = stream.run(
         (*prefix, "launchctl", "print", service_target),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label="svc",
+        reason=stream.HiddenReason.BACKGROUND,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -132,8 +134,9 @@ def service_enabled(
     """Return ``enabled``, ``disabled``, or ``unknown``, reading only that exact pair of lines."""
     completed = stream.run(
         (*prefix, "launchctl", "print-disabled", domain_target),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label="svc",
+        reason=stream.HiddenReason.BACKGROUND,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -285,8 +288,9 @@ def recover(
     service_target = target(domain, uid, label)
     completed = stream.run(
         (*prefix, "launchctl", "print", service_target),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label="svc",
+        reason=stream.HiddenReason.BACKGROUND,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -345,7 +349,9 @@ def live_instances(
                 entry, prefix, sudo_prefix, report=report, stage=stage
             )
         case "nixos-systemctl":
-            matches = _systemd_instances(entry, prefix, report=report, stage=stage)
+            matches = _systemd_instances(
+                entry, prefix, sudo_prefix, report=report, stage=stage
+            )
         case _:
             return ()
     if not matches:
@@ -366,7 +372,7 @@ def status(
         case "macos-launchctl":
             platform = _macos_status(entry, svc_id, sudo_prefix)
         case "nixos-systemctl":
-            platform = _systemd_status(entry, svc_id)
+            platform = _systemd_status(entry, svc_id, sudo_prefix)
         case "windows-native" | "windows-schtask" | "windows-user-autostart":
             platform = host_services.status(entry)
         case _:
@@ -404,8 +410,9 @@ def diagnostic(
             service_target = resolve_target(scope, domain, svc_id)
             completed = stream.run(
                 (*prefix, "launchctl", "print", service_target),
-                display=stream.Display.LIVE,
+                display=stream.Display.HIDDEN,
                 label="svc",
+                reason=stream.HiddenReason.BACKGROUND,
                 out=sys.stderr,
                 err=sys.stderr,
                 check=False,
@@ -421,10 +428,20 @@ def diagnostic(
             scope_flag = (
                 ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
             )
+            privilege = sudo_prefix if scope_flag != ("--user",) else ()
             completed = stream.run(
-                ("systemctl", *scope_flag, "--no-pager", "-l", "status", svc_id),
-                display=stream.Display.LIVE,
+                (
+                    *privilege,
+                    "systemctl",
+                    *scope_flag,
+                    "--no-pager",
+                    "-l",
+                    "status",
+                    svc_id,
+                ),
+                display=stream.Display.HIDDEN,
                 label="svc",
+                reason=stream.HiddenReason.BACKGROUND,
                 out=sys.stderr,
                 err=sys.stderr,
                 check=False,
@@ -448,14 +465,16 @@ def systemd_state(
     verb: str,
     unit: str,
     *,
+    sudo_prefix: Sequence[str] = (),
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> str:
     """Return one ``systemctl is-`` answer, empty when the unit does not exist."""
     completed = stream.run(
-        ("systemctl", *scope_flag, verb, unit),
-        display=stream.Display.LIVE,
+        (*sudo_prefix, "systemctl", *scope_flag, verb, unit),
+        display=stream.Display.HIDDEN,
         label="svc",
+        reason=stream.HiddenReason.BACKGROUND,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -470,14 +489,16 @@ def systemd_show(
     unit: str,
     prop: str,
     *,
+    sudo_prefix: Sequence[str] = (),
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> str:
     """Return one ``systemctl show -p`` value, empty when the unit does not exist."""
     completed = stream.run(
-        ("systemctl", *scope_flag, "show", "-p", prop, unit),
-        display=stream.Display.LIVE,
+        (*sudo_prefix, "systemctl", *scope_flag, "show", "-p", prop, unit),
+        display=stream.Display.HIDDEN,
         label="svc",
+        reason=stream.HiddenReason.BACKGROUND,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -493,12 +514,13 @@ def systemd_run(
     verb: str,
     unit: str,
     *,
+    sudo_prefix: Sequence[str] = (),
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> process.Completed:
     """Run one ``systemctl`` verb without raising on a non-zero status."""
     return stream.run(
-        ("systemctl", *scope_flag, verb, unit),
+        (*sudo_prefix, "systemctl", *scope_flag, verb, unit),
         display=stream.Display.LIVE,
         label="svc",
         out=sys.stderr,
@@ -534,8 +556,9 @@ def _macos_status(
         service_target = resolve_target(scope, domain, svc_id)
         completed = stream.run(
             (*domain_prefix, "launchctl", "print", service_target),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label="svc",
+            reason=stream.HiddenReason.BACKGROUND,
             out=sys.stderr,
             err=sys.stderr,
             check=False,
@@ -623,21 +646,32 @@ def _macos_status(
 
 
 def _systemd_status(
-    entry: Mapping[str, jsonio.JSON], svc_id: str
+    entry: Mapping[str, jsonio.JSON],
+    svc_id: str,
+    sudo_prefix: Sequence[str] = (),
 ) -> dict[str, jsonio.JSON]:
     """Probe one systemd unit, keeping ``systemctl``'s own status words."""
     scope_flag = ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
-    is_active = systemd_state(scope_flag, "is-active", svc_id) or "inactive"
-    is_enabled = systemd_state(scope_flag, "is-enabled", svc_id) or "disabled"
+    privilege = sudo_prefix if entries.text(entry, "scope", "system") != "user" else ()
+    is_active = (
+        systemd_state(scope_flag, "is-active", svc_id, sudo_prefix=privilege)
+        or "inactive"
+    )
+    is_enabled = (
+        systemd_state(scope_flag, "is-enabled", svc_id, sudo_prefix=privilege)
+        or "disabled"
+    )
     running = is_active == "active"
     pid = ""
     exit_code = ""
     if running:
-        pid = systemd_show(scope_flag, svc_id, "MainPID")
+        pid = systemd_show(scope_flag, svc_id, "MainPID", sudo_prefix=privilege)
         if pid == "0":
             pid = ""
     else:
-        exit_code = systemd_show(scope_flag, svc_id, "ExecMainStatus")
+        exit_code = systemd_show(
+            scope_flag, svc_id, "ExecMainStatus", sudo_prefix=privilege
+        )
     return {
         "status": is_active,
         "running": running,
@@ -671,8 +705,9 @@ def _launchd_instances(
         argv = (*privilege, "launchctl", "list")
     completed = stream.run(
         argv,
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label="svc",
+        reason=stream.HiddenReason.BACKGROUND,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -692,14 +727,17 @@ def _launchd_instances(
 def _systemd_instances(
     entry: Mapping[str, jsonio.JSON],
     prefix: str,
+    sudo_prefix: Sequence[str] = (),
     *,
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> tuple[str, ...]:
     """Return the systemd units that start with ``prefix``."""
     scope_flag = ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
+    privilege = sudo_prefix if entries.text(entry, "scope", "system") != "user" else ()
     completed = stream.run(
         (
+            *privilege,
             "systemctl",
             *scope_flag,
             "--no-pager",
@@ -708,8 +746,9 @@ def _systemd_instances(
             f"{prefix}*",
             "--no-legend",
         ),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label="svc",
+        reason=stream.HiddenReason.BACKGROUND,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -730,8 +769,9 @@ def _launchctl_list_line(argv: Sequence[str], label: str) -> str:
     """Return the first ``launchctl list`` row for ``label``."""
     completed = stream.run(
         argv,
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label="svc",
+        reason=stream.HiddenReason.BACKGROUND,
         out=sys.stderr,
         err=sys.stderr,
         check=False,

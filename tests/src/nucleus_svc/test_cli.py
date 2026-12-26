@@ -7,7 +7,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core.cli import render_help
-from nucleus_svc import cli, liveness
+from nucleus_svc import cli, liveness, registry
 
 from .conftest import Runner
 
@@ -528,3 +528,111 @@ def test_verbose_is_declared_only_on_start_and_restart(
     assert "--verbose" in capsys.readouterr().out
     assert _run("list", "--help") == 0
     assert "--verbose" not in capsys.readouterr().out
+
+
+"""Every concrete svc action that reaches the privileged dispatch path."""
+_ACTIONS = (
+    "list",
+    "status",
+    "start",
+    "stop",
+    "restart",
+    "enable",
+    "disable",
+    "unblock",
+    "verify",
+    "endpoint",
+    "logs",
+    "log-paths",
+    "log-config",
+    "reset-health",
+)
+
+
+def test_needs_session_table_covers_every_privileged_action() -> None:
+    """The table matches every subcommand except health and daemon handlers."""
+    expected = tuple(
+        sub.handler
+        for sub in cli.COMMAND_SPEC.subcommands
+        if isinstance(sub.handler, str) and sub.handler not in ("health", "daemon")
+    )
+    assert tuple(sorted(expected)) == tuple(sorted(_ACTIONS))
+
+
+@pytest.mark.parametrize("action", _ACTIONS)
+def test_needs_session_covers_every_action_and_nonprivileged_variant(
+    action: str, macos: None, repo: Path
+) -> None:
+    """System names need one session; user-only, elevated, and no-sudo do not."""
+    loaded = registry.Registry.load("MacBook", sudo_prefix=())
+    system = cli._Options(action=action, names=("demo-daemon",))
+    assert cli._needs_session(system, loaded, elevated=False, sudo_available=True)
+    user = cli._Options(action=action, names=("demo-agent",))
+    assert not cli._needs_session(user, loaded, elevated=False, sudo_available=True)
+    all_rows = cli._Options(action=action)
+    assert cli._needs_session(all_rows, loaded, elevated=False, sudo_available=True)
+    user_only = cli._Options(
+        action=action, names=("demo-daemon",), domain_filter="user"
+    )
+    assert not cli._needs_session(
+        user_only, loaded, elevated=False, sudo_available=True
+    )
+    assert not cli._needs_session(system, loaded, elevated=True, sudo_available=True)
+    assert not cli._needs_session(system, loaded, elevated=False, sudo_available=False)
+
+
+@pytest.mark.parametrize(
+    ("action", "flags"),
+    [
+        ("list", {"list_services": True}),
+        ("status", {"list_services": True}),
+        ("list", {"as_json": True}),
+        ("start", {"start_enable": True}),
+        ("start", {"action_unblock": True}),
+        ("start", {"verbose": True}),
+        ("stop", {"stop_disable": True}),
+        ("restart", {"verbose": True}),
+        ("restart", {"action_unblock": True}),
+        ("endpoint", {"listing": True}),
+    ],
+)
+def test_needs_session_covers_every_flag_variant(
+    action: str, flags: dict[str, bool], macos: None, repo: Path
+) -> None:
+    """Flag variants keep system rows privileged and user rows unprivileged."""
+    loaded = registry.Registry.load("MacBook", sudo_prefix=())
+    system = cli._Options(
+        action=action,
+        names=("demo-daemon",),
+        list_services=flags.get("list_services", False),
+        as_json=flags.get("as_json", False),
+        verbose=flags.get("verbose", False),
+        stop_disable=flags.get("stop_disable", False),
+        start_enable=flags.get("start_enable", False),
+        action_unblock=flags.get("action_unblock", False),
+        listing=flags.get("listing", False),
+    )
+    assert cli._needs_session(system, loaded, elevated=False, sudo_available=True)
+    user = cli._Options(
+        action=action,
+        names=("demo-agent",),
+        list_services=flags.get("list_services", False),
+        as_json=flags.get("as_json", False),
+        verbose=flags.get("verbose", False),
+        stop_disable=flags.get("stop_disable", False),
+        start_enable=flags.get("start_enable", False),
+        action_unblock=flags.get("action_unblock", False),
+        listing=flags.get("listing", False),
+    )
+    assert not cli._needs_session(user, loaded, elevated=False, sudo_available=True)
+
+
+def test_needs_session_covers_the_bare_listing_flag(macos: None, repo: Path) -> None:
+    """A bare listing invocation has no action but still resolves all rows."""
+    loaded = registry.Registry.load("MacBook", sudo_prefix=())
+    listing = cli._Options(list_services=True)
+    assert cli._needs_session(listing, loaded, elevated=False, sudo_available=True)
+    user_listing = cli._Options(list_services=True, domain_filter="user")
+    assert not cli._needs_session(
+        user_listing, loaded, elevated=False, sudo_available=True
+    )

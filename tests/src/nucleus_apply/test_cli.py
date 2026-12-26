@@ -398,7 +398,9 @@ def test_plain_linux_home_manager_starts_sudo_session(
     monkeypatch.setattr(
         cli,
         "_pre_rebuild",
-        lambda _run, _options, *, report, stage: order.append(f"pre:{stage}") or None,
+        lambda _run, _options, *, sudo_prefix, report, stage: (
+            order.append(f"pre:{stage}") or None
+        ),
     )
     monkeypatch.setattr(cli.gates, "clear", lambda *a, **k: order.append("clear") or ())
     monkeypatch.setattr(cli.rebuild, "switch", lambda *a, **k: order.append("switch"))
@@ -452,7 +454,11 @@ def test_sudo_auth_failure_returns_an_apply_error(
     """A SudoAuthError at the CLI boundary becomes one apply error and status 1."""
     root = empty_history.parent / "repo"
     order: list[str] = []
-    _stub_sudo(monkeypatch, order, failure="sudo authentication failed with status 1")
+    _stub_sudo(
+        monkeypatch,
+        order,
+        failure="sudo -v failed with status 1: a password is required",
+    )
     monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
     monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(cli.env, "repository_root", lambda: root)
@@ -460,7 +466,9 @@ def test_sudo_auth_failure_returns_an_apply_error(
     assert cli.main(_invocation()) == 1
     assert order == []
     err = capsys.readouterr().err
-    assert err.endswith("apply: error: sudo authentication failed with status 1\n")
+    assert err.endswith(
+        "apply: error: sudo -v failed with status 1: a password is required\n"
+    )
 
 
 def test_caddy_trust_receives_the_session_prefix(
@@ -534,7 +542,7 @@ def test_health_check_store_audit_auth_failure_is_an_apply_error(
     _stub_sudo(
         monkeypatch,
         order,
-        failure="sudo authentication failed with status 1",
+        failure="sudo -v failed with status 1: a password is required",
     )
     monkeypatch.setattr(cli.env, "repository_root", lambda: root)
     monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
@@ -547,7 +555,9 @@ def test_health_check_store_audit_auth_failure_is_an_apply_error(
     assert order == []
     err = capsys.readouterr().err
     assert "Traceback" not in err
-    assert err.endswith("apply: error: sudo authentication failed with status 1\n")
+    assert err.endswith(
+        "apply: error: sudo -v failed with status 1: a password is required\n"
+    )
 
 
 def test_an_integration_error_returns_status_one(
@@ -666,6 +676,24 @@ def test_health_check_accepts_zero_and_forwards_it(
     monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
     assert cli.main(_invocation("health-check", "--min-free-bytes", "0")) == 0
     assert seen[0]["min_free_bytes"] == 0
+
+
+def test_health_check_parses_the_hidden_sudo_prefix(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hidden prefix option splits into the exact tuple the health run gets."""
+    seen: list[dict[str, object]] = []
+
+    def fake_run(root: Path, **options: object) -> None:
+        """Record the health options without running host probes."""
+        del root
+        seen.append(options)
+
+    monkeypatch.setattr(cli.health, "run", fake_run)
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
+    assert cli.main(_invocation("health-check", "--sudo-prefix", "sudo -n")) == 0
+    assert seen[0]["sudo_prefix"] == ("sudo", "-n")
 
 
 def test_health_check_default_comes_from_the_shared_policy(
@@ -829,11 +857,12 @@ def _stream_stub(
         enabled: bool,
         store_audit: bool,
         min_free_bytes: str,
+        sudo_prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
     ) -> None:
         """Run one short child through the shared report."""
-        del root_arg, enabled, store_audit, min_free_bytes
+        del root_arg, enabled, store_audit, min_free_bytes, sudo_prefix
         reports.append(report)
         if unexpected:
             raise RuntimeError("surprise")
@@ -969,11 +998,12 @@ def test_pre_command_options_reach_the_real_apply_handler(
         run: cli._HistoryState,
         options: cli._Options,
         *,
+        sudo_prefix: tuple[str, ...],
         report: stream.Report,
         stage: str,
     ) -> None:
         """Record the resolved options instead of running the pre-rebuild steps."""
-        del run, report, stage
+        del run, sudo_prefix, report, stage
         seen.append(options)
 
     monkeypatch.setattr(cli, "_pre_rebuild", capture)
@@ -1715,11 +1745,12 @@ def test_hidden_failure_emits_one_summary_and_console_only_tail(
         enabled: bool,
         store_audit: bool,
         min_free_bytes: str,
+        sudo_prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
     ) -> None:
         """Run a hidden child failure with check true or false."""
-        del enabled, store_audit, min_free_bytes
+        del enabled, store_audit, min_free_bytes, sudo_prefix
         reports.append(report)
         code = "import sys; print('line-one'); print('line-two', file=sys.stderr); sys.exit(3)"
         completed = stream.run(

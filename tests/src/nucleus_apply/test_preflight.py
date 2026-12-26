@@ -322,7 +322,7 @@ def test_preflight_host_key_generation_streams_and_fails_loudly(
         "-A",
     )
     assert options["display"] is stream.Display.LIVE
-    assert options["label"] == "ssh"
+    assert options["label"] == "SSH"
     assert options["check"] is False
     assert "SSH: error: ssh-keygen -A failed" in capsys.readouterr().err
 

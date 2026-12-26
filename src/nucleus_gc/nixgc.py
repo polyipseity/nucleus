@@ -106,7 +106,7 @@ def expire_generations(
     age: str,
     *,
     dry_run: bool,
-    sudo: bool = False,
+    sudo_prefix: Sequence[str] = (),
     as_user: str | None = None,
 ) -> int:
     """Delete generations older than ``age`` and beyond the newest ``keep``.
@@ -122,7 +122,7 @@ def expire_generations(
         console.say(f"nix-env unavailable; skipping generation expiry for '{profile}'")
         return 0
     if dry_run:
-        hint = " (via sudo)" if sudo else ""
+        hint = " (via sudo)" if sudo_prefix else ""
         console.dry_run(
             f"would expire generations on '{profile}' (keep newest {keep} AND "
             f"newer than {age}){hint}"
@@ -130,7 +130,13 @@ def expire_generations(
         return 0
     for selector in (age, f"+{keep}"):
         status = stream.run(
-            _nix_env_argv(nix_env, profile, selector, sudo=sudo, as_user=as_user),
+            _nix_env_argv(
+                nix_env,
+                profile,
+                selector,
+                sudo_prefix=sudo_prefix,
+                as_user=as_user,
+            ),
             display=stream.Display.LIVE,
             label=_GENERATIONS_LABEL,
             check=False,
@@ -215,15 +221,15 @@ def _nix_env_argv(
     profile: Path,
     selector: str,
     *,
-    sudo: bool,
+    sudo_prefix: Sequence[str],
     as_user: str | None,
 ) -> Sequence[str]:
     """Return the ``nix-env`` invocation that deletes ``selector`` on ``profile``."""
     base = [nix_env, "-p", str(profile), "--delete-generations", selector]
     if as_user is not None:
-        return context.run_as_user(as_user, base)
-    if sudo:
-        return ["sudo", "-H", *base]
+        return context.run_as_user(as_user, base, sudo_prefix=sudo_prefix)
+    if sudo_prefix:
+        return [*sudo_prefix, "-H", *base]
     return base
 
 

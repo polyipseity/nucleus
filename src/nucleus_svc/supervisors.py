@@ -114,7 +114,13 @@ def adapter(
                 stage=stage,
             )
         case "nixos-systemctl":
-            return systemd(scope, service, report=report, stage=stage)
+            return systemd(
+                scope,
+                service,
+                sudo_prefix=sudo_prefix,
+                report=report,
+                stage=stage,
+            )
         case _:
             raise SupervisorError(f"no POSIX supervisor for service type {kind!r}")
 
@@ -166,37 +172,64 @@ def systemd(
     scope: str,
     unit: str,
     *,
+    sudo_prefix: Sequence[str],
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> Supervisor:
     """Return the systemd backend for one declared unit."""
     flag = (_SYSTEMD_SCOPE.get(scope, "--user"),)
+    privilege = tuple(sudo_prefix) if scope == "system" else ()
 
     return Supervisor(
         "systemd",
-        enabled=lambda _unit: _systemd_enabled(flag, unit, report=report, stage=stage),
+        enabled=lambda _unit: _systemd_enabled(
+            flag, unit, privilege, report=report, stage=stage
+        ),
         live=lambda _unit: (
             "Active: active"
             in supervisor.systemd_state(
-                flag, "status", unit, report=report, stage=stage
+                flag, "status", unit, sudo_prefix=privilege, report=report, stage=stage
             )
         ),
         generation=lambda _unit: _int_or_zero(
-            supervisor.systemd_show(flag, unit, "NRestarts", report=report, stage=stage)
+            supervisor.systemd_show(
+                flag,
+                unit,
+                "NRestarts",
+                sudo_prefix=privilege,
+                report=report,
+                stage=stage,
+            )
         ),
         last_exit=lambda _unit: _int_or_zero(
             supervisor.systemd_show(
-                flag, unit, "ExecMainStatus", report=report, stage=stage
+                flag,
+                unit,
+                "ExecMainStatus",
+                sudo_prefix=privilege,
+                report=report,
+                stage=stage,
             )
         ),
         start=lambda _unit: (
-            supervisor.systemd_run(flag, "start", unit, report=report, stage=stage).ok
+            supervisor.systemd_run(
+                flag, "start", unit, sudo_prefix=privilege, report=report, stage=stage
+            ).ok
         ),
         stop=lambda _unit: (
-            supervisor.systemd_run(flag, "stop", unit, report=report, stage=stage).ok
+            supervisor.systemd_run(
+                flag, "stop", unit, sudo_prefix=privilege, report=report, stage=stage
+            ).ok
         ),
         repair=lambda _unit: (
-            supervisor.systemd_run(flag, "restart", unit, report=report, stage=stage).ok
+            supervisor.systemd_run(
+                flag,
+                "restart",
+                unit,
+                sudo_prefix=privilege,
+                report=report,
+                stage=stage,
+            ).ok
         ),
     )
 
@@ -263,13 +296,14 @@ def _launchd_repair(
 def _systemd_enabled(
     flag: Sequence[str],
     unit: str,
+    sudo_prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> bool:
     """Return whether systemd considers the unit installed and not switched off."""
     state = supervisor.systemd_state(
-        flag, "is-enabled", unit, report=report, stage=stage
+        flag, "is-enabled", unit, sudo_prefix=sudo_prefix, report=report, stage=stage
     )
     return bool(state) and state not in _SYSTEMD_OFF
 

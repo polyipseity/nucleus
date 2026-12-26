@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -17,6 +18,9 @@ from nucleus_gc import console
 
 """Public API of this module."""
 __all__ = (
+    "DEFAULT_PRIVILEGE",
+    "SUDO_PREFIX",
+    "Privilege",
     "export_environment",
     "host_name",
     "is_darwin",
@@ -37,6 +41,20 @@ _LOG_DIR_ENV = "NUCLEUS_LOG_DIR"
 
 """The environment variable that overrides the SYSTEM log root."""
 _SYSTEM_LOG_DIR_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
+
+"""The immutable noninteractive sudo prefix every GC escalation carries."""
+SUDO_PREFIX: tuple[str, ...] = ("sudo", "-n")
+
+
+@dataclass(frozen=True, slots=True)
+class Privilege:
+    """The immutable sudo prefix an invocation uses for every privileged call."""
+
+    sudo_prefix: tuple[str, ...]
+
+
+"""The default privilege for noninteractive and scheduled-root invocations."""
+DEFAULT_PRIVILEGE = Privilege(sudo_prefix=SUDO_PREFIX)
 
 
 def host_name() -> str:
@@ -157,10 +175,15 @@ def _host_log_root(root: Path, field: str) -> Path:
     return services.expand_template(template)
 
 
-def run_as_user(username: str, argv: Sequence[str]) -> list[str]:
+def run_as_user(
+    username: str,
+    argv: Sequence[str],
+    *,
+    sudo_prefix: Sequence[str] = SUDO_PREFIX,
+) -> list[str]:
     """Return ``argv`` prefixed with the escalation that runs it as ``username``."""
     return [
-        "sudo",
+        *sudo_prefix,
         "-u",
         username,
         "-H",

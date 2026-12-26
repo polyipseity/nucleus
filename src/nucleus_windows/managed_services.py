@@ -9,8 +9,10 @@ entry expands into live instances exactly once, here.
 
 Each Windows-only side effect -- the two gate clears, the two loaded-state
 probes, the CIM read, and the create-or-update-and-start repair -- sits behind
-one function, so the registry, row, and idempotence rules stay testable on a
-host where the service and scheduler cmdlets cannot be resolved.
+one function. The substituted-runner tests prove that each pass emits the exact
+PowerShell program and never starts a service from the enable pass; executing
+those programs against SCM and the Task Scheduler happens only on Windows in the
+elevated apply, so no non-Windows run claims the cmdlets succeeded.
 """
 
 import re

@@ -148,10 +148,13 @@ def _console_user(
         uid = os.stat("/dev/console").st_uid
     except OSError:
         return None
+    # WHY input="": stat reads no stdin, so the activation's inherited terminal
+    # must not reach it.
     completed = stream.run(
         ("/usr/bin/stat", "-f%Su", "/dev/console"),
         display=stream.Display.LIVE,
         label="menu-bar",
+        input="",
         check=False,
         out=sys.stderr,
         err=sys.stderr,
@@ -184,6 +187,8 @@ def _asuser(
     prefix: list[str] = ["/bin/launchctl", "asuser", str(uid)]
     if root_user:
         prefix += ["/usr/bin/sudo", "-H", "-u", name]
+    # WHY input="": defaults reads no stdin; an empty input pins EOF so an
+    # activation terminal is never inherited.
     completed = stream.run(
         (*prefix, *argv),
         display=stream.Display.LIVE,
@@ -235,10 +240,12 @@ def _write_defaults(
     """Write one ``defaults`` value, failing when the write does not happen."""
     argv = ("/usr/bin/defaults", "write", domain, key, flag, value)
     if not root_user:
+        # WHY input="": defaults write reads no stdin; pin EOF rather than inherit.
         completed = stream.run(
             argv,
             display=stream.Display.LIVE,
             label="menu-bar",
+            input="",
             check=False,
             out=sys.stderr,
             err=sys.stderr,
@@ -294,10 +301,12 @@ def _restart_daemon(
     """
     if not bundle_id:
         return
+    # WHY input="": pgrep and pkill read no stdin; keep activation's terminal out.
     found = stream.run(
         ("/usr/bin/pgrep", "-f", bundle_id),
         display=stream.Display.LIVE,
         label="menu-bar",
+        input="",
         check=False,
         out=sys.stderr,
         err=sys.stderr,
@@ -310,6 +319,7 @@ def _restart_daemon(
         ("/usr/bin/pkill", "-f", bundle_id),
         display=stream.Display.LIVE,
         label="menu-bar",
+        input="",
         check=False,
         out=sys.stderr,
         err=sys.stderr,

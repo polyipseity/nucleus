@@ -41,6 +41,7 @@ def run(
     parsed: core_cli.Parsed,
     *,
     as_json: bool,
+    sudo_prefix: Sequence[str],
 ) -> int:
     """Run ``logs`` from the parsed line and service names."""
     lines = (
@@ -51,7 +52,7 @@ def run(
     selected = core_cli.values(parsed, "service")
     rows = registry.resolve(selected)
     if not selected:
-        _listing(document, rows, as_json)
+        _listing(document, rows, as_json, sudo_prefix=sudo_prefix)
         return 0
     for row in rows:
         qualifier = _qualifier(row)
@@ -63,7 +64,7 @@ def run(
                 f"(prefix '{_text(row.entry, 'service')}')"
             )
             continue
-        _one_log(document, row, qualifier, lines, raw, since)
+        _one_log(document, row, qualifier, lines, raw, since, sudo_prefix=sudo_prefix)
     return 0
 
 
@@ -117,6 +118,8 @@ def _listing(
     document: Mapping[str, jsonio.JSON],
     rows: Sequence[registry_module.Row],
     as_json: bool,
+    *,
+    sudo_prefix: Sequence[str],
 ) -> None:
     """Print the available services or their ids."""
     if as_json:
@@ -129,7 +132,12 @@ def _listing(
         marker = ""
         if row.row_class == "pseudo":
             marker = "  (no instances)"
-        elif not _has_logs(document, row.key, _qualifier(row)):
+        elif not _has_logs(
+            document,
+            row.key,
+            _qualifier(row),
+            sudo_prefix=_scope_prefix(row, sudo_prefix),
+        ):
             marker = "  (no logs yet)"
         print(f"  {row.instance:<30} capture={capture:<7}{marker}")
 
@@ -141,9 +149,12 @@ def _one_log(
     lines: str,
     raw: bool,
     since: str,
+    *,
+    sudo_prefix: Sequence[str],
 ) -> None:
     """Print one row's logs, warning when the configured store has none."""
     host = context.host_name()
+    prefix = _scope_prefix(row, sudo_prefix)
     if host == "MacBook":
         if not _show_files(document, row.key, lines, raw, qualifier):
             if row.row_class == "configured":
@@ -155,7 +166,7 @@ def _one_log(
         return
     unit = _unit(document, row.key, qualifier)
     if unit and shutil.which("journalctl") is not None:
-        if not _show_journald(unit, lines, raw, since):
+        if not _show_journald(unit, lines, raw, since, sudo_prefix=prefix):
             if row.row_class == "configured":
                 console.warn(
                     f"{row.instance} — no journald logs (configured but not loaded)"
@@ -195,9 +206,17 @@ def _show_files(
     return True
 
 
-def _show_journald(unit: str, lines: str, raw: bool, since: str) -> bool:
+def _show_journald(
+    unit: str,
+    lines: str,
+    raw: bool,
+    since: str,
+    *,
+    sudo_prefix: Sequence[str],
+) -> bool:
     """Print the tail of one systemd unit's journal."""
     argv: list[str] = [
+        *sudo_prefix,
         "journalctl",
         "-u",
         unit,
@@ -226,7 +245,22 @@ def _show_journald(unit: str, lines: str, raw: bool, since: str) -> bool:
     return True
 
 
-def _has_logs(document: Mapping[str, jsonio.JSON], key: str, qualifier: str) -> bool:
+def _scope_prefix(
+    row: registry_module.Row, sudo_prefix: Sequence[str]
+) -> tuple[str, ...]:
+    """Return the prefix for a row's journal reads when the row is system-scope."""
+    if entries.text(row.entry, "scope", "system") == "system":
+        return tuple(sudo_prefix)
+    return ()
+
+
+def _has_logs(
+    document: Mapping[str, jsonio.JSON],
+    key: str,
+    qualifier: str,
+    *,
+    sudo_prefix: Sequence[str],
+) -> bool:
     """Return whether a service has written anything, on files or in the journal."""
     if _log_files(document, key, qualifier):
         return True
@@ -236,11 +270,10 @@ def _has_logs(document: Mapping[str, jsonio.JSON], key: str, qualifier: str) -> 
     if not unit or shutil.which("journalctl") is None:
         return False
     completed = stream.run(
-        ("journalctl", "-u", unit, "-n", "1", "--quiet", "--no-pager"),
-        display=stream.Display.LIVE,
+        (*sudo_prefix, "journalctl", "-u", unit, "-n", "1", "--quiet", "--no-pager"),
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.BACKGROUND,
         label="svc",
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
     )
     return completed.ok

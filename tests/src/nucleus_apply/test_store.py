@@ -142,3 +142,41 @@ def test_audit_requires_an_explicit_prefix_and_forwards_it(
         ("stale", Path("/repo")),
         ("builder", ("priv", "-n")),
     ]
+
+
+def test_fail_with_output_reports_once_without_a_replay_parameter(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The failure helper takes only a message because the child already streamed."""
+    with pytest.raises(store.ApplyError):
+        store._fail_with_output("store: failed")
+    captured = capsys.readouterr()
+    assert captured.err == "apply: error: store: failed\n"
+    assert captured.out == ""
+
+
+def test_failed_store_probes_name_the_streamed_output(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every failed store probe points to the streamed output, not below."""
+    monkeypatch.setattr(store.shutil, "which", lambda _name: "/bin/nix")
+    monkeypatch.setattr(store.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        store.stream,
+        "run",
+        lambda argv, **_options: _completed(1),
+    )
+    for probe, message in (
+        (lambda: store._closures(), "nix path-info --json --all --closure-size"),
+        (lambda: store._gc_roots(), "nix-store --gc --print-roots"),
+        (
+            lambda: store._ssh_store(),
+            "linux-builder store audit failed after 3 attempts",
+        ),
+    ):
+        with pytest.raises(store.ApplyError):
+            probe()
+        err = capsys.readouterr().err
+        assert "output was streamed above" in err
+        assert message in err
+        assert "see output below" not in err

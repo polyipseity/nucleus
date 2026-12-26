@@ -6,13 +6,14 @@ scheduled GC runs observe.
 """
 
 import os
+import shutil
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import stream
+from nucleus.core import stream, sudo
 from nucleus.core.cli import CommandSpec, OptionValue, Parsed
 from nucleus.core.command import command_argv
 from nucleus_gc import (
@@ -67,21 +68,94 @@ def main(invocation: Invocation) -> int:
                 )
         except core_cli.UsageError as error:
             return core_cli.fail_usage(COMMAND_SPEC, error)
-        return _dispatch(
-            parsed,
-            core_cli.replay_arguments(COMMAND_SPEC, invocation),
-        )
+        arguments = core_cli.replay_arguments(COMMAND_SPEC, invocation)
+        session: sudo.SudoSession | None = None
+        privilege = context.DEFAULT_PRIVILEGE
+        try:
+            if _needs_sudo_session(parsed):
+                session = sudo.SudoSession(interactive=True)
+                session.start()
+                privilege = context.Privilege(sudo_prefix=session.prefix)
+            return _dispatch(parsed, arguments, privilege.sudo_prefix)
+        finally:
+            if session is not None:
+                session.stop()
+    except sudo.SudoAuthError as error:
+        console.error_line(str(error))
+        return 1
+    except OSError as error:
+        console.error_line(str(error))
+        return 1
     except console.GcError as error:
         if not error.reported:
             console.error_line(str(error))
         return error.code
 
 
-def _dispatch(parsed: Parsed, arguments: Sequence[str]) -> int:
+def _needs_sudo_session(parsed: Parsed) -> bool:
+    """Return whether this interactive invocation actually needs a sudo session.
+
+    Only an interactive, non-root caller on POSIX with a sudo binary starts a
+    prompt, and only for a selected command/option path that can escalate. Dry
+    runs, remote Windows, nonprivileged subcommands, and absent system profiles
+    never prompt.
+    """
+    if context.is_windows():
+        return False
+    if not (sudo.is_interactive() and not context.is_root()):
+        return False
+    if shutil.which("sudo") is None:
+        return False
+    match parsed.command:
+        case ("nix-store",):
+            return context.is_darwin() and _has_system_profile()
+        case ():
+            flags = options.from_parsed(parsed)
+            if os.environ.get("NUCLEUS_GC_USER_ONLY") == "true":
+                flags = replace(
+                    flags,
+                    system_gc=False,
+                    hm_gc=False,
+                    nix_artifacts_gc=False,
+                    nix_gc=False,
+                    duperemove_gc=False,
+                    journald_gc=False,
+                )
+            if flags.dry_run:
+                return False
+            if context.is_darwin() and flags.system_gc and _has_system_profile():
+                return True
+            if not flags.log_gc:
+                return False
+            root = context.repository_root()
+            registry = root / "src" / "nucleus_svc" / "services.json"
+            if not registry.is_file():
+                return False
+            user_dir = context.log_dir(root)
+            system_dir = context.system_log_dir(root)
+            return (
+                bool(system_dir)
+                and system_dir != user_dir
+                and not os.access(system_dir, os.W_OK)
+            )
+        case _:
+            return False
+
+
+def _has_system_profile() -> bool:
+    """Return whether one of the host's system profile paths exists."""
+    return any(candidate.exists() for candidate in _SYSTEM_PROFILES)
+
+
+def _dispatch(
+    parsed: Parsed,
+    arguments: Sequence[str],
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
+) -> int:
     """Route the parsed subcommand or run the default pipeline."""
     match parsed.command:
         case ():
-            return _pipeline(options.from_parsed(parsed), arguments)
+            return _pipeline(options.from_parsed(parsed), arguments, sudo_prefix)
         case ("cleanup-nix",):
             return _cleanup_nix(parsed)
         case ("ds-store",):
@@ -95,7 +169,7 @@ def _dispatch(parsed: Parsed, arguments: Sequence[str]) -> int:
             target = ("gc",) if len(command) == 1 else command[1:]
             return logs_cli.run(replace(parsed, command=target))
         case ("nix-store",):
-            return _nix_store()
+            return _nix_store(sudo_prefix)
         case ("preferences",):
             domains = (
                 core_cli.value(parsed, "domains") if "domains" in parsed.values else ""
@@ -109,7 +183,7 @@ def _dispatch(parsed: Parsed, arguments: Sequence[str]) -> int:
             raise RuntimeError(f"unexpected gc command {' '.join(parsed.command)}")
 
 
-def _nix_store() -> int:
+def _nix_store(sudo_prefix: Sequence[str] = context.SUDO_PREFIX) -> int:
     """Prune system profile generations, then collect the store with a bound.
 
     ``min-free = 0`` keeps Nix from starting its own collection on a full disk,
@@ -126,7 +200,16 @@ def _nix_store() -> int:
     if profile is None:
         console.say("no system profile found; skipping system generation expiry")
     else:
-        status = nixgc.expire_generations(profile, system_keep, expiry, dry_run=False)
+        expired_prefix = (
+            sudo_prefix if context.is_darwin() and not context.is_root() else ()
+        )
+        status = nixgc.expire_generations(
+            profile,
+            system_keep,
+            expiry,
+            dry_run=False,
+            sudo_prefix=expired_prefix,
+        )
         if status:
             return status
     return nixgc.collect_garbage(store_expiry)
@@ -155,7 +238,11 @@ def _preferences(domains_argument: str) -> int:
     return status
 
 
-def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
+def _pipeline(
+    flags: Options,
+    arguments: Sequence[str],
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
+) -> int:
     """Run the ordered GC steps and report the steps that failed.
 
     ``arguments`` are the flags as typed, forwarded unchanged to the user pass
@@ -179,12 +266,17 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
     )
     failures: list[str] = []
     if flags.system_gc:
-        status = _expire_system(schedule, dry_run=flags.dry_run)
+        status = _expire_system(
+            schedule, dry_run=flags.dry_run, sudo_prefix=sudo_prefix
+        )
         if status:
             return status
     if flags.hm_gc:
         status = _expire_home_manager(
-            schedule, dry_run=flags.dry_run, root_scheduler=root_scheduler
+            schedule,
+            dry_run=flags.dry_run,
+            root_scheduler=root_scheduler,
+            sudo_prefix=sudo_prefix,
         )
         if status:
             return status
@@ -212,7 +304,7 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
             failures.append("duperemove")
     skip_user = root_scheduler
     if root_scheduler:
-        status = _dispatch_user(root, arguments)
+        status = _dispatch_user(root, arguments, sudo_prefix)
         if status:
             return status
     if not skip_user and flags.wallpaper_gc:
@@ -253,7 +345,7 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
         if flags.dry_run:
             console.dry_run("would rotate managed logs")
         else:
-            status = logs.rotate_and_expire(root, flags)
+            status = logs.rotate_and_expire(root, flags, sudo_prefix=sudo_prefix)
             if status:
                 console.warn(f"logs exited {status}")
                 failures.append("logs")
@@ -281,7 +373,12 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
     return 0
 
 
-def _expire_system(schedule: Schedule, *, dry_run: bool) -> int:
+def _expire_system(
+    schedule: Schedule,
+    *,
+    dry_run: bool,
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
+) -> int:
     """Expire system generations, escalating through sudo on macOS."""
     profile = next(
         (candidate for candidate in _SYSTEM_PROFILES if candidate.exists()), None
@@ -294,12 +391,18 @@ def _expire_system(schedule: Schedule, *, dry_run: bool) -> int:
         schedule.system_generations_keep,
         schedule.system_expiry,
         dry_run=dry_run,
-        sudo=context.is_darwin() and not context.is_root(),
+        sudo_prefix=(
+            sudo_prefix if context.is_darwin() and not context.is_root() else ()
+        ),
     )
 
 
 def _expire_home_manager(
-    schedule: Schedule, *, dry_run: bool, root_scheduler: bool
+    schedule: Schedule,
+    *,
+    dry_run: bool,
+    root_scheduler: bool,
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
 ) -> int:
     """Expire Home Manager generations, as the invoking user unless root schedules."""
     target = os.environ.get("NUCLEUS_USERNAME") if root_scheduler else None
@@ -319,6 +422,9 @@ def _expire_home_manager(
         schedule.hm_generations_keep,
         schedule.hm_expiry,
         dry_run=dry_run,
+        # WHY only the root scheduler target escalates: the invoking user's own
+        # Home Manager profile is user-owned and must run bare nix-env.
+        sudo_prefix=sudo_prefix if target is not None else (),
         as_user=target,
     )
 
@@ -332,12 +438,16 @@ def _hm_profile(home: Path, username: str) -> Path | None:
     return next((candidate for candidate in candidates if candidate.exists()), None)
 
 
-def _dispatch_user(root: Path, arguments: Sequence[str]) -> int:
+def _dispatch_user(
+    root: Path,
+    arguments: Sequence[str],
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
+) -> int:
     """Run the user-scope pass as the recorded user after the root-only steps."""
     username = os.environ["NUCLEUS_USERNAME"]
     return stream.run(
         (
-            "sudo",
+            *sudo_prefix,
             "-u",
             username,
             "-H",

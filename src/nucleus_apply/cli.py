@@ -219,6 +219,14 @@ _HEALTH_OPTIONS = (
         help="Disable the Nix store baseline report.",
         platforms=("posix",),
     ),
+    Option(
+        long="--sudo-prefix",
+        short=None,
+        dest="sudo_prefix",
+        takes_value=True,
+        help="Internal: carry the parent apply session prefix.",
+        hidden=True,
+    ),
 )
 
 """The implicit help option carried in the completion spec."""
@@ -618,6 +626,7 @@ def _health_check(
         store_audit=options.store_audit,
         report=report,
         stage="health",
+        sudo_prefix=options.sudo_prefix,
     )
     console.done()
     return 0
@@ -700,6 +709,7 @@ class _HealthOptions:
     log_health: bool = False
     store_audit: bool = False
     verbose: tuple[str, ...] = ()
+    sudo_prefix: tuple[str, ...] | None = None
 
 
 def _apply(
@@ -831,7 +841,13 @@ def _darwin(
         _set_stage(run, state, "preflight")
         console.say(_PREFLIGHT_MESSAGE, label="preflight")
         preflight.install_host_keys(run.root, report=report, stage="preflight")
-        _pre_rebuild(run, options, report=report, stage="preflight")
+        _pre_rebuild(
+            run,
+            options,
+            sudo_prefix=session.prefix,
+            report=report,
+            stage="preflight",
+        )
         started = preflight.linux_builder(run.root, report=report, stage="preflight")
         rebuild.install_repo_root(run.root, run.host, report=report, stage="preflight")
         cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
@@ -886,7 +902,13 @@ def _linux(
             _set_stage(run, state, "preflight")
             console.say(_PREFLIGHT_MESSAGE, label="preflight")
             preflight.install_host_keys(run.root, report=report, stage="preflight")
-            _pre_rebuild(run, options, report=report, stage="preflight")
+            _pre_rebuild(
+                run,
+                options,
+                sudo_prefix=session.prefix,
+                report=report,
+                stage="preflight",
+            )
             rebuild.install_repo_root(
                 run.root, run.host, report=report, stage="preflight"
             )
@@ -924,7 +946,13 @@ def _linux(
     try:
         _set_stage(run, state, "preflight")
         console.say(_PREFLIGHT_MESSAGE, label="preflight")
-        _pre_rebuild(run, options, report=report, stage="preflight")
+        _pre_rebuild(
+            run,
+            options,
+            sudo_prefix=session.prefix,
+            report=report,
+            stage="preflight",
+        )
         cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
         _set_stage(run, state, "rebuild")
         console.say(_REBUILD_MESSAGE, label="rebuild")
@@ -958,6 +986,7 @@ def _pre_rebuild(
     run: _HistoryState,
     options: _Options,
     *,
+    sudo_prefix: tuple[str, ...],
     report: stream.Report,
     stage: str,
 ) -> None:
@@ -967,6 +996,7 @@ def _pre_rebuild(
         enabled=options.health_check,
         store_audit=options.store_audit,
         min_free_bytes=options.min_free_bytes,
+        sudo_prefix=sudo_prefix,
         report=report,
         stage=stage,
     )
@@ -1133,12 +1163,18 @@ def _health_options(parsed: Parsed) -> _HealthOptions:
         secret_health = True
     elif not isinstance(secret_health, bool):
         raise TypeError("secret_health is not a boolean flag")
+    raw_prefix = parsed.values.get("sudo_prefix")
+    sudo_prefix: tuple[str, ...] | None = None
+    if raw_prefix is not None:
+        text = core_cli.value(parsed, "sudo_prefix")
+        sudo_prefix = tuple(shlex.split(text))
     return _HealthOptions(
         min_free_bytes=min_free,
         secret_health=secret_health,
         log_health=core_cli.flag(parsed, "log_health"),
         store_audit=core_cli.flag(parsed, "store_audit"),
         verbose=_verbose_values(parsed, _HEALTH_STAGES),
+        sudo_prefix=sudo_prefix,
     )
 
 

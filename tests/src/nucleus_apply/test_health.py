@@ -263,6 +263,29 @@ def _record_audit(
     return seen
 
 
+def test_health_explicit_sudo_prefix_is_forwarded_without_a_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit prefix forwards to the audit and never constructs SudoSession."""
+    _stub_checks(monkeypatch)
+    seen = _record_audit(monkeypatch)
+    monkeypatch.setattr(health.shutil, "which", lambda name: "/bin/nix")
+    monkeypatch.setattr(health.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(
+        health.sudo,
+        "SudoSession",
+        lambda **options: pytest.fail("explicit prefix must not start a session"),
+    )
+    health.run(
+        Path("/repo"),
+        min_free_bytes=0,
+        secret_health=False,
+        store_audit=True,
+        sudo_prefix=("sudo", "-n"),
+    )
+    assert seen == [(Path("/repo"), ("sudo", "-n"))]
+
+
 def test_health_store_audit_starts_and_stops_a_session_on_darwin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -318,7 +341,11 @@ def test_health_store_audit_auth_failure_is_an_apply_error(
 ) -> None:
     """A failed session start reports the normal apply error and skips the audit."""
     events: list[str] = []
-    _stub_sudo(monkeypatch, events, failure="sudo authentication failed with status 1")
+    _stub_sudo(
+        monkeypatch,
+        events,
+        failure="sudo -v failed with status 1: a password is required",
+    )
     _stub_checks(monkeypatch)
     seen = _record_audit(monkeypatch)
     monkeypatch.setattr(health.shutil, "which", lambda name: "/bin/nix")
@@ -329,10 +356,10 @@ def test_health_store_audit_auth_failure_is_an_apply_error(
         )
     assert raised.value.code == 1
     assert raised.value.reported is True
-    assert str(raised.value) == "sudo authentication failed with status 1"
+    assert str(raised.value) == "sudo -v failed with status 1: a password is required"
     assert seen == []
     assert events == []
     assert (
         capsys.readouterr().err
-        == "apply: error: sudo authentication failed with status 1\n"
+        == "apply: error: sudo -v failed with status 1: a password is required\n"
     )

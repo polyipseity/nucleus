@@ -70,6 +70,23 @@ def test_health_check_appends_the_requested_options(
     assert arguments[-3:] == ("--store-audit", "--min-free-bytes", "1234")
 
 
+def test_health_check_forwards_the_parent_sudo_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The nested health check receives the parent session prefix explicitly."""
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    rebuild.run_health_check(
+        tmp_path,
+        enabled=True,
+        store_audit=True,
+        min_free_bytes="",
+        sudo_prefix=("sudo", "-n"),
+    )
+    arguments, _ = calls.entries[0]
+    assert arguments[-2:] == ("--sudo-prefix", "sudo -n")
+
+
 def test_health_check_can_be_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -369,9 +386,12 @@ def test_install_repo_root_announces_tee_and_input_bytes(
     assert "PATH" not in str(tee_options["shown_input"])
 
 
-def test_login_probe_streams_live(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The login-name probe streams live under the apply label."""
+def test_login_probe_streams_live_to_stderr_with_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The login-name probe streams live under apply, routed to stderr with stage."""
     calls: list[dict[str, object]] = []
+    report = stream.Report(frozenset(), None)
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record the probe options and answer a login name."""
@@ -380,7 +400,11 @@ def test_login_probe_streams_live(monkeypatch: pytest.MonkeyPatch) -> None:
         return _completed(0, "admin\n")
 
     monkeypatch.setattr(rebuild.stream, "run", fake)
-    assert rebuild._login() == "admin"
+    assert rebuild._login(report=report, stage="rebuild") == "admin"
     assert calls[0]["display"] is stream.Display.LIVE
     assert calls[0]["label"] == "apply"
     assert calls[0]["check"] is True
+    assert calls[0]["out"] is sys.stderr
+    assert calls[0]["err"] is sys.stderr
+    assert calls[0]["report"] is report
+    assert calls[0]["stage"] == "rebuild"

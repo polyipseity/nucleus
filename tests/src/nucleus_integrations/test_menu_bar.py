@@ -387,3 +387,26 @@ def test_menu_bar_queries_do_not_hide_work(monkeypatch: pytest.MonkeyPatch) -> N
         assert options["display"] is stream.Display.LIVE
         assert options["label"] == "menu-bar"
         assert options["check"] is False
+        assert options["input"] == ""
+        assert options.get("stdio", stream.Stdio.PIPE) is not stream.Stdio.INHERIT
+
+
+def test_non_root_defaults_write_pins_empty_stdin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-root defaults write never inherits the activation terminal."""
+    seen: list[dict[str, object]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> _Completed:
+        """Record the invocation options and answer success."""
+        del argv
+        seen.append(options)
+        return _Completed(0)
+
+    monkeypatch.setattr(menu_bar.stream, "run", fake_run)
+    menu_bar._write_defaults(
+        "com.example.demo", "ShowIcon", "true", "-bool", root_user=False
+    )
+    assert len(seen) == 1
+    assert seen[0]["input"] == ""
+    assert seen[0].get("stdio", stream.Stdio.PIPE) is not stream.Stdio.INHERIT

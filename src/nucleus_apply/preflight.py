@@ -25,6 +25,9 @@ __all__ = (
 """The label every pre-flight line carries."""
 _LABEL = "apply"
 
+"""The label every SSH host-key line and child carries."""
+_SSH_LABEL = "SSH"
+
 """The bootstrap that imports the live checkout's package instead of the running one."""
 _BOOTSTRAP = """import sys
 sys.path.insert(0, sys.argv[1] + "/src")
@@ -87,7 +90,9 @@ def install_host_keys(
         console.ApplyError: When the generation fails or leaves no key.
     """
     if not _HOST_KEY.is_file():
-        console.say(f"{_HOST_KEY} not found; generating SSH host keys...", label="SSH")
+        console.say(
+            f"{_HOST_KEY} not found; generating SSH host keys...", label=_SSH_LABEL
+        )
         completed = stream.run(
             (
                 "sudo",
@@ -98,20 +103,21 @@ def install_host_keys(
                 "-A",
             ),
             display=stream.Display.LIVE,
-            label="ssh",
+            label=_SSH_LABEL,
             check=False,
             report=report,
             stage=stage,
         )
         if not completed.ok:
             console.die(
-                "ssh-keygen -A failed; cannot generate SSH host keys.", label="SSH"
+                "ssh-keygen -A failed; cannot generate SSH host keys.", label=_SSH_LABEL
             )
         if not _HOST_KEY.is_file():
             console.die(
-                f"ssh-keygen -A completed but {_HOST_KEY} is still absent.", label="SSH"
+                f"ssh-keygen -A completed but {_HOST_KEY} is still absent.",
+                label=_SSH_LABEL,
             )
-        console.say("SSH host keys generated successfully.", label="SSH")
+        console.say("SSH host keys generated successfully.", label=_SSH_LABEL)
     try:
         sops.register_machine_age_key(root, report=report, stage=stage)
     except sops.RecipientError as cause:

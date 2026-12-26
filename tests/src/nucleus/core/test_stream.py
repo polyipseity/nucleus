@@ -626,21 +626,26 @@ def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age() -> Non
     assert expired[0].last_output_age >= 0.5
 
 
-def test_lock_watch_expiry_does_not_report_acquired_from_term_output() -> None:
-    """Output during termination does not emit an end event before expiry."""
+def test_lock_watch_expiry_drops_termination_output_before_and_after_callback() -> None:
+    """Expiry stops forwarding before termination and never replays later output."""
     argv = _python(
         "import signal, sys, time\n"
         "sys.stdout.write('LOCK\\n'); sys.stdout.flush()\n"
         "def stop(*_args):\n"
-        "    sys.stdout.write('released\\n'); sys.stdout.flush()\n"
+        "    sys.stdout.write('released-out\\n'); sys.stdout.flush()\n"
+        "    sys.stderr.write('released-err\\n'); sys.stderr.flush()\n"
         "    raise SystemExit(0)\n"
         "signal.signal(signal.SIGTERM, stop)\n"
         "time.sleep(30)\n"
     )
     ends: list[int] = []
+    out = io.StringIO()
+    err = io.StringIO()
+    snapshots: list[tuple[str, str]] = []
 
     def expire(_wait: stream.WaitExpired) -> NoReturn:
-        """End the run with the expiry status."""
+        """Snapshot the sinks at the callback and end the run."""
+        snapshots.append((out.getvalue(), err.getvalue()))
         raise SystemExit(124)
 
     watch = stream.LockWatch(
@@ -658,11 +663,19 @@ def test_lock_watch_expiry_does_not_report_acquired_from_term_output() -> None:
             display=stream.Display.LIVE,
             label="test",
             watch=watch,
-            out=io.StringIO(),
-            err=io.StringIO(),
+            out=out,
+            err=err,
         )
     assert raised.value.code == 124
     assert ends == []
+    assert snapshots
+    before_callback = snapshots[0][0] + snapshots[0][1]
+    assert "test: LOCK\n" in snapshots[0][0]
+    assert "test: released-out" not in before_callback
+    assert "test: released-err" not in before_callback
+    after_run = out.getvalue() + err.getvalue()
+    assert "test: released-out" not in after_run
+    assert "test: released-err" not in after_run
 
 
 def test_lock_watch_zero_deadline_never_expires() -> None:

@@ -7,7 +7,7 @@ ends the run with status 1.
 import os
 import platform
 import shutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -42,6 +42,7 @@ def run(
     store_audit: bool = False,
     report: stream.Report | None = None,
     stage: str = "health",
+    sudo_prefix: Sequence[str] | None = None,
 ) -> None:
     """Run every requested pre-flight check in order."""
     _check_disk_space(root, min_free_bytes)
@@ -51,7 +52,7 @@ def run(
     if log_health:
         _check_log_health(root, report=report, stage=stage)
     if store_audit and shutil.which("nix") is not None:
-        _run_store_audit(root, report=report, stage=stage)
+        _run_store_audit(root, report=report, stage=stage, sudo_prefix=sudo_prefix)
 
 
 def _run_store_audit(
@@ -59,8 +60,12 @@ def _run_store_audit(
     *,
     report: stream.Report | None = None,
     stage: str = "health",
+    sudo_prefix: Sequence[str] | None = None,
 ) -> None:
-    """Run the store audit with a sudo session only where its commands elevate."""
+    """Run the store audit with an immutable prefix, starting a session only standalone."""
+    if sudo_prefix is not None:
+        audit(root, sudo_prefix=sudo_prefix, report=report, stage=stage)
+        return
     if platform.system() != "Darwin":
         audit(root, sudo_prefix=(), report=report, stage=stage)
         return

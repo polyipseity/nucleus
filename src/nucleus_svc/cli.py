@@ -454,21 +454,10 @@ def _needs_session(
     """Return whether this invocation needs a system sudo session."""
     if elevated or not sudo_available or options.domain_filter == "user":
         return False
-    if options.list_services:
-        names: tuple[str, ...] = ()
-    elif options.action in (
-        "list",
-        "status",
-        "verify",
-        "start",
-        "stop",
-        "restart",
-        "enable",
-        "disable",
-    ):
-        names = options.names
-    else:
-        return False
+    # WHY every action and flag variant: any command that resolves, reads, or
+    # changes a system-launchd row needs the shared session prefix, and the
+    # registry answers that from the rows the operation names or all of them.
+    names = options.names
     return registry_module.uses_system_launchd(registry, names)
 
 
@@ -536,6 +525,7 @@ def _dispatch(
                 registry,
                 parsed,
                 as_json=options.as_json,
+                sudo_prefix=sudo_prefix,
             )
         case "log-paths":
             return logview.paths(context.services_document(), registry, options.names)
