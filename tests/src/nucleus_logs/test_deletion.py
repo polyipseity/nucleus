@@ -54,6 +54,7 @@ def test_log_deletion_streams_large_removal(
     result: list[bool] = []
 
     def remove() -> None:
+        """Remove the old log and record whether it succeeded."""
         result.append(_ORIGINAL_REMOVE(old))
 
     thread = threading.Thread(target=remove, daemon=True)

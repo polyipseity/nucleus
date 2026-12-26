@@ -65,4 +65,6 @@ Proof a harness approval: trigger a tool call that reaches the gate, run `/harne
 
 If apply fails on `/nix`, collect evidence before choosing a fix: `nucleus apply diagnostics <output-file>`. Keep the written decision on the store-lock holder. Nothing reclaims the store automatically.
 
+Apply and standalone interactive `nucleus svc` ask for sudo authentication once and refresh it noninteractively; noninteractive invocations never prompt and fail clearly without a valid ticket. A store-lock timeout message means Nix printed the GC lock marker and the wait outlived `NUCLEUS_STORE_LOCK_DEADLINE` (600 seconds by default), so read the last output and use diagnostics rather than assuming the build stalled.
+
 The rules behind those switches and the `/harness` commands are in `.agents/instructions/agents-and-skills.instructions.md`.

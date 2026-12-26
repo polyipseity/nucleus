@@ -287,6 +287,7 @@ def test_metadata_streams_convert_waits(
     result: list[int] = []
 
     def invoke() -> None:
+        """Run the strip command on the document and record its status."""
         result.append(_invoke("strip-metadata", str(document)))
 
     thread = threading.Thread(target=invoke, daemon=True)

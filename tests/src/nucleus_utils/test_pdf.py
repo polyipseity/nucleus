@@ -323,6 +323,7 @@ def test_pdf_streams_render_before_exit(
     result: list[int] = []
 
     def invoke() -> None:
+        """Run the optimize command on the PDF and record its status."""
         result.append(_invoke("optimize-pdf", str(pdf)))
 
     thread = threading.Thread(target=invoke, daemon=True)

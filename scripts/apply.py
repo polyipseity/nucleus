@@ -14,9 +14,12 @@ __all__ = ("main",)
 """The checkout root, resolved from this launcher's location under ``scripts/``."""
 _CHECKOUT_ROOT = Path(__file__).resolve().parent.parent
 
+"""The checkout src directory added to sys.path for the live import."""
 _CHECKOUT_SRC = _CHECKOUT_ROOT / "src"
 if str(_CHECKOUT_SRC) not in sys.path:
     sys.path.insert(0, str(_CHECKOUT_SRC))
+
+"""The checkout's observed-child runner module."""
 stream = importlib.import_module("nucleus.core.stream")
 
 """The static store driver that dispatches through the checkout's own package."""

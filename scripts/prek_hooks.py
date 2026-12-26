@@ -32,10 +32,15 @@ __all__ = ()
 """The core package directory beside the scripts directory."""
 _CORE = Path(__file__).resolve().parent.parent / "src" / "nucleus" / "core"
 
+"""The checkout src directory added to sys.path for the live import."""
 _CHECKOUT_SRC = _CORE.parent.parent
 if str(_CHECKOUT_SRC) not in sys.path:
     sys.path.insert(0, str(_CHECKOUT_SRC))
+
+"""The checkout's observed-child runner module."""
 stream = importlib.import_module("nucleus.core.stream")
+
+"""The dynamically imported display enum pinned to its static type."""
 # WHY: the module is imported dynamically, so its enum needs a static type.
 _Display = cast("type[Display]", stream.Display)
 
