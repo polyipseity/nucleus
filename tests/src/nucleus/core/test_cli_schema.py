@@ -131,6 +131,75 @@ def test_completion_document_serializes_options_subcommands_and_positionals() ->
     assert positional["valueSource"] == "profiles"
 
 
+def test_completion_document_merges_same_name_specs_by_platform() -> None:
+    """Duplicate command specs merge flags and subcommands with platform scope."""
+    posix = _specs()[0]
+    windows = CommandSpec(
+        name="demo",
+        summary="Demo command.",
+        description="Demo command.",
+        options=(
+            Option(
+                long="--help",
+                short="-h",
+                dest="help",
+                takes_value=False,
+                help="Show help.",
+            ),
+            Option(
+                long="--windows-only",
+                short=None,
+                dest="windows_only",
+                takes_value=False,
+                help="Windows only.",
+                platforms=("windows",),
+            ),
+        ),
+        subcommands=(
+            Subcommand(
+                name="run",
+                summary="Run the demo.",
+                handler="demo:run",
+                options=(
+                    Option(
+                        long="--flag",
+                        short=None,
+                        dest="flag",
+                        takes_value=False,
+                        help="Flag.",
+                    ),
+                    Option(
+                        long="--win-run",
+                        short=None,
+                        dest="win_run",
+                        takes_value=False,
+                        help="Windows run.",
+                        platforms=("windows",),
+                    ),
+                ),
+            ),
+        ),
+    )
+    document = cli_schema.completion_document((posix, windows))
+    apps = _array(document["apps"])
+    assert len(apps) == 1
+    app = _object(apps[0])
+    flags = {
+        str(_object(flag)["long"]): _object(flag) for flag in _array(app["globalFlags"])
+    }
+    assert set(flags) == {"--scope", "--help", "--windows-only"}
+    assert flags["--scope"]["platforms"] == ["posix"]
+    assert "platforms" not in flags["--help"]
+    assert flags["--windows-only"]["platforms"] == ["windows"]
+    run = _object(_array(app["subcommands"])[0])
+    run_flags = {
+        str(_object(flag)["long"]): _object(flag) for flag in _array(run["flags"])
+    }
+    assert set(run_flags) == {"--flag", "--win-run"}
+    assert "platforms" not in run_flags["--flag"]
+    assert run_flags["--win-run"]["platforms"] == ["windows"]
+
+
 def test_completion_text_is_byte_stable_and_uses_sorted_keys() -> None:
     """Serialization is deterministic, newline-terminated, and key-sorted."""
     specs = _specs()

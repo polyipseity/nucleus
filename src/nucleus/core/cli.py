@@ -242,8 +242,10 @@ def _store_value(
         return
     existing = values.get(option.dest)
     if isinstance(raw, bool):
-        if existing is None:
+        if raw is True or existing is None:
             values[option.dest] = raw
+        return
+    if existing is True:
         return
     if isinstance(existing, tuple):
         values[option.dest] = (*existing, raw)

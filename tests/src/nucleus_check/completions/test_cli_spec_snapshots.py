@@ -1,12 +1,16 @@
 """Snapshot tests proving completion generation consumes ``CommandSpec`` objects."""
 
+import json
 from pathlib import Path
 
 import pytest
 
 from nucleus.core import cli_schema
 from nucleus.core.cli import CommandSpec, Option
+from nucleus_apply import cli as apply_cli
+from nucleus_bootstrap import cli as bootstrap_cli
 from nucleus_check.completions import generate
+from nucleus_windows import apply as windows_apply
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -31,6 +35,18 @@ def test_committed_cli_spec_equals_rendered_command_specs() -> None:
     specs = cli_schema.load_legacy_specs(_REPO_ROOT / _SPEC)
     assert cli_schema.completion_text(specs) == committed
     assert committed == committed.replace("\r", "")
+
+
+def test_migrated_app_entries_match_their_command_specs() -> None:
+    """The bootstrap and apply completion entries come from their command specs."""
+    document = json.loads((_REPO_ROOT / _SPEC).read_text(encoding="utf-8"))
+    apps = {app["name"]: app for app in document["apps"]}
+    for specs in (
+        (bootstrap_cli.COMMAND_SPEC,),
+        (apply_cli.COMMAND_SPEC, windows_apply.COMMAND_SPEC),
+    ):
+        expected = cli_schema.completion_document(specs)["apps"]
+        assert expected == [apps[specs[0].name]]
 
 
 def test_generation_writes_the_spec_from_command_specs(

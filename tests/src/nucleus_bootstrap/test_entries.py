@@ -569,10 +569,10 @@ def test_bootstrap_sh_forwards_help_and_space_args(tmp_path: Path) -> None:
         (("--help",), "nucleus_bootstrap/usage.txt"),
         (("-h",), "nucleus_bootstrap/usage.txt"),
         (("--with-check-deps", "--help"), "nucleus_bootstrap/usage.txt"),
+        (("deps", "--help"), "nucleus_bootstrap/deps-usage.txt"),
+        (("deps", "-h"), "nucleus_bootstrap/deps-usage.txt"),
         (("apply", "--help"), "nucleus_apply/usage.txt"),
         (("--with-check-deps", "apply", "-h"), "nucleus_apply/usage.txt"),
-        (("apply", "status", "--help"), "nucleus_apply/usage.txt"),
-        (("apply", "health-check", "-h"), "nucleus_apply/usage.txt"),
     ),
 )
 def test_bootstrap_sh_help_runs_before_prerequisites(
@@ -771,8 +771,9 @@ def test_bootstrap_ps1_ready_uv_forwards_args(tmp_path: Path) -> None:
     (
         (("--help",), "nucleus_bootstrap/usage.txt"),
         (("-h",), "nucleus_bootstrap/usage.txt"),
-        (("-Help",), "nucleus_bootstrap/usage.txt"),
         (("--with-check-deps", "--help"), "nucleus_bootstrap/usage.txt"),
+        (("deps", "--help"), "nucleus_bootstrap/deps-usage.txt"),
+        (("deps", "-h"), "nucleus_bootstrap/deps-usage.txt"),
         (("apply", "--help"), "nucleus_windows/apply-usage.txt"),
         (("apply", "-h"), "nucleus_windows/apply-usage.txt"),
         (("--with-check-deps", "apply", "-h"), "nucleus_windows/apply-usage.txt"),
@@ -811,6 +812,9 @@ def test_bootstrap_ps1_help_runs_before_prerequisites(
     (
         ("apply", "status", "--help"),
         ("apply", "health-check", "-h"),
+        ("-Help",),
+        ("-WithCheckDeps",),
+        ("-ForceAdmin",),
         ("-HELP",),
         ("--HELP",),
         ("APPLY", "--help"),

@@ -380,7 +380,8 @@ def test_spec_driven_flags_and_subcommands_are_present() -> None:
         is not None
     )
     present = (
-        "--ai-sync" in apply_text
+        "--no-ai-sync" in apply_text
+        and "--verbose" in apply_text
         and "health-check" in apply_text
         and "audit-store" in apply_text
         and "status" in apply_text

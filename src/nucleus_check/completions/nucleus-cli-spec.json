@@ -115,110 +115,217 @@
     {
       "globalFlags": [
         {
-          "description": "Show this help",
+          "description": "Skip the post-apply model sync.",
+          "long": "--no-ai-sync",
+          "takesValue": false
+        },
+        {
+          "description": "Run the post-apply replica sync now.",
+          "long": "--replica-sync",
+          "takesValue": false
+        },
+        {
+          "description": "Provision the VMs fully in the post-apply.",
+          "long": "--vm-setup",
+          "takesValue": false
+        },
+        {
+          "description": "Skip the post-apply VM config refresh.",
+          "long": "--no-vm-sync",
+          "takesValue": false
+        },
+        {
+          "description": "Skip pre-rebuild and pre-build health checks.",
+          "long": "--no-health-check",
+          "platforms": [
+            "posix"
+          ],
+          "takesValue": false
+        },
+        {
+          "description": "Run the Nix store baseline report during health checks.",
+          "long": "--store-audit",
+          "platforms": [
+            "posix"
+          ],
+          "takesValue": false
+        },
+        {
+          "description": "Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).",
+          "long": "--min-free-bytes",
+          "takesValue": true,
+          "valueType": "bytes"
+        },
+        {
+          "description": "Target this user for a standalone Home Manager rebuild.",
+          "long": "--user",
+          "takesValue": true,
+          "valueType": "string"
+        },
+        {
+          "description": "Stream announcements and child lines live; --verbose alone selects all stages.",
+          "long": "--verbose",
+          "takesValue": true,
+          "valueType": "string"
+        },
+        {
+          "description": "Show help.",
           "long": "--help",
           "short": "-h",
           "takesValue": false
         },
         {
-          "description": "Run AI sync",
-          "long": "--ai-sync",
-          "takesValue": false
-        },
-        {
-          "description": "Skip AI sync",
-          "long": "--no-ai-sync",
-          "takesValue": false
-        },
-        {
-          "description": "Run replica sync",
-          "long": "--replica-sync",
-          "takesValue": false
-        },
-        {
-          "description": "Skip replica sync",
-          "long": "--no-replica-sync",
-          "takesValue": false
-        },
-        {
-          "description": "Run store audit",
-          "long": "--store-audit",
-          "takesValue": false
-        },
-        {
-          "description": "Skip store audit",
-          "long": "--no-store-audit",
-          "takesValue": false
-        },
-        {
-          "description": "Target user",
-          "long": "--target-user",
+          "description": "Apply this DSC file; repeatable, defaults to the host set.",
+          "long": "--config-file",
+          "platforms": [
+            "windows"
+          ],
           "takesValue": true,
           "valueType": "string"
         },
         {
-          "description": "Username",
-          "long": "--username",
-          "takesValue": true,
-          "valueType": "string"
-        },
-        {
-          "description": "Run VM sync",
-          "long": "--vm-sync",
+          "description": "Skip the secrets, user-state, and system parity groups.",
+          "long": "--no-optional-parity",
+          "platforms": [
+            "windows"
+          ],
           "takesValue": false
         },
         {
-          "description": "Skip VM sync",
-          "long": "--no-vm-sync",
+          "description": "Skip the per-user secret materialization.",
+          "long": "--no-secrets-parity",
+          "platforms": [
+            "windows"
+          ],
           "takesValue": false
         },
         {
-          "description": "Run VM setup",
-          "long": "--vm-setup",
+          "description": "Skip the per-user home convergence.",
+          "long": "--no-user-state-parity",
+          "platforms": [
+            "windows"
+          ],
           "takesValue": false
         },
         {
-          "description": "Skip VM setup",
-          "long": "--no-vm-setup",
+          "description": "Skip the machine-level remote-access and power steps.",
+          "long": "--no-system-parity",
+          "platforms": [
+            "windows"
+          ],
           "takesValue": false
-        },
-        {
-          "description": "Run pre-rebuild/pre-build health checks",
-          "long": "--health-check",
-          "takesValue": false
-        },
-        {
-          "description": "Skip pre-rebuild/pre-build health checks",
-          "long": "--no-health-check",
-          "takesValue": false
-        },
-        {
-          "description": "Forward the minimum free-bytes threshold to apply-time health checks",
-          "long": "--min-free-bytes",
-          "takesValue": true,
-          "valueType": "bytes"
         }
       ],
       "name": "apply",
       "subcommands": [
         {
           "description": "Apply the Nix configuration (default).",
-          "flags": [],
+          "flags": [
+            {
+              "description": "Skip the post-apply model sync.",
+              "long": "--no-ai-sync",
+              "takesValue": false
+            },
+            {
+              "description": "Run the post-apply replica sync now.",
+              "long": "--replica-sync",
+              "takesValue": false
+            },
+            {
+              "description": "Provision the VMs fully in the post-apply.",
+              "long": "--vm-setup",
+              "takesValue": false
+            },
+            {
+              "description": "Skip the post-apply VM config refresh.",
+              "long": "--no-vm-sync",
+              "takesValue": false
+            },
+            {
+              "description": "Skip pre-rebuild and pre-build health checks.",
+              "long": "--no-health-check",
+              "platforms": [
+                "posix"
+              ],
+              "takesValue": false
+            },
+            {
+              "description": "Run the Nix store baseline report during health checks.",
+              "long": "--store-audit",
+              "platforms": [
+                "posix"
+              ],
+              "takesValue": false
+            },
+            {
+              "description": "Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).",
+              "long": "--min-free-bytes",
+              "takesValue": true,
+              "valueType": "bytes"
+            },
+            {
+              "description": "Target this user for a standalone Home Manager rebuild.",
+              "long": "--user",
+              "takesValue": true,
+              "valueType": "string"
+            },
+            {
+              "description": "Stream announcements and child lines live; --verbose alone selects all stages.",
+              "long": "--verbose",
+              "takesValue": true,
+              "valueType": "string"
+            }
+          ],
           "name": "apply",
+          "positionals": []
+        },
+        {
+          "description": "Append one history record (used by the Windows apply).",
+          "flags": [
+            {
+              "choices": [
+                "success",
+                "failure"
+              ],
+              "description": "Record this result.",
+              "long": "--result",
+              "platforms": [
+                "posix"
+              ],
+              "takesValue": true,
+              "valueType": "string"
+            },
+            {
+              "description": "Record the failing phase.",
+              "long": "--phase",
+              "platforms": [
+                "posix"
+              ],
+              "takesValue": true,
+              "valueType": "string"
+            }
+          ],
+          "name": "record",
           "positionals": []
         },
         {
           "description": "Show apply history (read-only).",
           "flags": [
             {
-              "description": "Show the N newest records",
+              "description": "Show the N newest records, most recent first.",
               "long": "--history",
+              "platforms": [
+                "posix"
+              ],
               "takesValue": true,
               "valueType": "count"
             },
             {
-              "description": "Emit JSON output",
+              "description": "Emit JSON output.",
               "long": "--json",
+              "platforms": [
+                "posix"
+              ],
               "takesValue": false
             }
           ],
@@ -229,40 +336,61 @@
           "description": "Run pre-flight health checks.",
           "flags": [
             {
-              "description": "Show this help",
-              "long": "--help",
-              "short": "-h",
-              "takesValue": false
-            },
-            {
-              "description": "Minimum free bytes required on the filesystem holding the Nix store",
+              "description": "Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).",
               "long": "--min-free-bytes",
+              "platforms": [
+                "posix"
+              ],
               "takesValue": true,
               "valueType": "bytes"
             },
             {
-              "description": "Enable secret decryption checks",
+              "description": "Stream announcements and child lines live; --verbose alone selects all stages.",
+              "long": "--verbose",
+              "platforms": [
+                "posix"
+              ],
+              "takesValue": true,
+              "valueType": "string"
+            },
+            {
+              "description": "Enable secret decryption checks.",
               "long": "--secret-health",
+              "platforms": [
+                "posix"
+              ],
               "takesValue": false
             },
             {
-              "description": "Disable secret decryption checks",
+              "description": "Disable secret decryption checks.",
               "long": "--no-secret-health",
+              "platforms": [
+                "posix"
+              ],
               "takesValue": false
             },
             {
-              "description": "Enable log health checks",
+              "description": "Enable log health checks.",
               "long": "--log-health",
+              "platforms": [
+                "posix"
+              ],
               "takesValue": false
             },
             {
-              "description": "Enable the Nix store baseline report",
+              "description": "Enable the Nix store baseline report.",
               "long": "--store-audit",
+              "platforms": [
+                "posix"
+              ],
               "takesValue": false
             },
             {
-              "description": "Disable the Nix store baseline report",
+              "description": "Disable the Nix store baseline report.",
               "long": "--no-store-audit",
+              "platforms": [
+                "posix"
+              ],
               "takesValue": false
             }
           ],
@@ -274,43 +402,72 @@
           "flags": [],
           "name": "audit-store",
           "positionals": []
+        },
+        {
+          "description": "Collect the evidence for a failed apply.",
+          "flags": [],
+          "name": "diagnostics",
+          "positionals": [
+            {
+              "description": "Collect the evidence for a failed apply into this file.",
+              "name": "output-file",
+              "required": true,
+              "variadic": false
+            },
+            {
+              "description": "Read the captured failure message from this file.",
+              "name": "failure-message-file",
+              "required": false,
+              "variadic": false
+            }
+          ]
         }
       ],
-      "summary": "Apply the nucleus configuration to this host."
+      "summary": "Apply the Nix configuration for this host."
     },
     {
       "globalFlags": [
         {
-          "description": "Show usage",
-          "long": "--help",
-          "short": "-h",
-          "takesValue": false
-        },
-        {
-          "description": "Also install check-only dependencies",
+          "description": "Also install the check-only dependencies.",
           "long": "--with-check-deps",
           "takesValue": false
         },
         {
-          "description": "Force admin mode",
+          "description": "Skip the elevated-caller refusal.",
           "long": "--force-admin",
+          "takesValue": false
+        },
+        {
+          "description": "Show help.",
+          "long": "--help",
+          "short": "-h",
           "takesValue": false
         }
       ],
       "name": "bootstrap",
       "subcommands": [
         {
-          "description": "Bootstrap dependencies, then run the apply flow.",
+          "description": "Converge the pinned bootstrap dependencies.",
+          "flags": [
+            {
+              "description": "Also install the check-only dependencies.",
+              "long": "--with-check-deps",
+              "takesValue": false
+            },
+            {
+              "description": "Skip the elevated-caller refusal.",
+              "long": "--force-admin",
+              "takesValue": false
+            }
+          ],
+          "name": "deps",
+          "positionals": []
+        },
+        {
+          "description": "Converge the pinned dependencies, then run the apply flow.",
           "flags": [],
           "name": "apply",
-          "positionals": [
-            {
-              "description": "Arguments forwarded to nucleus apply",
-              "name": "apply-args",
-              "required": false,
-              "variadic": true
-            }
-          ]
+          "positionals": []
         }
       ],
       "summary": "Install Nix and base dependencies on a bare machine."

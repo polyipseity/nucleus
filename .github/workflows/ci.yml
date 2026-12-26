@@ -123,7 +123,7 @@ jobs:
 
       - name: Provision bootstrap dependencies (Windows)
         if: runner.os == 'Windows'
-        run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/bootstrap.ps1 -ForceAdmin -WithCheckDeps
+        run: pwsh -NoLogo -NoProfile -NonInteractive -File scripts/bootstrap.ps1 --force-admin --with-check-deps
 
       - name: Run repository checks (POSIX)
         if: runner.os != 'Windows'

@@ -22,7 +22,9 @@ from pathlib import Path
 from typing import cast
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import output, process, space, stream, users
+from nucleus.core.cli import CommandSpec, Option, Parsed, Subcommand, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_apply import history, runlog
@@ -43,7 +45,7 @@ from nucleus_windows import space as windows_space
 from nucleus_windows.secrets import decrypt as secrets_decrypt
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main")
 
 """The label every line this command writes carries."""
 _COMMAND = "apply"
@@ -131,6 +133,146 @@ _SWITCHES = frozenset(
         "--replica-sync",
         "--vm-setup",
     }
+)
+
+"""The declarative grammar of ``nucleus apply`` on Windows."""
+COMMAND_SPEC = CommandSpec(
+    name="apply",
+    summary="Apply the Nix configuration for this host.",
+    description=(
+        "Apply the Nix configuration on Windows, record the outcome in the "
+        "apply history, or show that history."
+    ),
+    options=(
+        Option(
+            long="--user",
+            short=None,
+            dest="user",
+            takes_value=True,
+            repeatable=True,
+            help="Configure this user; repeatable, defaults to the session user.",
+            metavar="NAME",
+        ),
+        Option(
+            long="--config-file",
+            short=None,
+            dest="config_file",
+            takes_value=True,
+            repeatable=True,
+            help="Apply this DSC file; repeatable, defaults to the host set.",
+            metavar="FILE",
+            platforms=("windows",),
+        ),
+        Option(
+            long="--no-optional-parity",
+            short=None,
+            dest="no_optional_parity",
+            takes_value=False,
+            help="Skip the secrets, user-state, and system parity groups.",
+            platforms=("windows",),
+        ),
+        Option(
+            long="--no-secrets-parity",
+            short=None,
+            dest="no_secrets_parity",
+            takes_value=False,
+            help="Skip the per-user secret materialization.",
+            platforms=("windows",),
+        ),
+        Option(
+            long="--no-user-state-parity",
+            short=None,
+            dest="no_user_state_parity",
+            takes_value=False,
+            help="Skip the per-user home convergence.",
+            platforms=("windows",),
+        ),
+        Option(
+            long="--no-system-parity",
+            short=None,
+            dest="no_system_parity",
+            takes_value=False,
+            help="Skip the machine-level remote-access and power steps.",
+            platforms=("windows",),
+        ),
+        Option(
+            long="--no-ai-sync",
+            short=None,
+            dest="no_ai_sync",
+            takes_value=False,
+            help="Skip the post-apply model sync.",
+        ),
+        Option(
+            long="--replica-sync",
+            short=None,
+            dest="replica_sync",
+            takes_value=False,
+            help="Run the post-apply replica sync now.",
+        ),
+        Option(
+            long="--no-vm-sync",
+            short=None,
+            dest="no_vm_sync",
+            takes_value=False,
+            help="Skip the post-apply VM config refresh.",
+        ),
+        Option(
+            long="--vm-setup",
+            short=None,
+            dest="vm_setup",
+            takes_value=False,
+            help="Provision the VMs fully in the post-apply.",
+        ),
+        Option(
+            long="--min-free-bytes",
+            short=None,
+            dest="min_free_bytes",
+            takes_value=True,
+            help="Require this many free bytes on the system drive.",
+            metavar="BYTES",
+            value_type="bytes",
+        ),
+        Option(
+            long="--verbose",
+            short=None,
+            dest="verbose",
+            takes_value=True,
+            repeatable=True,
+            optional_value=True,
+            help=(
+                "Stream announcements and child lines live; --verbose alone "
+                "selects all stages."
+            ),
+            metavar="STAGE[,STAGE...]",
+        ),
+        Option(
+            long="--help",
+            short="-h",
+            dest="help",
+            takes_value=False,
+            help="Show help.",
+        ),
+        Option(
+            long="--params-json",
+            short=None,
+            dest="params_json",
+            takes_value=True,
+            hidden=True,
+            help="Read the elevated re-launch values from this document.",
+            metavar="FILE",
+            value_type="path",
+            platforms=("windows",),
+        ),
+    ),
+    subcommands=(
+        Subcommand(
+            name="status",
+            summary="Show apply history (read-only).",
+            handler="status",
+            passthrough=True,
+        ),
+    ),
+    default_action="apply",
 )
 
 
@@ -311,14 +453,19 @@ def main(invocation: Invocation) -> int:
         return _report_failure(error, state)
     with log:
         try:
-            options = _options(invocation.args)
-            if options is None:
-                return 2
-            if options.help:
-                sys.stdout.write(_USAGE)
-                return 0
+            try:
+                parsed = core_cli.parse(
+                    COMMAND_SPEC, invocation.args, allow_hidden=True
+                )
+            except UsageError as error:
+                return core_cli.fail_usage(COMMAND_SPEC, error)
+            if parsed.help:
+                return core_cli.write_help(COMMAND_SPEC, parsed.command)
+            options = _apply_options(parsed)
             _apply(options, log=log, state=state)
             return 0
+        except UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
         except Exception as error:  # noqa: BLE001 - top-level failure boundary
             return _report_failure(error, state)
 
@@ -403,76 +550,81 @@ def _traceback(error: Exception) -> None:
 
 
 def _options(arguments: Sequence[str]) -> _Options | None:
-    """Parse the command line, or answer ``None`` after reporting the mistake."""
-    users: list[str] = []
-    config_files: list[str] = []
-    switches: set[str] = set()
-    verbose: list[str] = []
-    min_free_bytes = ""
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        match token:
-            case "-h" | "--help":
-                return _Options(help=True)
-            case "--user" | "--config-file":
-                if index + 1 >= len(arguments):
-                    _usage_error(f"{token} requires a value")
-                    return None
-                index += 1
-                if token == "--user":
-                    users.append(arguments[index])
-                else:
-                    config_files.append(arguments[index])
-            case "--verbose":
-                verbose.extend(_STAGES)
-            case _ if token.startswith("--verbose="):
-                verbose.extend(token.removeprefix("--verbose=").split(","))
-            case "--min-free-bytes":
-                if index + 1 >= len(arguments):
-                    _usage_error("--min-free-bytes requires a value")
-                    return None
-                index += 1
-                min_free_bytes = _nonnegative(arguments[index])
-                if min_free_bytes == "":
-                    _usage_error(
-                        "--min-free-bytes requires a nonnegative integer value in bytes"
-                    )
-                    return None
-            case _ if token.startswith("--min-free-bytes="):
-                min_free_bytes = _nonnegative(token.removeprefix("--min-free-bytes="))
-                if min_free_bytes == "":
-                    _usage_error(
-                        "--min-free-bytes requires a nonnegative integer value in bytes"
-                    )
-                    return None
-            case _ if token in _SWITCHES:
-                switches.add(token)
-            case _:
-                _usage_error(f"unsupported argument '{token}'")
-                return None
-        index += 1
+    """Parse the command line with the shared grammar, or answer ``None``."""
     try:
-        stream.Report.for_command(_STAGES, tuple(verbose), None)
-    except ValueError as error:
-        _usage_error(
-            f"invalid --verbose value: {error}; valid stages: {', '.join(_STAGES)}"
-        )
+        parsed = core_cli.parse(COMMAND_SPEC, arguments, allow_hidden=True)
+        if parsed.help:
+            return _Options(help=True)
+        return _apply_options(parsed)
+    except UsageError:
         return None
+
+
+def _apply_options(parsed: Parsed) -> _Options:
+    """Return the apply options ``parsed`` carries."""
+    switches = {
+        flag: core_cli.flag(parsed, flag.removeprefix("--").replace("-", "_"))
+        for flag in _SWITCHES
+    }
+    min_free_bytes = ""
+    if "min_free_bytes" in parsed.values:
+        min_free_bytes = _nonnegative(core_cli.value(parsed, "min_free_bytes"))
+        if min_free_bytes == "":
+            raise UsageError(
+                "--min-free-bytes requires a nonnegative integer value in bytes",
+                core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+            )
+    verbose = _verbose_stages(parsed)
+    try:
+        stream.Report.for_command(_STAGES, verbose, None)
+    except ValueError as error:
+        raise UsageError(
+            f"invalid --verbose value: {error}; valid stages: {', '.join(_STAGES)}",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        ) from error
+    users = core_cli.values(parsed, "user")
+    config_files = core_cli.values(parsed, "config_file") or _DEFAULT_CONFIG_FILES
+    if any(not user for user in users):
+        raise UsageError(
+            "--user requires a non-empty value",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        )
+    if any(not path for path in config_files):
+        raise UsageError(
+            "--config-file requires a non-empty value",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        )
     return _Options(
-        users=tuple(users),
-        config_files=tuple(config_files) or _DEFAULT_CONFIG_FILES,
-        no_optional_parity="--no-optional-parity" in switches,
-        no_secrets_parity="--no-secrets-parity" in switches,
-        no_user_state_parity="--no-user-state-parity" in switches,
-        no_system_parity="--no-system-parity" in switches,
-        no_ai_sync="--no-ai-sync" in switches,
-        replica_sync="--replica-sync" in switches,
-        no_vm_sync="--no-vm-sync" in switches,
-        vm_setup="--vm-setup" in switches,
+        users=users,
+        config_files=config_files,
+        no_optional_parity=switches["--no-optional-parity"],
+        no_secrets_parity=switches["--no-secrets-parity"],
+        no_user_state_parity=switches["--no-user-state-parity"],
+        no_system_parity=switches["--no-system-parity"],
+        no_ai_sync=switches["--no-ai-sync"],
+        replica_sync=switches["--replica-sync"],
+        no_vm_sync=switches["--no-vm-sync"],
+        vm_setup=switches["--vm-setup"],
         min_free_bytes=min_free_bytes,
-        verbose=tuple(verbose),
+        verbose=verbose,
     )
+
+
+def _verbose_stages(parsed: Parsed) -> tuple[str, ...]:
+    """Return the selected verbose stages from the parsed option value."""
+    raw = parsed.values.get("verbose")
+    if raw is None:
+        return ()
+    if raw is True:
+        return _STAGES
+    if isinstance(raw, str):
+        return tuple(raw.split(","))
+    if isinstance(raw, tuple):
+        tokens: list[str] = []
+        for item in raw:
+            tokens.extend(item.split(","))
+        return tuple(tokens)
+    raise TypeError("verbose is not a repeatable string option")
 
 
 def _nonnegative(value: str) -> str:
@@ -483,7 +635,7 @@ def _nonnegative(value: str) -> str:
 
 
 def _usage_error(message: str) -> None:
-    """Write one F1 usage error and the usage text to stderr."""
+    """Write one F1 usage error and the usage line to stderr."""
     output.emit(
         _COMMAND,
         message,
@@ -492,7 +644,7 @@ def _usage_error(message: str) -> None:
         stdout=sys.stdout,
         stderr=sys.stderr,
     )
-    sys.stderr.write(_USAGE)
+    sys.stderr.write(core_cli.render_usage(COMMAND_SPEC) + "\n")
     sys.stderr.flush()
 
 

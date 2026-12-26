@@ -280,7 +280,7 @@ def test_run_installs_only_the_missing_dependency_with_status_lines(
     monkeypatch.setattr(posix, "run_nix", fake_nix)
     monkeypatch.setattr(posix.stream, "run", fake_run)
     options = posix.Options(
-        with_check_deps=False, force_admin=False, help=False, apply_arguments=None
+        with_check_deps=False, force_admin=False, apply_arguments=None
     )
     assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
     out = capsys.readouterr().out
@@ -313,7 +313,7 @@ def test_run_collects_every_broken_probe_before_stopping(
         posix, "run_nix", lambda *a, **k: adds.append(a) or _completed()
     )
     options = posix.Options(
-        with_check_deps=False, force_admin=False, help=False, apply_arguments=None
+        with_check_deps=False, force_admin=False, apply_arguments=None
     )
     with pytest.raises(BootstrapError):
         posix.run(tmp_path, options, _pinned(tmp_path))
@@ -342,7 +342,7 @@ def test_run_skips_check_tools_and_modules_without_the_flag(
     modules: list[Path] = []
     monkeypatch.setattr(posix, "provision_pwsh_modules", modules.append)
     options = posix.Options(
-        with_check_deps=False, force_admin=False, help=False, apply_arguments=None
+        with_check_deps=False, force_admin=False, apply_arguments=None
     )
     assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
     assert modules == []
@@ -400,7 +400,7 @@ def test_run_installs_the_check_packages_and_converges_the_modules(
     )
     monkeypatch.setattr(posix, "provision_pwsh_modules", fake_modules)
     options = posix.Options(
-        with_check_deps=True, force_admin=False, help=False, apply_arguments=None
+        with_check_deps=True, force_admin=False, apply_arguments=None
     )
     assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
     added = [arguments[2].rsplit("#", 1)[-1] for arguments in adds]
@@ -443,7 +443,6 @@ def test_run_hands_apply_to_the_launcher_after_the_dependencies(
     options = posix.Options(
         with_check_deps=False,
         force_admin=False,
-        help=False,
         apply_arguments=("--no-ai-sync",),
     )
     assert posix.run(tmp_path, options, _pinned(tmp_path)) == 5
@@ -480,7 +479,6 @@ def test_run_never_reaches_apply_when_a_dependency_is_missing(
     options = posix.Options(
         with_check_deps=False,
         force_admin=False,
-        help=False,
         apply_arguments=(),
     )
     with pytest.raises(BootstrapError):
@@ -726,7 +724,7 @@ def test_profile_add_collision_keeps_nix_output_and_status(
     monkeypatch.setattr(posix.shutil, "which", fake_which)
     monkeypatch.setattr(posix.stream, "run", fake_run)
     options = posix.Options(
-        with_check_deps=False, force_admin=False, help=False, apply_arguments=None
+        with_check_deps=False, force_admin=False, apply_arguments=None
     )
     with pytest.raises(BootstrapError) as raised:
         posix.run(tmp_path, options, _pinned(tmp_path))

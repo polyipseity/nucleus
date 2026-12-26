@@ -449,7 +449,7 @@ def test_help_prints_the_usage_and_exits_zero(
     assert apply_module.main(Invocation("apply", ("--help",), frozenset(), {})) == 0
     out = capsys.readouterr().out
     assert out == apply_module._USAGE
-    assert "--verbose[=<stage>[,<stage>...]]" in out
+    assert "--verbose" in out and "[<STAGE[,STAGE...]>]" in out
 
 
 def test_unknown_argument_reports_a_usage_error_and_usage_text(
@@ -458,8 +458,8 @@ def test_unknown_argument_reports_a_usage_error_and_usage_text(
     """An undeclared token exits 2 with one F1 error and the usage text."""
     assert apply_module.main(Invocation("apply", ("--mystery",), frozenset(), {})) == 2
     err = capsys.readouterr().err
-    assert "apply: error: unsupported argument '--mystery'" in err
-    assert "Usage: nucleus apply [options]" in err
+    assert "apply: error: unknown option '--mystery'" in err
+    assert "usage: nucleus apply" in err
 
 
 def test_verbose_and_min_free_options_parse() -> None:
@@ -473,6 +473,22 @@ def test_verbose_and_min_free_options_parse() -> None:
     assert selected.verbose == ("preflight", "rebuild")
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    (
+        ("--verbose", "--verbose=preflight"),
+        ("--verbose=preflight", "--verbose"),
+    ),
+)
+def test_mixed_bare_and_valued_verbose_keeps_all_stages(
+    arguments: tuple[str, ...],
+) -> None:
+    """A bare --verbose mixed with a stage value still selects every stage."""
+    options = apply_module._options(arguments)
+    assert options is not None
+    assert options.verbose == ("preflight", "rebuild", "post-apply")
+
+
 @pytest.mark.parametrize("value", ("", " ", "preflight,unknown", "unknown,unknown"))
 def test_invalid_verbose_stage_is_refused_with_valid_stages(
     value: str, capsys: pytest.CaptureFixture[str]
@@ -484,7 +500,7 @@ def test_invalid_verbose_stage_is_refused_with_valid_stages(
     )
     err = capsys.readouterr().err
     assert "valid stages: preflight, rebuild, post-apply" in err
-    assert "Usage: nucleus apply [options]" in err
+    assert "usage: nucleus apply" in err
 
 
 def test_apply_threads_one_report_and_phase_stage_into_every_step(
@@ -675,7 +691,7 @@ def test_a_usage_error_is_written_to_the_run_log(
     monkeypatch.setattr(apply_module.log_management, "repo_root", lambda: root)
     assert apply_module.main(Invocation("apply", ("--mystery",), frozenset(), {})) == 2
     captured = capsys.readouterr()
-    assert "apply: error: unsupported argument '--mystery'" in captured.err
+    assert "apply: error: unknown option '--mystery'" in captured.err
     log = next((tmp_path / "logs").glob("apply-*.log"))
     content = log.read_text(encoding="utf-8")
-    assert content.count("apply: error: unsupported argument '--mystery'") == 1
+    assert content.count("apply: error: unknown option '--mystery'") == 1

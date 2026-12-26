@@ -63,21 +63,15 @@ _nucleus_ai() {
 _nucleus_apply() {
   _arguments -C \
     '(-h --help)'{--help,-h}'[Show usage]' \
-    '--ai-sync[Run AI sync]' \
-    '--no-ai-sync[Skip AI sync]' \
-    '--replica-sync[Run replica sync]' \
-    '--no-replica-sync[Skip replica sync]' \
-    '--store-audit[Run store audit]' \
-    '--no-store-audit[Skip store audit]' \
-    '--target-user[Target user]:target user:' \
-    '--username[Username]:username:' \
-    '--vm-sync[Run VM sync]' \
-    '--no-vm-sync[Skip VM sync]' \
-    '--vm-setup[Run VM setup]' \
-    '--no-vm-setup[Skip VM setup]' \
-    '--health-check[Run pre-rebuild/pre-build health checks]' \
-    '--no-health-check[Skip pre-rebuild/pre-build health checks]' \
-    '--min-free-bytes[Forward the minimum free-bytes threshold to apply-time health checks]:min free bytes:' \
+    '--no-ai-sync[Skip the post-apply model sync.]' \
+    '--replica-sync[Run the post-apply replica sync now.]' \
+    '--vm-setup[Provision the VMs fully in the post-apply.]' \
+    '--no-vm-sync[Skip the post-apply VM config refresh.]' \
+    '--no-health-check[Skip pre-rebuild and pre-build health checks.]' \
+    '--store-audit[Run the Nix store baseline report during health checks.]' \
+    '--min-free-bytes[Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).]:min free bytes:' \
+    '--user[Target this user for a standalone Home Manager rebuild.]:user:' \
+    '--verbose[Stream announcements and child lines live; --verbose alone selects all stages.]:verbose:' \
     '1:subcommand:->subcmd' \
     '*::arg:->args'
 
@@ -86,9 +80,11 @@ _nucleus_apply() {
       local -a _subcmds
       _subcmds=(
         'apply:Apply the Nix configuration (default).'
+        'record:Append one history record (used by the Windows apply).'
         'status:Show apply history (read-only).'
         'health-check:Run pre-flight health checks.'
         'audit-store:Report Nix store baseline.'
+        'diagnostics:Collect the evidence for a failed apply.'
       )
       _describe -t commands 'subcommand' _subcmds
       ;;
@@ -96,26 +92,44 @@ _nucleus_apply() {
       case $words[1] in
         apply)
           _arguments \
-            '*: :'
+            '--no-ai-sync[Skip the post-apply model sync.]' \
+            '--replica-sync[Run the post-apply replica sync now.]' \
+            '--vm-setup[Provision the VMs fully in the post-apply.]' \
+            '--no-vm-sync[Skip the post-apply VM config refresh.]' \
+            '--no-health-check[Skip pre-rebuild and pre-build health checks.]' \
+            '--store-audit[Run the Nix store baseline report during health checks.]' \
+            '--min-free-bytes[Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).]:min free bytes:' \
+            '--user[Target this user for a standalone Home Manager rebuild.]:user:' \
+            '--verbose[Stream announcements and child lines live; --verbose alone selects all stages.]:verbose:'
+          ;;
+        record)
+          _arguments \
+            '--result[Record this result.]:result:(success failure)' \
+            '--phase[Record the failing phase.]:phase:'
           ;;
         status)
           _arguments \
-            '--history[Show the N newest records]:history:' \
-            '--json[Emit JSON output]'
+            '--history[Show the N newest records, most recent first.]:history:' \
+            '--json[Emit JSON output.]'
           ;;
         health-check)
           _arguments \
-            '{-h,--help}[Show this help]' \
-            '--min-free-bytes[Minimum free bytes required on the filesystem holding the Nix store]:min free bytes:' \
-            '--secret-health[Enable secret decryption checks]' \
-            '--no-secret-health[Disable secret decryption checks]' \
-            '--log-health[Enable log health checks]' \
-            '--store-audit[Enable the Nix store baseline report]' \
-            '--no-store-audit[Disable the Nix store baseline report]'
+            '--min-free-bytes[Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).]:min free bytes:' \
+            '--verbose[Stream announcements and child lines live; --verbose alone selects all stages.]:verbose:' \
+            '--secret-health[Enable secret decryption checks.]' \
+            '--no-secret-health[Disable secret decryption checks.]' \
+            '--log-health[Enable log health checks.]' \
+            '--store-audit[Enable the Nix store baseline report.]' \
+            '--no-store-audit[Disable the Nix store baseline report.]'
           ;;
         audit-store)
           _arguments \
             '*: :'
+          ;;
+        diagnostics)
+          _arguments \
+            '1:output-file:' \
+            '2:failure-message-file:'
           ;;
       esac
       ;;
@@ -125,8 +139,8 @@ _nucleus_apply() {
 _nucleus_bootstrap() {
   _arguments -C \
     '(-h --help)'{--help,-h}'[Show usage]' \
-    '--with-check-deps[Also install check-only dependencies]' \
-    '--force-admin[Force admin mode]' \
+    '--with-check-deps[Also install the check-only dependencies.]' \
+    '--force-admin[Skip the elevated-caller refusal.]' \
     '1:subcommand:->subcmd' \
     '*::arg:->args'
 
@@ -134,15 +148,21 @@ _nucleus_bootstrap() {
     subcmd)
       local -a _subcmds
       _subcmds=(
-        'apply:Bootstrap dependencies, then run the apply flow.'
+        'deps:Converge the pinned bootstrap dependencies.'
+        'apply:Converge the pinned dependencies, then run the apply flow.'
       )
       _describe -t commands 'subcommand' _subcmds
       ;;
     args)
       case $words[1] in
+        deps)
+          _arguments \
+            '--with-check-deps[Also install the check-only dependencies.]' \
+            '--force-admin[Skip the elevated-caller refusal.]'
+          ;;
         apply)
           _arguments \
-            '*:apply-args:'
+            '*: :'
           ;;
       esac
       ;;

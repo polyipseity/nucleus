@@ -22,8 +22,8 @@ if str(_CHECKOUT_SRC) not in sys.path:
 """The checkout's observed-child runner module."""
 stream = importlib.import_module("nucleus.core.stream")
 
-"""The shared disk-space policy the rendered usage reads."""
-space = importlib.import_module("nucleus.core.space")
+"""The shared CLI parser and renderer."""
+cli = importlib.import_module("nucleus.core.cli")
 
 """The static store driver that dispatches through the checkout's own package."""
 _DRIVER = (
@@ -31,6 +31,15 @@ _DRIVER = (
     "from nucleus import Invocation; from nucleus.store import main; "
     'raise SystemExit(main(Invocation("nucleus", tuple(sys.argv[2:]), frozenset(), {})))'
 )
+
+
+def _spec():
+    """Return the host apply command's declarative grammar."""
+    if sys.platform == "win32":
+        module = importlib.import_module("nucleus_windows.apply")
+    else:
+        module = importlib.import_module("nucleus_apply.cli")
+    return module.COMMAND_SPEC
 
 
 def _command(argv: Sequence[str]) -> tuple[str, ...]:
@@ -50,42 +59,32 @@ def _command(argv: Sequence[str]) -> tuple[str, ...]:
     )
 
 
-def _usage_path() -> Path:
-    """Return the shared apply usage resource for this host."""
-    if sys.platform == "win32":
-        return _CHECKOUT_ROOT / "src" / "nucleus_windows" / "apply-usage.txt"
-    return _CHECKOUT_ROOT / "src" / "nucleus_apply" / "usage.txt"
-
-
-def _usage() -> str:
-    """Return the shared apply usage with the policy minimum rendered."""
-    text = _usage_path().read_text(encoding="utf-8")
-    return text.replace("{min_free_bytes}", str(space.minimum(space.load())))
-
-
-def _apply_help_requested(arguments: Sequence[str]) -> bool:
-    """Return whether ``arguments`` request the shared apply usage.
-
-    The grammar stays aligned with ``_apply_help_requested`` in
-    ``src/nucleus_bootstrap/cli.py`` and the help scanners in
-    ``scripts/bootstrap.sh`` and ``scripts/bootstrap.ps1``.
-    """
-    if arguments in (("--help",), ("-h",)):
-        return True
-    if sys.platform == "win32":
-        return False
-    return (
-        len(arguments) == 2
-        and arguments[0] in ("status", "health-check")
-        and arguments[1] in ("--help", "-h")
-    )
+def _help_text(arguments: Sequence[str]) -> str | None:
+    """Return the shared help text when ``arguments`` request help, else ``None``."""
+    spec = _spec()
+    try:
+        parsed = cli.parse(spec, arguments)
+    except cli.UsageError:
+        return None
+    if parsed.help:
+        return cli.render_help(spec, command=parsed.command)
+    if parsed.command == ("status",) and sys.platform == "win32":
+        status_spec = importlib.import_module("nucleus_apply.cli").COMMAND_SPEC
+        try:
+            status_parsed = cli.parse(status_spec, ("status", *parsed.args))
+        except cli.UsageError:
+            return None
+        if status_parsed.help:
+            return cli.render_help(status_spec, command=("status",))
+    return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the checkout's ``nucleus apply`` with ``argv`` and return its exit status."""
     arguments = tuple(sys.argv[1:] if argv is None else argv)
-    if _apply_help_requested(arguments):
-        sys.stdout.write(_usage())
+    help_text = _help_text(arguments)
+    if help_text is not None:
+        sys.stdout.write(help_text)
         return 0
     environment = os.environ.copy()
     environment.pop("VIRTUAL_ENV", None)
@@ -93,6 +92,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _command(arguments),
         display=stream.Display.LIVE,
         label="apply",
+        shown_argv=("nucleus", "apply", *arguments),
         env=environment,
         # WHY inherited console: the nested apply passes the operator's terminal
         # through so interactive sudo prompts keep their tty.

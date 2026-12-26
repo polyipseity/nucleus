@@ -14,9 +14,8 @@ __all__ = ("Options",)
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    """Every bootstrap flag, after the environment defaults are applied."""
+    """Every bootstrap flag after the command line is parsed."""
 
     with_check_deps: bool = False
     force_admin: bool = False
-    help: bool = False
     apply_arguments: tuple[str, ...] | None = None

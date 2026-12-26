@@ -730,7 +730,6 @@ def _options(with_check_deps: bool = False) -> options.Options:
     return options.Options(
         with_check_deps=with_check_deps,
         force_admin=False,
-        help=False,
         apply_arguments=None,
     )
 
@@ -947,7 +946,6 @@ def test_run_hands_apply_to_the_shared_launcher(
     chosen = options.Options(
         with_check_deps=False,
         force_admin=False,
-        help=False,
         apply_arguments=("--no-ai-sync",),
     )
     assert windows.run(tmp_path, chosen, _pinned(tmp_path)) == 7

@@ -12,10 +12,10 @@ from typing import Self
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import process, stream
 from nucleus.core.flags import COMMAND_FLAGS, FLAGS
 from nucleus_apply import cli, history
-from nucleus_apply.console import ApplyError
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import build_ntfs3g
 
@@ -23,50 +23,7 @@ from nucleus_macos import build_ntfs3g
 __all__ = ()
 
 """The usage text ``nucleus apply --help`` prints."""
-_USAGE = """Usage: nucleus apply [subcommand] [options]
-
-Subcommands:
-  apply                     Apply the Nix configuration (default).
-  record --result success|failure [--phase <name>]
-                            Append one history record (used by the Windows apply).
-  status [--history N] [--json]
-                            Show apply history (read-only). Default: newest record.
-                            --history N  show the N newest records, most recent first
-                            --json       emit {"version":1,"entries":[...]}
-  health-check [options]    Run pre-flight health checks.
-                            --min-free-bytes <bytes>
-                                                  minimum free bytes required on the filesystem holding the Nix store (default: 16000000000)
-                            --verbose[=<stage>[,<stage>...]]
-                                                  stream announcements and child lines live; --verbose alone selects all stages (health)
-                            --secret-health|--no-secret-health
-                                                  enable or disable secret decryption checks (default: on)
-                            --log-health          enable log health checks
-                            --store-audit|--no-store-audit
-                                                  enable or disable the Nix store baseline report
-                            -h, --help            show this help
-  audit-store               Report Nix store baseline.
-  diagnostics <output-file> [failure-message-file]
-                            Collect the evidence for a failed apply into
-                            <output-file>: the nix version and caching keys, the
-                            effective config files, the failing derivation from
-                            the captured message, the newest deriver from the
-                            eval-cache database, the eval-cache listing, and the
-                            process list. Reads nothing and changes nothing.
-
-Apply options:
-  --no-ai-sync              skip the post-apply model sync
-  --replica-sync            run the post-apply replica sync now
-  --vm-setup                provision the VMs fully in the post-apply
-  --no-vm-sync              skip the post-apply VM config refresh
-  --no-health-check         skip pre-rebuild/pre-build health checks
-  --store-audit             run the Nix store baseline report during health checks
-  --min-free-bytes <bytes>
-                            forward the minimum free-bytes threshold to apply-time health checks
-  --user <name>             target this user for a standalone Home Manager rebuild
-  --verbose[=<stage>[,<stage>...]]
-                            stream announcements and child lines live; --verbose alone selects all stages (preflight, rebuild, post-apply)
-  -h, --help                Show this help.
-"""
+_USAGE = core_cli.render_help(cli.COMMAND_SPEC)
 
 
 def _invocation(*args: str) -> Invocation:
@@ -85,10 +42,7 @@ def test_help_text_matches_the_shared_resource(
 ) -> None:
     """The printed help equals both the module constant and usage.txt."""
     resource = Path(cli.__file__).with_name("usage.txt")
-    expected = resource.read_text(encoding="utf-8").replace(
-        "{min_free_bytes}", str(cli.space.minimum(cli.space.load()))
-    )
-    assert cli._USAGE == expected
+    assert cli._USAGE == resource.read_text(encoding="utf-8")
     assert cli.main(_invocation("-h")) == 0
     assert capsys.readouterr().out == cli._USAGE
 
@@ -102,18 +56,22 @@ def test_unknown_flag_reports_a_usage_error(
     monkeypatch.setattr(cli.env, "log_dir", lambda root: empty_history / "logs")
     assert cli.main(_invocation("--nope")) == 2
     err = capsys.readouterr().err
-    assert "apply: error: unsupported argument '--nope'\n" in err
-    assert "Usage: nucleus apply" in err
+    assert "apply: error: unknown option '--nope'\n" in err
+    assert "usage: nucleus apply" in err
 
 
-def test_subcommand_help_matches_the_apply_help(
+def test_subcommand_help_uses_the_shared_renderer(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``status --help`` and ``health-check --help`` print the same usage text."""
+    """``status --help`` and ``health-check --help`` print their nested help."""
     assert cli.main(_invocation("status", "--help")) == 0
-    assert capsys.readouterr().out == _USAGE
+    assert capsys.readouterr().out == core_cli.render_help(
+        cli.COMMAND_SPEC, command=("status",)
+    )
     assert cli.main(_invocation("health-check", "--help")) == 0
-    assert capsys.readouterr().out == _USAGE
+    assert capsys.readouterr().out == core_cli.render_help(
+        cli.COMMAND_SPEC, command=("health-check",)
+    )
 
 
 @pytest.mark.parametrize("name", sorted(COMMAND_FLAGS["apply"] - {"help"}))
@@ -593,7 +551,7 @@ def test_an_escaping_error_is_recorded_as_a_failure(empty_history: Path) -> None
 @pytest.mark.parametrize(
     ("args", "message"),
     (
-        (("status", "--history"), "status: --history requires a value\n"),
+        (("status", "--history"), "--history needs a value\n"),
         (
             ("status", "--history", "two"),
             "status: --history requires a non-negative integer\n",
@@ -602,8 +560,8 @@ def test_an_escaping_error_is_recorded_as_a_failure(empty_history: Path) -> None
             ("status", "--history", " "),
             "status: --history requires a non-negative integer\n",
         ),
-        (("status", "--nope"), "status: unsupported argument '--nope'\n"),
-        (("health-check", "--nope"), "unsupported argument '--nope'\n"),
+        (("status", "--nope"), "unknown option '--nope'\n"),
+        (("health-check", "--nope"), "unknown option '--nope'\n"),
     ),
 )
 def test_subcommand_refusals_report_an_error(
@@ -612,9 +570,8 @@ def test_subcommand_refusals_report_an_error(
     empty_history: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Each refusal is one F1 error line; an apply subcommand exits 1, health 2."""
-    expected = 2 if args[0] == "health-check" else 1
-    assert cli.main(Invocation("apply", args, frozenset(), {})) == expected
+    """Each malformed subcommand invocation is one F1 error line and exits 2."""
+    assert cli.main(Invocation("apply", args, frozenset(), {})) == 2
     assert f"apply: error: {message}" in capsys.readouterr().err
 
 
@@ -634,8 +591,9 @@ def test_min_free_rejects_nonnegative_integer_violations_as_usage_errors(
     if mode == "health-check":
         arguments = ("health-check", *arguments)
     assert cli.main(_invocation(*arguments)) == 2
-    assert capsys.readouterr().err.endswith(
+    assert (
         "apply: error: --min-free-bytes requires a nonnegative integer value in bytes\n"
+        in capsys.readouterr().err
     )
 
 
@@ -696,8 +654,8 @@ def test_record_appends_one_history_entry(
 
 def test_record_rejects_an_unknown_result(capsys: pytest.CaptureFixture[str]) -> None:
     """A result outside the two the record shape allows is a usage error."""
-    assert cli.main(_invocation("record", "--result", "maybe")) != 0
-    assert "--result must be success or failure" in capsys.readouterr().err
+    assert cli.main(_invocation("record", "--result", "maybe")) == 2
+    assert "--result must be one of: success, failure" in capsys.readouterr().err
 
 
 def test_internal_macos_delegates_to_the_macos_step_dispatcher(
@@ -934,6 +892,27 @@ def test_repeated_verbose_flags_accumulate_stages(
     assert "apply: rebuild-child" in captured.out
 
 
+@pytest.mark.parametrize(
+    "flags",
+    (
+        ("--verbose", "--verbose=preflight"),
+        ("--verbose=preflight", "--verbose"),
+    ),
+)
+def test_mixed_bare_and_valued_verbose_keeps_all_stages(
+    flags: tuple[str, ...],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A bare --verbose mixed with a stage value still selects every stage."""
+    _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
+    assert cli.main(_invocation(*flags)) == 0
+    captured = capsys.readouterr()
+    assert "apply: preflight-child" in captured.out
+    assert "apply: rebuild-child" in captured.out
+
+
 @pytest.mark.parametrize("value", ("", " ", "preflight,unknown", "unknown,unknown"))
 def test_invalid_verbose_stage_is_a_usage_error_listing_valid_stages(
     value: str,
@@ -948,7 +927,7 @@ def test_invalid_verbose_stage_is_a_usage_error_listing_valid_stages(
     assert cli.main(_invocation(f"--verbose={value}")) == 2
     err = capsys.readouterr().err
     assert "valid stages: preflight, rebuild, post-apply" in err
-    assert "Usage: nucleus apply" in err
+    assert "usage: nucleus apply" in err
 
 
 @pytest.mark.parametrize(
@@ -966,9 +945,8 @@ def test_invalid_verbose_stage_is_a_usage_error_listing_valid_stages(
 )
 def test_reduced_apply_switches_reject_dropped_forms(flag: str) -> None:
     """Positive defaults and opt-in negations are no longer accepted."""
-    with pytest.raises(ApplyError) as raised:
+    with pytest.raises(core_cli.UsageError):
         cli._parse_apply((flag,))
-    assert raised.value.code == 2
 
 
 def test_reduced_apply_switches_keep_the_remaining_forms() -> None:

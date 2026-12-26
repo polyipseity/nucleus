@@ -95,9 +95,7 @@ def merge_nix_config() -> str:
 
 def run_nix(arguments: Sequence[str], *, check: bool = True) -> process.Completed:
     """Run ``nix`` with the quiet flags and the merged configuration."""
-    argv: list[str] = ["nix"]
-    if os.environ.get("NUCLEUS_VERBOSE", "false") == "false":
-        argv.append("--quiet")
+    argv: list[str] = ["nix", "--quiet"]
     argv.extend(("--option", "warn-dirty", "false"))
     argv.extend(arguments)
     environment = {

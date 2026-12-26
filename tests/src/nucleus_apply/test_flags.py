@@ -67,7 +67,7 @@ def test_min_free_accepts_nonnegative_integer_values(value: str, expected: str) 
     (
         (
             ("--min-free-bytes",),
-            "--min-free-bytes requires a nonnegative integer value in bytes\n",
+            "--min-free-bytes needs a value\n",
             2,
         ),
         (

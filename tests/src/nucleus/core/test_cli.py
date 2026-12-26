@@ -223,6 +223,28 @@ def test_optional_value_does_not_consume_the_next_token() -> None:
     assert cli.value(assigned, "file") == "input.txt"
 
 
+def test_repeatable_optional_value_keeps_a_bare_flag_in_either_order() -> None:
+    """A bare optional repeatable flag dominates later or earlier stage values."""
+    spec = _command(
+        options=(
+            _option(
+                "--verbose",
+                "verbose",
+                takes_value=True,
+                repeatable=True,
+                optional_value=True,
+                help_text="Select stages",
+            ),
+        ),
+    )
+    for tokens in (
+        ("--verbose", "--verbose=preflight"),
+        ("--verbose=preflight", "--verbose"),
+    ):
+        parsed = cli.parse(spec, tokens)
+        assert parsed.values["verbose"] is True
+
+
 def test_repeatable_option_accumulates_each_value_in_order() -> None:
     """A repeatable value option produces every value in the order given."""
     spec = _value_spec()

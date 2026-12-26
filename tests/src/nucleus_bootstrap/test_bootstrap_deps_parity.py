@@ -790,11 +790,9 @@ def test_cli_spec_declares_with_check_deps() -> None:
 
 
 def test_ci_opts_in_to_check_deps_on_both_hosts() -> None:
-    """Both CI bootstrap steps pass their host's check-deps flag."""
+    """Both CI bootstrap steps pass the shared check-deps flag."""
     text = _CI.read_text(encoding="utf-8")
-    assert "--with-check-deps" in text and "-WithCheckDeps" in text, (
-        "missing flag in bootstrap steps"
-    )
+    assert text.count("--with-check-deps") >= 2, "missing flag in bootstrap steps"
 
 
 def test_generated_completions_and_profile_match_the_cli_spec() -> None:

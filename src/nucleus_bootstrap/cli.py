@@ -6,47 +6,88 @@ usage text, and the exit status that an operator and CI observe.
 
 import ctypes
 import os
-import sys
-from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import repo
+from nucleus.core.cli import CommandSpec, Option, Parsed, Subcommand, UsageError
 from nucleus.core.platform_ import Host, current_host
-from nucleus_bootstrap import console, handoff, posix, versions, windows
+from nucleus_bootstrap import console, posix, versions, windows
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main")
 
 """The usage text this command prints."""
 _USAGE = Path(__file__).with_name("usage.txt").read_text(encoding="utf-8")
 
-"""The PowerShell spellings the Windows shim forwards unchanged."""
-# WHY: the Windows shim (scripts/bootstrap.ps1) forwards these spellings to
-# `nucleus bootstrap` unchanged, so the parser accepts both.
-_ALIASES = {
-    "-Help": "--help",
-    "-WithCheckDeps": "--with-check-deps",
-    "-ForceAdmin": "--force-admin",
-}
+"""The options shared by ``deps`` and the bare bootstrap form."""
+_DEPS_OPTIONS = (
+    Option(
+        long="--with-check-deps",
+        short=None,
+        dest="with_check_deps",
+        takes_value=False,
+        help="Also install the check-only dependencies.",
+    ),
+    Option(
+        long="--force-admin",
+        short=None,
+        dest="force_admin",
+        takes_value=False,
+        help="Skip the elevated-caller refusal.",
+    ),
+)
+
+"""The implicit help option carried in the completion spec."""
+_HELP_OPTION = Option(
+    long="--help",
+    short="-h",
+    dest="help",
+    takes_value=False,
+    help="Show help.",
+)
+
+"""The declarative grammar of ``nucleus bootstrap``."""
+COMMAND_SPEC = CommandSpec(
+    name="bootstrap",
+    summary="Install Nix and base dependencies on a bare machine.",
+    description=(
+        "Install Nix and converge the pinned bootstrap dependencies. Use deps "
+        "alone or apply to hand off to the apply flow."
+    ),
+    options=(*_DEPS_OPTIONS, _HELP_OPTION),
+    subcommands=(
+        Subcommand(
+            name="deps",
+            summary="Converge the pinned bootstrap dependencies.",
+            handler="deps",
+            options=_DEPS_OPTIONS,
+        ),
+        Subcommand(
+            name="apply",
+            summary="Converge the pinned dependencies, then run the apply flow.",
+            handler="apply",
+            passthrough=True,
+        ),
+    ),
+    default_action="deps",
+)
 
 
 def main(invocation: Invocation) -> int:
     """Run ``nucleus bootstrap`` and return its exit code, never raising for a caller mistake."""
     try:
-        options = _parse(invocation.args)
-        # WHY help first: an operator reads the usage before deciding whether to
-        # run the flow, so an elevated shell must not make it unreachable.
-        if options.help:
-            sys.stdout.write(_USAGE)
-            return 0
-        if options.apply_arguments is not None and _apply_help_requested(
-            options.apply_arguments
-        ):
-            return handoff.run(_repository_root(), options.apply_arguments)
-        _refuse_elevated(invocation.args)
+        try:
+            parsed = core_cli.parse(COMMAND_SPEC, invocation.args)
+        except UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
+        if parsed.help:
+            return core_cli.write_help(COMMAND_SPEC, parsed.command)
+        options = _options(parsed)
+        _refuse_elevated(options)
         root = _repository_root()
         pinned = versions.load(
             root / "scripts",
@@ -61,14 +102,23 @@ def main(invocation: Invocation) -> int:
         return error.code
 
 
-def _refuse_elevated(arguments: Sequence[str]) -> None:
+def _options(parsed: Parsed) -> Options:
+    """Return the bootstrap options ``parsed`` carries."""
+    return Options(
+        with_check_deps=core_cli.flag(parsed, "with_check_deps"),
+        force_admin=core_cli.flag(parsed, "force_admin"),
+        apply_arguments=tuple(parsed.args) if parsed.command == ("apply",) else None,
+    )
+
+
+def _refuse_elevated(options: Options) -> None:
     """Refuse an already-elevated caller unless ``--force-admin`` names otherwise.
 
     WHY: elevation is managed internally when a step needs it, so an elevated
     caller hides whether that step actually needed it. ``--force-admin``
     overrides the guard.
     """
-    if _forced_admin(arguments):
+    if options.force_admin:
         return
     if current_host() == Host.WINDOWS:
         if _windows_admin():
@@ -85,13 +135,6 @@ def _refuse_elevated(arguments: Sequence[str]) -> None:
         )
 
 
-def _forced_admin(arguments: Sequence[str]) -> bool:
-    """Return whether the caller asked the guard to stand down."""
-    if os.environ.get("force_admin") == "true":
-        return True
-    return any(token in ("--force-admin", "-ForceAdmin") for token in arguments)
-
-
 def _windows_admin() -> bool:
     """Return whether the Windows token is elevated."""
     windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
@@ -104,78 +147,3 @@ def _repository_root() -> Path:
         return repo.repository_root()
     except repo.RepositoryError as error:
         console.error(str(error))
-
-
-def _parse(arguments: Sequence[str]) -> Options:
-    """Return the flags ``arguments`` carries, reporting an unknown one."""
-    with_check_deps = os.environ.get("NUCLEUS_BOOTSTRAP_CHECK_DEPS") == "true"
-    force_admin = False
-    help_requested = False
-    apply_arguments: tuple[str, ...] | None = None
-    index = 0
-    while index < len(arguments):
-        token = _ALIASES.get(arguments[index], arguments[index])
-        if token == "apply":
-            apply_arguments = tuple(arguments[index + 1 :])
-            break
-        match token:
-            case "-h" | "--help":
-                help_requested = True
-            case "--with-check-deps":
-                with_check_deps = True
-            case "--force-admin":
-                force_admin = True
-            case (
-                "--apply"
-                | "--no-apply"
-                | "--ai-sync"
-                | "--no-ai-sync"
-                | "--replica-sync"
-                | "--no-replica-sync"
-                | "--target-user"
-                | "--"
-            ):
-                _reject(arguments[index])
-            case _ if token.startswith("--target-user="):
-                _reject(arguments[index])
-            case _:
-                _reject(arguments[index])
-        index += 1
-    return Options(
-        with_check_deps=with_check_deps,
-        force_admin=force_admin,
-        help=help_requested,
-        apply_arguments=apply_arguments,
-    )
-
-
-def _apply_help_requested(arguments: Sequence[str]) -> bool:
-    """Return whether the forwarded apply arguments request the shared apply usage.
-
-    The canonical ``--help``/``-h`` forms count on every host. The ``status`` and
-    ``health-check`` subcommands belong to ``nucleus_apply``, the POSIX apply
-    parser, so Windows counts only the canonical forms, matching
-    ``nucleus_windows.entry`` and the PowerShell scanner. The grammar is mirrored
-    by the shell scanners ``scripts/bootstrap.sh`` and ``scripts/bootstrap.ps1``,
-    and the checkout apply launcher ``scripts/apply.py``.
-    """
-    if arguments in (("--help",), ("-h",)):
-        return True
-    if current_host() == Host.WINDOWS:
-        return False
-    return (
-        len(arguments) == 2
-        and arguments[0] in ("status", "health-check")
-        and arguments[1] in ("--help", "-h")
-    )
-
-
-def _reject(argument: str) -> None:
-    """Report one unsupported argument and the usage text.
-
-    WHY status 2: an undeclared flag is a usage error, which every other nucleus
-    command reports with 2, so a caller can tell a bad invocation from a failure.
-    """
-    console.write_error(f"unsupported argument '{argument}'")
-    sys.stderr.write(_USAGE)
-    raise BootstrapError("", 2, reported=True)

@@ -23,6 +23,7 @@ def run(root: Path, apply_arguments: Sequence[str]) -> int:
         command,
         display=stream.Display.LIVE,
         label="bootstrap",
+        shown_argv=("scripts/apply.py", *apply_arguments),
         cwd=root,
         env=os.environ.copy(),
         # WHY inherited console: apply passes the operator's terminal through so

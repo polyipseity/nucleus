@@ -1,2 +1,12 @@
-usage: nucleus bootstrap [-h|--help] [--with-check-deps] [--force-admin] [apply [<apply-args>...]]
-  Installs Nix (if absent) and the Nix-managed bootstrap dependencies. Pass --with-check-deps to add the check-only dependencies, or append 'apply' to also run the apply flow.
+usage: nucleus bootstrap [options] [<command>]
+
+Install Nix and converge the pinned bootstrap dependencies. Use deps alone or apply to hand off to the apply flow.
+
+commands:
+  deps   Converge the pinned bootstrap dependencies.
+  apply  Converge the pinned dependencies, then run the apply flow.
+
+options:
+      --with-check-deps  Also install the check-only dependencies.
+      --force-admin      Skip the elevated-caller refusal.
+  -h, --help             Show help.

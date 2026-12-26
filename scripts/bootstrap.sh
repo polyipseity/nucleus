@@ -14,23 +14,30 @@ bash_guard_require 3 2 bootstrap
 # Help grammar mirrors: scripts/bootstrap.ps1, src/nucleus_bootstrap/cli.py,
 # and scripts/apply.py.
 _s6_help_target() {
-  _s6_seen_help=false
+  _s6_command=''
   while [ "$#" -gt 0 ]; do
     case "$1" in
-    -h | --help | -Help) _s6_seen_help=true ;;
-    --with-check-deps | -WithCheckDeps | --force-admin | -ForceAdmin) ;;
-    apply)
-      if [ "$_s6_seen_help" = true ]; then
+    -h | --help)
+      if [ "$_s6_command" = deps ]; then
+        printf '%s\n' deps
+      else
         printf '%s\n' bootstrap
-        return 0
+      fi
+      return 0
+      ;;
+    --with-check-deps | --force-admin) ;;
+    deps)
+      if [ -n "$_s6_command" ]; then
+        return 1
+      fi
+      _s6_command=deps
+      ;;
+    apply)
+      if [ -n "$_s6_command" ]; then
+        return 1
       fi
       shift
       if [ "$#" -eq 1 ] && { [ "$1" = --help ] || [ "$1" = -h ]; }; then
-        printf '%s\n' apply
-        return 0
-      fi
-      if [ "$#" -eq 2 ] && { [ "$1" = status ] || [ "$1" = health-check ]; } &&
-        { [ "$2" = --help ] || [ "$2" = -h ]; }; then
         printf '%s\n' apply
         return 0
       fi
@@ -40,10 +47,6 @@ _s6_help_target() {
     esac
     shift
   done
-  if [ "$_s6_seen_help" = true ]; then
-    printf '%s\n' bootstrap
-    return 0
-  fi
   return 1
 }
 
@@ -51,6 +54,10 @@ _s6_help=$(_s6_help_target "$@") || _s6_help=''
 case "$_s6_help" in
 bootstrap)
   cat "$SCRIPT_DIR/../src/nucleus_bootstrap/usage.txt"
+  exit 0
+  ;;
+deps)
+  cat "$SCRIPT_DIR/../src/nucleus_bootstrap/deps-usage.txt"
   exit 0
   ;;
 apply)
