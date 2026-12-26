@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus_ai import context
 
 """Public API of this test module (empty)."""
@@ -89,7 +89,7 @@ def test_the_declared_manifest_path_resolves_in_the_checkout() -> None:
 def test_the_declared_manifest_is_a_tracked_file() -> None:
     """A manifest only this checkout has would not reach a fresh clone."""
     root = Path(__file__).resolve().parents[3]
-    completed = process.run(
+    completed = stream.run(
         (
             "git",
             "-C",
@@ -99,6 +99,9 @@ def test_the_declared_manifest_is_a_tracked_file() -> None:
             "--",
             context.MODELS_MANIFEST,
         ),
+        display=stream.Display.HIDDEN,
+        label="test",
+        reason=stream.HiddenReason.BACKGROUND,
         check=False,
     )
 

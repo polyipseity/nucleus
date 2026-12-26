@@ -1,5 +1,6 @@
 """Tests for the observed-child runner and the text forwarder."""
 
+import ast
 import io
 import os
 import shlex
@@ -39,6 +40,49 @@ def _never_expire(wait: stream.WaitExpired) -> NoReturn:
 
 def _ignore_wait(_elapsed: int) -> None:
     """Record nothing for a lock watch progress callback."""
+
+
+def _uses_removed_captured_runner(source: str, filename: str) -> bool:
+    """Return whether ``source`` imports or reaches for ``nucleus.core.process.run``."""
+    module = ast.parse(source, filename=filename)
+    process_aliases: set[str] = set()
+    for node in ast.walk(module):
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "nucleus.core.process"
+            and any(alias.name in ("run", "*") for alias in node.names)
+        ):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.module == "nucleus.core":
+            for alias in node.names:
+                if alias.name == "process":
+                    process_aliases.add(alias.asname or alias.name)
+    for node in ast.walk(module):
+        if isinstance(node, ast.Attribute) and node.attr == "run":
+            target = node.value
+            if isinstance(target, ast.Name) and target.id in process_aliases:
+                return True
+            if (
+                isinstance(target, ast.Attribute)
+                and target.attr == "process"
+                and isinstance(target.value, ast.Name)
+                and target.value.id == "nucleus"
+            ):
+                return True
+    return False
+
+
+def test_no_production_module_imports_the_removed_captured_runner() -> None:
+    """Production and skill modules no longer reach for ``nucleus.core.process.run``."""
+    root = Path(__file__).resolve().parents[4]
+    offenders: list[str] = []
+    for folder in ("src", "scripts", ".agents"):
+        for path in sorted((root / folder).rglob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            if _uses_removed_captured_runner(source, str(path)):
+                offenders.append(str(path.relative_to(root)))
+    assert offenders == []
+    assert not hasattr(process, "run")
 
 
 def test_live_line_reaches_console_before_child_exits(tmp_path: Path) -> None:

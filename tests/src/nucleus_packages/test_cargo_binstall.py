@@ -28,7 +28,7 @@ def _listing(crate: str, version: str) -> str:
 
 
 class _Runner:
-    """A ``process.run`` stand-in that records argv, environment, and canned answers."""
+    """A ``stream.run`` stand-in that records argv, environment, and canned answers."""
 
     def __init__(self) -> None:
         """Start with no recorded calls and no canned answers."""

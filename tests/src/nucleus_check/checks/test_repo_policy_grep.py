@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus.core.steps import Mode
 from nucleus_check.checks import registered, repo_policy_grep
@@ -84,7 +84,7 @@ def _stub_git(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
             return completed(stdout="")
         raise AssertionError(f"unexpected child: {recorded}")
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
     return calls
 
 

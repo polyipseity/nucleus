@@ -1,12 +1,14 @@
 """Fixture contexts, run directories, and child records for the check tests."""
 
+import io
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TextIO, cast
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus.core.steps import step_label
 from nucleus_check.checks import registered as registered_steps
@@ -91,7 +93,7 @@ def stub_run(
     options: list[dict[str, Mapping[str, str] | Path | str | float | bool | None]]
     | None = None,
 ) -> list[tuple[str, ...]]:
-    """Replace ``process.run`` and ``stream.run`` with a recorder replaying ``results``.
+    """Replace ``stream.run`` with a recorder replaying ``results``.
 
     Returns the list the fake appends each argv to, so a test can assert what the
     step invoked without starting ``treefmt``, ``pwsh``, or ``git``. Passing
@@ -110,16 +112,26 @@ def stub_run(
         if options is not None:
             options.append(dict(_options))
         result = queue.pop(0)
-        if (
-            _options.get("display") == stream.Display.LIVE
-            and result.stdout
-            or (_options.get("display") == stream.Display.LIVE and result.stderr)
+        if _options.get("display") == stream.Display.LIVE and (
+            result.stdout or result.stderr
         ):
             label = str(_options["label"])
-            for line in result.stdout.splitlines():
-                sys.stdout.write(f"{label}: {line}\n" if line else f"{label}:\n")
-            for line in result.stderr.splitlines():
-                sys.stderr.write(f"{label}: {line}\n" if line else f"{label}:\n")
+            out = _options.get("out")
+            err = _options.get("err")
+            out_sink = cast(
+                "TextIO", out if isinstance(out, io.TextIOBase) else sys.stdout
+            )
+            err_sink = cast(
+                "TextIO", err if isinstance(err, io.TextIOBase) else sys.stderr
+            )
+            out_sink.writelines(
+                f"{label}: {line}\n" if line else f"{label}:\n"
+                for line in result.stdout.splitlines()
+            )
+            err_sink.writelines(
+                f"{label}: {line}\n" if line else f"{label}:\n"
+                for line in result.stderr.splitlines()
+            )
         return Completed(
             argv=recorded,
             returncode=result.returncode,
@@ -127,6 +139,5 @@ def stub_run(
             stderr=result.stderr,
         )
 
-    monkeypatch.setattr(process, "run", fake_run)
     monkeypatch.setattr(stream, "run", fake_run)
     return calls

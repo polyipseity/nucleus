@@ -24,7 +24,7 @@ _NEVER = """\
 
 
 class Recording:
-    """A ``process.run`` stand-in that answers from a scripted table."""
+    """A ``stream.run`` stand-in that answers from a scripted table."""
 
     def __init__(self, answers: dict[tuple[str, ...], str]) -> None:
         """Bind the answers each exact argv produces."""

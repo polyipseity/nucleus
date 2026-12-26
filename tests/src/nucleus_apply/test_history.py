@@ -147,7 +147,13 @@ def test_git_fields_are_read_from_a_real_checkout(roots: Path, tmp_path: Path) -
     """A checkout git can inspect fills the commit and dirty fields."""
     checkout = tmp_path / "checkout"
     checkout.mkdir()
-    process.run(("git", "init", "-q", str(checkout)), check=True)
+    stream.run(
+        ("git", "init", "-q", str(checkout)),
+        display=stream.Display.HIDDEN,
+        label="test",
+        reason=stream.HiddenReason.BACKGROUND,
+        check=True,
+    )
     _record("success", "", checkout)
     entry = history.read_entries()[-1]
     assert entry["detachedHead"] is False

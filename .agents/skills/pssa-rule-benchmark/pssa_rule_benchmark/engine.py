@@ -9,13 +9,12 @@ it cannot move further in because one measurement needs a fresh process running
 one rule, which is exactly what the engine does.
 """
 
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process
+from nucleus.core import jsonio, process, stream
 from nucleus.core.jsonio import JSON
 from pssa_rule_benchmark.aggregate import Measured
 
@@ -32,10 +31,8 @@ __all__ = (
 """The file name the engine takes in the run's scratch directory."""
 _ENGINE_NAME = "pssa-benchmark.ps1"
 
-"""WHY the process group is POSIX-only: a Windows child cannot lead one and
-``process.run`` refuses the option there, so a timeout ends the direct child
-alone, which is what the PowerShell original did with ``Process.Kill``."""
-_NEW_SESSION = sys.platform != "win32"
+"""The label the hidden engine child carries when it must be logged."""
+_LABEL = "pssa-rule-benchmark"
 
 """The engine, carried as text so the skill ships no PowerShell script of its own.
 
@@ -310,6 +307,11 @@ def measure_rule(
 def _run(script: Path, arguments: Sequence[str], *, root: Path, timeout: float) -> str:
     """Run the engine with ``arguments`` and return its stdout.
 
+    WHY the POSIX process group: ``stream.run`` starts a POSIX child in its own
+    group when a timeout is set, so a deadline ends its whole tree; a Windows
+    child cannot lead one, so only the direct child is ended, matching the
+    PowerShell original's ``Process.Kill``.
+
     Raises:
         EngineError: When the child cannot start, outlives ``timeout``, exits
             non-zero, or prints nothing. A deadline or an exit status is what
@@ -326,12 +328,14 @@ def _run(script: Path, arguments: Sequence[str], *, root: Path, timeout: float) 
         *arguments,
     )
     try:
-        completed = process.run(
+        completed = stream.run(
             argv,
+            display=stream.Display.HIDDEN,
+            label=_LABEL,
+            reason=stream.HiddenReason.PROTOCOL,
             cwd=root,
             timeout=timeout,
             check=False,
-            new_session=_NEW_SESSION,
         )
     except TimeoutError as error:
         raise EngineError(f"timed out after {timeout:g}s") from error

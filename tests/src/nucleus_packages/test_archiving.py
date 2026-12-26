@@ -22,7 +22,7 @@ def _capture(
     monkeypatch: pytest.MonkeyPatch,
     results: Mapping[tuple[str, ...], process.Completed] | None = None,
 ) -> list[tuple[str, ...]]:
-    """Replace ``process.run`` with a recorder and return its call log."""
+    """Replace ``stream.run`` with a recorder and return its call log."""
     calls: list[tuple[str, ...]] = []
     answers = {} if results is None else dict(results)
 

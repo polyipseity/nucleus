@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus_test.checks import powershell_lint
 from nucleus_test.registration import RunContext
@@ -32,7 +32,7 @@ def _context(root: Path) -> RunContext:
 def _stub_run(
     monkeypatch: pytest.MonkeyPatch, *results: Completed
 ) -> list[tuple[str, ...]]:
-    """Replace ``process.run`` with a recorder that replays ``results`` in order."""
+    """Replace ``stream.run`` with a recorder that replays ``results`` in order."""
     calls: list[tuple[str, ...]] = []
     queue = list(results)
 
@@ -51,7 +51,6 @@ def _stub_run(
             stderr=result.stderr,
         )
 
-    monkeypatch.setattr(process, "run", fake_run)
     monkeypatch.setattr(stream, "run", fake_run)
     return calls
 

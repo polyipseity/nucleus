@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus.core.steps import Status, Step
 from nucleus_check import report
@@ -57,7 +57,7 @@ def _git(
             )
         raise AssertionError(f"unexpected child: {argv}")
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
 
 
 def _fixture(root: Path) -> None:
@@ -198,7 +198,7 @@ def test_prepare_reports_a_git_failure_as_a_runner_error(
             return completed(stdout="true\n")
         return completed(returncode=128, stderr="fatal: index file corrupt\n")
 
-    monkeypatch.setattr(process, "run", failing)
+    monkeypatch.setattr(stream, "run", failing)
 
     with pytest.raises(RunnerError, match="cannot prepare the check file lists"):
         prepare(tmp_path, tmp_path)

@@ -1,20 +1,15 @@
-"""Subprocess execution from an argv sequence, never a shell string."""
+"""Process result records, executable names, and whole-tree child termination."""
 
 import os
 import signal
 import subprocess
 import sys
 import time
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import override
 
 """Public API of this module."""
-__all__ = ("CommandFailed", "Completed", "end_tree", "executable", "run")
-
-"""How long a timed-out child gets to exit after SIGTERM before SIGKILL."""
-_GRACE_SECONDS = 0.2
+__all__ = ("CommandFailed", "Completed", "end_tree", "executable")
 
 """The Windows tool that ends a process and every process it started."""
 _TASKKILL = "taskkill"
@@ -71,57 +66,6 @@ def executable(name: str) -> str:
     return f"{name}.exe" if sys.platform == "win32" else name
 
 
-def run(
-    argv: Sequence[str],
-    *,
-    cwd: Path | None = None,
-    env: Mapping[str, str] | None = None,
-    input: str | None = None,
-    timeout: float | None = None,
-    check: bool = True,
-    new_session: bool = False,
-) -> Completed:
-    """Run ``argv`` without a shell and return its captured result.
-
-    Streams stay separate and are decoded as UTF-8 with replacement. A
-    non-zero exit raises :class:`CommandFailed` when ``check`` is true, and a
-    timeout raises :class:`TimeoutError` naming ``argv``. An empty ``argv``
-    raises :class:`ValueError` before any child is spawned. ``new_session``
-    keeps the child and everything it starts separable, so a timeout ends all
-    of them rather than the direct child alone. ``input`` reaches the child on
-    stdin, which a pipe-feeding child such as ``tee`` needs.
-    """
-    if not argv:
-        raise ValueError("argv must not be empty")
-    command = tuple(argv)
-    process: subprocess.Popen[bytes] = subprocess.Popen(
-        command,
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.PIPE if input is not None else None,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=new_session,
-    )
-    try:
-        stdout, stderr = process.communicate(
-            input=None if input is None else input.encode(),
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired as exc:
-        _stop(process, group=new_session)
-        raise TimeoutError(f"timed out after {timeout}s: {command!r}") from exc
-    completed = Completed(
-        argv=command,
-        returncode=process.returncode,
-        stdout=stdout.decode("utf-8", errors="replace"),
-        stderr=stderr.decode("utf-8", errors="replace"),
-    )
-    if check and not completed.ok:
-        raise CommandFailed(completed)
-    return completed
-
-
 def end_tree(
     child: subprocess.Popen[str] | subprocess.Popen[bytes], *, grace: float
 ) -> None:
@@ -148,21 +92,6 @@ def end_tree(
     # WHY the lookup: `signal` omits SIGKILL on Windows, where this path never
     # runs, so the member is resolved by name on POSIX only.
     _signal_group(child, signal.Signals["SIGKILL"])
-
-
-def _stop(child: subprocess.Popen[bytes], *, group: bool) -> None:
-    """End a timed-out child, and with ``group`` every process it started.
-
-    WHY the graceful step: the step runner sends TERM and then KILL after the
-    same short grace (``nucleus.core.steps``), so a step that traps
-    TERM gets the same chance to clean up.
-    """
-    if not group:
-        child.kill()
-        child.communicate()
-        return
-    end_tree(child, grace=_GRACE_SECONDS)
-    child.communicate()
 
 
 def _signal_group(

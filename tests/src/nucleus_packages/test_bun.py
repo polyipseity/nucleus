@@ -20,7 +20,7 @@ def _invoke(argv: Sequence[str]) -> int:
 
 
 class _Runner:
-    """A ``process.run`` stand-in that records argv and can lay down a binary."""
+    """A ``stream.run`` stand-in that records argv and can lay down a binary."""
 
     def __init__(self) -> None:
         """Start with no recorded calls and no side effect."""

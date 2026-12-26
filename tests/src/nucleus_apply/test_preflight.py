@@ -354,4 +354,11 @@ def test_preflight_linux_builder_streams_start_and_stop(
 
 def test_login_name_matches_id_un() -> None:
     """The recorded user is what ``id -un`` reports."""
-    assert env.login_name() == process.run(("id", "-un"), check=True).stdout.strip()
+    completed = stream.run(
+        ("id", "-un"),
+        display=stream.Display.HIDDEN,
+        label="test",
+        reason=stream.HiddenReason.BACKGROUND,
+        check=True,
+    )
+    assert env.login_name() == completed.stdout.strip()

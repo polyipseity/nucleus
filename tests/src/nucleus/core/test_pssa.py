@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, pssa, stream
+from nucleus.core import pssa, stream
 from nucleus.core.process import Completed
 
 """Public API of this test module (empty)."""
@@ -54,7 +54,6 @@ def _stub_run(
             stderr=result.stderr,
         )
 
-    monkeypatch.setattr(process, "run", fake_run)
     monkeypatch.setattr(stream, "run", fake_run)
     return calls
 

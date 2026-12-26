@@ -42,7 +42,7 @@ def _packer_results(directories: int) -> list[Completed]:
 def _packer_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Write the lockfile, the VM directories, and a ``packer`` the lookup finds.
 
-    ``process.run`` is stubbed in these tests, so the executable only has to
+    ``stream.run`` is stubbed in these tests, so the executable only has to
     exist for ``shutil.which``; no test starts it.
     """
     root = tmp_path / "repo"

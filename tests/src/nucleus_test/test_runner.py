@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus.core.steps import Mode, Status, Step
 from nucleus.core.steps.execute import effective_timeout
@@ -26,7 +26,7 @@ def _write(root: Path, name: str, text: str = "") -> None:
 
 
 def _completed(returncode: int = 0, stdout: str = "", stderr: str = "") -> Completed:
-    """Return a finished child the way ``process.run`` reports one."""
+    """Return a finished child the way ``stream.run`` reports one."""
     return Completed(argv=(), returncode=returncode, stdout=stdout, stderr=stderr)
 
 
@@ -49,7 +49,7 @@ def _git(monkeypatch: pytest.MonkeyPatch, ignored: tuple[str, ...] = ()) -> None
             )
         return _completed()
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
 
 
 def _step(

@@ -1,13 +1,13 @@
-"""Running one child with live visibility, captured streams, and lock watches.
+"""The single observed-child runner, with live visibility, capture, and lock watches.
 
-``nucleus.core.stream.run`` is the shared observed-child engine: it announces
-the command and its input before spawn, prefixes every forwarded message line
-with the caller's label, writes complete lines atomically, and still returns the
-raw captured streams as :class:`nucleus.core.process.Completed`. ``Display.LIVE``
-shows the child while ``Display.HIDDEN`` stays silent and requires a
-:class:`HiddenReason`. A :class:`LockWatch` starts only when the configured
-marker line appears, reports its elapsed time, and expires the whole child tree
-when the watched wait exceeds its deadline.
+``nucleus.core.stream.run`` is the one engine for every child process: it
+announces the command and its input before spawn, prefixes every forwarded
+message line with the caller's label, writes complete lines atomically, and
+still returns the raw captured streams as :class:`nucleus.core.process.Completed`.
+``Display.LIVE`` shows the child while ``Display.HIDDEN`` stays silent and
+requires a :class:`HiddenReason`. A :class:`LockWatch` starts only when the
+configured marker line appears, reports its elapsed time, and expires the whole
+child tree when the watched wait exceeds its deadline.
 
 The module also owns writing captured child output to this process's console,
 which cannot always carry it: :func:`forward_text` picks the one replacement

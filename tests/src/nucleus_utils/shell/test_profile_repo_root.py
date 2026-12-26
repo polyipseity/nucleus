@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, repo
+from nucleus.core import repo, stream
 from nucleus_windows import shell_profile
 from tests.scripts_support import REPO_ROOT, capture, environment, require_tool
 
@@ -188,7 +188,13 @@ def test_resolver_uses_the_git_checkout(tmp_path: Path) -> None:
     profile = _render_profile(tmp_path)
     command_directory = _installed_command(tmp_path / "bin")
     root = _checkout(tmp_path / "checkout")
-    process.run((require_tool("git"), "init", "-q", str(root)), check=True)
+    stream.run(
+        (require_tool("git"), "init", "-q", str(root)),
+        display=stream.Display.HIDDEN,
+        label="test",
+        reason=stream.HiddenReason.BACKGROUND,
+        check=True,
+    )
 
     completed = _run_resolver(profile, command_directory, root)
     assert _reported_root(completed) == root.resolve()
@@ -202,7 +208,13 @@ def test_resolver_refuses_a_store_override_and_falls_back_to_git(
     profile = _render_profile(tmp_path)
     command_directory = _installed_command(tmp_path / "bin")
     root = _checkout(tmp_path / "checkout")
-    process.run((require_tool("git"), "init", "-q", str(root)), check=True)
+    stream.run(
+        (require_tool("git"), "init", "-q", str(root)),
+        display=stream.Display.HIDDEN,
+        label="test",
+        reason=stream.HiddenReason.BACKGROUND,
+        check=True,
+    )
 
     completed = _run_resolver(
         profile,

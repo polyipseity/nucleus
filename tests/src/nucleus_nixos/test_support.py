@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, repo
+from nucleus.core import repo, stream
 from nucleus_nixos import _support
 
 """Public API of this test module (empty)."""
@@ -69,7 +69,13 @@ def test_repo_root_falls_back_to_the_git_checkout(
 ) -> None:
     """A checkout discovered by git resolves after the env and system file miss."""
     root = _checkout(tmp_path / "nucleus")
-    process.run(("git", "init", "-q", str(root)), check=True)
+    stream.run(
+        ("git", "init", "-q", str(root)),
+        display=stream.Display.HIDDEN,
+        label="test",
+        reason=stream.HiddenReason.BACKGROUND,
+        check=True,
+    )
     monkeypatch.setenv(repo.REPO_ROOT_FILE_ENV, str(tmp_path / "absent"))
     monkeypatch.delenv("NUCLEUS_REPO_ROOT", raising=False)
     monkeypatch.setattr(

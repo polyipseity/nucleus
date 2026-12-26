@@ -28,7 +28,7 @@ def _resolved(link: Path) -> Path:
 def _recorder(
     calls: list[tuple[str, ...]], *, ok: bool, stderr: str = ""
 ) -> Callable[..., process.Completed]:
-    """Return a ``process.run`` stand-in that records the argv and answers."""
+    """Return a ``stream.run`` stand-in that records the argv and answers."""
 
     def run(argv: Sequence[str], **_options: object) -> process.Completed:
         """Record one command and answer it."""

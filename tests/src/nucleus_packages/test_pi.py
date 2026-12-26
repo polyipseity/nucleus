@@ -27,7 +27,7 @@ _HEADER = "// Only Pi 0.85.0's missing server exports may come from this extensi
 
 
 class _Runner:
-    """A ``process.run`` stand-in that records argv and answers with canned results."""
+    """A ``stream.run`` stand-in that records argv and answers with canned results."""
 
     def __init__(self) -> None:
         """Start with no recorded calls and no canned answers."""

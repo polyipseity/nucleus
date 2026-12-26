@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus.core.steps import Mode
 from nucleus_check import instruction_byte_cap
@@ -110,7 +110,7 @@ def _stub_children(
             return completed(stdout="false\n")
         raise AssertionError(f"unexpected child: {recorded}")
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(stream, "run", fake_run)
     return calls
 
 
