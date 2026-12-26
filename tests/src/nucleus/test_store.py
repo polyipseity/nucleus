@@ -35,8 +35,8 @@ def test_store_main_help_prints_the_usage(
     assert store.main(Invocation("nucleus", ("--help",), frozenset(), {})) == 0
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert captured.out.startswith("nucleus: declarative cross-host provisioning\n")
-    assert "Commands:" in captured.out
+    assert captured.out.startswith("usage: nucleus [options] <command>\n")
+    assert "commands:" in captured.out
 
 
 def test_store_main_dispatches_to_the_mapped_module(

@@ -19,6 +19,9 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
+
+from nucleus.core import cli_schema
 
 """Public API of this module."""
 __all__ = (
@@ -27,6 +30,7 @@ __all__ = (
     "pascal_case",
     "render_all",
     "render_inventory",
+    "render_spec",
 )
 
 """The banner every generated file carries in place of a hand-written header."""
@@ -609,40 +613,33 @@ def _render_file(spec: Mapping[str, _Node]) -> str:
 def read_spec(root: Path) -> dict[str, _Node]:
     """Return each command name mapped to its spec entry, in spec order.
 
-    A missing, unreadable, or malformed spec, an app without a non-empty string
-    name, and a duplicate app name are all errors rather than silent defaults.
+    The temporary legacy loader materializes ``CommandSpec`` objects and this
+    function renders the deterministic completion document from them, so the
+    generator never reads the legacy JSON structure directly.
     """
     source = root / _SPEC_FILE
-    if not source.is_file():
-        raise ValueError(f"nucleus CLI spec not found: {source}")
-    try:
-        text = source.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as error:
-        raise OSError(f"cannot read nucleus CLI spec {source}: {error}") from error
-    try:
-        document = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise ValueError(f"{source}: invalid JSON: {error}") from error
-    if not isinstance(document, dict):
-        raise TypeError(f"{source}: expected a JSON object")
+    specs = cli_schema.load_legacy_specs(source)
+    document = cli_schema.completion_document(specs)
     apps = document.get("apps")
     if not isinstance(apps, list):
         raise TypeError(f"{source}: 'apps' must be a list")
-    if not apps:
-        raise ValueError(f"{source}: 'apps' must be a non-empty list")
     entries: dict[str, _Node] = {}
     for app in apps:
-        if not isinstance(app, dict):
+        if not isinstance(app, Mapping):
             raise TypeError(f"{source}: every app must be an object")
-        name = app.get("name")
+        # WHY: the completion document is typed as recursive `JSON`, which does
+        # not carry the narrower `_Node` field types this renderer expects.
+        entry = cast("_Node", app)
+        name = entry.get("name")
         if not isinstance(name, str):
             raise TypeError(f"{source}: every app needs a string 'name'")
-        if not name:
-            raise ValueError(f"{source}: every app needs a non-empty 'name'")
-        if name in entries:
-            raise ValueError(f"{source}: duplicate app name {name!r}")
-        entries[name] = app
+        entries[name] = entry
     return entries
+
+
+def render_spec(root: Path) -> str:
+    """Return the deterministic JSON text for the root's command specs."""
+    return cli_schema.completion_text(cli_schema.load_legacy_specs(root / _SPEC_FILE))
 
 
 def render_all(root: Path) -> dict[str, str]:
@@ -770,8 +767,8 @@ def _replace_bytes(path: Path, data: bytes) -> None:
         raise
 
 
-def _write_all(root: Path, rendered: Mapping[str, str]) -> None:
-    """Write the generated completion file and refresh the profile's inventory region.
+def _write_all(root: Path, rendered: Mapping[str, str], spec_text: str) -> None:
+    """Write the generated files, profile inventory, and canonical spec.
 
     The profile is read and validated before any file is written, so a profile
     without its markers cannot leave the tree half regenerated.
@@ -785,12 +782,29 @@ def _write_all(root: Path, rendered: Mapping[str, str]) -> None:
         scratch = target / f".tmp-{name}.{os.getpid()}"
         scratch.write_text(text, encoding="utf-8")
         scratch.replace(destination)
+    spec_path = root / _SPEC_FILE
+    spec_path.parent.mkdir(parents=True, exist_ok=True)
+    _replace_bytes(spec_path, spec_text.encode("utf-8"))
     _replace_bytes(profile, refreshed.encode("utf-8"))
 
 
-def _check(root: Path, rendered: Mapping[str, str]) -> int:
+def _check(root: Path, rendered: Mapping[str, str], spec_text: str) -> int:
     """Report each file or region that differs from the generator, and return the status."""
     stale = False
+    spec_path = root / _SPEC_FILE
+    try:
+        existing_spec = spec_path.read_text(encoding="utf-8")
+    except OSError as error:
+        print(f"check: {error}", file=sys.stderr)
+        stale = True
+    else:
+        if existing_spec != spec_text:
+            print(
+                f"check: {spec_path} differs from generated output: regenerate "
+                "with the nucleus_check.completions.generate module",
+                file=sys.stderr,
+            )
+            stale = True
     target = root / _COMPLETIONS_DIR
     for name, text in rendered.items():
         existing = target / name
@@ -850,8 +864,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = tuple(sys.argv[1:] if argv is None else argv)
     match list(arguments[:1]):
         case [] | ["generate"]:
+            spec_text = render_spec(root)
             rendered = render_all(root)
-            _write_all(root, rendered)
+            _write_all(root, rendered, spec_text)
             print(
                 "gen-completions: generated "
                 f"{len(rendered)} completion file in {_COMPLETIONS_DIR} and the "
@@ -859,7 +874,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0
         case ["--check"]:
-            return _check(root, render_all(root))
+            spec_text = render_spec(root)
+            return _check(root, render_all(root), spec_text)
         case _:
             print(
                 f"gen-completions: error: unknown argument {arguments[0]!r}",

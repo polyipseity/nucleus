@@ -949,7 +949,15 @@ def test_extra_spec_command_fails_check_naming_the_single_file(
     apps = spec.get("apps")
     if not isinstance(apps, list):
         raise TypeError(f"{_SPEC}: 'apps' must be a list")
-    spec["apps"] = [*apps, {"name": "zzz-extra-command"}]
+    spec["apps"] = [
+        *apps,
+        {
+            "name": "zzz-extra-command",
+            "summary": "Extra command.",
+            "globalFlags": [],
+            "subcommands": [],
+        },
+    ]
     _write(
         root / "src/nucleus_check/completions/nucleus-cli-spec.json",
         json.dumps(spec, indent=2) + "\n",

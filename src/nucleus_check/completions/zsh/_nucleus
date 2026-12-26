@@ -747,7 +747,7 @@ _nucleus_vm() {
     '--windows-iso[Path to the Windows 11 ISO]:windows iso:_files' \
     '--windows-iso-source[ISO auto-resolution]:windows iso source:(auto url mido)' \
     '--windows-iso-retries[Retry attempts for network downloads]:windows iso retries:' \
-    '--accelerator[QEMU accelerator override]:accelerator:(hvf kvm tcg)' \
+    '--accelerator[QEMU accelerator override]:accelerator:(hvf kvm tcg whpx)' \
     '--vm-dir-override[Override the default ~/virtual machines path]:vm dir override:_files' \
     '--mido-patch-file[Override runtime Mido patch file path]:mido patch file:_files' \
     '--mido-script[Override the Mido script path]:mido script:_files' \

@@ -1,7 +1,7 @@
 """Nucleus core library and command dispatcher.
 
-``main`` is the ``nucleus`` console script: it reads the global flags that
-precede the subcommand, resolves the named command through the
+``main`` is the ``nucleus`` console script: it parses global flags through the
+shared declarative CLI parser, resolves the named command through the
 ``nucleus.commands`` entry points or a supplied static module map, and returns
 that command's exit code. A caller mistake exits 2 and a broken installation
 exits 1; both report one F1 line on stderr and neither raises.
@@ -15,7 +15,17 @@ from importlib import metadata
 from types import MappingProxyType, ModuleType
 from typing import cast
 
-from nucleus.core.flags import COMMAND_FLAGS, COMMAND_SUMMARIES, FLAGS, Flag
+from nucleus.core.cli import (
+    CommandSpec,
+    Option,
+    Subcommand,
+    UsageError,
+    fail_usage,
+    parse,
+    render_usage,
+    write_help,
+)
+from nucleus.core.flags import COMMAND_FLAGS, COMMAND_SUMMARIES, FLAGS
 from nucleus.core.output import Level, emit, palette
 
 """Public API of this module."""
@@ -33,31 +43,14 @@ _ENTRY_POINT_GROUP = "nucleus.commands"
 """The attribute a command module exposes for dispatch to call."""
 _COMMAND_TARGET = "main"
 
-"""The heading that opens the command list in ``--help``."""
-_COMMAND_HEADING = "Commands:"
-
-"""The heading that opens the flag list in ``--help``."""
-_FLAG_HEADING = "Global flags, each honoured by the commands that declare it:"
-
-"""The exit code for a caller mistake, which retrying correctly can fix."""
-_USAGE_EXIT = 2
+"""The attribute a migrated command module exposes for its grammar."""
+_COMMAND_SPEC = "COMMAND_SPEC"
 
 """The exit code for a broken installation, which no caller mistake can fix."""
 _INTERNAL_EXIT = 1
 
-"""The single-letter flag names, keyed by the letter as the caller writes it."""
-_SHORT_NAMES: Mapping[str, str] = MappingProxyType(
-    {flag.short: key for key, flag in FLAGS.items() if flag.short is not None}
-)
-"""The flag keys at least one command honours."""
-_HONOURED: frozenset[str] = frozenset(
-    key for honoured in COMMAND_FLAGS.values() for key in honoured
-)
-
-"""The flags ``--help`` lists: the ones some command can actually accept."""
-_HELP_FLAGS: tuple[Flag, ...] = tuple(
-    flag for key, flag in FLAGS.items() if key in _HONOURED
-)
+"""The one-line top-level help description."""
+_TOP_SUMMARY = "Declarative cross-host provisioning."
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,12 +73,47 @@ class Invocation:
         object.__setattr__(self, "values", MappingProxyType(dict(self.values)))
 
 
-class _UsageError(Exception):
-    """A caller mistake that ends the run with the usage exit code."""
-
-
 class _InternalError(Exception):
     """A broken installation that ends the run with the hard-error exit code."""
+
+
+def _top_spec() -> CommandSpec:
+    """Build the top-level command grammar from the derived command specs."""
+    # TODO: Task 5/6 replace the legacy flag and command bridge with specs.
+    options: list[Option] = []
+    for key in sorted(FLAGS):
+        flag = FLAGS[key]
+        honoured = tuple(
+            sorted(name for name, keys in COMMAND_FLAGS.items() if key in keys)
+        )
+        help_text = f"{flag.description} (command: {', '.join(honoured)})"
+        options.append(
+            Option(
+                long=flag.long,
+                short=flag.short,
+                dest=key,
+                takes_value=flag.takes_value,
+                choices=flag.choices,
+                help=help_text,
+            )
+        )
+    subcommands = tuple(
+        Subcommand(
+            name=name,
+            summary=summary,
+            handler=name,
+            options=(),
+            passthrough=True,
+        )
+        for name, summary in COMMAND_SUMMARIES.items()
+    )
+    return CommandSpec(
+        name=_PROGRAM,
+        summary=_TOP_SUMMARY,
+        description=_TOP_SUMMARY,
+        options=tuple(options),
+        subcommands=subcommands,
+    )
 
 
 def main(
@@ -97,84 +125,88 @@ def main(
 
     The global flags come first and then the command; every token after the
     command name is its own argument. ``--help`` before a command prints the
-    usage and exits 0, while ``--help`` after one is left to that command. A
-    caller mistake exits 2 and a broken installation exits 1. When
+    usage and exits 0, while ``--help`` after one is handled by the command's
+    own spec. A caller mistake exits 2 and a broken installation exits 1. When
     ``command_modules`` is given, each command name maps to the Python module
     path to import instead of the ``nucleus.commands`` entry points.
     """
     tokens = tuple(sys.argv[1:] if argv is None else argv)
+    spec = _top_spec()
     try:
-        invocation = _parse(tokens)
-        if invocation is None:
-            _write_help()
-            return 0
+        parsed = parse(spec, tokens)
+    except UsageError as error:
+        return fail_usage(spec, error)
+    if parsed.help:
+        return write_help(spec, parsed.command)
+    if not parsed.command:
+        error = UsageError(
+            f"no command given (try {_PROGRAM} --help)",
+            render_usage(spec),
+        )
+        return fail_usage(spec, error)
+    command = parsed.command[0]
+    flags: set[str] = set()
+    values: dict[str, str] = {}
+    for key, raw in parsed.values.items():
+        if key == "help":
+            continue
+        flags.add(key)
+        if isinstance(raw, str):
+            values[key] = raw
+        elif isinstance(raw, tuple):
+            raise _InternalError(
+                f"top-level flag '{key}' unexpectedly produced repeated values"
+            )
+    for key in sorted(flags):
+        if key not in COMMAND_FLAGS[command]:
+            flag = FLAGS[key]
+            error = UsageError(
+                f"{flag.long} is not honoured by '{command}'",
+                render_usage(spec),
+            )
+            return fail_usage(spec, error)
+    invocation = Invocation(
+        command=command,
+        args=parsed.args,
+        flags=frozenset(flags),
+        values=values,
+    )
+    try:
         return _dispatch(invocation, command_modules)
-    except _UsageError as error:
-        _write_error(str(error))
-        return _USAGE_EXIT
     except _InternalError as error:
         _write_error(str(error))
         return _INTERNAL_EXIT
 
 
-def _parse(tokens: tuple[str, ...]) -> Invocation | None:
-    """Return the invocation ``tokens`` name, or ``None`` when ``--help`` came first."""
-    names: list[str] = []
-    values: dict[str, str] = {}
-    index = 0
-    while index < len(tokens):
-        token = tokens[index]
-        if not token.startswith("-"):
-            break
-        name = _flag_name(token)
-        if name == "help":
-            return None
-        if FLAGS[name].takes_value:
-            if index + 1 >= len(tokens):
-                raise _UsageError(f"{FLAGS[name].long} needs a value")
-            index += 1
-            values[name] = tokens[index]
-        names.append(name)
-        index += 1
-    if index >= len(tokens):
-        raise _UsageError(f"no command given (try {_PROGRAM} --help)")
-    command = tokens[index]
-    if command not in COMMAND_FLAGS:
-        raise _UsageError(f"unknown command '{command}' (try {_PROGRAM} --help)")
-    honoured = COMMAND_FLAGS[command]
-    for name in names:
-        if name not in honoured:
-            raise _UsageError(f"{FLAGS[name].long} is not honoured by '{command}'")
-    return Invocation(
-        command=command,
-        args=tokens[index + 1 :],
-        flags=frozenset(names),
-        values=values,
-    )
-
-
-def _flag_name(token: str) -> str:
-    """Return the table key ``token`` names, or raise a usage error naming it."""
-    name: str
-    if token.startswith("--"):
-        name = token.removeprefix("--")
-    else:
-        short = _SHORT_NAMES.get(token)
-        if short is None:
-            raise _UsageError(f"unknown flag '{token}'")
-        name = short
-    if name not in FLAGS:
-        raise _UsageError(f"unknown flag '{token}'")
-    return name
+def _module_spec(module: ModuleType, command: str) -> CommandSpec | None:
+    """Return the command's declared ``CommandSpec`` when it exposes one."""
+    # TODO: Task 5/6 remove this pre-parse and legacy Invocation dispatch.
+    value = module.__dict__.get(_COMMAND_SPEC)
+    if value is None:
+        return None
+    if not isinstance(value, CommandSpec):
+        raise _InternalError(
+            f"command '{command}' exposes a {_COMMAND_SPEC} that is not a CommandSpec"
+        )
+    return cast("CommandSpec", value)
 
 
 def _dispatch(invocation: Invocation, command_modules: Mapping[str, str] | None) -> int:
     """Call the module for ``invocation.command`` and return its exit code."""
+    # TODO: Task 5/6 pass Parsed directly to handlers and remove double parsing.
     module = (
         _command_module(invocation.command)
         if command_modules is None
         else _mapped_module(command_modules, invocation.command)
     )
+    spec = _module_spec(module, invocation.command)
+    if spec is not None:
+        try:
+            parsed = parse(spec, invocation.args)
+        except UsageError as error:
+            return fail_usage(spec, error)
+        if parsed.help:
+            return write_help(spec, parsed.command)
     target = _command_target(module, invocation.command)
     return target(invocation)
 
@@ -249,27 +281,3 @@ def _write_error(message: str) -> None:
         stdout=sys.stdout,
         stderr=sys.stderr,
     )
-
-
-def _write_help() -> None:
-    """Print the public commands and the flags a command honours to stdout."""
-    stdout = sys.stdout
-    stdout.write(f"{_PROGRAM}: declarative cross-host provisioning\n\n")
-    stdout.write(f"{_COMMAND_HEADING}\n")
-    width = max(len(name) for name in COMMAND_SUMMARIES)
-    for name, summary in COMMAND_SUMMARIES.items():
-        stdout.write(f"  {name:<{width}}  {summary}\n")
-    stdout.write(f"\n{_FLAG_HEADING}\n")
-    labels = tuple(_flag_label(flag) for flag in _HELP_FLAGS)
-    flag_width = max(len(label) for label in labels)
-    for label, flag in zip(labels, _HELP_FLAGS, strict=True):
-        stdout.write(f"  {label:<{flag_width}}  {flag.description}\n")
-
-
-def _flag_label(flag: Flag) -> str:
-    """Return how ``--help`` spells ``flag`` before its description."""
-    short = f"-{flag.short}, " if flag.short is not None else "    "
-    label = f"{short}{flag.long}"
-    if not flag.takes_value:
-        return label
-    return f"{label} <{'|'.join(flag.choices) or 'value'}>"

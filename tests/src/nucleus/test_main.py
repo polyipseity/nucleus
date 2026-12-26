@@ -11,16 +11,17 @@ from typing import cast
 import pytest
 
 from nucleus import Invocation, main
+from nucleus.core.cli import CommandSpec, Option, Subcommand
 from nucleus.core.flags import COMMAND_FLAGS, COMMAND_SUMMARIES, FLAGS
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 """The heading that opens the command list in ``--help``."""
-_COMMAND_HEADING = "Commands:"
+_COMMAND_HEADING = "commands:"
 
 """The heading that opens the flag list in ``--help``."""
-_FLAG_HEADING = "Global flags, each honoured by the commands that declare it:"
+_FLAG_HEADING = "options:"
 
 
 @pytest.fixture(autouse=True)
@@ -214,7 +215,7 @@ def test_unknown_flag_exits_two(
 ) -> None:
     """A flag no command declares is rejected before the command is resolved."""
     assert main(["--nope", "ai"]) == 2
-    assert "unknown flag '--nope'" in capsys.readouterr().err
+    assert "unknown option '--nope'" in capsys.readouterr().err
 
 
 def test_unknown_short_flag_exits_two(
@@ -222,7 +223,7 @@ def test_unknown_short_flag_exits_two(
 ) -> None:
     """A single-letter name no flag carries is rejected like a long one."""
     assert main(["-z", "ai"]) == 2
-    assert "unknown flag '-z'" in capsys.readouterr().err
+    assert "unknown option '-z'" in capsys.readouterr().err
 
 
 def test_unknown_command_exits_two(
@@ -242,12 +243,102 @@ def test_missing_flag_value_exits_two(
     assert "--scope needs a value" in capsys.readouterr().err
 
 
-def test_no_command_exits_two(
+def test_no_command_prints_help_and_exits_zero(
     recorder: _Recorder, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Bare ``nucleus`` exits 2 and names the help flag."""
-    assert main([]) == 2
-    assert "no command given" in capsys.readouterr().err
+    """Bare ``nucleus`` prints its help and exits 0."""
+    assert main([]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.startswith("usage: nucleus [options] <command>\n")
+    assert "Declarative cross-host provisioning." in captured.out
+    assert recorder.invocations == []
+
+
+@pytest.mark.parametrize("argv", (["--json"], ["--scope", "user"]))
+def test_option_without_command_exits_two(
+    argv: Sequence[str],
+    recorder: _Recorder,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An option without a command is a usage error, not silent help."""
+    assert main(argv) == 2
+    assert recorder.invocations == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no command given" in captured.err
+    assert "usage: nucleus [options] <command>" in captured.err
+
+
+def test_top_level_choice_flags_accept_declared_values(
+    recorder: _Recorder,
+) -> None:
+    """Top-level parsing accepts every declared enum choice and passes it on."""
+    assert main(["--accelerator", "whpx", "vm"]) == 0
+    assert main(["--log-compress", "false", "gc"]) == 0
+    assert main(["--windows-iso-source", "mido", "vm"]) == 0
+    assert main(["--scope", "system", "logs"]) == 0
+    assert recorder.invocations == [
+        Invocation(
+            command="vm",
+            args=(),
+            flags=frozenset({"accelerator"}),
+            values={"accelerator": "whpx"},
+        ),
+        Invocation(
+            command="gc",
+            args=(),
+            flags=frozenset({"log-compress"}),
+            values={"log-compress": "false"},
+        ),
+        Invocation(
+            command="vm",
+            args=(),
+            flags=frozenset({"windows-iso-source"}),
+            values={"windows-iso-source": "mido"},
+        ),
+        Invocation(
+            command="logs",
+            args=(),
+            flags=frozenset({"scope"}),
+            values={"scope": "system"},
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    (
+        (
+            ["--accelerator", "nope", "vm"],
+            "--accelerator must be one of: hvf, kvm, tcg, whpx",
+        ),
+        (
+            ["--log-compress", "maybe", "gc"],
+            "--log-compress must be one of: true, false",
+        ),
+        (
+            ["--windows-iso-source", "floppy", "vm"],
+            "--windows-iso-source must be one of: auto, url, mido",
+        ),
+        (
+            ["--scope", "nope", "logs"],
+            "--scope must be one of: user, system",
+        ),
+    ),
+)
+def test_top_level_choice_flags_reject_undeclared_values(
+    argv: Sequence[str],
+    expected: str,
+    recorder: _Recorder,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A value outside a top-level flag's declared choices exits 2."""
+    assert main(argv) == 2
+    assert recorder.invocations == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert expected in captured.err
 
 
 def test_argv_defaults_to_the_process_arguments(
@@ -298,7 +389,8 @@ def test_help_lists_every_flag_a_command_honours(
         flag = FLAGS[key]
         spelled = [line for line in flags if flag.long in line.split()]
         assert len(spelled) == 1, flag.long
-        assert spelled[0].endswith(flag.description), flag.long
+        assert flag.description in spelled[0], flag.long
+        assert "(command: " in spelled[0], flag.long
     assert recorder.invocations == []
 
 
@@ -318,6 +410,48 @@ def test_help_after_a_command_passes_through(recorder: _Recorder) -> None:
     assert recorder.invocations == [
         Invocation(command="gc", args=("--help",), flags=frozenset(), values={})
     ]
+
+
+def test_command_spec_help_renders_nested_help_before_dispatch(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module exposing ``COMMAND_SPEC`` gets shared help rendering for its tree."""
+    record = _Recorder()
+    spec = CommandSpec(
+        name="demo",
+        summary="Demo command.",
+        description="Demo command.",
+        subcommands=(
+            Subcommand(
+                name="status",
+                summary="Show status.",
+                handler="demo:status",
+                options=(
+                    Option(
+                        long="--json",
+                        short=None,
+                        dest="json",
+                        takes_value=False,
+                        help="Emit JSON",
+                    ),
+                ),
+            ),
+        ),
+    )
+    module = _module(record.handle)
+    vars(module)["COMMAND_SPEC"] = spec
+    _install(monkeypatch, (_EntryPoint(name="ai", target=module),))
+    assert main(["ai", "status", "--help"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.startswith("usage: nucleus demo status [options]\n")
+    assert "--json" in captured.out
+    assert record.invocations == []
+    assert main(["ai"]) == 0
+    assert capsys.readouterr().out.startswith(
+        "usage: nucleus demo [options] <command>\n"
+    )
+    assert record.invocations == []
 
 
 def test_hidden_namespaces_dispatch_to_their_command(recorder: _Recorder) -> None:

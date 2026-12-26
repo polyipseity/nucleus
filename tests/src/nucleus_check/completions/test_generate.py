@@ -149,6 +149,7 @@ def _provider_spec() -> dict[str, object]:
                     {
                         "long": "--svc",
                         "takesValue": True,
+                        "valueType": "string",
                         "valueSource": "services",
                         "description": "s",
                     }

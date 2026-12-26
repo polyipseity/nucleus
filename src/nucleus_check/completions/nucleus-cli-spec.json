@@ -2,885 +2,884 @@
   "$schema": "./nucleus-cli-spec.schema.json",
   "apps": [
     {
-      "name": "ai",
-      "summary": "Manage AI models and endpoints.",
       "globalFlags": [
         {
+          "description": "Show usage",
           "long": "--help",
-          "takesValue": false,
           "short": "-h",
-          "description": "Show usage"
+          "takesValue": false
         },
         {
+          "description": "Machine-readable JSON output",
           "long": "--json",
-          "takesValue": false,
-          "description": "Machine-readable JSON output"
+          "takesValue": false
         }
       ],
+      "name": "ai",
       "subcommands": [
         {
-          "name": "sync",
+          "description": "Pull models and remove orphans.",
           "flags": [
             {
+              "description": "Machine-readable JSON output",
               "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output"
+              "takesValue": false
             },
             {
+              "description": "Print planned actions without executing them",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing them"
+              "takesValue": false
             },
             {
+              "description": "Skip pulls, only remove orphans",
               "long": "--gc-only",
-              "takesValue": false,
-              "description": "Skip pulls, only remove orphans"
+              "takesValue": false
             },
             {
+              "description": "Re-enable pulls",
               "long": "--no-gc-only",
-              "takesValue": false,
-              "description": "Re-enable pulls"
+              "takesValue": false
             },
             {
+              "choices": [
+                "MacBook",
+                "NixOS",
+                "Windows"
+              ],
+              "description": "Override profile selection",
               "long": "--ollama-profile",
               "takesValue": true,
-              "valueType": "enum",
+              "valueType": "enum"
+            },
+            {
               "choices": [
                 "MacBook",
                 "NixOS",
                 "Windows"
               ],
-              "description": "Override profile selection"
-            },
-            {
+              "description": "Override profile selection (alias)",
               "long": "--ai-profile",
               "takesValue": true,
-              "valueType": "enum",
+              "valueType": "enum"
+            }
+          ],
+          "name": "sync",
+          "positionals": []
+        },
+        {
+          "description": "List AI models by profile.",
+          "flags": [
+            {
               "choices": [
                 "MacBook",
                 "NixOS",
                 "Windows"
               ],
-              "description": "Override profile selection (alias)"
-            }
-          ],
-          "positionals": [],
-          "description": "Pull models and remove orphans."
-        },
-        {
-          "name": "list",
-          "flags": [
-            {
+              "description": "Filter to a specific profile",
               "long": "--profile",
               "takesValue": true,
-              "valueType": "enum",
-              "choices": [
-                "MacBook",
-                "NixOS",
-                "Windows"
-              ],
               "valueSource": "profiles",
-              "description": "Filter to a specific profile"
+              "valueType": "enum"
             }
           ],
-          "positionals": [],
-          "description": "List AI models by profile."
+          "name": "list",
+          "positionals": []
         },
         {
-          "name": "status",
+          "description": "Show AI service and model sync status.",
           "flags": [
             {
+              "description": "Machine-readable JSON output",
               "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output"
+              "takesValue": false
             }
           ],
-          "positionals": [],
-          "description": "Show AI service and model sync status."
+          "name": "status",
+          "positionals": []
         },
         {
+          "description": "Show AI service endpoints.",
+          "flags": [],
           "name": "endpoint",
-          "flags": [],
-          "positionals": [],
-          "description": "Show AI service endpoints."
+          "positionals": []
         },
         {
-          "name": "config",
+          "description": "Show effective AI configuration.",
           "flags": [],
-          "positionals": [],
-          "description": "Show effective AI configuration."
+          "name": "config",
+          "positionals": []
         }
-      ]
+      ],
+      "summary": "Manage AI models and endpoints."
     },
     {
-      "name": "apply",
-      "summary": "Apply the nucleus configuration to this host.",
       "globalFlags": [
         {
+          "description": "Show this help",
           "long": "--help",
-          "takesValue": false,
           "short": "-h",
-          "description": "Show this help"
+          "takesValue": false
         },
         {
+          "description": "Run AI sync",
           "long": "--ai-sync",
-          "takesValue": false,
-          "description": "Run AI sync"
+          "takesValue": false
         },
         {
+          "description": "Skip AI sync",
           "long": "--no-ai-sync",
-          "takesValue": false,
-          "description": "Skip AI sync"
+          "takesValue": false
         },
         {
+          "description": "Run replica sync",
           "long": "--replica-sync",
-          "takesValue": false,
-          "description": "Run replica sync"
+          "takesValue": false
         },
         {
+          "description": "Skip replica sync",
           "long": "--no-replica-sync",
-          "takesValue": false,
-          "description": "Skip replica sync"
+          "takesValue": false
         },
         {
+          "description": "Run store audit",
           "long": "--store-audit",
-          "takesValue": false,
-          "description": "Run store audit"
+          "takesValue": false
         },
         {
+          "description": "Skip store audit",
           "long": "--no-store-audit",
-          "takesValue": false,
-          "description": "Skip store audit"
+          "takesValue": false
         },
         {
+          "description": "Target user",
           "long": "--target-user",
           "takesValue": true,
-          "valueType": "string",
-          "description": "Target user"
+          "valueType": "string"
         },
         {
+          "description": "Username",
           "long": "--username",
           "takesValue": true,
-          "valueType": "string",
-          "description": "Username"
+          "valueType": "string"
         },
         {
+          "description": "Run VM sync",
           "long": "--vm-sync",
-          "takesValue": false,
-          "description": "Run VM sync"
+          "takesValue": false
         },
         {
+          "description": "Skip VM sync",
           "long": "--no-vm-sync",
-          "takesValue": false,
-          "description": "Skip VM sync"
+          "takesValue": false
         },
         {
+          "description": "Run VM setup",
           "long": "--vm-setup",
-          "takesValue": false,
-          "description": "Run VM setup"
+          "takesValue": false
         },
         {
+          "description": "Skip VM setup",
           "long": "--no-vm-setup",
-          "takesValue": false,
-          "description": "Skip VM setup"
+          "takesValue": false
         },
         {
+          "description": "Run pre-rebuild/pre-build health checks",
           "long": "--health-check",
-          "takesValue": false,
-          "description": "Run pre-rebuild/pre-build health checks"
+          "takesValue": false
         },
         {
+          "description": "Skip pre-rebuild/pre-build health checks",
           "long": "--no-health-check",
-          "takesValue": false,
-          "description": "Skip pre-rebuild/pre-build health checks"
+          "takesValue": false
         },
         {
+          "description": "Forward the minimum free-bytes threshold to apply-time health checks",
           "long": "--min-free-bytes",
           "takesValue": true,
-          "valueType": "bytes",
-          "description": "Forward the minimum free-bytes threshold to apply-time health checks"
+          "valueType": "bytes"
         }
       ],
+      "name": "apply",
       "subcommands": [
         {
-          "name": "apply",
+          "description": "Apply the Nix configuration (default).",
           "flags": [],
-          "positionals": [],
-          "description": "Apply the Nix configuration (default)."
+          "name": "apply",
+          "positionals": []
         },
         {
-          "name": "status",
+          "description": "Show apply history (read-only).",
           "flags": [
             {
+              "description": "Show the N newest records",
               "long": "--history",
               "takesValue": true,
-              "valueType": "count",
-              "description": "Show the N newest records"
+              "valueType": "count"
             },
             {
+              "description": "Emit JSON output",
               "long": "--json",
-              "takesValue": false,
-              "description": "Emit JSON output"
+              "takesValue": false
             }
           ],
-          "positionals": [],
-          "description": "Show apply history (read-only)."
+          "name": "status",
+          "positionals": []
         },
         {
-          "name": "health-check",
+          "description": "Run pre-flight health checks.",
           "flags": [
             {
+              "description": "Show this help",
               "long": "--help",
-              "takesValue": false,
               "short": "-h",
-              "description": "Show this help"
+              "takesValue": false
             },
             {
+              "description": "Minimum free bytes required on the filesystem holding the Nix store",
               "long": "--min-free-bytes",
               "takesValue": true,
-              "valueType": "bytes",
-              "description": "Minimum free bytes required on the filesystem holding the Nix store"
+              "valueType": "bytes"
             },
             {
+              "description": "Enable secret decryption checks",
               "long": "--secret-health",
-              "takesValue": false,
-              "description": "Enable secret decryption checks"
+              "takesValue": false
             },
             {
+              "description": "Disable secret decryption checks",
               "long": "--no-secret-health",
-              "takesValue": false,
-              "description": "Disable secret decryption checks"
+              "takesValue": false
             },
             {
+              "description": "Enable log health checks",
               "long": "--log-health",
-              "takesValue": false,
-              "description": "Enable log health checks"
+              "takesValue": false
             },
             {
+              "description": "Enable the Nix store baseline report",
               "long": "--store-audit",
-              "takesValue": false,
-              "description": "Enable the Nix store baseline report"
+              "takesValue": false
             },
             {
+              "description": "Disable the Nix store baseline report",
               "long": "--no-store-audit",
-              "takesValue": false,
-              "description": "Disable the Nix store baseline report"
+              "takesValue": false
             }
           ],
-          "positionals": [],
-          "description": "Run pre-flight health checks."
+          "name": "health-check",
+          "positionals": []
         },
         {
-          "name": "audit-store",
+          "description": "Report Nix store baseline.",
           "flags": [],
-          "positionals": [],
-          "description": "Report Nix store baseline."
-        }
-      ]
-    },
-    {
-      "name": "bootstrap",
-      "summary": "Install Nix and base dependencies on a bare machine.",
-      "globalFlags": [
-        {
-          "long": "--help",
-          "takesValue": false,
-          "short": "-h",
-          "description": "Show usage"
-        },
-        {
-          "long": "--with-check-deps",
-          "takesValue": false,
-          "description": "Also install check-only dependencies"
-        },
-        {
-          "long": "--force-admin",
-          "takesValue": false,
-          "description": "Force admin mode"
+          "name": "audit-store",
+          "positionals": []
         }
       ],
+      "summary": "Apply the nucleus configuration to this host."
+    },
+    {
+      "globalFlags": [
+        {
+          "description": "Show usage",
+          "long": "--help",
+          "short": "-h",
+          "takesValue": false
+        },
+        {
+          "description": "Also install check-only dependencies",
+          "long": "--with-check-deps",
+          "takesValue": false
+        },
+        {
+          "description": "Force admin mode",
+          "long": "--force-admin",
+          "takesValue": false
+        }
+      ],
+      "name": "bootstrap",
       "subcommands": [
         {
-          "name": "apply",
           "description": "Bootstrap dependencies, then run the apply flow.",
           "flags": [],
+          "name": "apply",
           "positionals": [
             {
+              "description": "Arguments forwarded to nucleus apply",
               "name": "apply-args",
               "required": false,
-              "variadic": true,
-              "description": "Arguments forwarded to nucleus apply"
+              "variadic": true
             }
           ]
         }
-      ]
+      ],
+      "summary": "Install Nix and base dependencies on a bare machine."
     },
     {
-      "name": "check",
-      "summary": "Run repository validation checks.",
       "globalFlags": [
         {
+          "description": "Show usage",
           "long": "--help",
-          "takesValue": false,
           "short": "-h",
-          "description": "Show usage"
+          "takesValue": false
         },
         {
+          "description": "Exit immediately on first failure",
           "long": "--fail-fast",
-          "takesValue": false,
-          "description": "Exit immediately on first failure"
+          "takesValue": false
         },
         {
+          "description": "Accumulate all failures",
           "long": "--no-fail-fast",
-          "takesValue": false,
-          "description": "Accumulate all failures"
+          "takesValue": false
         },
         {
+          "description": "Run scoped checks",
           "long": "--scoped",
-          "takesValue": false,
-          "description": "Run scoped checks"
+          "takesValue": false
         },
         {
+          "description": "Run full checks",
           "long": "--full",
-          "takesValue": false,
-          "description": "Run full checks"
+          "takesValue": false
         },
         {
+          "description": "Run online checks",
           "long": "--online",
-          "takesValue": false,
-          "description": "Run online checks"
+          "takesValue": false
         },
         {
+          "description": "Run only the specified step IDs",
           "long": "--only-steps",
           "takesValue": true,
-          "valueType": "string",
-          "description": "Run only the specified step IDs",
-          "valueSource": "steps"
+          "valueSource": "steps",
+          "valueType": "string"
         },
         {
+          "description": "Print registered step IDs, one per line",
           "long": "--list-steps",
-          "takesValue": false,
-          "description": "Print registered step IDs, one per line"
+          "takesValue": false
         }
       ],
+      "name": "check",
       "subcommands": [
         {
-          "name": "packer",
+          "description": "Packer template validation.",
           "flags": [
             {
+              "description": "Skip the packer fmt -check phase",
               "long": "--validate-only",
-              "takesValue": false,
-              "description": "Skip the packer fmt -check phase"
+              "takesValue": false
             }
           ],
-          "positionals": [],
-          "description": "Packer template validation."
+          "name": "packer",
+          "positionals": []
         },
         {
+          "description": "Shell script lint.",
+          "flags": [],
           "name": "sh",
-          "flags": [],
-          "positionals": [],
-          "description": "Shell script lint."
+          "positionals": []
         },
         {
+          "description": "PowerShell syntax and naming lint.",
+          "flags": [],
           "name": "pwsh",
-          "flags": [],
-          "positionals": [],
-          "description": "PowerShell syntax and naming lint."
-        }
-      ]
-    },
-    {
-      "name": "cloud",
-      "summary": "Manage cloud mounts and replica sync.",
-      "globalFlags": [
-        {
-          "long": "--help",
-          "short": "-h",
-          "takesValue": false,
-          "description": "Show usage."
-        },
-        {
-          "long": "--list-replicas",
-          "takesValue": false,
-          "description": "Print configured replica ids, one per line"
+          "positionals": []
         }
       ],
+      "summary": "Run repository validation checks."
+    },
+    {
+      "globalFlags": [
+        {
+          "description": "Show usage.",
+          "long": "--help",
+          "short": "-h",
+          "takesValue": false
+        },
+        {
+          "description": "Print configured replica ids, one per line",
+          "long": "--list-replicas",
+          "takesValue": false
+        }
+      ],
+      "name": "cloud",
       "subcommands": [
         {
-          "name": "setup",
           "description": "Verify/create rclone remotes, validate credentials, sync display names, and optionally run nucleus apply.",
           "flags": [
             {
+              "description": "Run nucleus apply to converge cloud mount services.",
               "long": "--apply",
-              "takesValue": false,
-              "description": "Run nucleus apply to converge cloud mount services."
+              "takesValue": false
             },
             {
+              "description": "Skip nucleus apply.",
               "long": "--no-apply",
-              "takesValue": false,
-              "description": "Skip nucleus apply."
+              "takesValue": false
             }
           ],
+          "name": "setup",
           "positionals": []
         },
         {
-          "name": "reset",
           "description": "Remove local replica data and rclone cache (local-only).",
           "flags": [
             {
+              "description": "Print planned removals instead of executing them.",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned removals instead of executing them."
+              "takesValue": false
             },
             {
+              "description": "Reset only the replica with the given id.",
               "long": "--replica-id",
               "takesValue": true,
-              "valueType": "string",
-              "description": "Reset only the replica with the given id.",
-              "valueSource": "replicas"
+              "valueSource": "replicas",
+              "valueType": "string"
             },
             {
+              "description": "Repo checkout used to find src/users/.",
               "long": "--repo-root",
               "takesValue": true,
-              "valueType": "path",
-              "description": "Repo checkout used to find src/users/."
+              "valueType": "path"
             }
           ],
+          "name": "reset",
           "positionals": []
         },
         {
-          "name": "sync",
           "description": "Pull-only replica sync (remote -> local).",
           "flags": [
             {
+              "description": "Print planned sync commands instead of executing them.",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned sync commands instead of executing them."
+              "takesValue": false
             },
             {
+              "description": "Sync only the replica with the given id.",
               "long": "--replica-id",
               "takesValue": true,
-              "valueType": "string",
               "valueSource": "replicas",
-              "description": "Sync only the replica with the given id."
+              "valueType": "string"
             },
             {
+              "description": "Repo checkout used to find src/users/.",
               "long": "--repo-root",
               "takesValue": true,
-              "valueType": "path",
-              "description": "Repo checkout used to find src/users/."
+              "valueType": "path"
             }
           ],
+          "name": "sync",
           "positionals": []
         },
         {
-          "name": "status",
           "description": "Show up/down per mount from the platform mount table, with the last 20 lines of each mount's log.",
           "flags": [
             {
+              "description": "Machine-readable JSON output",
               "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output"
+              "takesValue": false
             }
           ],
+          "name": "status",
           "positionals": []
         },
         {
-          "name": "restart",
           "description": "Stop the rclone process for each mount; the platform manager remounts it within 30 seconds.",
           "flags": [],
+          "name": "restart",
           "positionals": []
         }
-      ]
+      ],
+      "summary": "Manage cloud mounts and replica sync."
     },
     {
-      "name": "config",
-      "summary": "Read and write nucleus runtime configuration.",
       "globalFlags": [
         {
+          "description": "Show usage",
           "long": "--help",
-          "takesValue": false,
           "short": "-h",
-          "description": "Show usage"
+          "takesValue": false
         }
       ],
+      "name": "config",
       "subcommands": [
         {
-          "name": "get",
+          "description": "Print config value(s). Omit key to dump all.",
           "flags": [],
+          "name": "get",
           "positionals": [
             {
+              "description": "section.key",
               "name": "key",
+              "required": false,
               "valueSource": "config-keys",
-              "description": "section.key"
+              "variadic": false
             }
-          ],
-          "description": "Print config value(s). Omit key to dump all."
+          ]
         },
         {
-          "name": "set",
+          "description": "Set a config key (value is JSON-typed).",
           "flags": [],
+          "name": "set",
           "positionals": [
             {
+              "description": "section.key",
               "name": "key",
               "required": true,
               "valueSource": "config-keys",
-              "description": "section.key"
+              "variadic": false
             },
             {
+              "description": "JSON-typed value",
               "name": "value",
               "required": true,
-              "description": "JSON-typed value"
+              "variadic": false
             }
-          ],
-          "description": "Set a config key (value is JSON-typed)."
+          ]
         },
         {
-          "name": "list",
+          "description": "Print all config as flat key=value pairs.",
           "flags": [
             {
+              "description": "Print config as a dotted-key JSON object",
               "long": "--json",
-              "takesValue": false,
-              "description": "Print config as a dotted-key JSON object"
+              "takesValue": false
             }
           ],
-          "positionals": [],
-          "description": "Print all config as flat key=value pairs."
+          "name": "list",
+          "positionals": []
         }
-      ]
+      ],
+      "summary": "Read and write nucleus runtime configuration."
     },
     {
-      "name": "gc",
-      "summary": "Clean caches, generations, logs, and stale artifacts.",
       "globalFlags": [
         {
+          "description": "Show usage",
           "long": "--help",
-          "takesValue": false,
           "short": "-h",
-          "description": "Show usage"
+          "takesValue": false
         },
         {
+          "description": "Print known log names, one per line",
           "long": "--list-logs",
-          "takesValue": false,
-          "description": "Print known log names, one per line"
+          "takesValue": false
         },
         {
+          "description": "Control bun/cargo/rustc/uv cache gc",
           "long": "--tool-cache-gc",
-          "takesValue": false,
-          "description": "Control bun/cargo/rustc/uv cache gc"
+          "takesValue": false
         },
         {
+          "description": "Disable bun/cargo/rustc/uv cache gc",
           "long": "--no-tool-cache-gc",
-          "takesValue": false,
-          "description": "Disable bun/cargo/rustc/uv cache gc"
+          "takesValue": false
         },
         {
+          "description": "Control stale .git cache/state cleanup and git gc --auto",
           "long": "--git-cache-gc",
-          "takesValue": false,
-          "description": "Control stale .git cache/state cleanup and git gc --auto"
+          "takesValue": false
         },
         {
+          "description": "Disable stale .git cache/state cleanup and git gc --auto",
           "long": "--no-git-cache-gc",
-          "takesValue": false,
-          "description": "Disable stale .git cache/state cleanup and git gc --auto"
+          "takesValue": false
         },
         {
-          "long": "--hm-gc",
-          "takesValue": false,
           "description": "Control home-manager generation expiration",
+          "long": "--hm-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
-          "long": "--no-hm-gc",
-          "takesValue": false,
           "description": "Disable home-manager generation expiration",
+          "long": "--no-hm-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
-          "long": "--system-gc",
-          "takesValue": false,
           "description": "Control system profile generation expiration",
+          "long": "--system-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
-          "long": "--no-system-gc",
-          "takesValue": false,
           "description": "Disable system profile generation expiration",
+          "long": "--no-system-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
-          "long": "--nix-artifacts-gc",
-          "takesValue": false,
           "description": "Control stale result symlink cleanup",
+          "long": "--nix-artifacts-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
-          "long": "--no-nix-artifacts-gc",
-          "takesValue": false,
           "description": "Disable stale result symlink cleanup",
+          "long": "--no-nix-artifacts-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
-          "long": "--nix-gc",
-          "takesValue": false,
           "description": "Control nix-collect-garbage",
+          "long": "--nix-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
-          "long": "--no-nix-gc",
-          "takesValue": false,
           "description": "Disable nix-collect-garbage",
+          "long": "--no-nix-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
-          "long": "--duperemove-gc",
-          "takesValue": false,
           "description": "Control btrfs duperemove on /nix/store",
+          "long": "--duperemove-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
-          "long": "--no-duperemove-gc",
-          "takesValue": false,
           "description": "Disable btrfs duperemove on /nix/store",
+          "long": "--no-duperemove-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
+          "description": "Control stale Ollama model removal",
           "long": "--ollama-gc",
-          "takesValue": false,
-          "description": "Control stale Ollama model removal"
+          "takesValue": false
         },
         {
+          "description": "Disable stale Ollama model removal",
           "long": "--no-ollama-gc",
-          "takesValue": false,
-          "description": "Disable stale Ollama model removal"
+          "takesValue": false
         },
         {
+          "description": "Control sccache cache clearing",
           "long": "--sccache-gc",
-          "takesValue": false,
-          "description": "Control sccache cache clearing"
+          "takesValue": false
         },
         {
+          "description": "Disable sccache cache clearing",
           "long": "--no-sccache-gc",
-          "takesValue": false,
-          "description": "Disable sccache cache clearing"
+          "takesValue": false
         },
         {
+          "description": "Control stale wallpaper gc",
           "long": "--wallpaper-gc",
-          "takesValue": false,
-          "description": "Control stale wallpaper gc"
+          "takesValue": false
         },
         {
+          "description": "Disable stale wallpaper gc",
           "long": "--no-wallpaper-gc",
-          "takesValue": false,
-          "description": "Disable stale wallpaper gc"
+          "takesValue": false
         },
         {
+          "description": "Control stale VM artifact removal",
           "long": "--vm-gc",
-          "takesValue": false,
-          "description": "Control stale VM artifact removal"
+          "takesValue": false
         },
         {
+          "description": "Disable stale VM artifact removal",
           "long": "--no-vm-gc",
-          "takesValue": false,
-          "description": "Disable stale VM artifact removal"
+          "takesValue": false
         },
         {
+          "description": "Also GC data/ writable disks during VM gc",
           "long": "--vm-data-gc",
-          "takesValue": false,
-          "description": "Also GC data/ writable disks during VM gc"
+          "takesValue": false
         },
         {
+          "description": "Do not GC data/ writable disks during VM gc",
           "long": "--no-vm-data-gc",
-          "takesValue": false,
-          "description": "Do not GC data/ writable disks during VM gc"
+          "takesValue": false
         },
         {
+          "description": "Control log rotation",
           "long": "--log-gc",
-          "takesValue": false,
-          "description": "Control log rotation"
+          "takesValue": false
         },
         {
+          "description": "Disable log rotation",
           "long": "--no-log-gc",
-          "takesValue": false,
-          "description": "Disable log rotation"
+          "takesValue": false
         },
         {
-          "long": "--journald-gc",
-          "takesValue": false,
           "description": "Control journald log vacuum",
+          "long": "--journald-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
-          "long": "--no-journald-gc",
-          "takesValue": false,
           "description": "Disable journald log vacuum",
+          "long": "--no-journald-gc",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": false
         },
         {
+          "description": "Control Scoop cache clearing",
           "long": "--scoop-gc",
-          "takesValue": false,
-          "description": "Control Scoop cache clearing"
+          "takesValue": false
         },
         {
+          "description": "Disable Scoop cache clearing",
           "long": "--no-scoop-gc",
-          "takesValue": false,
-          "description": "Disable Scoop cache clearing"
+          "takesValue": false
         },
         {
+          "description": "Log rotation max file size before rotation",
           "long": "--log-max-size",
           "takesValue": true,
-          "valueType": "bytes",
-          "description": "Log rotation max file size before rotation"
+          "valueType": "bytes"
         },
         {
+          "description": "Number of rotated archives to keep",
           "long": "--log-max-files",
           "takesValue": true,
-          "valueType": "count",
-          "description": "Number of rotated archives to keep"
+          "valueType": "count"
         },
         {
-          "long": "--log-compress",
-          "takesValue": true,
-          "valueType": "enum",
           "choices": [
             "true",
             "false"
           ],
-          "description": "Compress rotated logs"
+          "description": "Compress rotated logs",
+          "long": "--log-compress",
+          "takesValue": true,
+          "valueType": "enum"
         },
         {
-          "long": "--expiry",
-          "takesValue": true,
-          "valueType": "string",
           "description": "Master expiry override",
+          "long": "--expiry",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": true,
+          "valueType": "string"
         },
         {
-          "long": "--generations-keep",
-          "takesValue": true,
-          "valueType": "count",
           "description": "Master generation-count override",
+          "long": "--generations-keep",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": true,
+          "valueType": "count"
         },
         {
-          "long": "--hm-expiry",
-          "takesValue": true,
-          "valueType": "string",
           "description": "Home Manager generation expiry duration",
+          "long": "--hm-expiry",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": true,
+          "valueType": "string"
         },
         {
-          "long": "--hm-generations-keep",
-          "takesValue": true,
-          "valueType": "count",
           "description": "Home Manager generations to keep",
+          "long": "--hm-generations-keep",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": true,
+          "valueType": "count"
         },
         {
-          "long": "--nix-expiry",
-          "takesValue": true,
-          "valueType": "string",
           "description": "Nix store GC --delete-older-than duration",
+          "long": "--nix-expiry",
           "platforms": [
             "posix"
-          ]
-        },
-        {
-          "long": "--system-generations-keep",
+          ],
           "takesValue": true,
-          "valueType": "count",
+          "valueType": "string"
+        },
+        {
           "description": "System profile generations to keep",
+          "long": "--system-generations-keep",
           "platforms": [
             "posix"
-          ]
+          ],
+          "takesValue": true,
+          "valueType": "count"
         },
         {
+          "description": "Print actions without executing",
           "long": "--dry-run",
-          "takesValue": false,
-          "description": "Print actions without executing"
+          "takesValue": false
         },
         {
+          "description": "Execute actions",
           "long": "--no-dry-run",
-          "takesValue": false,
-          "description": "Execute actions"
+          "takesValue": false
         }
       ],
+      "name": "gc",
       "subcommands": [
         {
-          "name": "cleanup-nix",
           "description": "Run nix cleanup subcommand.",
           "flags": [
             {
+              "description": "Print actions without executing",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print actions without executing"
+              "takesValue": false
             }
           ],
+          "name": "cleanup-nix",
           "positionals": []
         },
         {
-          "name": "graveyard",
+          "description": "Report the rip2 graveyard path, entry count, total bytes, and oldest entry; deletes nothing.",
           "flags": [],
-          "positionals": [],
-          "description": "Report the rip2 graveyard path, entry count, total bytes, and oldest entry; deletes nothing."
+          "name": "graveyard",
+          "positionals": []
         },
         {
-          "name": "logs",
+          "description": "Rotate and expire managed logs via nucleus logs; defaults to gc.",
           "flags": [
             {
-              "long": "--compress",
-              "takesValue": true,
-              "valueType": "enum",
               "choices": [
                 "true",
                 "false"
               ],
-              "description": "Compress rotated archives"
+              "description": "Compress rotated archives",
+              "long": "--compress",
+              "takesValue": true,
+              "valueType": "enum"
             },
             {
+              "description": "Archive retention",
               "long": "--expiry",
               "takesValue": true,
-              "valueType": "string",
-              "description": "Archive retention"
+              "valueType": "string"
             },
             {
-              "long": "--harness",
-              "takesValue": true,
-              "valueType": "enum",
-              "description": "show: keep events whose harness matches",
               "choices": [
                 "claude",
                 "codex",
@@ -888,80 +887,83 @@
                 "opencode",
                 "pi",
                 "vscode"
-              ]
-            },
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Emit one JSON document instead of text"
-            },
-            {
-              "long": "--kind",
+              ],
+              "description": "show: keep events whose harness matches",
+              "long": "--harness",
               "takesValue": true,
-              "valueType": "enum",
-              "description": "show: keep events whose kind matches",
+              "valueType": "enum"
+            },
+            {
+              "description": "Emit one JSON document instead of text",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
               "choices": [
                 "event",
                 "label"
-              ]
+              ],
+              "description": "show: keep events whose kind matches",
+              "long": "--kind",
+              "takesValue": true,
+              "valueType": "enum"
             },
             {
+              "description": "tail: number of events to print",
               "long": "--lines",
               "takesValue": true,
-              "valueType": "count",
-              "description": "tail: number of events to print"
+              "valueType": "count"
             },
             {
+              "description": "label/stats: log name",
               "long": "--log",
               "takesValue": true,
-              "valueType": "string",
               "valueSource": "log-names",
-              "description": "label/stats: log name"
+              "valueType": "string"
             },
             {
+              "description": "Rotated archives to keep",
               "long": "--max-files",
               "takesValue": true,
-              "valueType": "count",
-              "description": "Rotated archives to keep"
+              "valueType": "count"
             },
             {
+              "description": "Rotation threshold in bytes",
               "long": "--max-size",
               "takesValue": true,
-              "valueType": "bytes",
-              "description": "Rotation threshold in bytes"
+              "valueType": "bytes"
             },
             {
-              "long": "--scope",
-              "takesValue": true,
-              "valueType": "enum",
               "choices": [
                 "user",
                 "system"
               ],
-              "description": "Log root to operate on"
+              "description": "Log root to operate on",
+              "long": "--scope",
+              "takesValue": true,
+              "valueType": "enum"
             },
             {
+              "description": "show: keep events at or after an ISO-8601 timestamp",
               "long": "--since",
               "takesValue": true,
-              "valueType": "string",
-              "description": "show: keep events at or after an ISO-8601 timestamp"
+              "valueType": "string"
             },
             {
+              "description": "label: free-text justification",
               "long": "--note",
               "takesValue": true,
-              "valueType": "string",
-              "description": "label: free-text justification"
+              "valueType": "string"
             },
             {
+              "description": "Report what would change without writing",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Report what would change without writing"
+              "takesValue": false
             }
           ],
+          "name": "logs",
           "positionals": [
             {
-              "name": "subcommand",
-              "description": "nucleus logs subcommand",
               "choices": [
                 "append",
                 "expire",
@@ -971,255 +973,257 @@
                 "show",
                 "stats",
                 "tail"
-              ]
+              ],
+              "description": "nucleus logs subcommand",
+              "name": "subcommand",
+              "required": false,
+              "variadic": false
             }
-          ],
-          "description": "Rotate and expire managed logs via nucleus logs; defaults to gc."
+          ]
         },
         {
-          "name": "preferences",
           "description": "Run macOS preferences garbage collection.",
           "flags": [],
+          "name": "preferences",
           "positionals": []
         }
-      ]
+      ],
+      "summary": "Clean caches, generations, logs, and stale artifacts."
     },
     {
-      "name": "logs",
-      "summary": "Append, rotate, query, and label nucleus logs.",
       "globalFlags": [
         {
+          "description": "Show usage",
           "long": "--help",
-          "takesValue": false,
           "short": "-h",
-          "description": "Show usage"
+          "takesValue": false
         },
         {
+          "description": "Print known log names, one per line",
           "long": "--list-logs",
-          "takesValue": false,
-          "description": "Print known log names, one per line"
+          "takesValue": false
         },
         {
-          "long": "--scope",
-          "takesValue": true,
-          "valueType": "enum",
           "choices": [
             "user",
             "system"
           ],
-          "description": "Log root to operate on"
+          "description": "Log root to operate on",
+          "long": "--scope",
+          "takesValue": true,
+          "valueType": "enum"
         }
       ],
+      "name": "logs",
       "subcommands": [
         {
-          "name": "append",
+          "description": "Append one JSON event object read from stdin.",
           "flags": [
             {
-              "long": "--scope",
-              "takesValue": true,
-              "valueType": "enum",
               "choices": [
                 "user",
                 "system"
               ],
-              "description": "Log root to operate on"
+              "description": "Log root to operate on",
+              "long": "--scope",
+              "takesValue": true,
+              "valueType": "enum"
             },
             {
+              "description": "Report what would change without writing",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Report what would change without writing"
+              "takesValue": false
             }
           ],
+          "name": "append",
           "positionals": [
             {
               "name": "log-name",
               "required": true,
-              "valueSource": "log-names"
+              "valueSource": "log-names",
+              "variadic": false
             }
-          ],
-          "description": "Append one JSON event object read from stdin."
+          ]
         },
         {
-          "name": "expire",
+          "description": "Delete archives older than the expiry.",
           "flags": [
             {
-              "long": "--scope",
-              "takesValue": true,
-              "valueType": "enum",
               "choices": [
                 "user",
                 "system"
               ],
-              "description": "Log root to operate on"
+              "description": "Log root to operate on",
+              "long": "--scope",
+              "takesValue": true,
+              "valueType": "enum"
             },
             {
+              "description": "Archive retention",
               "long": "--expiry",
               "takesValue": true,
-              "valueType": "string",
-              "description": "Archive retention"
+              "valueType": "string"
             },
             {
+              "description": "Report what would change without writing",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Report what would change without writing"
+              "takesValue": false
             }
           ],
-          "positionals": [],
-          "description": "Delete archives older than the expiry."
+          "name": "expire",
+          "positionals": []
         },
         {
-          "name": "gc",
+          "description": "Rotate, then expire.",
           "flags": [
             {
-              "long": "--scope",
-              "takesValue": true,
-              "valueType": "enum",
               "choices": [
                 "user",
                 "system"
               ],
-              "description": "Log root to operate on"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Report what would change without writing"
-            },
-            {
-              "long": "--compress",
+              "description": "Log root to operate on",
+              "long": "--scope",
               "takesValue": true,
-              "valueType": "enum",
+              "valueType": "enum"
+            },
+            {
+              "description": "Report what would change without writing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
               "choices": [
                 "true",
                 "false"
               ],
-              "description": "Compress rotated archives"
+              "description": "Compress rotated archives",
+              "long": "--compress",
+              "takesValue": true,
+              "valueType": "enum"
             },
             {
+              "description": "Archive retention",
               "long": "--expiry",
               "takesValue": true,
-              "valueType": "string",
-              "description": "Archive retention"
+              "valueType": "string"
             },
             {
+              "description": "Rotated archives to keep",
               "long": "--max-files",
               "takesValue": true,
-              "valueType": "count",
-              "description": "Rotated archives to keep"
+              "valueType": "count"
             },
             {
+              "description": "Rotation threshold in bytes",
               "long": "--max-size",
               "takesValue": true,
-              "valueType": "bytes",
-              "description": "Rotation threshold in bytes"
+              "valueType": "bytes"
             }
           ],
-          "positionals": [],
-          "description": "Rotate, then expire."
+          "name": "gc",
+          "positionals": []
         },
         {
-          "name": "label",
+          "description": "Append a kind=label event.",
           "flags": [
             {
+              "description": "label/stats: log name",
               "long": "--log",
               "takesValue": true,
-              "valueType": "string",
               "valueSource": "log-names",
-              "description": "label/stats: log name"
+              "valueType": "string"
             },
             {
+              "description": "label: free-text justification",
               "long": "--note",
               "takesValue": true,
-              "valueType": "string",
-              "description": "label: free-text justification"
+              "valueType": "string"
             },
             {
+              "description": "Report what would change without writing",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Report what would change without writing"
+              "takesValue": false
             }
           ],
+          "name": "label",
           "positionals": [
             {
+              "description": "event id",
               "name": "id",
               "required": true,
-              "description": "event id"
+              "variadic": false
             },
             {
-              "name": "verdict",
-              "required": true,
-              "valueSource": "verdicts",
               "choices": [
                 "correct",
                 "false-allow",
                 "false-deny"
-              ]
+              ],
+              "name": "verdict",
+              "required": true,
+              "valueSource": "verdicts",
+              "variadic": false
             }
-          ],
-          "description": "Append a kind=label event."
+          ]
         },
         {
-          "name": "rotate",
+          "description": "Rotate logs larger than the size limit.",
           "flags": [
             {
-              "long": "--scope",
-              "takesValue": true,
-              "valueType": "enum",
               "choices": [
                 "user",
                 "system"
               ],
-              "description": "Log root to operate on"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Report what would change without writing"
-            },
-            {
-              "long": "--compress",
+              "description": "Log root to operate on",
+              "long": "--scope",
               "takesValue": true,
-              "valueType": "enum",
+              "valueType": "enum"
+            },
+            {
+              "description": "Report what would change without writing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
               "choices": [
                 "true",
                 "false"
               ],
-              "description": "Compress rotated archives"
+              "description": "Compress rotated archives",
+              "long": "--compress",
+              "takesValue": true,
+              "valueType": "enum"
             },
             {
+              "description": "Rotated archives to keep",
               "long": "--max-files",
               "takesValue": true,
-              "valueType": "count",
-              "description": "Rotated archives to keep"
+              "valueType": "count"
             },
             {
+              "description": "Rotation threshold in bytes",
               "long": "--max-size",
               "takesValue": true,
-              "valueType": "bytes",
-              "description": "Rotation threshold in bytes"
+              "valueType": "bytes"
             }
           ],
-          "positionals": [],
-          "description": "Rotate logs larger than the size limit."
+          "name": "rotate",
+          "positionals": []
         },
         {
-          "name": "show",
+          "description": "Print matching events, oldest first.",
           "flags": [
             {
-              "long": "--scope",
-              "takesValue": true,
-              "valueType": "enum",
               "choices": [
                 "user",
                 "system"
               ],
-              "description": "Log root to operate on"
+              "description": "Log root to operate on",
+              "long": "--scope",
+              "takesValue": true,
+              "valueType": "enum"
             },
             {
-              "long": "--harness",
-              "takesValue": true,
-              "valueType": "enum",
-              "description": "show: keep events whose harness matches",
               "choices": [
                 "claude",
                 "codex",
@@ -1227,553 +1231,570 @@
                 "opencode",
                 "pi",
                 "vscode"
-              ]
-            },
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Emit one JSON document instead of text"
-            },
-            {
-              "long": "--kind",
+              ],
+              "description": "show: keep events whose harness matches",
+              "long": "--harness",
               "takesValue": true,
-              "valueType": "enum",
-              "description": "show: keep events whose kind matches",
+              "valueType": "enum"
+            },
+            {
+              "description": "Emit one JSON document instead of text",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
               "choices": [
                 "event",
                 "label"
-              ]
+              ],
+              "description": "show: keep events whose kind matches",
+              "long": "--kind",
+              "takesValue": true,
+              "valueType": "enum"
             },
             {
+              "description": "show: keep events at or after an ISO-8601 timestamp",
               "long": "--since",
               "takesValue": true,
-              "valueType": "string",
-              "description": "show: keep events at or after an ISO-8601 timestamp"
+              "valueType": "string"
             }
           ],
+          "name": "show",
           "positionals": [
             {
               "name": "log-name",
               "required": true,
-              "valueSource": "log-names"
-            }
-          ],
-          "description": "Print matching events, oldest first."
-        },
-        {
-          "name": "stats",
-          "flags": [
-            {
-              "long": "--scope",
-              "takesValue": true,
-              "valueType": "enum",
-              "choices": [
-                "user",
-                "system"
-              ],
-              "description": "Log root to operate on"
-            },
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Emit one JSON document instead of text"
-            },
-            {
-              "long": "--log",
-              "takesValue": true,
-              "valueType": "string",
               "valueSource": "log-names",
-              "description": "label/stats: log name"
+              "variadic": false
             }
-          ],
-          "positionals": [],
-          "description": "Count events, bytes, and archives per log."
-        },
-        {
-          "name": "tail",
-          "flags": [
-            {
-              "long": "--scope",
-              "takesValue": true,
-              "valueType": "enum",
-              "choices": [
-                "user",
-                "system"
-              ],
-              "description": "Log root to operate on"
-            },
-            {
-              "long": "--lines",
-              "takesValue": true,
-              "valueType": "count",
-              "description": "tail: number of events to print"
-            }
-          ],
-          "positionals": [
-            {
-              "name": "log-name",
-              "required": true,
-              "valueSource": "log-names"
-            }
-          ],
-          "description": "Print the last events (default: 10)."
-        }
-      ]
-    },
-    {
-      "name": "packages",
-      "summary": "Converge managed developer toolchains and package sets.",
-      "globalFlags": [
-        {
-          "long": "--help",
-          "takesValue": false,
-          "short": "-h",
-          "description": "Show usage"
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "init-rustup",
-          "flags": [],
-          "positionals": [],
-          "description": "Clear the default rustup toolchain and install the locked channels."
-        },
-        {
-          "name": "install-bun-packages",
-          "flags": [],
-          "positionals": [],
-          "description": "Converge the declared global Bun packages."
-        },
-        {
-          "name": "install-cargo-binstall-packages",
-          "flags": [],
-          "positionals": [],
-          "description": "Converge the managed cargo-binstall crate set."
-        },
-        {
-          "name": "install-pi-packages",
-          "flags": [],
-          "positionals": [],
-          "description": "Converge the declared Pi packages."
-        },
-        {
-          "name": "install-pwsh-module",
-          "flags": [],
-          "positionals": [],
-          "description": "Install a PowerShell module at its lockfile-pinned version."
-        },
-        {
-          "name": "install-uv-tools",
-          "flags": [],
-          "positionals": [],
-          "description": "Converge the managed uv tool set."
-        },
-        {
-          "name": "install-vagrant-plugins",
-          "flags": [],
-          "positionals": [],
-          "description": "Write and verify the managed Vagrant provider registry."
-        },
-        {
-          "name": "sync-rv",
-          "flags": [],
-          "positionals": [],
-          "description": "Sync the rv project package lock."
-        },
-        {
-          "name": "update-nix-index",
-          "flags": [],
-          "positionals": [],
-          "description": "Refresh the pinned prebuilt nix-index database."
-        },
-        {
-          "name": "verify-archiving-stack",
-          "flags": [],
-          "positionals": [],
-          "description": "Verify the 7z CLI and macOS Keka registration."
-        }
-      ]
-    },
-    {
-      "name": "svc",
-      "summary": "List and control nucleus services.",
-      "globalFlags": [
-        {
-          "long": "--help",
-          "takesValue": false,
-          "short": "-h",
-          "description": "Show usage"
-        },
-        {
-          "long": "--json",
-          "takesValue": false,
-          "description": "Machine-readable JSON output"
-        },
-        {
-          "long": "--system",
-          "takesValue": false,
-          "description": "Show only system-domain services"
-        },
-        {
-          "long": "--user",
-          "takesValue": false,
-          "description": "Show only user-domain services"
-        },
-        {
-          "long": "--verbose",
-          "takesValue": false,
-          "description": "Show action result summaries"
-        },
-        {
-          "long": "--disable",
-          "takesValue": false,
-          "description": "With stop: disable auto-start after stopping"
-        },
-        {
-          "long": "--enable",
-          "takesValue": false,
-          "description": "With start: enable auto-start before starting"
-        },
-        {
-          "long": "--unblock",
-          "takesValue": false,
-          "description": "With start/restart: clear blocked state before the action"
-        },
-        {
-          "long": "--list-services",
-          "takesValue": false,
-          "description": "Print host-filtered service instance IDs, one per line"
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "list",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "variadic": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "List services with status (instance ids included)."
-        },
-        {
-          "name": "status",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "variadic": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Show status of specified services (all if omitted)."
-        },
-        {
-          "name": "start",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "required": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Start a service."
-        },
-        {
-          "name": "stop",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "required": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Stop a service."
-        },
-        {
-          "name": "restart",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "required": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Restart a service, repairing a blocked cloud mount first if needed."
-        },
-        {
-          "name": "enable",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "required": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Enable auto-start."
-        },
-        {
-          "name": "disable",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "required": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Disable auto-start."
-        },
-        {
-          "name": "unblock",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "required": true,
-              "variadic": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Clear blocked/restart health state for services."
-        },
-        {
-          "name": "verify",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "variadic": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Check all (or specified) services, warn if inactive."
-        },
-        {
-          "name": "endpoint",
-          "flags": [
-            {
-              "long": "--list-endpoints",
-              "takesValue": false,
-              "description": "Print endpoint names for <service>, one per line"
-            }
-          ],
-          "positionals": [
-            {
-              "name": "service",
-              "valueSource": "services",
-              "description": "Service name",
-              "required": true
-            },
-            {
-              "name": "name",
-              "description": "Endpoint name",
-              "valueSource": "endpoints"
-            }
-          ],
-          "description": "Show network endpoint(s) for a service."
-        },
-        {
-          "name": "logs",
-          "flags": [
-            {
-              "long": "--lines",
-              "short": "-n",
-              "takesValue": true,
-              "valueType": "count",
-              "description": "Number of log lines to show"
-            },
-            {
-              "long": "--since",
-              "takesValue": true,
-              "valueType": "string",
-              "description": "Show entries since timestamp (journald)"
-            },
-            {
-              "long": "--raw",
-              "takesValue": false,
-              "description": "Show unsanitized log output"
-            }
-          ],
-          "positionals": [
-            {
-              "name": "service",
-              "variadic": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Show service logs (list available if no service)."
-        },
-        {
-          "name": "log-paths",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "variadic": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Print log file path(s)."
-        },
-        {
-          "name": "log-config",
-          "flags": [],
-          "positionals": [
-            {
-              "name": "service",
-              "variadic": true,
-              "valueSource": "services"
-            }
-          ],
-          "description": "Show effective logging configuration."
-        }
-      ]
-    },
-    {
-      "name": "test",
-      "summary": "Run the repository test suite.",
-      "globalFlags": [
-        {
-          "long": "--help",
-          "takesValue": false,
-          "short": "-h",
-          "description": "Show usage"
-        },
-        {
-          "long": "--quiet",
-          "takesValue": false,
-          "short": "-q",
-          "description": "Suppress step start/finish lines and the passing verdict",
-          "platforms": [
-            "posix"
           ]
         },
         {
+          "description": "Count events, bytes, and archives per log.",
+          "flags": [
+            {
+              "choices": [
+                "user",
+                "system"
+              ],
+              "description": "Log root to operate on",
+              "long": "--scope",
+              "takesValue": true,
+              "valueType": "enum"
+            },
+            {
+              "description": "Emit one JSON document instead of text",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "label/stats: log name",
+              "long": "--log",
+              "takesValue": true,
+              "valueSource": "log-names",
+              "valueType": "string"
+            }
+          ],
+          "name": "stats",
+          "positionals": []
+        },
+        {
+          "description": "Print the last events (default: 10).",
+          "flags": [
+            {
+              "choices": [
+                "user",
+                "system"
+              ],
+              "description": "Log root to operate on",
+              "long": "--scope",
+              "takesValue": true,
+              "valueType": "enum"
+            },
+            {
+              "description": "tail: number of events to print",
+              "long": "--lines",
+              "takesValue": true,
+              "valueType": "count"
+            }
+          ],
+          "name": "tail",
+          "positionals": [
+            {
+              "name": "log-name",
+              "required": true,
+              "valueSource": "log-names",
+              "variadic": false
+            }
+          ]
+        }
+      ],
+      "summary": "Append, rotate, query, and label nucleus logs."
+    },
+    {
+      "globalFlags": [
+        {
+          "description": "Show usage",
+          "long": "--help",
+          "short": "-h",
+          "takesValue": false
+        }
+      ],
+      "name": "packages",
+      "subcommands": [
+        {
+          "description": "Clear the default rustup toolchain and install the locked channels.",
+          "flags": [],
+          "name": "init-rustup",
+          "positionals": []
+        },
+        {
+          "description": "Converge the declared global Bun packages.",
+          "flags": [],
+          "name": "install-bun-packages",
+          "positionals": []
+        },
+        {
+          "description": "Converge the managed cargo-binstall crate set.",
+          "flags": [],
+          "name": "install-cargo-binstall-packages",
+          "positionals": []
+        },
+        {
+          "description": "Converge the declared Pi packages.",
+          "flags": [],
+          "name": "install-pi-packages",
+          "positionals": []
+        },
+        {
+          "description": "Install a PowerShell module at its lockfile-pinned version.",
+          "flags": [],
+          "name": "install-pwsh-module",
+          "positionals": []
+        },
+        {
+          "description": "Converge the managed uv tool set.",
+          "flags": [],
+          "name": "install-uv-tools",
+          "positionals": []
+        },
+        {
+          "description": "Write and verify the managed Vagrant provider registry.",
+          "flags": [],
+          "name": "install-vagrant-plugins",
+          "positionals": []
+        },
+        {
+          "description": "Sync the rv project package lock.",
+          "flags": [],
+          "name": "sync-rv",
+          "positionals": []
+        },
+        {
+          "description": "Refresh the pinned prebuilt nix-index database.",
+          "flags": [],
+          "name": "update-nix-index",
+          "positionals": []
+        },
+        {
+          "description": "Verify the 7z CLI and macOS Keka registration.",
+          "flags": [],
+          "name": "verify-archiving-stack",
+          "positionals": []
+        }
+      ],
+      "summary": "Converge managed developer toolchains and package sets."
+    },
+    {
+      "globalFlags": [
+        {
+          "description": "Show usage",
+          "long": "--help",
+          "short": "-h",
+          "takesValue": false
+        },
+        {
+          "description": "Machine-readable JSON output",
+          "long": "--json",
+          "takesValue": false
+        },
+        {
+          "description": "Show only system-domain services",
+          "long": "--system",
+          "takesValue": false
+        },
+        {
+          "description": "Show only user-domain services",
+          "long": "--user",
+          "takesValue": false
+        },
+        {
+          "description": "Show action result summaries",
+          "long": "--verbose",
+          "takesValue": false
+        },
+        {
+          "description": "With stop: disable auto-start after stopping",
+          "long": "--disable",
+          "takesValue": false
+        },
+        {
+          "description": "With start: enable auto-start before starting",
+          "long": "--enable",
+          "takesValue": false
+        },
+        {
+          "description": "With start/restart: clear blocked state before the action",
+          "long": "--unblock",
+          "takesValue": false
+        },
+        {
+          "description": "Print host-filtered service instance IDs, one per line",
+          "long": "--list-services",
+          "takesValue": false
+        }
+      ],
+      "name": "svc",
+      "subcommands": [
+        {
+          "description": "List services with status (instance ids included).",
+          "flags": [],
+          "name": "list",
+          "positionals": [
+            {
+              "name": "service",
+              "required": false,
+              "valueSource": "services",
+              "variadic": true
+            }
+          ]
+        },
+        {
+          "description": "Show status of specified services (all if omitted).",
+          "flags": [],
+          "name": "status",
+          "positionals": [
+            {
+              "name": "service",
+              "required": false,
+              "valueSource": "services",
+              "variadic": true
+            }
+          ]
+        },
+        {
+          "description": "Start a service.",
+          "flags": [],
+          "name": "start",
+          "positionals": [
+            {
+              "name": "service",
+              "required": true,
+              "valueSource": "services",
+              "variadic": false
+            }
+          ]
+        },
+        {
+          "description": "Stop a service.",
+          "flags": [],
+          "name": "stop",
+          "positionals": [
+            {
+              "name": "service",
+              "required": true,
+              "valueSource": "services",
+              "variadic": false
+            }
+          ]
+        },
+        {
+          "description": "Restart a service, repairing a blocked cloud mount first if needed.",
+          "flags": [],
+          "name": "restart",
+          "positionals": [
+            {
+              "name": "service",
+              "required": true,
+              "valueSource": "services",
+              "variadic": false
+            }
+          ]
+        },
+        {
+          "description": "Enable auto-start.",
+          "flags": [],
+          "name": "enable",
+          "positionals": [
+            {
+              "name": "service",
+              "required": true,
+              "valueSource": "services",
+              "variadic": false
+            }
+          ]
+        },
+        {
+          "description": "Disable auto-start.",
+          "flags": [],
+          "name": "disable",
+          "positionals": [
+            {
+              "name": "service",
+              "required": true,
+              "valueSource": "services",
+              "variadic": false
+            }
+          ]
+        },
+        {
+          "description": "Clear blocked/restart health state for services.",
+          "flags": [],
+          "name": "unblock",
+          "positionals": [
+            {
+              "name": "service",
+              "required": true,
+              "valueSource": "services",
+              "variadic": true
+            }
+          ]
+        },
+        {
+          "description": "Check all (or specified) services, warn if inactive.",
+          "flags": [],
+          "name": "verify",
+          "positionals": [
+            {
+              "name": "service",
+              "required": false,
+              "valueSource": "services",
+              "variadic": true
+            }
+          ]
+        },
+        {
+          "description": "Show network endpoint(s) for a service.",
+          "flags": [
+            {
+              "description": "Print endpoint names for <service>, one per line",
+              "long": "--list-endpoints",
+              "takesValue": false
+            }
+          ],
+          "name": "endpoint",
+          "positionals": [
+            {
+              "description": "Service name",
+              "name": "service",
+              "required": true,
+              "valueSource": "services",
+              "variadic": false
+            },
+            {
+              "description": "Endpoint name",
+              "name": "name",
+              "required": false,
+              "valueSource": "endpoints",
+              "variadic": false
+            }
+          ]
+        },
+        {
+          "description": "Show service logs (list available if no service).",
+          "flags": [
+            {
+              "description": "Number of log lines to show",
+              "long": "--lines",
+              "short": "-n",
+              "takesValue": true,
+              "valueType": "count"
+            },
+            {
+              "description": "Show entries since timestamp (journald)",
+              "long": "--since",
+              "takesValue": true,
+              "valueType": "string"
+            },
+            {
+              "description": "Show unsanitized log output",
+              "long": "--raw",
+              "takesValue": false
+            }
+          ],
+          "name": "logs",
+          "positionals": [
+            {
+              "name": "service",
+              "required": false,
+              "valueSource": "services",
+              "variadic": true
+            }
+          ]
+        },
+        {
+          "description": "Print log file path(s).",
+          "flags": [],
+          "name": "log-paths",
+          "positionals": [
+            {
+              "name": "service",
+              "required": false,
+              "valueSource": "services",
+              "variadic": true
+            }
+          ]
+        },
+        {
+          "description": "Show effective logging configuration.",
+          "flags": [],
+          "name": "log-config",
+          "positionals": [
+            {
+              "name": "service",
+              "required": false,
+              "valueSource": "services",
+              "variadic": true
+            }
+          ]
+        }
+      ],
+      "summary": "List and control nucleus services."
+    },
+    {
+      "globalFlags": [
+        {
+          "description": "Show usage",
+          "long": "--help",
+          "short": "-h",
+          "takesValue": false
+        },
+        {
+          "description": "Suppress step start/finish lines and the passing verdict",
+          "long": "--quiet",
+          "platforms": [
+            "posix"
+          ],
+          "short": "-q",
+          "takesValue": false
+        },
+        {
+          "description": "Exit immediately on first failure",
           "long": "--fail-fast",
-          "takesValue": false,
-          "description": "Exit immediately on first failure"
+          "takesValue": false
         },
         {
+          "description": "Accumulate all failures",
           "long": "--no-fail-fast",
-          "takesValue": false,
-          "description": "Accumulate all failures"
+          "takesValue": false
         },
         {
+          "description": "Run only the specified step IDs",
           "long": "--only-steps",
           "takesValue": true,
-          "valueType": "string",
-          "description": "Run only the specified step IDs",
-          "valueSource": "steps"
+          "valueSource": "steps",
+          "valueType": "string"
         },
         {
+          "description": "Print registered step IDs, one per line",
           "long": "--list-steps",
-          "takesValue": false,
-          "description": "Print registered step IDs, one per line"
+          "takesValue": false
         }
       ],
-      "subcommands": []
+      "name": "test",
+      "subcommands": [],
+      "summary": "Run the repository test suite."
     },
     {
-      "name": "update",
-      "summary": "Update flake inputs and managed lock state.",
       "globalFlags": [
         {
+          "description": "Show usage",
           "long": "--help",
-          "takesValue": false,
           "short": "-h",
-          "description": "Show usage"
+          "takesValue": false
         }
       ],
+      "name": "update",
       "subcommands": [
         {
-          "name": "update",
+          "description": "Update flake inputs and rewrap SOPS-managed files (default).",
           "flags": [
             {
+              "description": "Control nix flake update",
               "long": "--flake",
-              "takesValue": false,
-              "description": "Control nix flake update"
+              "takesValue": false
             },
             {
+              "description": "Skip nix flake update",
               "long": "--no-flake",
-              "takesValue": false,
-              "description": "Skip nix flake update"
+              "takesValue": false
             },
             {
+              "description": "Control sops updatekeys",
               "long": "--sops",
-              "takesValue": false,
-              "description": "Control sops updatekeys"
+              "takesValue": false
             },
             {
+              "description": "Skip sops updatekeys",
               "long": "--no-sops",
-              "takesValue": false,
-              "description": "Skip sops updatekeys"
+              "takesValue": false
             },
             {
+              "description": "Bypass the 14-day nixpkgs age guard",
               "long": "--force",
-              "takesValue": false,
-              "description": "Bypass the 14-day nixpkgs age guard"
+              "takesValue": false
             }
           ],
-          "positionals": [],
-          "description": "Update flake inputs and rewrap SOPS-managed files (default)."
+          "name": "update",
+          "positionals": []
         },
         {
-          "name": "lockfile",
+          "description": "Query each available tool for the current version of each pinned item and write an updated lockfile atomically.",
           "flags": [
             {
+              "description": "Comma-separated section names to update",
               "long": "--sections",
               "takesValue": true,
-              "valueType": "string",
               "valueSource": "sections",
-              "description": "Comma-separated section names to update"
+              "valueType": "string"
             },
             {
+              "description": "Check for updates without writing",
               "long": "--verify",
-              "takesValue": false,
-              "description": "Check for updates without writing"
+              "takesValue": false
             },
             {
+              "description": "Verify installed tool versions against the pinned lockfile sections",
               "long": "--verify-installed",
-              "takesValue": false,
-              "description": "Verify installed tool versions against the pinned lockfile sections"
+              "takesValue": false
             },
             {
+              "description": "Print valid section names, one per line",
               "long": "--list-sections",
-              "takesValue": false,
-              "description": "Print valid section names, one per line"
+              "takesValue": false
             }
           ],
-          "positionals": [],
-          "description": "Query each available tool for the current version of each pinned item and write an updated lockfile atomically."
-        }
-      ]
-    },
-    {
-      "name": "utils",
-      "summary": "Run nucleus utility subcommands and harness bridge/guard entry points.",
-      "globalFlags": [
-        {
-          "long": "--help",
-          "takesValue": false,
-          "short": "-h",
-          "description": "Show usage"
+          "name": "lockfile",
+          "positionals": []
         }
       ],
+      "summary": "Update flake inputs and managed lock state."
+    },
+    {
+      "globalFlags": [
+        {
+          "description": "Show usage",
+          "long": "--help",
+          "short": "-h",
+          "takesValue": false
+        }
+      ],
+      "name": "utils",
       "subcommands": [
         {
-          "name": "optimize-pdf",
+          "description": "Optimize PDF files using Ghostscript.",
           "flags": [
             {
-              "long": "--preset",
-              "takesValue": true,
-              "valueType": "enum",
               "choices": [
                 "default",
                 "ebook",
@@ -1781,1639 +1802,1656 @@
                 "printer",
                 "screen"
               ],
-              "description": "Optimization preset"
+              "description": "Optimization preset",
+              "long": "--preset",
+              "takesValue": true,
+              "valueType": "enum"
             },
             {
+              "description": "Remove the .bak backup on success",
               "long": "--rm-bak",
-              "takesValue": false,
-              "description": "Remove the .bak backup on success"
+              "takesValue": false
             },
             {
+              "description": "Optimize only inputs whose MIME type is application/pdf",
               "long": "--pdf-only",
-              "takesValue": false,
-              "description": "Optimize only inputs whose MIME type is application/pdf"
+              "takesValue": false
             }
           ],
+          "name": "optimize-pdf",
           "positionals": [
             {
+              "description": "PDF file",
               "name": "file",
               "required": true,
-              "variadic": true,
-              "description": "PDF file"
+              "variadic": true
             }
-          ],
-          "description": "Optimize PDF files using Ghostscript."
+          ]
         },
         {
-          "name": "strip-metadata",
+          "description": "Strip personal metadata from files.",
           "flags": [
             {
+              "description": "Remove the .bak backup on success",
               "long": "--rm-bak",
-              "takesValue": false,
-              "description": "Remove the .bak backup on success"
+              "takesValue": false
             },
             {
+              "description": "Show one popup listing the inputs that were not processed",
               "long": "--dialog",
-              "takesValue": false,
-              "description": "Show one popup listing the inputs that were not processed"
+              "takesValue": false
             }
           ],
+          "name": "strip-metadata",
           "positionals": [
             {
+              "description": "file",
               "name": "file",
               "required": true,
-              "variadic": true,
-              "description": "file"
+              "variadic": true
             }
-          ],
-          "description": "Strip personal metadata from files."
+          ]
         },
         {
-          "name": "harness",
-          "flags": [],
-          "positionals": [],
           "description": "Harness bridge and guard verbs.",
+          "flags": [],
+          "name": "harness",
+          "positionals": [],
           "subcommands": [
             {
-              "name": "send-notification",
+              "description": "Normalize a harness lifecycle event into a Hermes notification.",
               "flags": [],
+              "name": "send-notification",
               "positionals": [
                 {
+                  "description": "Harness name",
                   "name": "harness",
                   "required": true,
-                  "variadic": false,
-                  "description": "Harness name"
+                  "variadic": false
                 },
                 {
+                  "description": "Lifecycle event",
                   "name": "event",
                   "required": true,
-                  "variadic": false,
-                  "description": "Lifecycle event"
+                  "variadic": false
                 },
                 {
+                  "description": "Optional message body",
                   "name": "text",
                   "required": false,
-                  "variadic": false,
-                  "description": "Optional message body"
+                  "variadic": false
                 }
-              ],
-              "description": "Normalize a harness lifecycle event into a Hermes notification."
+              ]
             },
             {
+              "description": "Read a harness hook payload on stdin and print a decision document.",
+              "flags": [],
               "name": "decide-call",
-              "flags": [],
               "positionals": [
                 {
+                  "description": "Harness name",
                   "name": "harness",
                   "required": true,
-                  "variadic": false,
-                  "description": "Harness name"
+                  "variadic": false
                 }
-              ],
-              "description": "Read a harness hook payload on stdin and print a decision document."
+              ]
             },
             {
-              "name": "request-approval",
+              "description": "Request an approval decision for a harness tool call.",
               "flags": [],
+              "name": "request-approval",
               "positionals": [
                 {
+                  "description": "Harness name",
                   "name": "harness",
                   "required": true,
-                  "variadic": false,
-                  "description": "Harness name"
+                  "variadic": false
                 },
                 {
+                  "description": "Tool name",
                   "name": "tool",
                   "required": true,
-                  "variadic": false,
-                  "description": "Tool name"
+                  "variadic": false
                 },
                 {
+                  "description": "Call summary",
                   "name": "summary",
                   "required": true,
-                  "variadic": false,
-                  "description": "Call summary"
+                  "variadic": false
                 },
                 {
+                  "description": "Wait override in seconds",
                   "name": "timeout-seconds",
                   "required": false,
-                  "variadic": false,
-                  "description": "Wait override in seconds"
+                  "variadic": false
                 }
-              ],
-              "description": "Request an approval decision for a harness tool call."
+              ]
             },
             {
-              "name": "continue-turn",
+              "description": "End a harness turn: notify and inject one queued remote prompt.",
               "flags": [],
+              "name": "continue-turn",
               "positionals": [
                 {
+                  "description": "Harness name",
                   "name": "harness",
                   "required": true,
-                  "variadic": false,
-                  "description": "Harness name"
+                  "variadic": false
                 }
-              ],
-              "description": "End a harness turn: notify and inject one queued remote prompt."
+              ]
             },
             {
-              "name": "report-sandbox",
+              "description": "Detect, record, and report sandbox state changes for a harness session.",
               "flags": [
                 {
-                  "long": "--format",
-                  "takesValue": true,
-                  "valueType": "enum",
                   "choices": [
                     "text",
                     "claude",
                     "cursor",
                     "check"
                   ],
-                  "description": "Output format"
+                  "description": "Output format",
+                  "long": "--format",
+                  "takesValue": true,
+                  "valueType": "enum"
                 },
                 {
+                  "description": "Harness session identifier",
                   "long": "--session-id",
                   "takesValue": true,
-                  "valueType": "string",
-                  "description": "Harness session identifier"
+                  "valueType": "string"
                 }
               ],
+              "name": "report-sandbox",
               "positionals": [
                 {
+                  "description": "Harness name",
                   "name": "harness",
                   "required": true,
-                  "variadic": false,
-                  "description": "Harness name"
+                  "variadic": false
                 }
-              ],
-              "description": "Detect, record, and report sandbox state changes for a harness session."
+              ]
             },
             {
-              "name": "check-deletion",
+              "description": "Evaluate deletion commands against the safe-delete policy.",
               "flags": [
                 {
+                  "description": "Filter settings JSON",
                   "long": "--settings",
                   "takesValue": true,
-                  "valueType": "string",
-                  "description": "Filter settings JSON"
+                  "valueType": "string"
                 },
                 {
+                  "description": "Command text to evaluate",
                   "long": "--command",
                   "takesValue": true,
-                  "valueType": "string",
-                  "description": "Command text to evaluate"
+                  "valueType": "string"
                 },
                 {
+                  "description": "Read hook payload on stdin and emit hook protocol output",
                   "long": "--hook",
-                  "takesValue": false,
-                  "description": "Read hook payload on stdin and emit hook protocol output"
+                  "takesValue": false
                 }
               ],
-              "positionals": [],
-              "description": "Evaluate deletion commands against the safe-delete policy."
+              "name": "check-deletion",
+              "positionals": []
             },
             {
-              "name": "merge-models",
+              "description": "Merge LiteLLM gateway model aliases into harness config files.",
               "flags": [
                 {
+                  "description": "Verify merged state without writing",
                   "long": "--check",
-                  "takesValue": false,
-                  "description": "Verify merged state without writing"
+                  "takesValue": false
                 },
                 {
+                  "description": "Registry JSON path",
                   "long": "--registry",
                   "takesValue": true,
-                  "valueType": "path",
-                  "description": "Registry JSON path"
+                  "valueType": "path"
                 },
                 {
+                  "description": "Home directory for resolving target paths",
                   "long": "--home",
                   "takesValue": true,
-                  "valueType": "path",
-                  "description": "Home directory for resolving target paths"
+                  "valueType": "path"
                 },
                 {
+                  "description": "Repository root for resolving payload and registry paths",
                   "long": "--repo-root",
                   "takesValue": true,
-                  "valueType": "path",
-                  "description": "Repository root for resolving payload and registry paths"
+                  "valueType": "path"
                 },
                 {
+                  "description": "Only process this harness id (repeatable)",
                   "long": "--harness",
                   "takesValue": true,
-                  "valueType": "string",
-                  "description": "Only process this harness id (repeatable)"
+                  "valueType": "string"
                 },
                 {
+                  "description": "Limit host-split config paths to this host key",
                   "long": "--host",
                   "takesValue": true,
-                  "valueType": "string",
-                  "description": "Limit host-split config paths to this host key"
+                  "valueType": "string"
                 }
               ],
-              "positionals": [],
-              "description": "Merge LiteLLM gateway model aliases into harness config files."
+              "name": "merge-models",
+              "positionals": []
             }
           ]
         }
-      ]
+      ],
+      "summary": "Run nucleus utility subcommands and harness bridge/guard entry points."
     },
     {
-      "name": "vm",
-      "summary": "Provision and manage virtual machines.",
       "globalFlags": [
         {
+          "description": "Show usage",
           "long": "--help",
-          "takesValue": false,
           "short": "-h",
-          "description": "Show usage"
+          "takesValue": false
         },
         {
+          "description": "Path to the Windows 11 ISO",
           "long": "--windows-iso",
           "takesValue": true,
-          "valueType": "path",
-          "description": "Path to the Windows 11 ISO"
+          "valueType": "path"
         },
         {
-          "long": "--windows-iso-source",
-          "takesValue": true,
-          "valueType": "enum",
           "choices": [
             "auto",
             "url",
             "mido"
           ],
-          "description": "ISO auto-resolution"
+          "description": "ISO auto-resolution",
+          "long": "--windows-iso-source",
+          "takesValue": true,
+          "valueType": "enum"
         },
         {
+          "description": "Retry attempts for network downloads",
           "long": "--windows-iso-retries",
           "takesValue": true,
-          "valueType": "count",
-          "description": "Retry attempts for network downloads"
+          "valueType": "count"
         },
         {
-          "long": "--accelerator",
-          "takesValue": true,
-          "valueType": "enum",
           "choices": [
             "hvf",
             "kvm",
-            "tcg"
+            "tcg",
+            "whpx"
           ],
-          "description": "QEMU accelerator override"
+          "description": "QEMU accelerator override",
+          "long": "--accelerator",
+          "takesValue": true,
+          "valueType": "enum"
         },
         {
+          "description": "Override the default ~/virtual machines path",
           "long": "--vm-dir-override",
           "takesValue": true,
-          "valueType": "path",
-          "description": "Override the default ~/virtual machines path"
+          "valueType": "path"
         },
         {
+          "description": "Override runtime Mido patch file path",
           "long": "--mido-patch-file",
           "takesValue": true,
-          "valueType": "path",
-          "description": "Override runtime Mido patch file path"
+          "valueType": "path"
         },
         {
+          "description": "Override the Mido script path",
           "long": "--mido-script",
           "takesValue": true,
-          "valueType": "path",
-          "description": "Override the Mido script path"
+          "valueType": "path"
         },
         {
+          "description": "Override the repository root path",
           "long": "--repo-root",
           "takesValue": true,
-          "valueType": "path",
-          "description": "Override the repository root path"
+          "valueType": "path"
         },
         {
+          "description": "Machine-readable JSON output (list, status)",
           "long": "--json",
-          "takesValue": false,
-          "description": "Machine-readable JSON output (list, status)"
+          "takesValue": false
         },
         {
+          "description": "Print planned actions without executing",
           "long": "--dry-run",
-          "takesValue": false,
-          "description": "Print planned actions without executing"
+          "takesValue": false
         },
         {
+          "description": "Run GC after setup",
           "long": "--gc",
-          "takesValue": false,
-          "description": "Run GC after setup"
+          "takesValue": false
         },
         {
+          "description": "Do not run GC after setup",
           "long": "--no-gc",
-          "takesValue": false,
-          "description": "Do not run GC after setup"
+          "takesValue": false
         },
         {
+          "description": "Also clear disabled VM entries during GC",
           "long": "--gc-disabled",
-          "takesValue": false,
-          "description": "Also clear disabled VM entries during GC"
+          "takesValue": false
         },
         {
+          "description": "Do not clear disabled VM entries during GC",
           "long": "--no-gc-disabled",
-          "takesValue": false,
-          "description": "Do not clear disabled VM entries during GC"
+          "takesValue": false
         },
         {
+          "description": "Also GC data/ writable disks during GC",
           "long": "--gc-data",
-          "takesValue": false,
-          "description": "Also GC data/ writable disks during GC"
+          "takesValue": false
         },
         {
+          "description": "Do not GC data/ writable disks during GC",
           "long": "--no-gc-data",
-          "takesValue": false,
-          "description": "Do not GC data/ writable disks during GC"
+          "takesValue": false
         },
         {
+          "description": "Recreate invalid data disks during setup, and perform pack removals",
           "long": "--force",
-          "takesValue": false,
-          "description": "Recreate invalid data disks during setup, and perform pack removals"
+          "takesValue": false
         },
         {
+          "description": "Allow shrinking during resize",
           "long": "--allow-shrink",
-          "takesValue": false,
-          "description": "Allow shrinking during resize"
+          "takesValue": false
         },
         {
+          "description": "Accept the GSI license for Android GSI downloads",
           "long": "--accept-gsi-license",
-          "takesValue": false,
-          "description": "Accept the GSI license for Android GSI downloads"
+          "takesValue": false
         },
         {
+          "description": "Do not accept the GSI license",
           "long": "--no-accept-gsi-license",
-          "takesValue": false,
-          "description": "Do not accept the GSI license"
+          "takesValue": false
         },
         {
+          "description": "Run guest builds with visible GUI",
           "long": "--headful",
-          "takesValue": false,
-          "description": "Run guest builds with visible GUI"
+          "takesValue": false
         },
         {
+          "description": "Run guest builds headless",
           "long": "--no-headful",
-          "takesValue": false,
-          "description": "Run guest builds headless"
+          "takesValue": false
         }
       ],
+      "name": "vm",
       "subcommands": [
         {
+          "description": "Full provision: config sync + image build + disk/bundle setup.",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "setup",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
           "positionals": [
             {
               "name": "vm",
-              "variadic": true,
-              "valueSource": "vm-ids"
+              "required": false,
+              "valueSource": "vm-ids",
+              "variadic": true
             }
-          ],
-          "description": "Full provision: config sync + image build + disk/bundle setup."
+          ]
         },
         {
+          "description": "Refresh VM config (scripts, UTM plists, virsh define).",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "sync",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
           "positionals": [
             {
               "name": "vm",
-              "variadic": true,
-              "valueSource": "vm-ids"
+              "required": false,
+              "valueSource": "vm-ids",
+              "variadic": true
             }
-          ],
-          "description": "Refresh VM config (scripts, UTM plists, virsh define)."
+          ]
         },
         {
-          "name": "build-system",
+          "description": "Build/rebuild the type-scoped system image.",
           "flags": [
             {
+              "description": "Machine-readable JSON output (list, status)",
               "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
+              "takesValue": false
             },
             {
+              "description": "Print planned actions without executing",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
+              "takesValue": false
             },
             {
+              "description": "Run GC after setup",
               "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
+              "takesValue": false
             },
             {
+              "description": "Do not run GC after setup",
               "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
+              "takesValue": false
             },
             {
+              "description": "Also clear disabled VM entries during GC",
               "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
+              "takesValue": false
             },
             {
+              "description": "Do not clear disabled VM entries during GC",
               "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
+              "takesValue": false
             },
             {
+              "description": "Also GC data/ writable disks during GC",
               "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
+              "takesValue": false
             },
             {
+              "description": "Do not GC data/ writable disks during GC",
               "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
+              "takesValue": false
             },
             {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
               "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
+              "takesValue": false
             },
             {
+              "description": "Allow shrinking during resize",
               "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
+              "takesValue": false
             },
             {
+              "description": "Accept the GSI license for Android GSI downloads",
               "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
+              "takesValue": false
             },
             {
+              "description": "Do not accept the GSI license",
               "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
+              "takesValue": false
             },
             {
+              "description": "Run guest builds with visible GUI",
               "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
+              "takesValue": false
             },
             {
+              "description": "Run guest builds headless",
               "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
+              "takesValue": false
             }
           ],
+          "name": "build-system",
           "positionals": [
             {
               "name": "type",
-              "required": true
+              "required": true,
+              "variadic": false
             }
-          ],
-          "description": "Build/rebuild the type-scoped system image."
+          ]
         },
         {
+          "description": "List all VMs from manifest with runtime status.",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "list",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
-          "positionals": [],
-          "description": "List all VMs from manifest with runtime status."
+          "positionals": []
         },
         {
+          "description": "Show runtime status of specified VMs (all if omitted).",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "status",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
           "positionals": [
             {
               "name": "vm",
-              "variadic": true,
-              "valueSource": "vm-ids"
+              "required": false,
+              "valueSource": "vm-ids",
+              "variadic": true
             }
-          ],
-          "description": "Show runtime status of specified VMs (all if omitted)."
+          ]
         },
         {
+          "description": "Start a VM.",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "start",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
           "positionals": [
             {
               "name": "vm",
               "required": true,
-              "valueSource": "vm-ids"
+              "valueSource": "vm-ids",
+              "variadic": false
             }
-          ],
-          "description": "Start a VM."
+          ]
         },
         {
+          "description": "Stop a VM.",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "stop",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
           "positionals": [
             {
               "name": "vm",
               "required": true,
-              "valueSource": "vm-ids"
+              "valueSource": "vm-ids",
+              "variadic": false
             }
-          ],
-          "description": "Stop a VM."
+          ]
         },
         {
+          "description": "Re-download+replace OS image (Android only; error for others).",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "upgrade",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
           "positionals": [
             {
               "name": "vm",
               "required": true,
-              "valueSource": "vm-ids"
+              "valueSource": "vm-ids",
+              "variadic": false
             }
-          ],
-          "description": "Re-download+replace OS image (Android only; error for others)."
+          ]
         },
         {
+          "description": "Factory-reset VM user state (Android only; error for others).",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "reset",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
           "positionals": [
             {
               "name": "vm",
               "required": true,
-              "valueSource": "vm-ids"
+              "valueSource": "vm-ids",
+              "variadic": false
             }
-          ],
-          "description": "Factory-reset VM user state (Android only; error for others)."
+          ]
         },
         {
-          "name": "android-config",
+          "description": "Android post-provision: GApps sideload, ADB keys, Magisk, fake Wi-Fi.",
           "flags": [
             {
+              "description": "Sideload MindTheGapps in recovery",
               "long": "--gapps",
-              "takesValue": false,
-              "description": "Sideload MindTheGapps in recovery"
+              "takesValue": false
             },
             {
+              "description": "Install host ~/.android/adbkey.pub into guest adb_keys",
               "long": "--adb-keys",
-              "takesValue": false,
-              "description": "Install host ~/.android/adbkey.pub into guest adb_keys"
+              "takesValue": false
             },
             {
+              "description": "Install Magisk on booted Lineage",
               "long": "--magisk",
-              "takesValue": false,
-              "description": "Install Magisk on booted Lineage"
+              "takesValue": false
             },
             {
+              "description": "Enable rooted debugging",
               "long": "--root",
-              "takesValue": false,
-              "description": "Enable rooted debugging"
+              "takesValue": false
             },
             {
+              "description": "Create wlan0 via virt_wifi on eth0",
               "long": "--fake-wifi",
-              "takesValue": false,
-              "description": "Create wlan0 via virt_wifi on eth0"
+              "takesValue": false
             },
             {
+              "description": "Remove persisted fake Wi-Fi and restore eth0",
               "long": "--fake-wifi-revert",
-              "takesValue": false,
-              "description": "Remove persisted fake Wi-Fi and restore eth0"
+              "takesValue": false
             },
             {
+              "description": "Machine-readable JSON output (list, status)",
               "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
+              "takesValue": false
             },
             {
+              "description": "Print planned actions without executing",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
+              "takesValue": false
             },
             {
+              "description": "Run GC after setup",
               "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
+              "takesValue": false
             },
             {
+              "description": "Do not run GC after setup",
               "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
+              "takesValue": false
             },
             {
+              "description": "Also clear disabled VM entries during GC",
               "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
+              "takesValue": false
             },
             {
+              "description": "Do not clear disabled VM entries during GC",
               "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
+              "takesValue": false
             },
             {
+              "description": "Also GC data/ writable disks during GC",
               "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
+              "takesValue": false
             },
             {
+              "description": "Do not GC data/ writable disks during GC",
               "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
+              "takesValue": false
             },
             {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
               "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
+              "takesValue": false
             },
             {
+              "description": "Allow shrinking during resize",
               "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
+              "takesValue": false
             },
             {
+              "description": "Accept the GSI license for Android GSI downloads",
               "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
+              "takesValue": false
             },
             {
+              "description": "Do not accept the GSI license",
               "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
+              "takesValue": false
             },
             {
+              "description": "Run guest builds with visible GUI",
               "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
+              "takesValue": false
             },
             {
+              "description": "Run guest builds headless",
               "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
+              "takesValue": false
             }
           ],
+          "name": "android-config",
           "positionals": [
             {
               "name": "vm",
               "required": true,
-              "valueSource": "vm-ids"
+              "valueSource": "vm-ids",
+              "variadic": false
             }
-          ],
-          "description": "Android post-provision: GApps sideload, ADB keys, Magisk, fake Wi-Fi."
+          ]
         },
         {
+          "description": "Re-run in-place disk injection for one VM; --force recreates the data disk.",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "inject",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
           "positionals": [
             {
               "name": "vm",
               "required": true,
-              "valueSource": "vm-ids"
+              "valueSource": "vm-ids",
+              "variadic": false
             }
-          ],
-          "description": "Re-run in-place disk injection for one VM; --force recreates the data disk."
+          ]
         },
         {
+          "description": "Remove stale VM artifacts.",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "gc",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
-          "positionals": [],
-          "description": "Remove stale VM artifacts."
+          "positionals": []
         },
         {
-          "name": "resize",
+          "description": "Grow-only resize of the writable disk to an explicit size.",
           "flags": [
             {
+              "description": "Machine-readable JSON output (list, status)",
               "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
+              "takesValue": false
             },
             {
+              "description": "Print planned actions without executing",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
+              "takesValue": false
             },
             {
+              "description": "Run GC after setup",
               "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
+              "takesValue": false
             },
             {
+              "description": "Do not run GC after setup",
               "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
+              "takesValue": false
             },
             {
+              "description": "Also clear disabled VM entries during GC",
               "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
+              "takesValue": false
             },
             {
+              "description": "Do not clear disabled VM entries during GC",
               "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
+              "takesValue": false
             },
             {
+              "description": "Also GC data/ writable disks during GC",
               "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
+              "takesValue": false
             },
             {
+              "description": "Do not GC data/ writable disks during GC",
               "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
+              "takesValue": false
             },
             {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
               "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
+              "takesValue": false
             },
             {
+              "description": "Allow shrinking during resize",
               "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
+              "takesValue": false
             },
             {
+              "description": "Accept the GSI license for Android GSI downloads",
               "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
+              "takesValue": false
             },
             {
+              "description": "Do not accept the GSI license",
               "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
+              "takesValue": false
             },
             {
+              "description": "Run guest builds with visible GUI",
               "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
+              "takesValue": false
             },
             {
+              "description": "Run guest builds headless",
               "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
+              "takesValue": false
             }
           ],
+          "name": "resize",
           "positionals": [
             {
               "name": "vm",
               "required": true,
-              "valueSource": "vm-ids"
+              "valueSource": "vm-ids",
+              "variadic": false
             },
             {
+              "description": "size",
               "name": "size",
               "required": true,
-              "description": "size"
+              "variadic": false
             }
-          ],
-          "description": "Grow-only resize of the writable disk to an explicit size."
+          ]
         },
         {
+          "description": "Strip trivially regenerable artifacts so the tree can be copied to another host.",
+          "flags": [
+            {
+              "description": "Machine-readable JSON output (list, status)",
+              "long": "--json",
+              "takesValue": false
+            },
+            {
+              "description": "Print planned actions without executing",
+              "long": "--dry-run",
+              "takesValue": false
+            },
+            {
+              "description": "Run GC after setup",
+              "long": "--gc",
+              "takesValue": false
+            },
+            {
+              "description": "Do not run GC after setup",
+              "long": "--no-gc",
+              "takesValue": false
+            },
+            {
+              "description": "Also clear disabled VM entries during GC",
+              "long": "--gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Do not clear disabled VM entries during GC",
+              "long": "--no-gc-disabled",
+              "takesValue": false
+            },
+            {
+              "description": "Also GC data/ writable disks during GC",
+              "long": "--gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Do not GC data/ writable disks during GC",
+              "long": "--no-gc-data",
+              "takesValue": false
+            },
+            {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
+              "long": "--force",
+              "takesValue": false
+            },
+            {
+              "description": "Allow shrinking during resize",
+              "long": "--allow-shrink",
+              "takesValue": false
+            },
+            {
+              "description": "Accept the GSI license for Android GSI downloads",
+              "long": "--accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Do not accept the GSI license",
+              "long": "--no-accept-gsi-license",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds with visible GUI",
+              "long": "--headful",
+              "takesValue": false
+            },
+            {
+              "description": "Run guest builds headless",
+              "long": "--no-headful",
+              "takesValue": false
+            }
+          ],
           "name": "pack",
-          "flags": [
-            {
-              "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
-            },
-            {
-              "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
-            },
-            {
-              "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
-            },
-            {
-              "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
-            },
-            {
-              "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
-            },
-            {
-              "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
-            },
-            {
-              "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
-            },
-            {
-              "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
-            },
-            {
-              "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
-            },
-            {
-              "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
-            },
-            {
-              "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
-            },
-            {
-              "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
-            },
-            {
-              "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
-            },
-            {
-              "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
-            }
-          ],
-          "positionals": [],
-          "description": "Strip trivially regenerable artifacts so the tree can be copied to another host."
+          "positionals": []
         },
         {
-          "name": "unpack",
+          "description": "Regenerate per-platform VM artifacts from descriptors.",
           "flags": [
             {
+              "description": "Machine-readable JSON output (list, status)",
               "long": "--json",
-              "takesValue": false,
-              "description": "Machine-readable JSON output (list, status)"
+              "takesValue": false
             },
             {
+              "description": "Print planned actions without executing",
               "long": "--dry-run",
-              "takesValue": false,
-              "description": "Print planned actions without executing"
+              "takesValue": false
             },
             {
+              "description": "Run GC after setup",
               "long": "--gc",
-              "takesValue": false,
-              "description": "Run GC after setup"
+              "takesValue": false
             },
             {
+              "description": "Do not run GC after setup",
               "long": "--no-gc",
-              "takesValue": false,
-              "description": "Do not run GC after setup"
+              "takesValue": false
             },
             {
+              "description": "Also clear disabled VM entries during GC",
               "long": "--gc-disabled",
-              "takesValue": false,
-              "description": "Also clear disabled VM entries during GC"
+              "takesValue": false
             },
             {
+              "description": "Do not clear disabled VM entries during GC",
               "long": "--no-gc-disabled",
-              "takesValue": false,
-              "description": "Do not clear disabled VM entries during GC"
+              "takesValue": false
             },
             {
+              "description": "Also GC data/ writable disks during GC",
               "long": "--gc-data",
-              "takesValue": false,
-              "description": "Also GC data/ writable disks during GC"
+              "takesValue": false
             },
             {
+              "description": "Do not GC data/ writable disks during GC",
               "long": "--no-gc-data",
-              "takesValue": false,
-              "description": "Do not GC data/ writable disks during GC"
+              "takesValue": false
             },
             {
+              "description": "Recreate invalid data disks during setup, and perform pack removals",
               "long": "--force",
-              "takesValue": false,
-              "description": "Recreate invalid data disks during setup, and perform pack removals"
+              "takesValue": false
             },
             {
+              "description": "Allow shrinking during resize",
               "long": "--allow-shrink",
-              "takesValue": false,
-              "description": "Allow shrinking during resize"
+              "takesValue": false
             },
             {
+              "description": "Accept the GSI license for Android GSI downloads",
               "long": "--accept-gsi-license",
-              "takesValue": false,
-              "description": "Accept the GSI license for Android GSI downloads"
+              "takesValue": false
             },
             {
+              "description": "Do not accept the GSI license",
               "long": "--no-accept-gsi-license",
-              "takesValue": false,
-              "description": "Do not accept the GSI license"
+              "takesValue": false
             },
             {
+              "description": "Run guest builds with visible GUI",
               "long": "--headful",
-              "takesValue": false,
-              "description": "Run guest builds with visible GUI"
+              "takesValue": false
             },
             {
+              "description": "Run guest builds headless",
               "long": "--no-headful",
-              "takesValue": false,
-              "description": "Run guest builds headless"
+              "takesValue": false
             }
           ],
-          "positionals": [],
-          "description": "Regenerate per-platform VM artifacts from descriptors."
+          "name": "unpack",
+          "positionals": []
         }
-      ]
+      ],
+      "summary": "Provision and manage virtual machines."
     }
   ]
 }
