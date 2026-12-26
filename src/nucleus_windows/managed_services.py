@@ -33,7 +33,13 @@ __all__ = (
     "repair_managed_service_set",
 )
 
-"""The host-entry type SCM owns the enable gate for."""
+"""The host-entry type SCM owns the enable gate for.
+
+WHY the separate native arm: a ``windows-native`` service lives in the Windows
+Service Control Manager, so its gate is ``Set-Service`` and its repair reads the
+SCM/CIM registration. Scheduled tasks, HKCU Run values, and omitted services
+have different carriers and no SCM gate, so each keeps its own arm.
+"""
 _NATIVE_TYPE = "windows-native"
 
 """The host-entry type whose carrier has no enable gate and no loaded state."""

@@ -575,6 +575,7 @@ def _default_effects(
         """Bind the run's report and stage to one default effect callback."""
 
         def bound(*args: object, **kwargs: object) -> result:
+            """Bind the report and stage into the callback call."""
             return callback(*args, **kwargs, report=report, stage=stage)
 
         return bound

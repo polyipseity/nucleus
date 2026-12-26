@@ -9,6 +9,7 @@ from nucleus.core import repo
 from nucleus.core.cli import render_help
 from nucleus_ai import cli
 
+"""Rendered usage text for the command specification."""
 _USAGE = render_help(cli.COMMAND_SPEC)
 
 """Public API of this test module (empty)."""

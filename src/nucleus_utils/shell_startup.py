@@ -527,7 +527,7 @@ def _spawn(
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> int:
-    """Run argv with inherited streams and return its shell exit status."""
+    """Run argv with live labelled streams and return its shell exit status."""
     try:
         completed = stream.run(
             argv,
@@ -541,7 +541,6 @@ def _spawn(
                 else tuple(name for name in os.environ if name not in env)
             ),
             check=False,
-            stdio=stream.Stdio.INHERIT,
         )
     except FileNotFoundError:
         _write_stream(sys.stderr, f"{argv[0]}: command not found\n")
@@ -708,7 +707,6 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
             label=_LABEL,
             cwd=Path(repo_root),
             check=False,
-            stdio=stream.Stdio.INHERIT,
         )
         if completed.returncode == 0:
             checked.touch()

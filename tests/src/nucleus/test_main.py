@@ -24,6 +24,7 @@ _COMMAND_HEADING = "commands:"
 _FLAG_HEADING = "options:"
 
 
+"""The installed command entry points."""
 _REAL_ENTRY_POINTS = tuple(metadata.entry_points(group="nucleus.commands"))
 
 

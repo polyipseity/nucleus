@@ -105,8 +105,10 @@ def _val(
     )
 
 
+"""The shared ``--help`` flag descriptor."""
 _HELP = _flag("--help", "Show help.", short="-h")
 
+"""The PDF optimization verb."""
 _OPTIMIZE_PDF = _verb(
     "optimize-pdf",
     "Optimize PDF files using Ghostscript.",
@@ -123,6 +125,7 @@ _OPTIMIZE_PDF = _verb(
     positionals=(_pos("file", "PDF file.", variadic=True),),
 )
 
+"""The metadata stripping verb."""
 _STRIP_METADATA = _verb(
     "strip-metadata",
     "Strip personal metadata from files.",
@@ -133,6 +136,7 @@ _STRIP_METADATA = _verb(
     positionals=(_pos("file", "File.", variadic=True),),
 )
 
+"""The harness bridge verb."""
 _HARNESS = _verb(
     "harness",
     "Harness bridge and guard verbs.",
@@ -242,6 +246,7 @@ _HARNESS = _verb(
     ),
 )
 
+"""The agents convergence verb."""
 _AGENTS = _verb(
     "agents",
     "Converge the shared ~/.agents tree and the pinned superpowers plugin.",
@@ -271,6 +276,7 @@ _AGENTS = _verb(
     ),
 )
 
+"""The artifacts deployment verb."""
 _ARTIFACTS = _verb(
     "artifacts",
     "Deploy pinned, Nix-verified artifacts.",
@@ -305,6 +311,7 @@ def _positional_list(
     )
 
 
+"""The config provisioning verb."""
 _CONFIGS = _verb(
     "configs",
     "App config merges and data-directory provisioning.",
@@ -373,6 +380,7 @@ _CONFIGS = _verb(
     ),
 )
 
+"""The dev checkout provisioning verb."""
 _DEV_REPOS = _verb(
     "dev-repos",
     "Provision declared dev checkouts.",
@@ -392,6 +400,7 @@ _DEV_REPOS = _verb(
     ),
 )
 
+"""The editor config convergence verb."""
 _EDITORS = _verb(
     "editors",
     "Editor config convergence.",
@@ -434,18 +443,22 @@ _EDITORS = _verb(
     ),
 )
 
+"""The Hermes backup verb."""
 _HERMES_BACKUP = _verb(
     "hermes-backup",
     "Write one full archive or one quick snapshot.",
     positionals=(_pos("mode", "Backup mode.", choices=("full", "quick")),),
 )
+"""The Hermes restore verb."""
 _HERMES_RESTORE = _verb(
     "hermes-restore",
     "Import the newest full archive.",
     options=(_flag("--force", "Replace live Hermes state even when newer."),),
 )
 
+"""The output verb names."""
 _OUTPUT_VERBS = ("say", "error", "warn", "notice", "dry-run", "done", "die")
+"""The output verb declaration."""
 _OUTPUT = _verb(
     "output",
     "Print one F1 line through the shared grammar.",
@@ -462,6 +475,7 @@ _OUTPUT = _verb(
     ),
 )
 
+"""The secrets materialization verb."""
 _SECRETS = _verb(
     "secrets",
     "Materialize and verify the current user's SOPS secret payloads.",
@@ -525,6 +539,7 @@ _SECRETS = _verb(
     ),
 )
 
+"""The skills convergence verb."""
 _SKILLS = _verb(
     "skills",
     "Converge committed and fetched skills.",
@@ -553,6 +568,7 @@ _SKILLS = _verb(
     ),
 )
 
+"""The symlink bookkeeping verb."""
 _SYMLINKS = _verb(
     "symlinks",
     "Activation-side symlink bookkeeping.",
@@ -656,6 +672,7 @@ _SYMLINKS = _verb(
     ),
 )
 
+"""The shell fact and filter verb."""
 _SHELL = _verb(
     "shell",
     "Facts and filters a POSIX script takes from this command.",
@@ -741,6 +758,7 @@ _SHELL = _verb(
     ),
 )
 
+"""The user config resolution verb."""
 _USER_CONFIG = _verb(
     "user-config",
     "Resolve a per-user overlay source.",
@@ -783,6 +801,7 @@ _USER_CONFIG = _verb(
     ),
 )
 
+"""The wallpaper provision verb."""
 _WALLPAPER = _verb(
     "wallpaper",
     "Provision the managed wallpaper gallery.",
@@ -805,6 +824,7 @@ _WALLPAPER = _verb(
     ),
 )
 
+"""The zsh completion installation verb."""
 _INSTALL_COMPLETIONS = _verb(
     "install-zsh-completions",
     "Generate and deploy zsh completion files.",
@@ -816,6 +836,7 @@ _INSTALL_COMPLETIONS = _verb(
     ),
 )
 
+"""The clipboard copy verb."""
 _COPY_CLIPBOARD = _verb("copy-to-clipboard", "Copy stdin to the system clipboard.")
 
 """The declarative grammar of ``nucleus utils``."""

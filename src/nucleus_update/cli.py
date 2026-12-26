@@ -15,6 +15,7 @@ from nucleus_update import console, context, flake, lockfile, sections
 """Public API of this module."""
 __all__ = ("COMMAND_SPEC", "main")
 
+"""The ``--help`` option: Show help."""
 _HELP_OPTION = Option(
     long="--help",
     short="-h",
@@ -23,6 +24,7 @@ _HELP_OPTION = Option(
     help="Show help.",
 )
 
+"""Options for the ``update`` command."""
 _UPDATE_OPTIONS = (
     Option(
         long="--flake",
@@ -63,6 +65,7 @@ _UPDATE_OPTIONS = (
     ),
 )
 
+"""The ``--list-sections`` option listing update sections."""
 _LIST_SECTIONS = Option(
     long="--list-sections",
     short=None,
@@ -71,6 +74,7 @@ _LIST_SECTIONS = Option(
     help="Print valid section names, one per line.",
 )
 
+"""Options for lockfile update commands."""
 _LOCKFILE_OPTIONS = (
     Option(
         long="--sections",

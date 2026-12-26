@@ -21,6 +21,7 @@ from nucleus_svc import health, health_records
 __all__ = ("HEALTH_SUBCOMMANDS", "run")
 
 
+"""Positional argument names for each health subcommand."""
 _ARITY: Mapping[str, tuple[str, ...]] = {
     "clear": ("instance",),
     "field": ("instance", "field"),
@@ -29,6 +30,7 @@ _ARITY: Mapping[str, tuple[str, ...]] = {
     "state-file": ("instance",),
 }
 
+"""Help summaries for each health subcommand."""
 _HELP: Mapping[str, str] = {
     "clear": "Clear block state and restart history for one instance.",
     "field": "Print one field of an instance health record.",
@@ -37,6 +39,7 @@ _HELP: Mapping[str, str] = {
     "state-file": "Print the file holding an instance health record.",
 }
 
+"""The health-check subcommand declarations."""
 HEALTH_SUBCOMMANDS = tuple(
     Subcommand(
         name=name,

@@ -563,6 +563,7 @@ def test_apply_threads_one_report_and_phase_stage_into_every_step(
         """Return a step stub that records its report and stage."""
 
         def step(*_args: object, **kwargs: object) -> object:
+            """Record one report-bearing call and return the fixed result."""
             report = cast(stream.Report | None, kwargs["report"])
             stage = cast(str, kwargs["stage"])
             calls.append((name, report, stage))

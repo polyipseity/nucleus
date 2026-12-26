@@ -458,6 +458,11 @@ class _Invocation(Protocol):
         """Return the dispatch values written before the command name."""
         ...
 
+    @property
+    def prefix(self) -> tuple[tuple[str, OptionValue], ...]:
+        """Return the resolved pre-command option occurrences in written order."""
+        ...
+
 
 def parse_prefix(
     spec: CommandSpec,
@@ -535,7 +540,7 @@ def parse_invocation(
     a negating pre-command key resolve to the positive flag because the
     dispatcher stores those keys as a set.
     """
-    prefix_occurrences = getattr(invocation, "prefix", ())
+    prefix_occurrences = invocation.prefix
     parsed = parse(
         spec,
         invocation.args,
@@ -649,7 +654,7 @@ def replay_arguments(
     help marker is skipped because the caller already handled help. Hidden
     options are rejected unless ``allow_hidden=True``.
     """
-    occurrences = getattr(invocation, "prefix", ())
+    occurrences = invocation.prefix
     replayed: list[str] = []
     for key, raw in occurrences:
         if key == "help":

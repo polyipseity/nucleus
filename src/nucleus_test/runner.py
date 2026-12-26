@@ -24,6 +24,7 @@ from nucleus.core.steps import (
     Step,
     environment,
     nix_config,
+    prepare_label,
     run,
     skip_states,
     step_label,
@@ -174,7 +175,7 @@ def _modules_available() -> bool:
             "import " + ", ".join(_REQUIRED_MODULES),
         ),
         display=stream.Display.LIVE,
-        label="test[preflight]",
+        label=prepare_label("test"),
         check=False,
     )
     return completed.ok

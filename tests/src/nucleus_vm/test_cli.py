@@ -8,6 +8,7 @@ from nucleus import Invocation
 from nucleus.core.cli import render_help
 from nucleus_vm import cli
 
+"""Rendered usage text for the command specification."""
 _USAGE = render_help(cli.COMMAND_SPEC)
 from nucleus_vm.options import Options
 

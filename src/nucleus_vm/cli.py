@@ -41,6 +41,7 @@ _ACTIONS = (
     "unpack",
 )
 
+"""The ``--help`` option: Show help."""
 _HELP = Option(
     long="--help",
     short="-h",
@@ -49,6 +50,7 @@ _HELP = Option(
     help="Show help.",
 )
 
+"""Options shared by every VM command."""
 _GLOBAL_OPTIONS = (
     Option(
         long="--windows-iso",
@@ -229,6 +231,7 @@ _GLOBAL_OPTIONS = (
     ),
 )
 
+"""Options for Android VM configuration."""
 _ANDROID_OPTIONS = (
     Option(
         long="--gapps",
@@ -274,6 +277,7 @@ _ANDROID_OPTIONS = (
     ),
 )
 
+"""The optional positional VM name."""
 _VM_OPTIONAL = (
     Positional(
         name="vm",
@@ -283,6 +287,7 @@ _VM_OPTIONAL = (
     ),
 )
 
+"""The required positional VM name."""
 _VM_REQUIRED = (
     Positional(
         name="vm",
@@ -387,6 +392,7 @@ COMMAND_SPEC = CommandSpec(
     ),
 )
 
+"""The error message for a missing VM action."""
 _MISSING_ACTION = (
     "missing action (setup, sync, build-system, list, status, start, stop, "
     "upgrade, reset, android-config, inject, gc, resize, pack, unpack)"

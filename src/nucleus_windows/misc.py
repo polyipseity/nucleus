@@ -342,16 +342,20 @@ def _sc(
 
 
 def _powershell(
-    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    script: str,
+    *,
+    label: str = "system-service",
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> process.Completed:
-    """Run one PowerShell program and return its captured result."""
+    """Run one PowerShell program under ``label`` and return its captured result."""
     # WHY one function: Get-Service, Start-Service, and Stop-Service exist only
     # inside a PowerShell session, which this process does not have, so the
     # service cmdlets are the Windows-only side effect and this is their one spawn.
     return stream.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),
         display=stream.Display.LIVE,
-        label="system-service",
+        label=label,
         out=sys.stderr,
         err=sys.stderr,
         check=True,
@@ -371,6 +375,8 @@ def create_hub(
     local_app_data: Path | None = None,
     program_data: Path | None = None,
     dry_run: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Create ``user_home/.nucleus`` with its ``user`` and ``system`` junctions.
 
@@ -384,6 +390,7 @@ def create_hub(
     override the two roots, defaulting to ``%LOCALAPPDATA%`` and
     ``%ProgramData%``. ``dry_run`` reports the whole operation and performs none
     of it, since the hub directory and both entries are the one mutation.
+    ``report`` and ``stage`` flow to each junction's PowerShell child.
     """
     hub_dir = user_home / _HUB_NAME
     if dry_run:
@@ -396,7 +403,7 @@ def create_hub(
 
     hub_dir.mkdir(parents=True, exist_ok=True)
     for entry, target in zip(_HUB_LINKS, (user_root, system_root), strict=True):
-        _link_junction(hub_dir / entry, target)
+        _link_junction(hub_dir / entry, target, report=report, stage=stage)
 
     _emit(
         f"created hub at '{hub_dir}' (user -> '{user_root}', "
@@ -421,26 +428,66 @@ def _root(override: Path | None, variable: str) -> Path:
     return Path(value) / _ROOT_NAME
 
 
-def _link_junction(link: Path, target: Path) -> None:
+def _link_junction(
+    link: Path,
+    target: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Point ``link`` at the directory ``target`` with a junction, recreating it when it moved.
 
     WHY one function: a junction is a Windows reparse point, so a host without
     that machinery performs nothing instead of creating a symbolic link, which
     needs a privilege the provisioned account may not hold.
 
-    A missing target and a real directory in the entry's place both raise.
+    A missing target and a real directory in the entry's place both raise. An
+    existing entry pointing where it should is left alone, and a moved symlink or
+    junction is removed before its replacement is created.
     """
     if sys.platform != "win32":
         return
     if not target.is_dir():
         raise MiscError(f"{_HUB_COMMAND}: junction target does not exist: {target}")
-    if link.exists() or link.is_symlink():
+    if link.exists() or link.is_symlink() or link.is_junction():
         if link.resolve() == target.resolve():
             return
-        if link.is_dir() and not link.is_symlink():
+        if link.is_dir() and not link.is_symlink() and not link.is_junction():
             raise MiscError(f"{_HUB_COMMAND}: refused to replace the directory {link}")
-        link.unlink()
-    link.symlink_to(target, target_is_directory=True)
+        # WHY rmdir for a junction: Path.unlink documents that a directory path
+        # uses rmdir instead, while a symlink uses unlink.
+        if link.is_junction():
+            link.rmdir()
+        else:
+            link.unlink()
+    _create_junction(link, target, report=report, stage=stage)
+
+
+def _create_junction(
+    link: Path,
+    target: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
+    """Create ``link`` as a Windows junction to the directory ``target``.
+
+    WHY PowerShell: ``New-Item -ItemType Junction`` creates a reparse point
+    without the symbolic-link privilege. The resolved target and the link are
+    single-quoted through :func:`_quote`, so an apostrophe in either path stays
+    literal instead of ending the PowerShell string.
+    """
+    script = (
+        "$ErrorActionPreference = 'Stop'\n"
+        f"New-Item -ItemType Junction -Path {_quote(str(link))} "
+        f"-Target {_quote(str(target.resolve()))} -ErrorAction Stop | Out-Null"
+    )
+    try:
+        _powershell(script, label=_HUB_COMMAND, report=report, stage=stage)
+    except process.CommandFailed as error:
+        raise MiscError(
+            f"{_HUB_COMMAND}: failed to create junction '{link}' -> '{target}': {error}"
+        ) from error
 
 
 def litellm_key_specs(catalog_path: Path) -> tuple[KeySpec, ...]:

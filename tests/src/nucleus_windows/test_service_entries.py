@@ -1,12 +1,13 @@
 """Pin the Windows service entry points and their error statuses."""
 
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import stream
-from nucleus_windows import post_apply, service_entries
+from nucleus.core import process, stream
+from nucleus_windows import misc, post_apply, service_entries
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -1179,3 +1180,65 @@ def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(
     assert captured_out.out.count("post-apply: post-apply-child") == 2
     assert "post-apply: running " in captured_out.err
     assert shown_log.read_text(encoding="utf-8") == ""
+
+
+def test_misc_hub_entry_threads_report_and_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hub entry forwards the caller's report and stage to ``create_hub``."""
+    seen: list[tuple[Path, bool, stream.Report | None, str]] = []
+
+    def fake(
+        home: Path,
+        *,
+        dry_run: bool = False,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
+    ) -> None:
+        """Record the hub request without creating junctions."""
+        seen.append((home, dry_run, report, stage))
+
+    monkeypatch.setattr(misc, "create_hub", fake)
+    report = stream.Report(frozenset(), tmp_path / "apply.log")
+    assert (
+        service_entries.misc_main(
+            ("--name", "hub", "--user-home", str(tmp_path)),
+            report=report,
+            stage="post-apply",
+        )
+        == 0
+    )
+    assert seen == [(tmp_path, False, report, "post-apply")]
+
+
+def test_misc_hub_entry_reports_a_junction_failure_without_a_traceback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed junction child returns 1 with the error line and no traceback."""
+    user_parent = tmp_path / "local"
+    user_parent.mkdir()
+    system_parent = tmp_path / "programdata"
+    system_parent.mkdir()
+    for parent in (user_parent, system_parent):
+        (parent / "nucleus").mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(misc.sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(user_parent))
+    monkeypatch.setenv("ProgramData", str(system_parent))
+
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Fail the junction PowerShell child the way ``stream.run`` does."""
+        raise process.CommandFailed(
+            process.Completed(
+                argv=tuple(argv), returncode=5, stdout="", stderr="Access denied"
+            )
+        )
+
+    monkeypatch.setattr(stream, "run", run)
+    assert service_entries.misc_main(("--name", "hub", "--user-home", str(home))) == 1
+    captured = capsys.readouterr()
+    assert "New-NucleusHub: failed to create junction" in captured.err
+    assert "Traceback" not in captured.err

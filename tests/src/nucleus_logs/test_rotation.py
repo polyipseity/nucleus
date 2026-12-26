@@ -42,6 +42,7 @@ def _missing_error(path: Path) -> str:
     raise AssertionError(f"'{path}' exists")
 
 
+"""One recorded gzip call: argv, report, and stage."""
 _GzipCall = tuple[tuple[str, ...], stream.Report | None, str]
 
 

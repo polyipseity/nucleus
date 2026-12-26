@@ -31,6 +31,7 @@ Steps `nucleus apply` cannot do. Everything else is already converged.
 1. Caddy local-CA trust runs during apply. To redo it: `sudo caddy trust --address 127.0.0.1:2019`.
 2. LiteLLM returning HTTP 429/500 (`Missing credentials`, `No deployments available`) on every `default` request means the daemon was built with no `KEYFILE:ENVVAR` pairs, usually because `src/nucleus/config/env-secrets.nix` is out of sync with the decrypted SOPS secrets. Check `systemctl cat litellm.service | grep ExecStart`, then run `nucleus apply` and `nucleus svc restart litellm`. `ai.nix` fails eval first when the catalog declares keys that resolve to nothing.
 3. Activation runs the Python tools from the sealed store path built in `src/nucleus/config/python-env.nix`, so a broken user environment cannot break activation. A failing build leaves the active generation untouched, so recovery is a plain rebuild or rollback with no Python setup.
+4. Apply requires 16 GB free on the filesystem holding the Nix store; `--min-free-bytes 0` disables only that disk-space check while connectivity, secrets, log, and store checks still run.
 
 ## speech to text
 

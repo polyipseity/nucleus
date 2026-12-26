@@ -1,10 +1,9 @@
 """Fixture contexts, run directories, and child records for the check tests."""
 
-import io
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TextIO, cast
+from typing import Protocol, TextIO, cast, runtime_checkable
 
 import pytest
 
@@ -87,6 +86,32 @@ def completed(returncode: int = 0, *, stdout: str = "", stderr: str = "") -> Com
     )
 
 
+@runtime_checkable
+class _TextSink(Protocol):
+    """The write and flush surface a live stream sink must expose."""
+
+    def write(self, text: str, /) -> object:
+        """Write text to the sink."""
+        ...
+
+    def flush(self) -> object:
+        """Flush buffered output."""
+        ...
+
+
+def _text_sink(value: object, default: TextIO, name: str) -> TextIO:
+    """Return the real text sink for ``name``, or ``default`` when it was omitted.
+
+    Raises:
+        TypeError: When ``value`` is present but is not a text stream.
+    """
+    if value is None:
+        return default
+    if not isinstance(value, _TextSink):
+        raise TypeError(f"{name} must be a real text sink, got {type(value).__name__}")
+    return cast("TextIO", value)
+
+
 def stub_run(
     monkeypatch: pytest.MonkeyPatch,
     *results: Completed,
@@ -116,21 +141,19 @@ def stub_run(
             result.stdout or result.stderr
         ):
             label = str(_options["label"])
-            out = _options.get("out")
-            err = _options.get("err")
-            out_sink = cast(
-                "TextIO", out if isinstance(out, io.TextIOBase) else sys.stdout
+            out_sink = _text_sink(_options.get("out"), sys.stdout, "out")
+            err_sink = _text_sink(_options.get("err"), sys.stderr, "err")
+            out_sink.write(
+                "".join(
+                    f"{label}: {line}\n" if line else f"{label}:\n"
+                    for line in result.stdout.splitlines()
+                )
             )
-            err_sink = cast(
-                "TextIO", err if isinstance(err, io.TextIOBase) else sys.stderr
-            )
-            out_sink.writelines(
-                f"{label}: {line}\n" if line else f"{label}:\n"
-                for line in result.stdout.splitlines()
-            )
-            err_sink.writelines(
-                f"{label}: {line}\n" if line else f"{label}:\n"
-                for line in result.stderr.splitlines()
+            err_sink.write(
+                "".join(
+                    f"{label}: {line}\n" if line else f"{label}:\n"
+                    for line in result.stderr.splitlines()
+                )
             )
         return Completed(
             argv=recorded,

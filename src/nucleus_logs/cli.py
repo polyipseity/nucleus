@@ -13,6 +13,7 @@ from nucleus_logs.options import Options
 """Public API of this module."""
 __all__ = ("COMMAND_SPEC", "main", "run")
 
+"""The ``--help`` option: Show help."""
 _HELP_OPTION = Option(
     long="--help",
     short="-h",
@@ -21,6 +22,7 @@ _HELP_OPTION = Option(
     help="Show help.",
 )
 
+"""The ``--json`` option: Emit one JSON document instead of text."""
 _JSON = Option(
     long="--json",
     short=None,
@@ -29,6 +31,7 @@ _JSON = Option(
     help="Emit one JSON document instead of text.",
 )
 
+"""The ``--dry-run`` option: Report what would change without writing."""
 _DRY_RUN = Option(
     long="--dry-run",
     short=None,
@@ -37,6 +40,7 @@ _DRY_RUN = Option(
     help="Report what would change without writing.",
 )
 
+"""The ``--scope`` option: Log root to operate on."""
 _SCOPE = Option(
     long="--scope",
     short=None,
@@ -48,6 +52,7 @@ _SCOPE = Option(
     value_type="enum",
 )
 
+"""The ``--compress`` option: Compress rotated archives."""
 _COMPRESS = Option(
     long="--compress",
     short=None,
@@ -59,6 +64,7 @@ _COMPRESS = Option(
     value_type="enum",
 )
 
+"""The ``--expiry`` option: Archive retention, such as 7d."""
 _EXPIRY = Option(
     long="--expiry",
     short=None,
@@ -68,6 +74,7 @@ _EXPIRY = Option(
     metavar="DURATION",
 )
 
+"""The ``--max-files`` option: Rotated archives to keep."""
 _MAX_FILES = Option(
     long="--max-files",
     short=None,
@@ -78,6 +85,7 @@ _MAX_FILES = Option(
     value_type="count",
 )
 
+"""The ``--max-size`` option: Rotation threshold in bytes."""
 _MAX_SIZE = Option(
     long="--max-size",
     short=None,
@@ -88,6 +96,7 @@ _MAX_SIZE = Option(
     value_type="bytes",
 )
 
+"""The ``--lines`` option: Number of events to print."""
 _LINES = Option(
     long="--lines",
     short=None,
@@ -98,6 +107,7 @@ _LINES = Option(
     value_type="count",
 )
 
+"""The ``--since`` option: Keep events at or after an ISO-8601 timestamp."""
 _SINCE = Option(
     long="--since",
     short=None,
@@ -107,6 +117,7 @@ _SINCE = Option(
     metavar="TIMESTAMP",
 )
 
+"""The ``--kind`` option: Keep events whose kind matches."""
 _KIND = Option(
     long="--kind",
     short=None,
@@ -118,6 +129,7 @@ _KIND = Option(
     value_type="enum",
 )
 
+"""The ``--harness`` option: Keep events whose harness matches."""
 _HARNESS = Option(
     long="--harness",
     short=None,
@@ -129,6 +141,7 @@ _HARNESS = Option(
     value_type="enum",
 )
 
+"""The ``--log`` option: Log name."""
 _LOG_NAME = Option(
     long="--log",
     short=None,
@@ -139,6 +152,7 @@ _LOG_NAME = Option(
     value_source="log-names",
 )
 
+"""The ``--log`` option: Log name to label."""
 _LABEL_LOG = Option(
     long="--log",
     short=None,
@@ -149,6 +163,7 @@ _LABEL_LOG = Option(
     value_source="log-names",
 )
 
+"""The ``--note`` option: Free-text justification stored as the note."""
 _NOTE = Option(
     long="--note",
     short=None,
@@ -158,6 +173,7 @@ _NOTE = Option(
     metavar="TEXT",
 )
 
+"""The ``--list-logs`` option: Print known log names, one per line."""
 _LIST_LOGS = Option(
     long="--list-logs",
     short=None,
@@ -166,6 +182,7 @@ _LIST_LOGS = Option(
     help="Print known log names, one per line.",
 )
 
+"""The ``log-name`` positional argument."""
 _LOG_POSITIONAL = Positional(
     name="log-name",
     required=True,

@@ -1,4 +1,4 @@
-"""Pin the instruction byte cap scope, byte counting, and output contract."""
+"""Pin the instruction byte cap scope, byte counting, and graded output contract."""
 
 import subprocess
 import sys
@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus_check import instruction_byte_cap
+from nucleus_check.instruction_byte_cap import CapLevel
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -20,11 +21,12 @@ _MODULE = "nucleus_check.instruction_byte_cap"
 """The expected module file for the importability guard."""
 _MODULE_FILE = _REPO_ROOT / "src" / "nucleus_check" / "instruction_byte_cap.py"
 
-"""The hard limit the validator enforces."""
+"""The byte count above which the result is informational."""
+_INFO_ABOVE = 95_000
+"""The byte count above which the result is a warning."""
+_WARNING_ABOVE = 99_000
+"""The hard byte limit."""
 _LIMIT = 100_000
-
-"""The soft target the validator documents without enforcing."""
-_SOFT_TARGET = 95_000
 
 
 def _write(path: Path, data: bytes) -> None:
@@ -35,36 +37,101 @@ def _write(path: Path, data: bytes) -> None:
 
 def _validate(root: Path) -> subprocess.CompletedProcess[str]:
     """Run the validator against ``root`` and capture its output."""
-    return subprocess.run(
+    completed = subprocess.run(
         (sys.executable, "-m", _MODULE, str(root)),
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
+    assert completed.stderr == ""
+    return completed
 
 
-def test_the_validator_module_is_importable_and_exposes_check() -> None:
-    """The module lives in nucleus_check and exports the callable check API."""
+def test_the_validator_module_is_importable_and_exposes_the_graded_api() -> None:
+    """The module lives in nucleus_check and exports the graded check API."""
     assert Path(instruction_byte_cap.__file__).resolve() == _MODULE_FILE
     assert isinstance(instruction_byte_cap.__all__, tuple)
+    assert instruction_byte_cap.INFO_ABOVE == _INFO_ABOVE
+    assert instruction_byte_cap.WARNING_ABOVE == _WARNING_ABOVE
     assert instruction_byte_cap.LIMIT == _LIMIT
-    assert instruction_byte_cap.SOFT_TARGET == _SOFT_TARGET
+    assert not hasattr(instruction_byte_cap, "SOFT_TARGET")
     assert callable(instruction_byte_cap.check)
     assert callable(instruction_byte_cap.main)
 
 
-def test_exactly_the_hard_limit_passes(tmp_path: Path) -> None:
-    """A total of exactly 100,000 bytes is allowed."""
-    _write(tmp_path / "AGENTS.md", b"a" * 50_000)
-    _write(tmp_path / ".agents" / "instructions" / "a.instructions.md", b"b" * 50_000)
+@pytest.mark.parametrize(
+    ("total", "level", "status", "message"),
+    [
+        (
+            _INFO_ABOVE,
+            CapLevel.OK,
+            0,
+            f"instruction byte cap: {_INFO_ABOVE}/{_LIMIT} bytes",
+        ),
+        (
+            _INFO_ABOVE + 1,
+            CapLevel.INFO,
+            0,
+            (
+                f"instruction byte cap: {_INFO_ABOVE + 1}/{_LIMIT} bytes "
+                f"(info: above {_INFO_ABOVE})"
+            ),
+        ),
+        (
+            _WARNING_ABOVE,
+            CapLevel.INFO,
+            0,
+            (
+                f"instruction byte cap: {_WARNING_ABOVE}/{_LIMIT} bytes "
+                f"(info: above {_INFO_ABOVE})"
+            ),
+        ),
+        (
+            _WARNING_ABOVE + 1,
+            CapLevel.WARNING,
+            0,
+            (
+                f"instruction byte cap: {_WARNING_ABOVE + 1}/{_LIMIT} bytes "
+                f"(warning: above {_WARNING_ABOVE})"
+            ),
+        ),
+        (
+            _LIMIT,
+            CapLevel.WARNING,
+            0,
+            (
+                f"instruction byte cap: {_LIMIT}/{_LIMIT} bytes "
+                f"(warning: above {_WARNING_ABOVE})"
+            ),
+        ),
+        (
+            _LIMIT + 1,
+            CapLevel.ERROR,
+            1,
+            f"instruction byte cap: {_LIMIT + 1} bytes exceeds {_LIMIT} bytes",
+        ),
+    ],
+)
+def test_each_band_boundary_reports_its_verdict_and_exit_status(
+    tmp_path: Path,
+    total: int,
+    level: CapLevel,
+    status: int,
+    message: str,
+) -> None:
+    """Exact boundaries select the documented band, line, and exit status."""
+    _write(tmp_path / "AGENTS.md", b"a" * total)
+    result = instruction_byte_cap.check(tmp_path)
+    assert result.level is level
+    assert result.message == message
     completed = _validate(tmp_path)
-    assert completed.returncode == 0
-    assert completed.stdout.strip() == f"instruction byte cap: {_LIMIT}/{_LIMIT} bytes"
+    assert completed.returncode == status
+    assert completed.stdout.strip() == message
 
 
-def test_one_byte_over_the_hard_limit_fails(tmp_path: Path) -> None:
-    """A multibyte character counts as its UTF-8 bytes, so 100,001 bytes fails."""
+def test_a_multibyte_character_counts_as_its_utf8_bytes(tmp_path: Path) -> None:
+    """One byte over the hard limit fails even when split into UTF-8 sequences."""
     _write(tmp_path / "AGENTS.md", "\u00e9".encode() * 50_000 + b"a")
     completed = _validate(tmp_path)
     assert completed.returncode == 1
@@ -73,13 +140,16 @@ def test_one_byte_over_the_hard_limit_fails(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("total", [_SOFT_TARGET, _SOFT_TARGET + 1_000])
-def test_the_soft_target_is_guidance_only(tmp_path: Path, total: int) -> None:
-    """Totals at and above 95,000 bytes still pass with the normal success line."""
-    _write(tmp_path / "AGENTS.md", b"a" * total)
-    completed = _validate(tmp_path)
-    assert completed.returncode == 0
-    assert completed.stdout.strip() == f"instruction byte cap: {total}/{_LIMIT} bytes"
+def test_the_sum_is_the_combined_agents_and_instruction_bytes(tmp_path: Path) -> None:
+    """The validator sums every in-scope file in the counting band."""
+    _write(tmp_path / "AGENTS.md", b"a" * 50_000)
+    _write(tmp_path / ".agents" / "instructions" / "a.instructions.md", b"b" * 45_001)
+    result = instruction_byte_cap.check(tmp_path)
+    assert result.level is CapLevel.INFO
+    assert result.message == (
+        f"instruction byte cap: {_INFO_ABOVE + 1}/{_LIMIT} bytes "
+        f"(info: above {_INFO_ABOVE})"
+    )
 
 
 def test_only_agents_and_direct_regular_instructions_count(tmp_path: Path) -> None:
@@ -116,14 +186,17 @@ def test_a_symlinked_instruction_file_does_not_count(tmp_path: Path) -> None:
     assert completed.stdout.strip() == f"instruction byte cap: 300/{_LIMIT} bytes"
 
 
-def test_a_missing_agents_file_fails_and_names_it(tmp_path: Path) -> None:
+def test_a_missing_agents_file_is_an_error_and_names_it(tmp_path: Path) -> None:
     """AGENTS.md stays required even when the instructions directory exists."""
     _write(tmp_path / ".agents" / "instructions" / "a.instructions.md", b"a" * 10)
-    completed = _validate(tmp_path)
-    assert completed.returncode == 1
-    assert completed.stdout.strip() == (
+    result = instruction_byte_cap.check(tmp_path)
+    assert result.level is CapLevel.ERROR
+    assert result.message == (
         f"instruction byte cap: missing files: {tmp_path / 'AGENTS.md'}"
     )
+    completed = _validate(tmp_path)
+    assert completed.returncode == 1
+    assert completed.stdout.strip() == result.message
 
 
 def test_an_absent_instructions_directory_counts_only_agents(tmp_path: Path) -> None:

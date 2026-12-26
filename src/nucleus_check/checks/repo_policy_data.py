@@ -300,12 +300,15 @@ def _missing_instruction_links(tree: Tree) -> tuple[str, ...]:
 def _instruction_byte_cap(
     context: StepContext, _tree: Tree, _paths: tuple[str, ...]
 ) -> bool:
-    """Report the shared validator's verdict, which owns the 100000-byte cap."""
+    """Report the shared graded byte-cap verdict; only over-limit or missing fail."""
     result = instruction_byte_cap.check(context.repo_root)
-    if not result.ok:
+    if result.level is instruction_byte_cap.CapLevel.ERROR:
         report.print_step_error(context, result.message)
         report.print_step_error(context, "instruction byte cap failed.")
         return True
+    if result.level is instruction_byte_cap.CapLevel.WARNING:
+        report.print_step_warning(context, result.message)
+        return False
     report.print_step_message(context, result.message)
     return False
 

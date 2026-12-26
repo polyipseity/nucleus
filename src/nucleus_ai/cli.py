@@ -21,6 +21,7 @@ def _json_option(*, help_text: str) -> Option:
     )
 
 
+"""The ``--json`` option: Machine-readable JSON output."""
 _JSON = _json_option(help_text="Machine-readable JSON output.")
 
 """The declarative grammar of ``nucleus ai``."""

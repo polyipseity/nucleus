@@ -1134,12 +1134,33 @@ def test_shell_startup_probes_stream_live(
     assert prek_options["display"] is shell_startup.stream.Display.LIVE
     assert prek_options["label"] == "shell"
     assert prek_options["cwd"] == repo
-    assert prek_options["stdio"] is shell_startup.stream.Stdio.INHERIT
+    assert prek_options["stdio"] is shell_startup.stream.Stdio.PIPE
     captured = capfd.readouterr()
     assert "shell: running " in captured.err
-    assert "probe-marker" in captured.err
-    assert "prek-marker" in captured.out
-    assert "prek-err" in captured.err
+    assert "shell: probe-marker" in captured.err
+    assert "shell: prek-marker" in captured.out
+    assert "shell: prek-err" in captured.err
+
+
+def test_spawn_streams_stderr_live_under_the_shell_label(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """A wrapper child's stderr reaches the console labelled and live."""
+    status = shell_startup._spawn(
+        (
+            sys.executable,
+            "-c",
+            (
+                "import sys; sys.stdout.write('spawn-out\\n'); "
+                "sys.stderr.write('spawn-err\\n')"
+            ),
+        )
+    )
+    captured = capfd.readouterr()
+    assert status == 0
+    assert "shell: spawn-out\n" in captured.out
+    assert "shell: spawn-err\n" in captured.err
+    assert "shell: running " in captured.err
 
 
 def test_zsh_hook_prek_skips_repo_without_config(

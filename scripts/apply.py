@@ -19,6 +19,8 @@ _CHECKOUT_SRC = _CHECKOUT_ROOT / "src"
 if str(_CHECKOUT_SRC) not in sys.path:
     sys.path.insert(0, str(_CHECKOUT_SRC))
 
+# WHY importlib: the checkout launcher resolves the live modules from the
+# inserted src path, so checkout edits apply before the store package rebuilds.
 """The checkout's observed-child runner module."""
 stream = importlib.import_module("nucleus.core.stream")
 

@@ -6,7 +6,7 @@ import stat
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
+from typing import TextIO, cast
 
 import pytest
 
@@ -930,3 +930,18 @@ def test_the_nix_prerequisite_is_unmet_only_on_a_windows_host(
 
     monkeypatch.setattr(registration, "current_host", lambda: Host.MACOS)
     assert registration.prerequisite_unmet("nix") is False
+
+
+def test_stub_run_rejects_a_non_text_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stub child refuses to silently substitute stdout for a non-text sink."""
+    calls = stub_run(monkeypatch, completed(stdout="line\n"))
+    with pytest.raises(TypeError, match="out must be a real text sink"):
+        stream.run(
+            ("stub",),
+            display=stream.Display.LIVE,
+            label="check",
+            out=cast("TextIO", object()),
+        )
+    assert calls == [("stub",)]

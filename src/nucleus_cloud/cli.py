@@ -19,6 +19,7 @@ from nucleus_cloud import (
 """Public API of this module."""
 __all__ = ("COMMAND_SPEC", "main")
 
+"""The ``--help`` option: Show help."""
 _HELP_OPTION = Option(
     long="--help",
     short="-h",
@@ -27,6 +28,7 @@ _HELP_OPTION = Option(
     help="Show help.",
 )
 
+"""The ``--list-replicas`` option: Print configured replica ids, one per line."""
 _LIST_REPLICAS = Option(
     long="--list-replicas",
     short=None,
@@ -35,6 +37,7 @@ _LIST_REPLICAS = Option(
     help="Print configured replica ids, one per line.",
 )
 
+"""The ``--repo-root`` option: Repo checkout used to find src/users/."""
 _REPO_ROOT = Option(
     long="--repo-root",
     short=None,
@@ -45,6 +48,7 @@ _REPO_ROOT = Option(
     value_type="path",
 )
 
+"""The ``--replica-id`` option: Target only the replica with the given id."""
 _REPLICA_ID = Option(
     long="--replica-id",
     short=None,
@@ -55,6 +59,7 @@ _REPLICA_ID = Option(
     value_source="replicas",
 )
 
+"""The ``--dry-run`` option: Print planned commands instead of executing them."""
 _DRY_RUN = Option(
     long="--dry-run",
     short=None,
@@ -63,6 +68,7 @@ _DRY_RUN = Option(
     help="Print planned commands instead of executing them.",
 )
 
+"""Options shared by every cloud subcommand."""
 _SUBCOMMON = (_LIST_REPLICAS,)
 
 """The declarative grammar of ``nucleus cloud``."""

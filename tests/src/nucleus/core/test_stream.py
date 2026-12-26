@@ -846,6 +846,22 @@ def test_forward_text_replaces_what_the_console_cannot_encode() -> None:
     assert buffer.getvalue() == b"Pester 5.7.1 ?\n?\n"
 
 
+def test_a_real_invalid_utf8_child_is_replaced_without_crashing() -> None:
+    """A child emitting invalid UTF-8 bytes is replaced and streamed without mocks."""
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        _python("import sys; sys.stdout.buffer.write(b'bad \\xff byte\\n')"),
+        display=stream.Display.LIVE,
+        label="test",
+        out=out,
+        err=err,
+    )
+    assert completed.returncode == 0
+    assert completed.stdout == "bad \ufffd byte\n"
+    assert out.getvalue() == "test: bad \ufffd byte\n"
+    assert err.getvalue().startswith("test: running ")
+
+
 def test_forward_text_leaves_a_sink_without_an_encoding_alone() -> None:
     """An in-memory sink records the text as text, with nothing to narrow."""
     sink = io.StringIO()

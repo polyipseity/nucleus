@@ -666,6 +666,51 @@ def test_cloud_setup_streams_long_wait(
     assert "must-not-appear" not in error
 
 
+def test_cloud_setup_inherited_child_writes_to_the_console(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """An inherited-stdio child is exercised with a real child and capfd."""
+    script = (
+        "import sys; sys.stdout.write('inherited-out\\n'); "
+        "sys.stderr.write('inherited-err\\n')"
+    )
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    real_run = _REAL_RUN
+
+    def fake_run(command, **options):
+        """Run the real child with the inherited stdio setup selected."""
+        observed.append((tuple(command), dict(options)))
+        if command[0] == "rclone":
+            return process.Completed(
+                argv=tuple(command),
+                returncode=0,
+                stdout=json.dumps({"GoogleDrive": {"pass": "secret-passphrase"}}),
+                stderr="",
+            )
+        return real_run(
+            (sys.executable, "-c", script),
+            display=options["display"],
+            label=options["label"],
+            shown_argv=tuple(command),
+            stdio=options["stdio"],
+            check=options["check"],
+        )
+
+    monkeypatch.setattr(setup.stream, "run", fake_run)
+    monkeypatch.setenv("NUCLEUS_TEST_SECRET", "must-not-appear")
+
+    assert setup._apply(tmp_path) == 0
+
+    captured = capfd.readouterr()
+    assert "inherited-out\n" in captured.out
+    assert "inherited-err\n" in captured.err
+    assert observed[0][1]["stdio"] is stream.Stdio.INHERIT
+    assert observed[0][1]["display"] is stream.Display.LIVE
+    assert observed[0][1]["label"] == "cloud"
+
+
 def test_setup_restart_streams_are_labelled_and_sent_to_stderr(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

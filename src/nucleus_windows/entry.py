@@ -351,7 +351,15 @@ def _write_params(values: _Values) -> Path:
 
 
 def _relaunch_parameters(path: Path) -> str:
-    """Return the command line the UAC re-launch runs: this entry and nothing else."""
+    """Return the command line the UAC re-launch runs: this entry and nothing else.
+
+    ``subprocess.list2cmdline`` quotes arguments into one Windows command line
+    using the Microsoft C runtime rules its stdlib docstring cites (MSDN
+    "Parsing C++ Command-Line Arguments"): spaces and tabs, double quotes,
+    backslashes before quotes, and doubled backslash pairs. The elevated entry
+    re-parses that command line, so this standard quoting contract is required
+    rather than a hand-written join.
+    """
     source = Path(__file__).resolve().parent.parent
     return subprocess.list2cmdline((_DRIVER, str(source), "--params-json", str(path)))
 

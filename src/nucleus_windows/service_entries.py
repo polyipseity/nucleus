@@ -2320,7 +2320,10 @@ def misc_main(
                     _error("misc: --user-home is required for the hub")
                     return 2
                 misc.create_hub(
-                    Path(home), dry_run=_flag(parsed.get("--dry-run", "false"))
+                    Path(home),
+                    dry_run=_flag(parsed.get("--dry-run", "false")),
+                    report=report,
+                    stage=stage,
                 )
             case "archiving":
                 if not misc.check_archiving_stack(report=report, stage=stage):

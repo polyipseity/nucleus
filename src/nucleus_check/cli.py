@@ -30,10 +30,12 @@ __all__ = ("main",)
 """The label every line this command writes carries."""
 _COMMAND = "check"
 
+"""The ``--help`` option: Show help."""
 _HELP = Option(
     long="--help", short="-h", dest="help", takes_value=False, help="Show help."
 )
 
+"""The ``--fail-fast`` option stopping on the first failure."""
 _FAIL_FAST = (
     Option(
         long="--fail-fast",
@@ -52,6 +54,7 @@ _FAIL_FAST = (
     ),
 )
 
+"""The ``--scoped`` option restricting checks to supplied paths."""
 _SCOPE = (
     Option(
         long="--scoped",
@@ -69,6 +72,7 @@ _SCOPE = (
     ),
 )
 
+"""The ``--only-steps`` option selecting explicit step numbers."""
 _ONLY_STEPS = Option(
     long="--only-steps",
     short=None,
@@ -79,6 +83,7 @@ _ONLY_STEPS = Option(
     metavar="IDS",
 )
 
+"""The ``--list-steps`` option printing the step table."""
 _LIST_STEPS = Option(
     long="--list-steps",
     short=None,
@@ -87,6 +92,7 @@ _LIST_STEPS = Option(
     help="Print the registered step numbers and names.",
 )
 
+"""The variadic positional paths scoping a run."""
 _PATHS = (
     Positional(
         name="path", required=False, variadic=True, help="Path to scope the run."
@@ -231,6 +237,7 @@ def main(invocation: Invocation) -> int:
 
 
 def _positionals(parsed: Parsed) -> tuple[str, ...]:
+    """Return the variadic path positional values from ``parsed``."""
     raw = parsed.values.get("path")
     if raw is None:
         return ()

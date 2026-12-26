@@ -118,6 +118,7 @@ class Schedule:
     system_generations_keep: str
 
 
+"""The shared ``--help`` option."""
 _HELP_OPTION = Option(
     long="--help",
     short="-h",
@@ -126,6 +127,7 @@ _HELP_OPTION = Option(
     help="Show help.",
 )
 
+"""Help text for each boolean GC flag."""
 _BOOLEAN_HELP: Mapping[str, tuple[str, str]] = MappingProxyType(
     {
         "tool_cache_gc": (
@@ -195,6 +197,7 @@ _BOOLEAN_HELP: Mapping[str, tuple[str, str]] = MappingProxyType(
     }
 )
 
+"""GC fields available only on POSIX hosts."""
 _POSIX_FIELDS = frozenset(
     {
         "hm_gc",
@@ -206,6 +209,7 @@ _POSIX_FIELDS = frozenset(
     }
 )
 
+"""Boolean GC options generated from the shared flag table."""
 _BOOLEAN_OPTIONS = tuple(
     option
     for token, field, value in _BOOLEAN_FLAGS
@@ -229,6 +233,7 @@ _BOOLEAN_OPTIONS = tuple(
     )
 )
 
+"""Help text for each value-bearing GC flag."""
 _VALUE_HELP: Mapping[
     str, tuple[str, str | None, str | None, tuple[str, ...] | None]
 ] = MappingProxyType(
@@ -290,6 +295,7 @@ _VALUE_HELP: Mapping[
     }
 )
 
+"""Value-bearing GC options generated from the shared flag table."""
 _VALUE_OPTIONS = tuple(
     Option(
         long=token,
@@ -305,6 +311,7 @@ _VALUE_OPTIONS = tuple(
     for token, field in _VALUES.items()
 )
 
+"""The ``--scope`` option selecting user or system scope."""
 _SCOPE_OPTION = Option(
     long="--scope",
     short=None,
@@ -316,6 +323,7 @@ _SCOPE_OPTION = Option(
     value_type="enum",
 )
 
+"""The ``--list-logs`` option listing retained log names."""
 _LIST_LOGS_OPTION = Option(
     long="--list-logs",
     short=None,

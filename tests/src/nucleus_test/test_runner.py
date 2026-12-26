@@ -208,6 +208,27 @@ def test_a_skipped_step_is_reported_and_does_not_fail_the_run(
     assert "not applicable (requires: sops-machine-key)" in capsys.readouterr().out
 
 
+def test_the_module_probe_runs_live_under_the_prepare_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The module probe runs live with the shared ``test[prepare]`` label."""
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: Sequence[str], **options: object) -> Completed:
+        """Record the module probe request and answer success."""
+        calls.append((tuple(argv), dict(options)))
+        return _completed()
+
+    monkeypatch.setattr(stream, "run", run)
+    assert runner._modules_available() is True
+    assert len(calls) == 1
+    argv, options = calls[0]
+    assert argv == (runner._PYTHON, "-c", "import yaml")
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "test[prepare]"
+    assert options["check"] is False
+
+
 def test_prepare_refuses_a_stale_library_exclusion(tmp_path: Path) -> None:
     """The ``lib.nix`` exclusion is self-pruning, so a moved library fails loudly."""
     _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", "1")

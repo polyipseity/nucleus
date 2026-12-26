@@ -7,13 +7,19 @@ import pytest
 
 from nucleus.core.output import Palette
 from nucleus.core.steps.registry import Outcome, Status, Step
-from nucleus.core.steps.report import Reporter
+from nucleus.core.steps.report import Reporter, prepare_label
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 """The palette these tests paint with, which adds no escapes and so no non-ASCII."""
 _PLAIN = Palette(stdout_enabled=False, stderr_enabled=False)
+
+
+def test_prepare_label_names_the_command_prepare_scope() -> None:
+    """The prepare probe label is the command name followed by ``[prepare]``."""
+    assert prepare_label("test") == "test[prepare]"
+    assert prepare_label("check") == "check[prepare]"
 
 
 def _outcome(status: Status) -> Outcome[None]:

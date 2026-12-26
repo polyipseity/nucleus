@@ -16,14 +16,14 @@ Inspect the tree before assuming files, tests, or commands. Keep this file short
 
 - Discover commands in the repo. See `tooling-and-validation.instructions.md`.
 - `nucleus test` is the repository test command (`repo test`) and includes the `pytest` step; run `pytest` directly only for focused iteration (`testing.instructions.md`).
-- Instruction byte cap: a hard check limits `AGENTS.md` plus direct regular files under `.agents/instructions/` to 100,000 bytes; the 95 kB soft target is guidance with no check.
+- Instruction byte cap: `AGENTS.md` plus direct regular files under `.agents/instructions/` is graded: over 95,000 bytes is INFO (passes), over 99,000 is WARNING (passes), over 100,000 is ERROR (fails), and missing files are ERROR.
 - A missing tool hard-fails and never skips (`tooling-and-validation.instructions.md`).
 - Every JSON and YAML data file needs inline `$schema` pointing at its co-located schema. JSONC with an embedded one is exempt.
 - `cargo-nextest` is the managed Rust runner; limits in `src/users/default/nextest/config.toml`.
 - One `nucleus` package (`mkNucleusPackage` in `src/flake.nix`) carries every command, and `src/nucleus_check/completions/nucleus-apps.json` holds `["nucleus"]`; checks compare it byte-for-byte. There is no per-command package or flake app.
 - `nucleus <command>` dispatches through `nucleus.commands` entry points (`pyproject.toml`, `src/nucleus/__init__.py`), with each command declaring its `CommandSpec` in `src/nucleus/core/cli.py`. Global flags come before the command, every token after it belongs to the command, and an undeclared flag is a usage error (exit 2). Add a subcommand inside an existing package or register a new `src/nucleus_<name>/` package and regenerate completions.
 - `nucleus bootstrap` converges the pinned deps only and never depends on apply; `nucleus bootstrap apply` converges them, then hands off to `scripts/apply.py`. Tokens after `apply` belong to it.
-- Never filter or truncate `nucleus apply` output: capture stdout and stderr, ignore the direnv dump at the end, and on non-zero exit read the last activation step instead of rerunning.
+- `nucleus apply` prints stage lines by default and writes one per-run log; `--verbose[=<stage>...]` selects streaming stages, and a failure summary names the failed operation and log path.
 - Nix is unavailable on Windows: keep Nix changes small and isolated, lean on CI.
 - Temporary nixpkgs overrides use `nixpkgs-next` or a local recipe in `src/nucleus_packages/nixpkgs-overrides.nix`; see `nixpkgs-overrides.instructions.md`.
 

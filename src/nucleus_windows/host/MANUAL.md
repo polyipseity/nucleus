@@ -4,7 +4,8 @@ Steps `nucleus apply` cannot do. Everything else is already converged.
 
 ## system
 
-1. pi reports its sandbox state through the `sandbox` status indicator: `SANDBOX: srt` inside the srt sandbox and `SANDBOX: NONE (unsandboxed)` outside it. Run `/sandbox-status` for the evidence, mode, resolved `rm`, `safe-rm`/`rip` presence, and the `safe-delete` filter's `unproven` setting. The unsandboxed warning is emitted once per process.
+1. Storage Sense runs daily at 12:00 and cleans temporary files plus Recycle Bin items older than 30 days; Downloads cleanup stays disabled, so files there are never deleted. Apply preflight requires 16 GB free on the system drive, and `--min-free-bytes 0` disables only that check.
+2. pi reports its sandbox state through the `sandbox` status indicator: `SANDBOX: srt` inside the srt sandbox and `SANDBOX: NONE (unsandboxed)` outside it. Run `/sandbox-status` for the evidence, mode, resolved `rm`, `safe-rm`/`rip` presence, and the `safe-delete` filter's `unproven` setting. The unsandboxed warning is emitted once per process.
 
 ## apps
 

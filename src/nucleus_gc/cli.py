@@ -35,6 +35,7 @@ from nucleus_macos import purge_preferences, services_menu
 """Public API of this module."""
 __all__ = ("COMMAND_SPEC", "main")
 
+"""The declarative grammar of ``nucleus gc``."""
 COMMAND_SPEC: CommandSpec = options.COMMAND_SPEC
 
 """The system profile a NixOS host exposes, in checked order."""

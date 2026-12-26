@@ -4,7 +4,7 @@ import errno
 import json
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -14,6 +14,9 @@ from nucleus_windows import misc
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The platform this test process actually runs on."""
+_HOST_PLATFORM = sys.platform
 
 """The line a host with no 7-Zip CLI reports."""
 _NO_SEVEN_ZIP = (
@@ -303,12 +306,49 @@ def _hub_roots(tmp_path: Path) -> tuple[Path, Path]:
     return user, system
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="junctions are unexercised here")
+def _create_entry(
+    link: Path,
+    target: Path,
+    create: Callable[[Path, Path], None],
+) -> None:
+    """Create a real junction on Windows or a symlink stand-in elsewhere."""
+    if _HOST_PLATFORM == "win32":
+        create(link, target)
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def _fake_junctions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[Path, Path, stream.Report | None, str]]:
+    """Record junction requests while creating real junctions on Windows."""
+    calls: list[tuple[Path, Path, stream.Report | None, str]] = []
+    original = misc._create_junction
+
+    def create(
+        link: Path,
+        target: Path,
+        *,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
+    ) -> None:
+        """Record the request and create the host-appropriate entry at ``link``."""
+        calls.append((link, target, report, stage))
+        if _HOST_PLATFORM == "win32":
+            original(link, target, report=report, stage=stage)
+            return
+        link.symlink_to(target, target_is_directory=True)
+
+    monkeypatch.setattr(misc, "_create_junction", create)
+    return calls
+
+
 def test_the_hub_is_created_with_both_junctions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The hub directory and both entries are created and reported in one line."""
     monkeypatch.setattr(misc.sys, "platform", "win32")
+    calls = _fake_junctions(monkeypatch)
     user, system = _hub_roots(tmp_path)
     home = tmp_path / "home"
     home.mkdir()
@@ -316,13 +356,40 @@ def test_the_hub_is_created_with_both_junctions(
     hub = home / ".nucleus"
     assert (hub / "user").resolve() == user
     assert (hub / "system").resolve() == system
+    assert calls == [
+        (hub / "user", user, None, "rebuild"),
+        (hub / "system", system, None, "rebuild"),
+    ]
     assert capsys.readouterr().out == (
         f"New-NucleusHub: created hub at '{hub}' (user -> '{user}', "
         f"system -> '{system}')\n"
     )
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="junctions are unexercised here")
+def test_the_hub_carries_the_callers_report_and_stage_to_its_junctions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hub passes the apply report and stage through to each junction child."""
+    monkeypatch.setattr(misc.sys, "platform", "win32")
+    calls = _fake_junctions(monkeypatch)
+    user, system = _hub_roots(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    report = stream.Report(frozenset({"refresh"}), tmp_path / "apply.log")
+    misc.create_hub(
+        home,
+        local_app_data=user,
+        program_data=system,
+        report=report,
+        stage="post-apply",
+    )
+    hub = home / ".nucleus"
+    assert calls == [
+        (hub / "user", user, report, "post-apply"),
+        (hub / "system", system, report, "post-apply"),
+    ]
+
+
 def test_a_hub_entry_pointing_elsewhere_is_recreated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -332,20 +399,27 @@ def test_a_hub_entry_pointing_elsewhere_is_recreated(
     wrong = tmp_path / "wrong"
     wrong.mkdir()
     home = tmp_path / "home"
-    (home / ".nucleus").mkdir(parents=True)
-    (home / ".nucleus" / "user").symlink_to(wrong, target_is_directory=True)
+    hub = home / ".nucleus"
+    hub.mkdir(parents=True)
+    real_create = misc._create_junction
+    _create_entry(hub / "user", wrong, real_create)
+    calls = _fake_junctions(monkeypatch)
     misc.create_hub(home, local_app_data=user, program_data=system)
     assert (home / ".nucleus" / "user").resolve() == user
     misc.create_hub(home, local_app_data=user, program_data=system)
     assert (home / ".nucleus" / "user").resolve() == user
+    assert calls == [
+        (home / ".nucleus" / "user", user, None, "rebuild"),
+        (home / ".nucleus" / "system", system, None, "rebuild"),
+    ]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="junctions are unexercised here")
 def test_a_real_directory_at_a_hub_entry_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A directory carrying files is not deleted to make room for the junction."""
     monkeypatch.setattr(misc.sys, "platform", "win32")
+    calls = _fake_junctions(monkeypatch)
     user, system = _hub_roots(tmp_path)
     home = tmp_path / "home"
     (home / ".nucleus" / "user").mkdir(parents=True)
@@ -354,9 +428,112 @@ def test_a_real_directory_at_a_hub_entry_is_refused(
     assert str(raised.value) == (
         f"New-NucleusHub: refused to replace the directory {home / '.nucleus' / 'user'}"
     )
+    assert calls == []
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="junctions are unexercised here")
+def test_junction_creation_runs_new_item_in_powershell_under_the_hub_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The junction PowerShell child carries the hub label, report, stage, and checks."""
+    link = tmp_path / "user's hub"
+    target = tmp_path / "root's target"
+    target.mkdir()
+    report = stream.Report(frozenset(), tmp_path / "apply.log")
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the child request and answer success."""
+        calls.append((tuple(argv), dict(options)))
+        return _completed()
+
+    monkeypatch.setattr(stream, "run", run)
+    misc._create_junction(link, target, report=report, stage="post-apply")
+    assert len(calls) == 1
+    argv, options = calls[0]
+    quoted_link = "'" + str(link).replace("'", "''") + "'"
+    quoted_target = "'" + str(target.resolve()).replace("'", "''") + "'"
+    script = (
+        "$ErrorActionPreference = 'Stop'\n"
+        f"New-Item -ItemType Junction -Path {quoted_link} "
+        f"-Target {quoted_target} -ErrorAction Stop | Out-Null"
+    )
+    assert argv == (_exe("powershell"), "-NoProfile", "-Command", script)
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "New-NucleusHub"
+    assert options["out"] is sys.stderr
+    assert options["err"] is sys.stderr
+    assert options["check"] is True
+    assert options["report"] is report
+    assert options["stage"] == "post-apply"
+
+
+def test_powershell_defaults_to_the_system_service_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A service PowerShell child keeps the system-service label by default."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the child request and answer success."""
+        calls.append(dict(options))
+        return _completed()
+
+    monkeypatch.setattr(stream, "run", run)
+    misc._powershell("Get-Service")
+    assert len(calls) == 1
+    assert calls[0]["label"] == "system-service"
+
+
+def test_a_failed_junction_child_becomes_a_misc_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A PowerShell refusal becomes a MiscError naming the link and target."""
+    link = tmp_path / ".nucleus" / "user"
+    target = tmp_path / "nucleus"
+    target.mkdir()
+
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Fail the child the way ``stream.run`` reports a non-zero status."""
+        raise process.CommandFailed(
+            process.Completed(
+                argv=tuple(argv), returncode=5, stdout="", stderr="Access denied"
+            )
+        )
+
+    monkeypatch.setattr(stream, "run", run)
+    with pytest.raises(misc.MiscError) as raised:
+        misc._create_junction(link, target)
+    assert str(raised.value) == (
+        f"New-NucleusHub: failed to create junction '{link}' -> '{target}': "
+        f"{_exe('powershell')} exited with status 5"
+    )
+
+
+@pytest.mark.skipif(
+    _HOST_PLATFORM != "win32",
+    reason="real Windows junction reparse points exist only on Windows",
+)
+def test_a_real_hub_junction_is_created_and_repointed(tmp_path: Path) -> None:
+    """The hub creates real junctions without symlink privilege and moves one."""
+    user, system = _hub_roots(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    misc.create_hub(home, local_app_data=user, program_data=system)
+    hub = home / ".nucleus"
+    assert (hub / "user").is_junction()
+    assert (hub / "user").resolve() == user
+    assert (hub / "system").is_junction()
+    assert (hub / "system").resolve() == system
+    assert not (hub / "user").is_symlink()
+    moved_local = tmp_path / "moved-local"
+    moved_user = moved_local / "nucleus"
+    moved_user.mkdir(parents=True)
+    misc.create_hub(home, local_app_data=moved_local, program_data=system)
+    assert (hub / "user").is_junction()
+    assert (hub / "user").resolve() == moved_user
+    assert (hub / "system").resolve() == system
+
+
 def test_a_missing_hub_root_raises_the_null_path_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

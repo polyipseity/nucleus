@@ -15,6 +15,7 @@ from nucleus_config import console, store
 """Public API of this module."""
 __all__ = ("COMMAND_SPEC", "main")
 
+"""The command name for ``nucleus config``."""
 _COMMAND = "config"
 
 """The declarative grammar of ``nucleus config``."""

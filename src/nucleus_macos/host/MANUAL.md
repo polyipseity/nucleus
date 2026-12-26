@@ -14,7 +14,7 @@ Steps `nucleus apply` cannot do. Everything else is already converged.
 8. Grant Automation to the terminal that runs `nucleus vm setup`, so UTM imports can be approved.
 9. Allow full disk access for remote users: System Settings > General > Sharing > Remote Login > (i) > Allow full disk access for remote users.
 10. LuLu's icon is hidden through `noIconMode`, so reopening LuLu restores its preferences window.
-11. The nix daemon's priority cannot be tuned from `nix.custom.conf`: `daemon-nice-level` and `daemon-ionice-level` are NixOS systemd options rather than settings this nix reads. A wrong name there now fails the check pipeline.
+11. The nix daemon's priority cannot be tuned from `nix.custom.conf`: `daemon-nice-level` and `daemon-ionice-level` are NixOS systemd options rather than settings this nix reads. A wrong name there fails the check pipeline.
 12. pi reports its sandbox state through the `sandbox` status indicator: `SANDBOX: srt` inside the srt sandbox and `SANDBOX: NONE (unsandboxed)` outside it. Run `/sandbox-status` for the evidence, mode, resolved `rm`, `safe-rm`/`rip` presence, and the `safe-delete` filter's `unproven` setting. The unsandboxed warning is emitted once per process.
 13. Caps Lock uses `NSGlobalDomain.TISRomanSwitchState = 0`, written by defaults and hot-applied by `nucleus apply internal macos configure_caps_lock` during activation via the private HIToolbox `TISSetRomanSwitchState` path. `TISSetRomanSwitchState` is process-local and TextInput agent restart is SIP-blocked, so an app that cached the old state may still need relaunch or next login. `hidutil property --set '{"CapsLockDelayOverride":0}'` controls the separate long-press delay (`kCapsLockDelayMS 75` in `IOHIDKeyboardFilter.mm`). It is not the same knob as this switch.
 
@@ -50,6 +50,7 @@ Steps `nucleus apply` cannot do. Everything else is already converged.
 3. Pre-login (FileVault) wallpaper: if the image is stale, set the wallpaper in System Settings and log out to let macOS export it. Some machines never export (missing space map in WallpaperAgent); then the image stays as-is.
 4. LiteLLM returning HTTP 429/500 (`Missing credentials`, `No deployments available`) on every `default` request means the daemon was built with no `KEYFILE:ENVVAR` pairs, usually because `src/nucleus/config/env-secrets.nix` is out of sync with the decrypted SOPS secrets. Check `sudo launchctl print system/local.litellm | grep ProgramArguments`, then run `nucleus apply` and `nucleus svc restart litellm`. `ai.nix` fails eval first when the catalog declares keys that resolve to nothing.
 5. Activation runs the Python tools from the sealed store path built in `src/nucleus/config/python-env.nix`, so a broken user environment cannot break activation. A failing build leaves the active generation untouched, so recovery is a plain rebuild or rollback with no Python setup.
+6. Apply requires 16 GB free on the filesystem holding the Nix store; `--min-free-bytes 0` disables only that disk-space check while connectivity, secrets, log, and store checks still run.
 
 ## speech to text
 

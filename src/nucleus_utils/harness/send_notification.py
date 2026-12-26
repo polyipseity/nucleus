@@ -230,7 +230,7 @@ def _deliver(state: _State, *, label: str, started: int) -> None:
     if missing_hermes:
         _warn("hermes is not on PATH: notification dropped")
 
-    _audit(state, label=label, started=started)
+    _audit(state, started=started)
     if state.delivered and not state.failed:
         state.emit("delivered")
     elif state.delivered:
@@ -314,21 +314,25 @@ def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
     return completed.returncode == 0
 
 
-def _audit(state: _State, *, label: str, started: int) -> None:
-    """Record the attempt, warning rather than failing when the append fails."""
-    text = (
-        f"{label}: {state.message}"
-        if state.delivered
-        else f"{label}: notification dropped"
-    )
+def _audit(state: _State, *, started: int) -> None:
+    """Record the operation, outcome, and payload hash without the payload text.
+
+    WHY no summary: a notification body can carry private conversation text, so
+    the audit row records only that a notify ran, its outcome, and a hash.
+    """
+    if state.delivered and not state.failed:
+        outcome = "delivered"
+    elif state.delivered:
+        outcome = "partial"
+    else:
+        outcome = "dropped"
     try:
         harness_audit.record(
             context.log_dir(),
             kind="notify",
             harness=state.harness,
-            decision="none",
+            decision=outcome,
             latency_ms=harness_audit.now_ms() - started,
-            text=harness_audit.summary(text),
             payload_digest=harness_audit.digest(state.message),
         )
     except (OSError, ValueError, console.SvcError) as cause:

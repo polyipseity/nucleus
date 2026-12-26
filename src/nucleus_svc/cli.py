@@ -32,6 +32,7 @@ from nucleus_svc.daemon_spec import DAEMON_SUBCOMMAND
 """Public API of this module."""
 __all__ = ("COMMAND_SPEC", "main")
 
+"""The ``--help`` option: Show help."""
 _HELP_OPTION = Option(
     long="--help",
     short="-h",
@@ -40,6 +41,7 @@ _HELP_OPTION = Option(
     help="Show help.",
 )
 
+"""The ``--json`` option: Machine-readable JSON output."""
 _JSON = Option(
     long="--json",
     short=None,
@@ -48,6 +50,7 @@ _JSON = Option(
     help="Machine-readable JSON output.",
 )
 
+"""The ``--verbose`` option: Show action result summaries for start and restart."""
 _VERBOSE = Option(
     long="--verbose",
     short=None,
@@ -56,6 +59,7 @@ _VERBOSE = Option(
     help="Show action result summaries for start and restart.",
 )
 
+"""The ``--system`` option: Show only system-domain services."""
 _SYSTEM = Option(
     long="--system",
     short=None,
@@ -64,6 +68,7 @@ _SYSTEM = Option(
     help="Show only system-domain services.",
 )
 
+"""The ``--user`` option: Show only user-domain services."""
 _USER = Option(
     long="--user",
     short=None,
@@ -72,6 +77,7 @@ _USER = Option(
     help="Show only user-domain services.",
 )
 
+"""The ``--disable`` option: With stop: disable auto-start after stopping."""
 _DISABLE = Option(
     long="--disable",
     short=None,
@@ -80,6 +86,7 @@ _DISABLE = Option(
     help="With stop: disable auto-start after stopping.",
 )
 
+"""The ``--enable`` option: With start: enable auto-start before starting."""
 _ENABLE = Option(
     long="--enable",
     short=None,
@@ -88,6 +95,7 @@ _ENABLE = Option(
     help="With start: enable auto-start before starting.",
 )
 
+"""The ``--unblock`` option: With start or restart: clear blocked state before the action."""
 _UNBLOCK = Option(
     long="--unblock",
     short=None,
@@ -96,6 +104,7 @@ _UNBLOCK = Option(
     help="With start or restart: clear blocked state before the action.",
 )
 
+"""The ``--list-services`` option: Print host-filtered service instance IDs, one per line."""
 _LIST_SERVICES = Option(
     long="--list-services",
     short=None,
@@ -104,6 +113,7 @@ _LIST_SERVICES = Option(
     help="Print host-filtered service instance IDs, one per line.",
 )
 
+"""The ``--list-endpoints`` option: Print endpoint names for <service>, one per line."""
 _LIST_ENDPOINTS = Option(
     long="--list-endpoints",
     short=None,
@@ -112,10 +122,13 @@ _LIST_ENDPOINTS = Option(
     help="Print endpoint names for <service>, one per line.",
 )
 
+"""Options shared by service commands."""
 _COMMON = (_JSON, _SYSTEM, _USER)
 
+"""Options shared by service action commands."""
 _ACTION_COMMON = (*_COMMON, _VERBOSE)
 
+"""The optional positional service name."""
 _SERVICE_OPTIONAL = (
     Positional(
         name="service",
@@ -126,6 +139,7 @@ _SERVICE_OPTIONAL = (
     ),
 )
 
+"""The required positional service name."""
 _SERVICE_REQUIRED = (
     Positional(
         name="service",
@@ -136,6 +150,7 @@ _SERVICE_REQUIRED = (
     ),
 )
 
+"""Options for the service log command."""
 _LOGS_OPTIONS = (
     *_COMMON,
     Option(
