@@ -45,31 +45,62 @@ def _ignore_wait(_elapsed: int) -> None:
 def _uses_removed_captured_runner(source: str, filename: str) -> bool:
     """Return whether ``source`` imports or reaches for ``nucleus.core.process.run``."""
     module = ast.parse(source, filename=filename)
-    process_aliases: set[str] = set()
+    bindings: dict[str, str] = {}
+    for node in ast.walk(module):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "nucleus" or alias.name.startswith("nucleus."):
+                    if alias.asname is not None:
+                        bindings[alias.asname] = alias.name
+                    else:
+                        bindings[alias.name.split(".")[0]] = "nucleus"
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "nucleus.core.process":
+                for alias in node.names:
+                    if alias.name == "*" or alias.name == "run":
+                        return True
+            elif node.module == "nucleus.core":
+                for alias in node.names:
+                    if alias.name == "*":
+                        bindings["process"] = "nucleus.core.process"
+                    elif alias.name == "process":
+                        bindings[alias.asname or alias.name] = "nucleus.core.process"
+
+    def qualified(node: ast.expr) -> str | None:
+        """Return the canonical dotted path of an expression when resolvable."""
+        if isinstance(node, ast.Name):
+            return bindings.get(node.id, node.id)
+        if isinstance(node, ast.Attribute):
+            base = qualified(node.value)
+            return None if base is None else f"{base}.{node.attr}"
+        return None
+
     for node in ast.walk(module):
         if (
-            isinstance(node, ast.ImportFrom)
-            and node.module == "nucleus.core.process"
-            and any(alias.name in ("run", "*") for alias in node.names)
+            isinstance(node, (ast.Attribute, ast.Name))
+            and qualified(node) == "nucleus.core.process.run"
         ):
             return True
-        if isinstance(node, ast.ImportFrom) and node.module == "nucleus.core":
-            for alias in node.names:
-                if alias.name == "process":
-                    process_aliases.add(alias.asname or alias.name)
-    for node in ast.walk(module):
-        if isinstance(node, ast.Attribute) and node.attr == "run":
-            target = node.value
-            if isinstance(target, ast.Name) and target.id in process_aliases:
-                return True
-            if (
-                isinstance(target, ast.Attribute)
-                and target.attr == "process"
-                and isinstance(target.value, ast.Name)
-                and target.value.id == "nucleus"
-            ):
-                return True
     return False
+
+
+def test_inventory_matcher_catches_removed_runner_import_forms() -> None:
+    """The removal guard recognizes every import and attribute alias form."""
+    samples = (
+        "from nucleus.core.process import run\n",
+        "from nucleus.core.process import run as r\nr()\n",
+        "from nucleus.core import process\nprocess.run([])\n",
+        "from nucleus.core import process as p\np.run([])\n",
+        "from nucleus.core import *\nprocess.run([])\n",
+        "import nucleus.core.process\nnucleus.core.process.run([])\n",
+        "import nucleus.core.process as p\np.run([])\n",
+        "import nucleus.core as c\nc.process.run([])\n",
+    )
+    for source in samples:
+        assert _uses_removed_captured_runner(source, "sample.py"), source
+    assert not _uses_removed_captured_runner(
+        "import subprocess\nsubprocess.run([])\n", "sample.py"
+    )
 
 
 def test_no_production_module_imports_the_removed_captured_runner() -> None:
@@ -766,6 +797,25 @@ def test_forward_text_leaves_a_sink_without_an_encoding_alone() -> None:
     sink = io.StringIO()
     stream.forward_text(sink, "\u2713\n")
     assert sink.getvalue() == "\u2713\n"
+
+
+def test_check_enabled_raises_with_the_completed_record() -> None:
+    """A checked failure carries the completed child through CommandFailed."""
+    command = _python("import sys; sys.exit(3)")
+    with pytest.raises(process.CommandFailed) as raised:
+        stream.run(
+            command,
+            display=stream.Display.HIDDEN,
+            label="test",
+            reason=stream.HiddenReason.PROTOCOL,
+            check=True,
+        )
+    completed = raised.value.completed
+    assert completed.argv == command
+    assert completed.returncode == 3
+    assert completed.stdout == ""
+    assert completed.stderr == ""
+    assert raised.value.args == (str(raised.value),)
 
 
 def test_core_git_tree_repo_symlink_skills_and_rv_probes_stream_live(
