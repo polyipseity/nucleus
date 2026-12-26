@@ -347,7 +347,6 @@ def _supervise(
         process.end_tree(child, grace=_TERM_GRACE)
         child.wait()
         _finish_pumps(pumps)
-        drain()
         watch.on_expire(
             WaitExpired(
                 argv=command,

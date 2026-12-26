@@ -624,6 +624,45 @@ def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age() -> Non
     assert expired[0].last_output_age >= 0.5
 
 
+def test_lock_watch_expiry_does_not_report_acquired_from_term_output() -> None:
+    """Output during termination does not emit an end event before expiry."""
+    argv = _python(
+        "import signal, sys, time\n"
+        "sys.stdout.write('LOCK\\n'); sys.stdout.flush()\n"
+        "def stop(*_args):\n"
+        "    sys.stdout.write('released\\n'); sys.stdout.flush()\n"
+        "    raise SystemExit(0)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "time.sleep(30)\n"
+    )
+    ends: list[int] = []
+
+    def expire(_wait: stream.WaitExpired) -> NoReturn:
+        """End the run with the expiry status."""
+        raise SystemExit(124)
+
+    watch = stream.LockWatch(
+        start_marker="LOCK",
+        end_marker=None,
+        deadline=1,
+        interval=1,
+        on_wait=_ignore_wait,
+        on_expire=expire,
+        on_end=ends.append,
+    )
+    with pytest.raises(SystemExit) as raised:
+        stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label="test",
+            watch=watch,
+            out=io.StringIO(),
+            err=io.StringIO(),
+        )
+    assert raised.value.code == 124
+    assert ends == []
+
+
 def test_lock_watch_zero_deadline_never_expires() -> None:
     """A zero deadline disables expiry while the wait still reports its start."""
     argv = _python(

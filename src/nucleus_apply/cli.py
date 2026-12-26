@@ -468,16 +468,21 @@ def _linux(run: _HistoryState, options: _Options) -> None:
             session.stop()
         return
     user = options.target_user or os.environ.get("NUCLEUS_USERNAME") or run.user
-    console.say(_PREFLIGHT_MESSAGE, label="preflight")
-    _pre_rebuild(run, options)
-    cleared = gates.clear(run.root, run.host)
-    run.phase = "rebuild"
-    console.say(_REBUILD_MESSAGE, label="rebuild")
-    rebuild.switch(run.root, as_root=False, app="home-manager", flake=user)
-    gates.repair(run.root, run.host, cleared)
-    run.phase = "post-apply"
-    console.say(_POST_APPLY_MESSAGE, label="post-apply")
-    _post_rebuild(run, options, "user", "NixOS", ())
+    session = _sudo_session()
+    try:
+        console.say(_PREFLIGHT_MESSAGE, label="preflight")
+        _pre_rebuild(run, options)
+        cleared = gates.clear(run.root, run.host)
+        run.phase = "rebuild"
+        console.say(_REBUILD_MESSAGE, label="rebuild")
+        rebuild.switch(run.root, as_root=False, app="home-manager", flake=user)
+        gates.repair(run.root, run.host, cleared)
+        run.phase = "post-apply"
+        console.say(_POST_APPLY_MESSAGE, label="post-apply")
+        session.verify()
+        _post_rebuild(run, options, "user", "NixOS", session.prefix)
+    finally:
+        session.stop()
 
 
 def _pre_rebuild(run: _HistoryState, options: _Options) -> None:

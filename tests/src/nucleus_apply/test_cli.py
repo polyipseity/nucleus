@@ -373,6 +373,56 @@ def test_darwin_delivers_every_sync_flag_to_the_post_apply_steps(
     ]
 
 
+def test_plain_linux_home_manager_starts_sudo_session(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Standalone home-manager applies start one session before elevated post steps."""
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order)
+    monkeypatch.setattr(cli, "_pre_rebuild", lambda _run, _options: order.append("pre"))
+    monkeypatch.setattr(
+        cli.gates, "clear", lambda _root, _host: order.append("clear") or ()
+    )
+    monkeypatch.setattr(
+        cli.rebuild, "switch", lambda *_args, **_kwargs: order.append("switch")
+    )
+    monkeypatch.setattr(
+        cli.gates,
+        "repair",
+        lambda _root, _host, _cleared: order.append("repair"),
+    )
+
+    def fake_post(
+        _run: object,
+        _options: object,
+        trust: str,
+        host: str,
+        prefix: tuple[str, ...],
+    ) -> None:
+        """Record the post-rebuild arguments without touching the host."""
+        order.append(f"post:{trust}:{host}:{prefix}")
+
+    monkeypatch.setattr(cli, "_post_rebuild", fake_post)
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(cli, "_nixos", lambda: False)
+    monkeypatch.setattr(
+        cli.env, "repository_root", lambda: empty_history.parent / "repo"
+    )
+    monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
+    monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
+    assert cli.main(_invocation("--target-user=admin")) == 0
+    assert order == [
+        "sudo-start",
+        "pre",
+        "clear",
+        "switch",
+        "repair",
+        "sudo-verify",
+        "post:user:NixOS:('sudo', '-n')",
+        "sudo-stop",
+    ]
+
+
 def test_sudo_auth_failure_returns_an_apply_error(
     empty_history: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -654,8 +704,9 @@ def test_internal_hook_still_runs_the_activation_step(
     """The two-argument internal contract still reaches ``activation.run``."""
     seen: list[tuple[str, Path]] = []
 
-    def activation_run(hook: str, document: Path) -> int:
+    def activation_run(hook: str, document: Path, *, label: str) -> int:
         """Record the hook and its paths document and return success."""
+        del label
         seen.append((hook, document))
         return 0
 
