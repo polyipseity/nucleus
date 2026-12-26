@@ -362,3 +362,69 @@ def test_a_root_token_without_a_root_is_an_error(tmp_path: Path) -> None:
     config.write_text(_ROOT_TOKEN_DOCUMENT)
     with pytest.raises(dsc_apply.ApplyError, match="no repository root"):
         dsc_apply.apply_configuration(config, temp_dir=tmp_path, run=False)
+
+
+def test_preflight_checks_the_windows_system_drive_space(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The preflight reads the policy and checks the Windows system drive."""
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: "admin")
+    seen: list[int] = []
+    monkeypatch.setattr(
+        apply_module.config_deploy,
+        "config_files",
+        lambda records, wanted, options: (),
+    )
+    monkeypatch.setattr(
+        apply_module.windows_space,
+        "check_system_drive",
+        lambda minimum: seen.append(minimum),
+    )
+    options = apply_module._options(())
+    assert options is not None
+    document: Mapping[str, JSON] = {
+        "users": [
+            {
+                "name": "admin",
+                "homeDirectory": "C:/Users/admin",
+            }
+        ],
+        "primaryUser": {"name": "admin", "homeDirectory": "C:/Users/admin"},
+    }
+    apply_module._preflight(document, options)
+    assert seen == [apply_module.space.load().min_free_bytes]
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    (apply_module.space.SpaceError, apply_module.windows_space.SpaceCheckError),
+)
+def test_preflight_reports_system_drive_space_errors_as_apply_errors(
+    error_type: type[Exception], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Space policy and system-drive failures stop preflight as apply errors."""
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: "admin")
+    monkeypatch.setattr(
+        apply_module.config_deploy,
+        "config_files",
+        lambda records, wanted, options: (),
+    )
+
+    def fail(_minimum: int) -> None:
+        """Raise the configured space error."""
+        raise error_type("disk space unavailable")
+
+    monkeypatch.setattr(apply_module.windows_space, "check_system_drive", fail)
+    options = apply_module._options(())
+    assert options is not None
+    document: Mapping[str, JSON] = {
+        "users": [
+            {
+                "name": "admin",
+                "homeDirectory": "C:/Users/admin",
+            }
+        ],
+        "primaryUser": {"name": "admin", "homeDirectory": "C:/Users/admin"},
+    }
+    with pytest.raises(apply_module._ApplyError, match="disk space unavailable"):
+        apply_module._preflight(document, options)

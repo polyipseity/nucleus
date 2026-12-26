@@ -1,9 +1,10 @@
 """Tests for step 03: flake evaluation, generated artifacts, and managed config keys.
 
-Every test runs the step against a fixture repository with a stub ``nix`` first
-on ``PATH``; none starts the real Nix. The stub answers each call from its
-environment, so a phase can be made to pass, fail, or report config warnings
-without a store or a network.
+Every step test runs against a fixture repository with a stub ``nix`` first on
+``PATH``; the final space-policy test runs one local ``nix-instantiate --eval``
+of the pure policy expressions. The stub answers each call from its environment,
+so a phase can be made to pass, fail, or report config warnings without a store
+or a network.
 """
 
 import json
@@ -16,6 +17,7 @@ import pytest
 
 from nucleus_check.checks import nix_flake_eval
 from nucleus_check.registration import StepContext
+from tests.scripts_support import REPO_ROOT, capture, require_tool
 from tests.src.nucleus_check.checks._steps import make_context
 
 """Public API of this test module (empty)."""
@@ -666,3 +668,75 @@ def test_step_03_hermetic_phase_inherits_the_runner_nix_config(
         "eval --raw ./src#nixosConfigurations.NixOS.config.system.build.toplevel.drvPath",
     }
     assert set(inherited.values()) == {"connect-timeout = 5\neval-cache = false"}
+
+
+def test_space_policy_nix_evals_from_the_one_json_and_has_no_literal_copies(
+    tmp_path: Path,
+) -> None:
+    """All three Nix values come from the JSON, and no consumer repeats literals."""
+    policy = json.loads(
+        (REPO_ROOT / "src" / "nucleus" / "space-policy.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    minimum = policy["minFreeBytes"]
+    maximum = policy["maxFreeBytes"]
+    root = str(REPO_ROOT)
+    expression = f"""let
+  root = builtins.toPath {json.dumps(root)};
+  space = import (root + "/src/nucleus/config/nix/space-policy.nix");
+  nixPolicy = space.mkNixSpacePolicy space.policy;
+  stubLib = {{
+    mkMerge = xs: xs;
+    optionalAttrs = cond: attrs: if cond then attrs else {{}};
+    mkAfter = x: x;
+  }};
+  posix = import (root + "/src/nucleus/posix/base.nix") {{
+    config = {{}};
+    hostName = "NixOS";
+    lib = stubLib;
+    options = {{}};
+    pkgs = {{}};
+    nucleusApps = {{}};
+    repoRoot = toString root;
+    username = "tester";
+  }};
+  posixSettings = (builtins.head (builtins.filter (item: item ? nix) posix.config)).nix.settings;
+  macbook = import (root + "/src/nucleus_macos/host/base.nix") {{ username = "tester"; }};
+in {{
+  shared = {{ inherit (nixPolicy) min-free max-free; }};
+  nixos = {{ inherit (posixSettings) min-free max-free; }};
+  macbook = macbook.environment.etc."nix/nix.custom.conf".text;
+}}
+"""
+    expression_path = tmp_path / "space-policy.nix"
+    expression_path.write_text(expression, encoding="utf-8")
+    completed = capture(
+        (
+            require_tool("nix-instantiate"),
+            "--eval",
+            "--strict",
+            "--json",
+            str(expression_path),
+        ),
+        cwd=tmp_path,
+    )
+    assert completed.returncode == 0, completed.stderr
+    evaluated = json.loads(completed.stdout)
+    assert evaluated["shared"] == {"min-free": minimum, "max-free": maximum}
+    assert evaluated["nixos"] == {"min-free": minimum, "max-free": maximum}
+    macbook = evaluated["macbook"]
+    assert f"min-free = {minimum}\n" in macbook
+    assert f"max-free = {maximum}\n" in macbook
+    for relative in (
+        "src/nucleus/posix/base.nix",
+        "src/nucleus_macos/host/base.nix",
+        "src/nucleus/config/nix/nix.custom.MacBook.conf",
+        "src/nucleus/config/nix/space-policy.nix",
+        "src/nucleus_apply/env.py",
+        "src/nucleus_apply/cli.py",
+        "src/nucleus_apply/usage.txt",
+    ):
+        text = (REPO_ROOT / relative).read_text(encoding="utf-8")
+        assert str(minimum) not in text, relative
+        assert str(maximum) not in text, relative

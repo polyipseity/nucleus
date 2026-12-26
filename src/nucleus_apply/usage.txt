@@ -10,7 +10,7 @@ Subcommands:
                             --json       emit {"version":1,"entries":[...]}
   health-check [options]    Run pre-flight health checks.
                             --min-free-bytes <bytes>
-                                                  minimum free bytes required at the repo filesystem (default: 16000000000)
+                                                  minimum free bytes required on the filesystem holding the Nix store (default: {min_free_bytes})
                             --secret-health|--no-secret-health
                                                   enable or disable secret decryption checks (default: on)
                             --log-health          enable log health checks

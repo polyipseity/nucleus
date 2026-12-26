@@ -22,6 +22,9 @@ if str(_CHECKOUT_SRC) not in sys.path:
 """The checkout's observed-child runner module."""
 stream = importlib.import_module("nucleus.core.stream")
 
+"""The shared disk-space policy the rendered usage reads."""
+space = importlib.import_module("nucleus.core.space")
+
 """The static store driver that dispatches through the checkout's own package."""
 _DRIVER = (
     "import sys; sys.path.insert(0, sys.argv[1]); "
@@ -54,6 +57,12 @@ def _usage_path() -> Path:
     return _CHECKOUT_ROOT / "src" / "nucleus_apply" / "usage.txt"
 
 
+def _usage() -> str:
+    """Return the shared apply usage with the policy minimum rendered."""
+    text = _usage_path().read_text(encoding="utf-8")
+    return text.replace("{min_free_bytes}", str(space.minimum(space.load())))
+
+
 def _apply_help_requested(arguments: Sequence[str]) -> bool:
     """Return whether ``arguments`` request the shared apply usage.
 
@@ -76,7 +85,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the checkout's ``nucleus apply`` with ``argv`` and return its exit status."""
     arguments = tuple(sys.argv[1:] if argv is None else argv)
     if _apply_help_requested(arguments):
-        sys.stdout.write(_usage_path().read_text(encoding="utf-8"))
+        sys.stdout.write(_usage())
         return 0
     environment = os.environ.copy()
     environment.pop("VIRTUAL_ENV", None)

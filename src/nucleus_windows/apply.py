@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus import Invocation
-from nucleus.core import output, stream, users
+from nucleus.core import output, space, stream, users
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_apply import history
@@ -37,6 +37,7 @@ from nucleus_windows import (
     user_services,
     wallpapers,
 )
+from nucleus_windows import space as windows_space
 from nucleus_windows.secrets import decrypt as secrets_decrypt
 
 """Public API of this module."""
@@ -336,6 +337,11 @@ def _preflight(
     try:
         config_files = config_deploy.config_files(records, wanted, options.config_files)
     except config_deploy.ConfigDeployError as error:
+        raise _ApplyError(str(error)) from error
+    try:
+        policy = space.load()
+        windows_space.check_system_drive(policy.min_free_bytes)
+    except (space.SpaceError, windows_space.SpaceCheckError) as error:
         raise _ApplyError(str(error)) from error
     return selected, config_files
 

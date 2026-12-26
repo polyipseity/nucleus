@@ -1,6 +1,5 @@
 """Tests for the apply-time health checks."""
 
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Self
@@ -49,35 +48,165 @@ def test_health_check_sops_decryption_is_hidden_secret(
     captured = capsys.readouterr()
     assert plaintext not in captured.out
     assert plaintext not in captured.err
+    assert "health: secret health ok\n" in captured.out
 
 
-def test_health_check_probes_stream_live_to_stderr(
+def test_zero_min_free_disables_only_the_disk_check(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A zero floor emits the explicit notice and still runs the other checks."""
+    seen: list[str] = []
+    monkeypatch.setattr(health, "_check_connectivity", lambda: seen.append("network"))
+    monkeypatch.setattr(
+        health, "_check_secret_health", lambda root: seen.append("secrets")
+    )
+    health.run(Path("/repo"), min_free_bytes=0, secret_health=True)
+    assert seen == ["network", "secrets"]
+    assert (
+        "health: disk space check disabled (--min-free-bytes 0)\n"
+        in capsys.readouterr().out
+    )
+
+
+def test_disk_check_uses_the_filesystem_holding_the_nix_store(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An existing Nix store path supplies the filesystem for ``disk_usage``."""
+    store = tmp_path / "store"
+    store.mkdir()
+    root = tmp_path / "repo"
+    (root / "src").mkdir(parents=True)
+    monkeypatch.setattr(health.env, "nix_store_path", lambda: store)
+    seen: list[Path] = []
+
+    class _Usage:
+        """A fake disk-usage answer carrying only the free byte count."""
+
+        free = 20_000_000_000
+
+    def fake_usage(path: Path) -> _Usage:
+        """Record the filesystem path and answer a sufficient free-space value."""
+        seen.append(path)
+        return _Usage()
+
+    monkeypatch.setattr(health.shutil, "disk_usage", fake_usage)
+    health._check_disk_space(root, 16000000000)
+    assert seen == [store]
+    out = capsys.readouterr().out
+    assert str(store) in out
+    assert "GiB" in out and "MiB" in out
+
+
+def test_disk_check_falls_back_to_repo_src_when_store_does_not_exist(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Disk and connectivity probes stream live under the health label off stdout."""
-    calls: list[dict[str, object]] = []
+    """A missing store path falls back to the repository src path explicitly."""
+    root = tmp_path / "repo"
+    (root / "src").mkdir(parents=True)
+    monkeypatch.setattr(health.env, "nix_store_path", lambda: tmp_path / "absent")
+    seen: list[Path] = []
+
+    class _Usage:
+        """A fake disk-usage answer carrying only the free byte count."""
+
+        free = 20_000_000_000
+
+    monkeypatch.setattr(
+        health.shutil,
+        "disk_usage",
+        lambda path: seen.append(path) or _Usage(),
+    )
+    health._check_disk_space(root, 1)
+    assert seen == [root / "src"]
+
+
+def test_disk_check_reports_mib_gib_and_path_when_below_floor(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An insufficient floor names the selected path with MiB and GiB text."""
+    store = tmp_path / "store"
+    store.mkdir()
+    monkeypatch.setattr(health.env, "nix_store_path", lambda: store)
+
+    class _Usage:
+        """A fake disk-usage answer below the floor."""
+
+        free = 1_500_000_000
+
+    monkeypatch.setattr(health.shutil, "disk_usage", lambda path: _Usage())
+    with pytest.raises(ApplyError):
+        health._check_disk_space(tmp_path, 16000000000)
+    err = capsys.readouterr().err
+    assert "health: error:" in err
+    assert str(store) in err
+    assert "MiB" in err and "GiB" in err
+
+
+def test_disk_check_names_the_path_when_it_cannot_be_statted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A stat failure is an F1 error naming the selected path, never a silent pass."""
+    store = tmp_path / "store"
+    store.mkdir()
+    root = tmp_path / "repo"
+    monkeypatch.setattr(health.env, "nix_store_path", lambda: store)
+
+    def fail(path: Path) -> object:
+        """Raise the operating-system error for the selected path."""
+        raise OSError(f"cannot stat {path}")
+
+    monkeypatch.setattr(health.shutil, "disk_usage", fail)
+    with pytest.raises(ApplyError):
+        health._check_disk_space(root, 1)
+    err = capsys.readouterr().err
+    assert "health: error:" in err
+    assert str(store) in err
+
+
+def test_health_connectivity_probes_are_hidden_background_and_report_one_line(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each connectivity probe suppresses curl headers and prints one status line."""
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
-        """Record the probe options and answer success."""
-        calls.append(options)
-        stdout = (
-            "Filesystem 1024-blocks Used Available Capacity Mounted on\n"
-            "/dev/disk 100 10 90 10% /\n"
-            if argv[0] == "df"
-            else ""
-        )
-        return process.Completed(argv=argv, returncode=0, stdout=stdout, stderr="")
+        """Record the hidden probe and answer HTTP 200."""
+        calls.append((argv, options))
+        return process.Completed(argv=argv, returncode=0, stdout="200", stderr="")
 
     monkeypatch.setattr(health.stream, "run", fake)
-    health._check_disk_space(Path("/tmp"), 1)
     health._check_connectivity()
-    assert len(calls) == 3
-    for options in calls:
-        assert options["display"] is stream.Display.LIVE
+    assert len(calls) == len(health._CONNECTIVITY_TARGETS)
+    for (argv, options), target in zip(
+        calls, health._CONNECTIVITY_TARGETS, strict=True
+    ):
+        assert argv == (
+            "curl",
+            "-fsSI",
+            "--max-time",
+            "10",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code}",
+            target,
+        )
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["reason"] is stream.HiddenReason.BACKGROUND
         assert options["label"] == "health"
         assert options["check"] is False
-        assert options["out"] is sys.stderr
-        assert options["err"] is sys.stderr
+    out = capsys.readouterr().out
+    for target in health._CONNECTIVITY_TARGETS:
+        assert f"health: {target}: HTTP 200\n" in out
 
 
 def _stub_sudo(

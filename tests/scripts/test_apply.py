@@ -15,7 +15,7 @@ from types import ModuleType
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, space, stream
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -122,7 +122,12 @@ def test_main_prints_usage_for_apply_help_without_uv(
 
     output = capsys.readouterr()
     root = Path(__file__).resolve().parents[2]
-    assert output.out == (root / "src" / usage_name).read_text(encoding="utf-8")
+    usage = (
+        (root / "src" / usage_name)
+        .read_text(encoding="utf-8")
+        .replace("{min_free_bytes}", str(space.minimum(space.load())))
+    )
+    assert output.out == usage
     assert output.err == ""
     assert captured == []
 

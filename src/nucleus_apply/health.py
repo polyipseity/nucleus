@@ -1,18 +1,17 @@
 """The ``health-check`` subcommand: disk, connectivity, secrets, logs, and the store.
 
-Each check reports through the F1 lines under the apply label, and a failure
+Each check reports through the F1 lines under the health label, and a failure
 ends the run with status 1.
 """
 
 import os
 import platform
 import shutil
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, stream, sudo
+from nucleus.core import jsonio, space, stream, sudo
 from nucleus_apply import console, env
 from nucleus_apply.store import audit
 from nucleus_logs import console as logs_console
@@ -69,38 +68,62 @@ def _run_store_audit(root: Path) -> None:
 
 
 def _check_disk_space(root: Path, min_free_bytes: int) -> None:
-    """Report the repository filesystem free space against the floor, in KiB."""
-    required = min_free_bytes // 1024
-    listing = stream.run(
-        ("df", "-Pk", str(root)),
-        display=stream.Display.LIVE,
-        label=_STREAM_LABEL,
-        check=False,
-        out=sys.stderr,
-        err=sys.stderr,
-    )
-    fields = listing.stdout.splitlines()[1].split() if listing.ok else []
-    available = int(fields[3]) if len(fields) > 3 and fields[3].isdigit() else 0
-    if available < required:
-        console.error(
-            "insufficient disk space at repo filesystem "
-            f"({available or 0} KiB available, requires {required} KiB)."
+    """Require free bytes on the filesystem holding the Nix store."""
+    if min_free_bytes == 0:
+        console.say(
+            "disk space check disabled (--min-free-bytes 0)", label=_STREAM_LABEL
         )
+        return
+    store = env.nix_store_path()
+    selected = space.filesystem_path(root, system=str(store))
+    try:
+        free = shutil.disk_usage(selected).free
+    except OSError as error:
+        console.error(
+            f"cannot determine free disk space for '{selected}': {error}",
+            label=_STREAM_LABEL,
+        )
+    if free < min_free_bytes:
+        console.error(
+            f"insufficient disk space on '{selected}': {space.size_text(free)} free, "
+            f"requires {space.size_text(min_free_bytes)}",
+            label=_STREAM_LABEL,
+        )
+    console.say(
+        f"disk space on '{selected}': {space.size_text(free)} free, "
+        f"requires {space.size_text(min_free_bytes)}",
+        label=_STREAM_LABEL,
+    )
 
 
 def _check_connectivity() -> None:
     """Require a successful HTTPS HEAD to both endpoints the rebuild fetches from."""
     for target in _CONNECTIVITY_TARGETS:
         reachable = stream.run(
-            ("curl", "-fsSI", "--max-time", "10", target),
-            display=stream.Display.LIVE,
+            (
+                "curl",
+                "-fsSI",
+                "--max-time",
+                "10",
+                "-o",
+                "/dev/null",
+                "-w",
+                "%{http_code}",
+                target,
+            ),
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.BACKGROUND,
             label=_STREAM_LABEL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
         )
+        code = reachable.stdout.strip()
         if not reachable.ok:
-            console.error(f"connectivity check failed for {target}")
+            suffix = f" (HTTP {code})" if code else ""
+            console.error(
+                f"connectivity check failed for {target}{suffix}",
+                label=_STREAM_LABEL,
+            )
+        console.say(f"{target}: HTTP {code}", label=_STREAM_LABEL)
 
 
 def _check_secret_health(root: Path) -> None:
@@ -109,22 +132,23 @@ def _check_secret_health(root: Path) -> None:
     if machine_key.is_file():
         os.environ["SOPS_AGE_KEY_FILE"] = str(machine_key)
     secrets_dir = root / "src" / "secrets" / "users"
-    if not secrets_dir.is_dir():
-        return
-    for secret in sorted(secrets_dir.glob("*.yml")):
-        if not secret.is_file():
-            continue
-        decrypted = stream.run(
-            ("sops", "-d", str(secret)),
-            display=stream.Display.HIDDEN,
-            reason=stream.HiddenReason.SECRET,
-            label=_STREAM_LABEL,
-            check=False,
-        )
-        if not decrypted.ok:
-            console.error(
-                f"unable to decrypt secret file with current identities: {secret}"
+    if secrets_dir.is_dir():
+        for secret in sorted(secrets_dir.glob("*.yml")):
+            if not secret.is_file():
+                continue
+            decrypted = stream.run(
+                ("sops", "-d", str(secret)),
+                display=stream.Display.HIDDEN,
+                reason=stream.HiddenReason.SECRET,
+                label=_STREAM_LABEL,
+                check=False,
             )
+            if not decrypted.ok:
+                console.error(
+                    f"unable to decrypt secret file with current identities: {secret}",
+                    label=_STREAM_LABEL,
+                )
+    console.say("secret health ok", label=_STREAM_LABEL)
 
 
 def _check_log_health(root: Path) -> None:
@@ -160,7 +184,10 @@ def _check_log_health(root: Path) -> None:
             for subdir in _subdirs(settings, field):
                 failures += _scan(directory / subdir, max_size, sanitize is not False)
     if failures:
-        console.error(f"log health checks failed ({failures} issue(s))")
+        console.error(
+            f"log health checks failed ({failures} issue(s))", label=_STREAM_LABEL
+        )
+    console.say("logs ok", label=_STREAM_LABEL)
 
 
 def _scan(directory: Path, max_size: int, sanitize: bool) -> int:

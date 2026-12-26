@@ -106,7 +106,7 @@ _nucleus_apply() {
         health-check)
           _arguments \
             '{-h,--help}[Show this help]' \
-            '--min-free-bytes[Minimum free bytes required at the repo filesystem]:min free bytes:' \
+            '--min-free-bytes[Minimum free bytes required on the filesystem holding the Nix store]:min free bytes:' \
             '--secret-health[Enable secret decryption checks]' \
             '--no-secret-health[Disable secret decryption checks]' \
             '--log-health[Enable log health checks]' \

@@ -61,28 +61,48 @@ def test_value_flags_accept_both_spellings(token: str) -> None:
     assert getattr(joined, field) == "42"
 
 
+@pytest.mark.parametrize(("value", "expected"), (("0", "0"), ("007", "7")))
+def test_min_free_accepts_nonnegative_integer_values(value: str, expected: str) -> None:
+    """Zero and leading zeros are accepted and normalized to plain digits."""
+    assert _parse("--min-free-bytes", value).min_free_bytes == expected
+    assert _parse(f"--min-free-bytes={value}").min_free_bytes == expected
+
+
 @pytest.mark.parametrize(
-    ("args", "message"),
+    ("args", "message", "status"),
     (
-        (("--min-free-bytes",), "--min-free-bytes requires a value\n"),
         (
-            ("--min-free-bytes", "0"),
-            "--min-free-bytes requires a positive integer value in bytes\n",
+            ("--min-free-bytes",),
+            "--min-free-bytes requires a nonnegative integer value in bytes\n",
+            2,
         ),
         (
-            ("--min-free-bytes=007",),
-            "--min-free-bytes requires a positive integer value in bytes\n",
+            ("--min-free-bytes", "-1"),
+            "--min-free-bytes requires a nonnegative integer value in bytes\n",
+            2,
         ),
-        (("--min-free-bytes=",), "--min-free-bytes requires a non-empty value\n"),
-        (("--target-user=",), "--target-user requires a non-empty value\n"),
-        (("--username", ""), "--username requires a non-empty value\n"),
+        (
+            ("--min-free-bytes", "1.5"),
+            "--min-free-bytes requires a nonnegative integer value in bytes\n",
+            2,
+        ),
+        (
+            ("--min-free-bytes=",),
+            "--min-free-bytes requires a nonnegative integer value in bytes\n",
+            2,
+        ),
+        (("--target-user=",), "--target-user requires a non-empty value\n", 1),
+        (("--username", ""), "--username requires a non-empty value\n", 1),
     ),
 )
 def test_bad_values_report_an_error(
-    args: tuple[str, ...], message: str, capsys: pytest.CaptureFixture[str]
+    args: tuple[str, ...],
+    message: str,
+    status: int,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Each refusal reports one F1 error line and ends with status 1."""
-    assert cli.main(Invocation("apply", args, frozenset(), {})) == 1
+    """Each refusal reports one F1 error line and ends with its status."""
+    assert cli.main(Invocation("apply", args, frozenset(), {})) == status
     assert capsys.readouterr().err.endswith(f"apply: error: {message}")
 
 

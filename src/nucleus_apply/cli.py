@@ -15,9 +15,10 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
+from typing import NoReturn
 
 from nucleus import Invocation
-from nucleus.core import jsonio, output, platform_, sudo
+from nucleus.core import jsonio, output, platform_, space, sudo
 from nucleus.core.output import Level
 from nucleus_apply import (
     activation,
@@ -46,7 +47,12 @@ __all__ = ("main",)
 _COMMAND = "apply"
 
 """The usage text ``nucleus apply --help`` prints."""
-_USAGE = Path(__file__).with_name("usage.txt").read_text(encoding="utf-8")
+_USAGE = (
+    Path(__file__)
+    .with_name("usage.txt")
+    .read_text(encoding="utf-8")
+    .replace("{min_free_bytes}", str(space.minimum(space.load())))
+)
 
 """The subcommands that shift their name before their own flag parse."""
 _SUBCOMMANDS = ("health-check", "audit-store", "record", "status")
@@ -69,8 +75,8 @@ _SIGINT_STATUS = 130
 """The status a SIGTERM reports."""
 _SIGTERM_STATUS = 143
 
-"""The shape of a valid positive byte count."""
-_POSITIVE = re.compile(r"[1-9][0-9]*")
+"""The shape of a valid nonnegative byte count."""
+_NONNEGATIVE = re.compile(r"[0-9]+")
 
 
 @dataclass(slots=True)
@@ -196,21 +202,13 @@ def _health_check(arguments: Sequence[str]) -> int:
                 return 0
             case "--min-free-bytes":
                 if index + 1 >= len(arguments):
-                    console.error("--min-free-bytes requires a value")
+                    _min_free_error()
                 index += 1
-                options.min_free_bytes = arguments[index]
-                if not _positive(options.min_free_bytes):
-                    console.error(
-                        "--min-free-bytes requires a positive integer value in bytes"
-                    )
-            case "--min-free-bytes=":
-                console.error("--min-free-bytes requires a non-empty value")
+                options.min_free_bytes = _parse_min_free_bytes(arguments[index])
             case _ if token.startswith("--min-free-bytes="):
-                options.min_free_bytes = token.removeprefix("--min-free-bytes=")
-                if not _positive(options.min_free_bytes):
-                    console.error(
-                        "--min-free-bytes requires a positive integer value in bytes"
-                    )
+                options.min_free_bytes = _parse_min_free_bytes(
+                    token.removeprefix("--min-free-bytes=")
+                )
             case "--secret-health":
                 options.secret_health = True
             case "--no-secret-health":
@@ -224,9 +222,14 @@ def _health_check(arguments: Sequence[str]) -> int:
             case _:
                 console.error(f"unsupported argument '{token}'")
         index += 1
+    default_min_free = space.minimum(space.load())
     health.run(
         root,
-        min_free_bytes=int(options.min_free_bytes or env.DEFAULT_HEALTH_MIN_FREE_BYTES),
+        min_free_bytes=(
+            int(options.min_free_bytes)
+            if options.min_free_bytes != ""
+            else default_min_free
+        ),
         secret_health=options.secret_health,
         log_health=options.log_health,
         store_audit=options.store_audit,
@@ -557,9 +560,23 @@ def _login() -> str:
     return getpass.getuser()
 
 
-def _positive(value: str) -> bool:
-    """Return whether ``value`` is a positive integer."""
-    return _POSITIVE.fullmatch(value) is not None
+def _min_free_error() -> NoReturn:
+    """Report an invalid ``--min-free-bytes`` value as a usage error."""
+    console.error(
+        "--min-free-bytes requires a nonnegative integer value in bytes",
+        code=_USAGE_EXIT,
+    )
+
+
+def _parse_min_free_bytes(value: str) -> str:
+    """Validate a nonnegative byte count that fits the host integer range."""
+    if _NONNEGATIVE.fullmatch(value) is None:
+        _min_free_error()
+    digits = value.lstrip("0") or "0"
+    limit = str(sys.maxsize)
+    if len(digits) > len(limit) or (len(digits) == len(limit) and digits > limit):
+        _min_free_error()
+    return digits
 
 
 def _parse_apply(arguments: Sequence[str]) -> _Options:
@@ -599,21 +616,13 @@ def _parse_apply(arguments: Sequence[str]) -> _Options:
                 options.health_check = False
             case "--min-free-bytes":
                 if index + 1 >= len(arguments):
-                    console.error("--min-free-bytes requires a value")
+                    _min_free_error()
                 index += 1
-                options.min_free_bytes = arguments[index]
-                if not _positive(options.min_free_bytes):
-                    console.error(
-                        "--min-free-bytes requires a positive integer value in bytes"
-                    )
+                options.min_free_bytes = _parse_min_free_bytes(arguments[index])
             case _ if token.startswith("--min-free-bytes="):
-                options.min_free_bytes = token.removeprefix("--min-free-bytes=")
-                if not options.min_free_bytes:
-                    console.error("--min-free-bytes requires a non-empty value")
-                if not _positive(options.min_free_bytes):
-                    console.error(
-                        "--min-free-bytes requires a positive integer value in bytes"
-                    )
+                options.min_free_bytes = _parse_min_free_bytes(
+                    token.removeprefix("--min-free-bytes=")
+                )
             case "--target-user" | "--username":
                 name = token.removeprefix("--")
                 value = _next(arguments, index, token)

@@ -239,7 +239,7 @@
               "long": "--min-free-bytes",
               "takesValue": true,
               "valueType": "bytes",
-              "description": "Minimum free bytes required at the repo filesystem"
+              "description": "Minimum free bytes required on the filesystem holding the Nix store"
             },
             {
               "long": "--secret-health",

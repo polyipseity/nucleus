@@ -1,0 +1,5 @@
+{
+  "$schema": "./space-policy.schema.json",
+  "maxFreeBytes": 64000000000,
+  "minFreeBytes": 16000000000
+}

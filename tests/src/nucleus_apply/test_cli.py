@@ -31,7 +31,7 @@ Subcommands:
                             --json       emit {"version":1,"entries":[...]}
   health-check [options]    Run pre-flight health checks.
                             --min-free-bytes <bytes>
-                                                  minimum free bytes required at the repo filesystem (default: 16000000000)
+                                                  minimum free bytes required on the filesystem holding the Nix store (default: 16000000000)
                             --secret-health|--no-secret-health
                                                   enable or disable secret decryption checks (default: on)
                             --log-health          enable log health checks
@@ -79,7 +79,10 @@ def test_help_text_matches_the_shared_resource(
 ) -> None:
     """The printed help equals both the module constant and usage.txt."""
     resource = Path(cli.__file__).with_name("usage.txt")
-    assert cli._USAGE == resource.read_text(encoding="utf-8")
+    expected = resource.read_text(encoding="utf-8").replace(
+        "{min_free_bytes}", str(cli.space.minimum(cli.space.load()))
+    )
+    assert cli._USAGE == expected
     assert cli.main(_invocation("-h")) == 0
     assert capsys.readouterr().out == cli._USAGE
 
@@ -584,10 +587,6 @@ def test_an_escaping_error_is_recorded_as_a_failure(empty_history: Path) -> None
         ),
         (("status", "--nope"), "status: unsupported argument '--nope'\n"),
         (("health-check", "--nope"), "unsupported argument '--nope'\n"),
-        (
-            ("health-check", "--min-free-bytes", "0"),
-            "--min-free-bytes requires a positive integer value in bytes\n",
-        ),
     ),
 )
 def test_subcommand_refusals_report_an_error(
@@ -599,6 +598,67 @@ def test_subcommand_refusals_report_an_error(
     """Each refusal is one F1 error line and status 1."""
     assert cli.main(Invocation("apply", args, frozenset(), {})) == 1
     assert capsys.readouterr().err.endswith(f"apply: error: {message}")
+
+
+@pytest.mark.parametrize(
+    "value",
+    ("-1", "+1", "1.5", "", " 5", "999999999999999999999999999999"),
+)
+@pytest.mark.parametrize("mode", ("apply", "health-check"))
+def test_min_free_rejects_nonnegative_integer_violations_as_usage_errors(
+    mode: str,
+    value: str,
+    empty_history: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Negative, signed, decimal, empty, and overflow values exit 2."""
+    arguments = ("--min-free-bytes", value)
+    if mode == "health-check":
+        arguments = ("health-check", *arguments)
+    assert cli.main(_invocation(*arguments)) == 2
+    assert capsys.readouterr().err.endswith(
+        "apply: error: --min-free-bytes requires a nonnegative integer value in bytes\n"
+    )
+
+
+def test_apply_parser_accepts_zero_min_free() -> None:
+    """The apply flag grammar accepts a zero byte threshold."""
+    assert cli._parse_apply(("--min-free-bytes", "0")).min_free_bytes == "0"
+
+
+def test_health_check_accepts_zero_and_forwards_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A zero threshold reaches the health check instead of being rejected."""
+    seen: list[dict[str, object]] = []
+
+    def fake_run(root: Path, **options: object) -> None:
+        """Record the health options without running host probes."""
+        del root
+        seen.append(options)
+
+    monkeypatch.setattr(cli.health, "run", fake_run)
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    assert cli.main(_invocation("health-check", "--min-free-bytes", "0")) == 0
+    assert seen[0]["min_free_bytes"] == 0
+
+
+def test_health_check_default_comes_from_the_shared_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An omitted threshold resolves through the shared policy loader."""
+    seen: list[dict[str, object]] = []
+
+    def fake_run(root: Path, **options: object) -> None:
+        """Record the health options without running host probes."""
+        del root
+        seen.append(options)
+
+    monkeypatch.setattr(cli.health, "run", fake_run)
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.space, "load", lambda: cli.space.Policy(123, 456))
+    assert cli.main(_invocation("health-check")) == 0
+    assert seen[0]["min_free_bytes"] == 123
 
 
 def test_record_appends_one_history_entry(
