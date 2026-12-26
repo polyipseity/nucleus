@@ -10,7 +10,7 @@ from pathlib import Path
 
 from nucleus.core import stream
 from nucleus_apply import console, env, nix
-from nucleus_apply.nix import _expired
+from nucleus_apply.nix import expired
 
 """Public API of this module."""
 __all__ = (
@@ -238,7 +238,7 @@ def rebuild(root: Path, *, as_root: bool, app: str, flake: str) -> None:
         deadline=deadline,
         interval=interval,
         on_wait=waiting,
-        on_expire=_expired,
+        on_expire=expired,
         on_end=acquired,
     )
     status = nix.run(

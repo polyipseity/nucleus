@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process, stream
-from nucleus_apply import rebuild
+from nucleus_apply import nix, rebuild
 from nucleus_apply.console import ApplyError
 
 """Public API of this test module (empty)."""
@@ -193,7 +193,7 @@ def test_rebuild_passes_the_store_lock_bound(
     assert watch.end_marker is None
     assert watch.deadline == 900
     assert watch.interval == 45
-    assert watch.on_expire is rebuild._expired
+    assert watch.on_expire is nix.expired
     assert watch.on_end is not None
 
 

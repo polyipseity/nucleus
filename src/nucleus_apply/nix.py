@@ -22,6 +22,7 @@ from nucleus_apply.console import error, warn
 """Public API of this module."""
 __all__ = (
     "argv",
+    "expired",
     "run",
 )
 
@@ -153,7 +154,7 @@ def _config() -> str:
     return os.environ.get("NIX_CONFIG", "")
 
 
-def _expired(wait: stream.WaitExpired) -> NoReturn:
+def expired(wait: stream.WaitExpired) -> NoReturn:
     """Report the observed store-lock wait and end the run with status 124."""
     error(
         f"Nix store lock wait exceeded {wait.deadline}s after {wait.waited}s "

@@ -17,8 +17,10 @@ from nucleus.core.output import (
     emit,
     format_done,
     format_message,
+    format_stream_line,
     format_usage,
     palette,
+    palette_for,
     write_json,
 )
 
@@ -312,6 +314,32 @@ def test_format_message_colours_a_message_by_the_stream_the_level_selects() -> N
     assert line == "apply: warning: 'x'"
 
 
+def test_format_stream_line_bolds_the_label_and_styles_warnings_and_errors() -> None:
+    """A streamed line bolds its label and keeps the level shapes of its text."""
+    coloured = Palette(stdout_enabled=True, stderr_enabled=True)
+    assert format_stream_line("apply", "built", coloured) == (
+        f"{ESC}[1mapply{ESC}[0m: built"
+    )
+    assert format_stream_line("apply", "error: bad", coloured) == (
+        f"{ESC}[1mapply{ESC}[0m: {ESC}[1m{ESC}[31merror{ESC}[0m: bad"
+    )
+    assert format_stream_line("apply", "warning: careful", coloured) == (
+        f"{ESC}[1mapply{ESC}[0m: {ESC}[1m{ESC}[33mwarning{ESC}[0m: careful"
+    )
+    assert format_stream_line("apply", "", coloured) == (f"{ESC}[1mapply{ESC}[0m:")
+
+
+def test_format_stream_line_keeps_plain_text_and_highlights_semantic_spans() -> None:
+    """A plain stream line matches the unprefixed shape and colour follows the palette."""
+    assert format_stream_line("apply", "see 'a' https://x.test", PLAIN) == (
+        "apply: see 'a' https://x.test"
+    )
+    assert format_stream_line("apply", "see 'a' https://x.test", COLOURED) == (
+        f"{ESC}[1mapply{ESC}[0m: see {ESC}[34m'a'{ESC}[0m "
+        f"{ESC}[4;36mhttps://x.test{ESC}[0m"
+    )
+
+
 @pytest.mark.parametrize(
     ("paint", "expected"),
     [
@@ -469,6 +497,30 @@ def test_printer_prints_the_green_done_marker_when_colour_is_on() -> None:
     out, err = io.StringIO(), io.StringIO()
     _printer(out, err, coloured=True).done()
     assert out.getvalue() == f"{ESC}[1mgc{ESC}[0m: {ESC}[1m{ESC}[32mdone{ESC}[0m\n"
+
+
+def test_palette_for_detects_terminals_on_the_passed_streams(
+    monkeypatch: pytest.MonkeyPatch, colours: None
+) -> None:
+    """The sink-aware resolver ignores sys streams and checks only the given sinks."""
+    terminal = _Terminal()
+    assert palette_for(terminal, io.StringIO()) == Palette(
+        stdout_enabled=True, stderr_enabled=False
+    )
+    assert palette_for(io.StringIO(), terminal) == Palette(
+        stdout_enabled=False, stderr_enabled=True
+    )
+    assert palette_for(io.StringIO(), io.StringIO()) == Palette(
+        stdout_enabled=False, stderr_enabled=False
+    )
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert palette_for(io.StringIO(), io.StringIO()) == Palette(
+        stdout_enabled=True, stderr_enabled=True
+    )
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert palette_for(terminal, terminal) == Palette(
+        stdout_enabled=False, stderr_enabled=False
+    )
 
 
 def test_palette_prefers_no_color_over_every_other_variable(

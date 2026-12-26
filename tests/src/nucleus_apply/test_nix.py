@@ -236,6 +236,13 @@ def test_a_missing_pin_falls_back_to_the_placeholder(
     assert nix._nixpkgs(as_root=True) == "/nix/store/placeholder-nixpkgs"
 
 
+def test_expired_is_the_public_store_lock_expiry_callback() -> None:
+    """The store-lock expiry callback is public and no private spelling remains."""
+    assert callable(nix.expired)
+    assert not hasattr(nix, "_expired")
+    assert nix.expired.__name__ == "expired"
+
+
 def test_nix_module_keeps_no_keepalive_or_captured_run() -> None:
     """The detached keepalive and process.run are gone from the module."""
     source = Path(nix.__file__).read_text(encoding="utf-8")
