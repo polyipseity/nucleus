@@ -823,7 +823,8 @@ def test_run_probe_output_follows_verbose(
     """Hidden probes keep status lines while verbose streams announcements and output."""
     monkeypatch.setattr(posix.sys, "platform", "linux")
     monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda **_: None)
-    monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
+    sops = tmp_path / "sops"
+    monkeypatch.setattr(posix.shutil, "which", lambda name: str(tmp_path / name))
     script = (
         "import sys\n"
         "print('probe-marker', flush=True)\n"
@@ -846,7 +847,7 @@ def test_run_probe_output_follows_verbose(
     assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
     captured = capsys.readouterr()
     combined = captured.out + captured.err
-    assert "bootstrap: sops 99.0.0 ready at /bin/sops" in captured.out
+    assert f"bootstrap: sops 99.0.0 ready at {sops}" in captured.out
     if visible:
         assert "bootstrap: running" in captured.err
         assert "bootstrap: probe-marker" in combined

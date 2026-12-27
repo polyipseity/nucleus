@@ -123,6 +123,14 @@ fi
     return _write_executable(path, body)
 
 
+def _cmd_echo(text: str) -> str:
+    """Return ``text`` escaped for a literal cmd.exe ``echo`` inside a paren block."""
+    escaped = text.replace("^", "^^").replace("%", "%%")
+    for char in "&|<>()":
+        escaped = escaped.replace(char, f"^{char}")
+    return escaped
+
+
 def _write_ps1_stub(
     bin_dir: Path, name: str, *, version_line: str, trace: Path | None = None
 ) -> Path:
@@ -137,7 +145,7 @@ def _write_ps1_stub(
         lines = [
             "@echo off",
             'if "%~1"=="--version" (',
-            f"  echo {version_line}",
+            f"  echo {_cmd_echo(version_line)}",
             "  exit /b 0",
             ")",
         ]
@@ -902,7 +910,7 @@ def _write_ps1_installed_uv(home: Path, version: str, trace: Path) -> Path:
         lines = [
             "@echo off",
             'if "%~1"=="--version" (',
-            f"  echo uv {version} (installed-fake)",
+            f"  echo {_cmd_echo(f'uv {version} (installed-fake)')}",
             "  exit /b 0",
             ")",
             f'>>"{trace}" (',
