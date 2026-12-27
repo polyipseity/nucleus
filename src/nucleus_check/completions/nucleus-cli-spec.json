@@ -439,6 +439,11 @@
           "takesValue": false
         },
         {
+          "description": "Show child output while bootstrapping.",
+          "long": "--verbose",
+          "takesValue": false
+        },
+        {
           "description": "Show help.",
           "long": "--help",
           "short": "-h",
@@ -458,6 +463,11 @@
             {
               "description": "Skip the elevated-caller refusal.",
               "long": "--force-admin",
+              "takesValue": false
+            },
+            {
+              "description": "Show child output while bootstrapping.",
+              "long": "--verbose",
               "takesValue": false
             }
           ],

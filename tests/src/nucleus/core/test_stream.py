@@ -1022,6 +1022,141 @@ def test_hidden_child_failure_tail_is_bounded_and_names_log(
     assert "x" * 4097 not in text
 
 
+def test_logless_report_emits_bounded_failure_tail_and_hint() -> None:
+    """A hidden failure without a log still emits a bounded tail and the hint."""
+    hint = "run again with --verbose for full output"
+    report = stream.Report.for_command(("deps",), (), None, failure_hint=hint)
+    assert report.failure_hint == hint
+    argv = _python("import sys; [print(f'line-{i}') for i in range(30)]; sys.exit(1)")
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="bootstrap",
+        stage="deps",
+        report=report,
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == ""
+    lines = err.getvalue().splitlines()
+    assert len(lines) == 22
+    assert lines[0].startswith("bootstrap: error: ")
+    assert "status 1" in lines[0]
+    assert shlex.join(argv) in lines[0]
+    assert "log:" not in lines[0]
+    assert lines[1:21] == [f"bootstrap: line-{i}" for i in range(10, 30)]
+    assert lines[21] == f"bootstrap: {hint}"
+
+    long_argv = _python("import sys; sys.stdout.write('x' * 5000 + '\\n'); sys.exit(1)")
+    long_err = io.StringIO()
+    stream.run(
+        long_argv,
+        display=stream.Display.LIVE,
+        label="bootstrap",
+        stage="deps",
+        report=report,
+        out=io.StringIO(),
+        err=long_err,
+    )
+    text = long_err.getvalue()
+    assert "x" * 4096 in text
+    assert "x" * 4097 not in text
+    assert text.splitlines()[-1] == f"bootstrap: {hint}"
+
+
+def test_logless_report_summary_omits_log_path() -> None:
+    """A hidden failure with no log names the child and status without a log suffix."""
+    report = stream.Report.for_command(("deps",), (), None)
+    assert report.failure_hint is None
+    argv = _python("import sys; sys.exit(2)")
+    err = io.StringIO()
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="bootstrap",
+        stage="deps",
+        report=report,
+        out=io.StringIO(),
+        err=err,
+    )
+    assert err.getvalue() == (
+        f"bootstrap: error: hidden child failed with status 2: {shlex.join(argv)}\n"
+    )
+
+
+def test_equal_log_and_report_path_writes_hidden_line_once(tmp_path: Path) -> None:
+    """One file named as both log and report log receives one copy per hidden line."""
+    log_path = tmp_path / "apply.log"
+    report = stream.Report(frozenset(), log_path)
+    argv = _python(
+        "import sys; print('one', flush=True); print('two', flush=True); sys.exit(1)"
+    )
+    err = io.StringIO()
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="apply",
+        report=report,
+        log=log_path,
+        out=io.StringIO(),
+        err=err,
+    )
+    assert completed.returncode == 1
+    assert log_path.read_text(encoding="utf-8") == "apply: one\napply: two\n"
+    assert err.getvalue().count(str(log_path)) == 1
+
+
+def test_hidden_protocol_and_background_do_not_auto_emit_tail(
+    tmp_path: Path,
+) -> None:
+    """Explicit protocol and background hidden runs emit no failure summary."""
+    argv = _python("import sys; print('quiet'); sys.exit(1)")
+    for reason in (stream.HiddenReason.PROTOCOL, stream.HiddenReason.BACKGROUND):
+        log_path = tmp_path / f"{reason.value}.log"
+        report = stream.Report(
+            frozenset(), log_path, failure_hint="run again with --verbose"
+        )
+        out, err = io.StringIO(), io.StringIO()
+        completed = stream.run(
+            argv,
+            display=stream.Display.HIDDEN,
+            reason=reason,
+            label="test",
+            report=report,
+            out=out,
+            err=err,
+        )
+        assert completed.returncode == 1
+        assert out.getvalue() == ""
+        assert err.getvalue() == ""
+        assert log_path.read_text(encoding="utf-8") == "test: quiet\n"
+
+
+def test_secret_hidden_result_never_enters_log_or_tail(tmp_path: Path) -> None:
+    """A secret hidden child stays out of the report log and failure summary."""
+    log_path = tmp_path / "secret.log"
+    report = stream.Report(
+        frozenset(), log_path, failure_hint="run again with --verbose"
+    )
+    argv = _python("import sys; print('secret-token'); sys.exit(1)")
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        argv,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.SECRET,
+        label="test",
+        report=report,
+        out=out,
+        err=err,
+    )
+    assert completed.returncode == 1
+    assert completed.stdout == "secret-token\n"
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+    assert not log_path.exists()
+
+
 def test_hidden_display_rejects_log(tmp_path: Path) -> None:
     """A hidden child may not also write a log file."""
     log_path = tmp_path / "hidden.log"

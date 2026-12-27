@@ -1,6 +1,7 @@
 """Behavioural tests for `nucleus.core.nix`: the one targeted eval-cache repair."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -82,6 +83,16 @@ def test_the_repair_does_not_retry_a_successful_first_attempt() -> None:
     attempt = _scripted([_completed(0, _SIGNATURE)], repairs)
     assert nix.run_repairing_eval_cache(attempt, warn=_no_warning) == 0
     assert repairs == [False]
+
+
+def test_flake_input_nixpkgs_installable_anchors_checkout_flake(
+    tmp_path: Path,
+) -> None:
+    """The installable names the checkout's own flake under ``root``, spaces included."""
+    root = tmp_path / "checkout with spaces"
+    assert nix.flake_input_nixpkgs_installable(root) == (
+        f"{root / 'src'}#flakeInputs.nixpkgs.outPath"
+    )
 
 
 def _no_warning(line: str) -> None:

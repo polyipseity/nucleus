@@ -25,7 +25,7 @@ _s6_help_target() {
       fi
       return 0
       ;;
-    --with-check-deps | --force-admin) ;;
+    --with-check-deps | --force-admin | --verbose) ;;
     deps)
       if [ -n "$_s6_command" ]; then
         return 1
@@ -65,6 +65,18 @@ apply)
   exit 0
   ;;
 esac
+
+_s6_verbose=false
+_s6_scanning=true
+for _s6_arg in "$@"; do
+  if [ "$_s6_scanning" != true ]; then
+    break
+  fi
+  case "$_s6_arg" in
+  apply) _s6_scanning=false ;;
+  --verbose) _s6_verbose=true ;;
+  esac
+done
 
 # WHY: escalation belongs to this user-facing script layer, not to the Python
 #   module it hands over to. The flow consumes this resolved command and
@@ -173,9 +185,31 @@ fi
 
 _s6_install_uv() {
   _s6_installer_url="https://astral.sh/uv/${_s6_uv_version}/install.sh"
+  _s6_installer_status=0
+  _s6_installer_output=''
   # check-suppress:suppression_doc: uv installer exit code is checked; its own output is the progress report
-  if ! "$_s6_curl" -LsSf "$_s6_installer_url" | sh; then
+  if [ "$_s6_verbose" = true ]; then
+    # check-suppress:suppression_doc: uv installer exit code is checked; its own output is the progress report
+    "$_s6_curl" -LsSf "$_s6_installer_url" | sh || _s6_installer_status=$?
+  else
+    _s6_installer_output="$(
+      {
+        "$_s6_curl" -LsSf "$_s6_installer_url" | sh
+      } 2>&1 | tail -n 20 | tail -c 4097
+    )" || _s6_installer_status=$?
+    _s6_installer_output="$(printf '%s' "$_s6_installer_output" | tail -c 4096)"
+  fi
+  if [ "$_s6_installer_status" -ne 0 ]; then
     bootstrap_error "uv installer failed for $_s6_installer_url"
+    if [ "$_s6_verbose" != true ]; then
+      if [ -n "$_s6_installer_output" ]; then
+        printf '%s\n' "$_s6_installer_output" |
+          while IFS= read -r _s6_tail_line || [ -n "$_s6_tail_line" ]; do
+            printf 'bootstrap: %s\n' "$_s6_tail_line" >&2
+          done
+      fi
+      printf 'bootstrap: run again with --verbose for full output\n' >&2
+    fi
     exit 1
   fi
   export PATH="$_s6_uv_bin_dir:$PATH"

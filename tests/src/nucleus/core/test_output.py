@@ -1,6 +1,7 @@
 """Behavioural tests for `nucleus.core.output`."""
 
 import io
+import os
 import sys
 from types import MappingProxyType
 from typing import override
@@ -56,6 +57,19 @@ class _Terminal(io.StringIO):
     def isatty(self) -> bool:
         """Claim to be a terminal."""
         return True
+
+
+class _BareSink:
+    """A sink that exposes no terminal probe and records unknown attribute access."""
+
+    def __init__(self) -> None:
+        """Start with no probed attribute names."""
+        self.probed: list[str] = []
+
+    def __getattr__(self, name: str) -> object:
+        """Record an unknown attribute probe, then fail as an ordinary lookup."""
+        self.probed.append(name)
+        raise AttributeError(name)
 
 
 class _FlushCounting(io.StringIO):
@@ -521,6 +535,34 @@ def test_palette_for_detects_terminals_on_the_passed_streams(
     assert palette_for(terminal, terminal) == Palette(
         stdout_enabled=False, stderr_enabled=False
     )
+
+
+def test_runtime_terminal_protocol_accepts_isatty_and_rejects_bare_sink(
+    colours: None,
+) -> None:
+    """Terminal detection calls isatty on a matching sink and leaves a bare sink plain."""
+    terminal = _Terminal()
+    bare = _BareSink()
+    assert palette_for(terminal, bare) == Palette(
+        stdout_enabled=True, stderr_enabled=False
+    )
+    assert palette_for(bare, terminal) == Palette(
+        stdout_enabled=False, stderr_enabled=True
+    )
+    assert palette_for(bare, bare) == Palette(
+        stdout_enabled=False, stderr_enabled=False
+    )
+    assert bare.probed == []
+
+
+def test_color_environment_fixture_isolates_ambient_flags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ambient colour flags are cleared while an explicit test setenv still works."""
+    for name in ("CLICOLOR_FORCE", "FORCE_COLOR", "NO_COLOR"):
+        assert name not in os.environ
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert os.environ["FORCE_COLOR"] == "1"
 
 
 def test_palette_prefers_no_color_over_every_other_variable(

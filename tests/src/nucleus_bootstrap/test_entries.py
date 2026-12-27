@@ -6,6 +6,7 @@ installation after that handoff.
 """
 
 import os
+import shlex
 import stat
 import sys
 from pathlib import Path
@@ -122,6 +123,14 @@ fi
     return _write_executable(path, body)
 
 
+def _cmd_echo(text: str) -> str:
+    """Return ``text`` escaped for a literal cmd.exe ``echo`` inside a paren block."""
+    escaped = text.replace("^", "^^").replace("%", "%%")
+    for char in "&|<>()":
+        escaped = escaped.replace(char, f"^{char}")
+    return escaped
+
+
 def _write_ps1_stub(
     bin_dir: Path, name: str, *, version_line: str, trace: Path | None = None
 ) -> Path:
@@ -136,7 +145,7 @@ def _write_ps1_stub(
         lines = [
             "@echo off",
             'if "%~1"=="--version" (',
-            f"  echo {version_line}",
+            f"  echo {_cmd_echo(version_line)}",
             "  exit /b 0",
             ")",
         ]
@@ -872,3 +881,424 @@ def test_bootstrap_ps1_rejects_unreadable_uv_version(tmp_path: Path) -> None:
     assert completed.returncode != 0, output
     assert "bootstrap: error: uv was found at " in output
     assert "but its version could not be read:" in output
+
+
+def _sh_streaming_installer_body(script: str) -> str:
+    """Return fake curl body code that prints ``script`` for ``sh`` to execute."""
+    return f"""cat <<'INSTALLER_SH'
+{script}
+INSTALLER_SH
+exit 0
+"""
+
+
+def _ps1_install_chatter_script() -> str:
+    """Return a PowerShell installer body with chatter and no side effects."""
+    return (
+        'Write-Output "installer-chatter-out"\n'
+        '[Console]::Error.WriteLine("installer-chatter-err")\n'
+        "exit 0\n"
+    )
+
+
+def _write_ps1_installed_uv(home: Path, version: str, trace: Path) -> Path:
+    """Write the uv the fake PS1 installer lands where the wrapper looks for it."""
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        path = bin_dir / "uv.cmd"
+        lines = [
+            "@echo off",
+            'if "%~1"=="--version" (',
+            f"  echo {_cmd_echo(f'uv {version} (installed-fake)')}",
+            "  exit /b 0",
+            ")",
+            f'>>"{trace}" (',
+            "  for %%a in (%*) do echo %%~a",
+            ")",
+            "exit /b 0",
+        ]
+        path.write_text("\r\n".join(lines) + "\r\n", encoding="ascii")
+        return path
+    body = f"""#!/bin/sh
+if [ "${{1-}}" = "--version" ]; then
+  printf '%s\\n' "uv {version} (installed-fake)"
+  exit 0
+fi
+for _arg in "$@"; do printf '%s\\n' "$_arg"; done > "{trace}"
+exit 0
+"""
+    path = _write_executable(bin_dir / "uv.exe", body)
+    _write_executable(bin_dir / "uv", body)
+    return path
+
+
+def _ps1_installer_environment(
+    *,
+    home: Path,
+    bin_dir: Path,
+    installer_source: Path,
+    args_file: Path,
+    trace: Path,
+) -> dict[str, str]:
+    """Return the environment for a PS1 installer capture test."""
+    env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    env.pop("CLICOLOR_FORCE", None)
+    env.pop("FORCE_COLOR", None)
+    temp = home.parent / "tmp"
+    temp.mkdir(parents=True, exist_ok=True)
+    env.update(
+        {
+            "HOME": str(home),
+            "USERPROFILE": str(home),
+            "TEMP": str(temp),
+            "TMP": str(temp),
+            "TMPDIR": str(temp),
+            "PSModulePath": "",
+            "NUCLEUS_TEST_SCRIPT": str(_PS_INSTALLER),
+            "NUCLEUS_TEST_INSTALLER_SOURCE": str(installer_source),
+            "NUCLEUS_TEST_ARGS_FILE": str(args_file),
+            "NUCLEUS_TEST_BOOTSTRAP_TRACE": str(trace),
+        }
+    )
+    if sys.platform == "win32":
+        env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    else:
+        env["PATH"] = str(bin_dir) + os.pathsep + "/usr/bin:/bin"
+    return env
+
+
+def _write_ps1_driver(tmp_path: Path) -> Path:
+    """Write a driver that stubs Invoke-WebRequest and invokes the PS1 wrapper."""
+    driver = tmp_path / "driver.ps1"
+    driver.write_text(
+        """$source = $env:NUCLEUS_TEST_INSTALLER_SOURCE
+function Invoke-WebRequest {
+  param([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing)
+  Copy-Item -LiteralPath $source -Destination $OutFile -Force
+}
+$bootstrapArgs = @()
+if (-not [string]::IsNullOrEmpty($env:NUCLEUS_TEST_ARGS_FILE)) {
+  $bootstrapArgs = @(Get-Content -LiteralPath $env:NUCLEUS_TEST_ARGS_FILE)
+}
+& $env:NUCLEUS_TEST_SCRIPT @bootstrapArgs
+exit $LASTEXITCODE
+""",
+        encoding="utf-8",
+    )
+    return driver
+
+
+def _prepare_ps1_installer_test(
+    tmp_path: Path, *, installer_body: str, args: tuple[str, ...]
+) -> tuple[dict[str, str], Path, Path, Path]:
+    """Set up stubs, args, and environment for one PS1 installer test."""
+    pwsh = require_tool("pwsh")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _write_ps1_stub(bin_dir, "winget", version_line="v1.12.350")
+    _write_ps1_stub(bin_dir, "uv", version_line="uv 0.0.1 (fake)")
+    if sys.platform != "win32":
+        _write_executable(
+            bin_dir / "powershell.exe",
+            f'#!/bin/sh\nexec {shlex.quote(pwsh)} "$@"\n',
+        )
+    home = tmp_path / "home"
+    home.mkdir()
+    trace = tmp_path / "trace"
+    _write_ps1_installed_uv(home, _PINNED_UV, trace)
+    installer_source = tmp_path / "installer-source.ps1"
+    installer_source.write_text(installer_body, encoding="utf-8")
+    args_file = tmp_path / "args.txt"
+    args_file.write_text("\n".join(args) + "\n", encoding="utf-8")
+    driver = _write_ps1_driver(tmp_path)
+    env = _ps1_installer_environment(
+        home=home,
+        bin_dir=bin_dir,
+        installer_source=installer_source,
+        args_file=args_file,
+        trace=trace,
+    )
+    return env, driver, trace, home
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_installer_capture_default_and_verbose(tmp_path: Path) -> None:
+    """The POSIX wrapper hides installer chatter by default and streams it with --verbose."""
+    bash = require_tool("bash")
+    for label, verbose in (("default", False), ("verbose", True)):
+        case = tmp_path / label
+        case.mkdir()
+        bin_dir = _fake_bash_dir(case)
+        installer_script = (
+            "printf '%s\\n' 'installer-chatter-out'\n"
+            "printf '%s\\n' 'installer-chatter-err' >&2\n"
+            + _fake_uv_installer_script(_PINNED_UV)
+        )
+        _fake_curl(
+            bin_dir / "curl",
+            version_ok=True,
+            installer_body=_sh_streaming_installer_body(installer_script),
+        )
+        home = case / "home"
+        home.mkdir()
+        trace = case / "trace"
+        args = (
+            ("--with-check-deps",)
+            if not verbose
+            else ("--verbose", "--with-check-deps", "apply", "--flag")
+        )
+        completed = capture(
+            (bash, str(_POSIX_INSTALLER), *args),
+            cwd=REPO_ROOT,
+            env=_posix_env(
+                home=home, path_value=_path_with_system(bin_dir), trace=trace
+            ),
+        )
+        output = completed.stdout + completed.stderr
+        assert completed.returncode == 0, f"{label}: {output}"
+        assert f"bootstrap: uv {_PINNED_UV} installed at" in completed.stdout
+        if verbose:
+            assert "installer-chatter-out" in output
+            assert "installer-chatter-err" in output
+            assert "bootstrap: running" not in completed.stderr
+        else:
+            assert "installer-chatter-out" not in output
+            assert "installer-chatter-err" not in output
+        lines = trace.read_text(encoding="utf-8").splitlines()
+        assert lines[4:] == ["nucleus", "bootstrap", *args]
+        assert not list(case.glob("*.log"))
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_verbose_detection_covers_deps_and_stops_at_apply(
+    tmp_path: Path,
+) -> None:
+    """POSIX deps --verbose streams pre-uv installer output while apply tokens do not."""
+    bash = require_tool("bash")
+    cases = (
+        (
+            "deps-verbose",
+            ("deps", "--with-check-deps", "--verbose"),
+            True,
+        ),
+        ("apply-verbose", ("apply", "--verbose"), False),
+    )
+    for label, args, verbose in cases:
+        case = tmp_path / label
+        case.mkdir()
+        bin_dir = _fake_bash_dir(case)
+        installer_script = (
+            "printf '%s\n' 'installer-chatter-out'\n"
+            "printf '%s\n' 'installer-chatter-err' >&2\n"
+            + _fake_uv_installer_script(_PINNED_UV)
+        )
+        _fake_curl(
+            bin_dir / "curl",
+            version_ok=True,
+            installer_body=_sh_streaming_installer_body(installer_script),
+        )
+        home = case / "home"
+        home.mkdir()
+        trace = case / "trace"
+        completed = capture(
+            (bash, str(_POSIX_INSTALLER), *args),
+            cwd=REPO_ROOT,
+            env=_posix_env(
+                home=home, path_value=_path_with_system(bin_dir), trace=trace
+            ),
+        )
+        output = completed.stdout + completed.stderr
+        assert completed.returncode == 0, f"{label}: {output}"
+        assert f"bootstrap: uv {_PINNED_UV} installed at" in completed.stdout
+        if verbose:
+            assert "installer-chatter-out" in output
+            assert "installer-chatter-err" in output
+        else:
+            assert "installer-chatter-out" not in output
+            assert "installer-chatter-err" not in output
+        lines = trace.read_text(encoding="utf-8").splitlines()
+        assert lines[4:] == ["nucleus", "bootstrap", *args]
+        assert not list(case.glob("*.log"))
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
+)
+def test_bootstrap_sh_installer_failure_prints_bounded_tail_and_hint(
+    tmp_path: Path,
+) -> None:
+    """An installer failure shows the existing error, a bounded tail, and the hint."""
+    bash = require_tool("bash")
+    cases = {
+        "lines": (
+            "i=0\n"
+            "while [ $i -lt 30 ]; do\n"
+            "  printf 'installer-line-%s\\n' \"$i\"\n"
+            "  i=$((i + 1))\n"
+            "done\n"
+            "exit 7\n"
+        ),
+        "bytes": (
+            'awk \'BEGIN { for (i = 0; i < 5000; i++) printf "z"; printf "\\n" }\'\n'
+            "exit 7\n"
+        ),
+    }
+    for label, installer_script in cases.items():
+        case = tmp_path / label
+        case.mkdir()
+        bin_dir = _fake_bash_dir(case)
+        _fake_curl(
+            bin_dir / "curl",
+            version_ok=True,
+            installer_body=_sh_streaming_installer_body(installer_script),
+        )
+        home = case / "home"
+        home.mkdir()
+        completed = capture(
+            (bash, str(_POSIX_INSTALLER)),
+            cwd=REPO_ROOT,
+            env=_posix_env(home=home, path_value=_path_with_system(bin_dir)),
+        )
+        assert completed.returncode != 0
+        err = completed.stderr
+        assert (
+            f"bootstrap: error: uv installer failed for https://astral.sh/uv/{_PINNED_UV}/install.sh"
+            in err
+        )
+        assert "installer-line-0" not in completed.stdout + err
+        err_lines = err.splitlines()
+        if label == "lines":
+            for index in range(10, 30):
+                assert f"bootstrap: installer-line-{index}" in err_lines
+            for index in range(10):
+                assert f"bootstrap: installer-line-{index}" not in err_lines
+        else:
+            assert "bootstrap: " + ("z" * 4096) in err
+            assert "bootstrap: " + ("z" * 4097) not in err
+        assert err.rstrip().endswith(
+            "bootstrap: run again with --verbose for full output"
+        )
+        assert not list(case.glob("*.log"))
+
+
+def test_bootstrap_ps1_installer_capture_default_and_verbose(tmp_path: Path) -> None:
+    """The PS1 wrapper hides installer chatter by default and streams it with --verbose."""
+    pwsh = require_tool("pwsh")
+    for label, verbose in (("default", False), ("verbose", True)):
+        case = tmp_path / label
+        case.mkdir()
+        args = (
+            ("--with-check-deps",)
+            if not verbose
+            else ("--verbose", "--with-check-deps", "apply", "--flag")
+        )
+        env, driver, trace, home = _prepare_ps1_installer_test(
+            case,
+            installer_body=_ps1_install_chatter_script(),
+            args=args,
+        )
+        completed = capture(
+            (pwsh, "-NoProfile", "-File", str(driver)), cwd=REPO_ROOT, env=env
+        )
+        output = completed.stdout + completed.stderr
+        assert completed.returncode == 0, f"{label}: {output}"
+        assert f"bootstrap: uv {_PINNED_UV} installed at" in completed.stdout
+        if verbose:
+            assert "installer-chatter-out" in output
+            assert "installer-chatter-err" in output
+        else:
+            assert "installer-chatter-out" not in output
+            assert "installer-chatter-err" not in output
+        lines = trace.read_text(encoding="utf-8").splitlines()
+        assert lines[:4] == ["run", "--locked", "--project", str(REPO_ROOT)]
+        assert lines[4:] == ["nucleus", "bootstrap", *args]
+        assert not list(home.glob("*.log"))
+
+
+def test_bootstrap_ps1_verbose_detection_covers_deps_and_stops_at_apply(
+    tmp_path: Path,
+) -> None:
+    """PS1 deps --verbose streams pre-uv installer output while apply tokens do not."""
+    pwsh = require_tool("pwsh")
+    cases = (
+        (
+            "deps-verbose",
+            ("deps", "--with-check-deps", "--verbose"),
+            True,
+        ),
+        ("apply-verbose", ("apply", "--verbose"), False),
+    )
+    for label, args, verbose in cases:
+        case = tmp_path / label
+        case.mkdir()
+        env, driver, trace, home = _prepare_ps1_installer_test(
+            case,
+            installer_body=_ps1_install_chatter_script(),
+            args=args,
+        )
+        completed = capture(
+            (pwsh, "-NoProfile", "-File", str(driver)), cwd=REPO_ROOT, env=env
+        )
+        output = completed.stdout + completed.stderr
+        assert completed.returncode == 0, f"{label}: {output}"
+        assert f"bootstrap: uv {_PINNED_UV} installed at" in completed.stdout
+        if verbose:
+            assert "installer-chatter-out" in output
+            assert "installer-chatter-err" in output
+        else:
+            assert "installer-chatter-out" not in output
+            assert "installer-chatter-err" not in output
+        lines = trace.read_text(encoding="utf-8").splitlines()
+        assert lines[:4] == ["run", "--locked", "--project", str(REPO_ROOT)]
+        assert lines[4:] == ["nucleus", "bootstrap", *args]
+        assert not list(home.glob("*.log"))
+
+
+def test_bootstrap_ps1_failure_tail_and_hint(tmp_path: Path) -> None:
+    """A PS1 installer failure shows the existing error, bounded tail, and hint."""
+    pwsh = require_tool("pwsh")
+    bodies = {
+        "lines": (
+            "for ($i = 0; $i -lt 30; $i++) {\n"
+            '  Write-Output "installer-line-$i"\n'
+            "}\n"
+            "exit 7\n"
+        ),
+        "bytes": "Write-Output (-join ('z' * 5000))\nexit 7\n",
+    }
+    for label, body in bodies.items():
+        case = tmp_path / label
+        case.mkdir()
+        env, driver, _trace, _home = _prepare_ps1_installer_test(
+            case, installer_body=body, args=("--with-check-deps",)
+        )
+        completed = capture(
+            (pwsh, "-NoProfile", "-File", str(driver)), cwd=REPO_ROOT, env=env
+        )
+        output = completed.stdout + completed.stderr
+        assert completed.returncode != 0, output
+        err = completed.stderr
+        assert (
+            f"bootstrap: error: uv installer failed for https://astral.sh/uv/{_PINNED_UV}/install.ps1"
+            in err
+        )
+        assert "installer-line-0" not in completed.stdout + err
+        err_lines = err.splitlines()
+        if label == "lines":
+            for index in range(10, 30):
+                assert f"bootstrap: installer-line-{index}" in err_lines
+            for index in range(10):
+                assert f"bootstrap: installer-line-{index}" not in err_lines
+        else:
+            assert "bootstrap: " + ("z" * 4096) in err
+            assert "bootstrap: " + ("z" * 4097) not in err
+        assert err.rstrip().endswith(
+            "bootstrap: run again with --verbose for full output"
+        )
+        assert not list(case.glob("*.log"))

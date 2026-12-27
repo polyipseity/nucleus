@@ -20,6 +20,7 @@ from typing import cast
 from nucleus.core import process, stream
 from nucleus_bootstrap import console, versions
 from nucleus_bootstrap.console import BootstrapError
+from nucleus_bootstrap.runner import Runner
 
 """Public API of this module."""
 __all__ = (
@@ -35,7 +36,6 @@ __all__ = (
     "ProbeResult",
     "ProbeSpec",
     "Problems",
-    "Runner",
     "Verifier",
     "Which",
     "compare_versions",
@@ -64,9 +64,6 @@ _LABEL = "bootstrap"
 
 """A lookup that resolves a binary name to a path, or ``None`` when absent."""
 type Which = Callable[[str], str | None]
-
-"""A child runner that executes an argv sequence and returns its captured result."""
-type Runner = Callable[..., process.Completed]
 
 """A status-line consumer such as ``console.say`` or a test recorder."""
 type Emitter = Callable[[str], None]
@@ -408,22 +405,17 @@ def _display_output(output: str) -> str:
     return collapsed or "no output"
 
 
-def _probe_executable(
-    dependency: Dependency, path: Path, run: Runner | None
-) -> ProbeResult:
-    """Run the version command at ``path`` and parse its reported version."""
+def _probe_executable(dependency: Dependency, path: Path, run: Runner) -> ProbeResult:
+    """Run the version command at ``path`` through the bootstrap runner."""
     argv = (str(path), *dependency.version_argv)
-    if run is None:
-        completed = stream.run(
-            argv,
-            display=stream.Display.LIVE,
-            label=_LABEL,
-            check=False,
-            out=sys.stderr,
-            err=sys.stderr,
-        )
-    else:
-        completed = run(argv, check=False)
+    completed = run(
+        argv,
+        display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+        out=sys.stderr,
+        err=sys.stderr,
+    )
     if not completed.ok:
         return Broken(
             dependency=dependency,
@@ -447,14 +439,13 @@ def _probe_executable(
 def probe(
     dependency: Dependency,
     *,
+    run: Runner,
     which: Which | None = None,
-    run: Runner | None = None,
 ) -> ProbeResult:
     """Resolve ``dependency`` and read its reported version without raising.
 
-    WHY the defaults resolve here: a default bound at import time captures the
-    real lookup and runner, so a caller that supplies its own (or a test that
-    replaces the module's) would be ignored.
+    WHY ``which`` defaults here: a default bound at import time captures the
+    real lookup, so a test that replaces the module's lookup would be ignored.
     """
     path = _resolve(dependency, shutil.which if which is None else which)
     if path is None:
@@ -465,16 +456,14 @@ def probe(
 def probe_dependencies(
     dependencies: Sequence[Dependency],
     *,
+    run: Runner,
     which: Which | None = None,
-    run: Runner | None = None,
 ) -> tuple[ProbeResult, ...]:
     """Probe every dependency in order, returning all results including failures."""
     return tuple(probe(dependency, which=which, run=run) for dependency in dependencies)
 
 
-def verify_installed(
-    dependency: Dependency, path: Path, *, run: Runner | None = None
-) -> ProbeResult:
+def verify_installed(dependency: Dependency, path: Path, *, run: Runner) -> ProbeResult:
     """Verify the installed executable at ``path`` reports a version."""
     if not path.is_file():
         return Missing(dependency)
@@ -496,12 +485,23 @@ def _console_error(message: str) -> None:
     console.error(message)
 
 
+def _verifier(run: Runner) -> Verifier:
+    """Return a verifier that probes an installed path through ``run``."""
+
+    def verify(dependency: Dependency, path: Path) -> ProbeResult:
+        """Verify the installed executable at ``path`` through ``run``."""
+        return verify_installed(dependency, path, run=run)
+
+    return verify
+
+
 def converge(
     dependency: Dependency,
     result: ProbeResult,
     install: Callable[[], Path],
     *,
-    verify: Verifier = verify_installed,
+    run: Runner,
+    verify: Verifier | None = None,
     emit: Emitter = _say,
 ) -> None:
     """Converge one dependency, emitting its status lines around the installer.
@@ -512,18 +512,19 @@ def converge(
     raise without a false after line; an installer's :class:`BootstrapError`
     keeps its child exit status.
     """
+    verifier = _verifier(run) if verify is None else verify
     match result:
         case Broken():
             console.error(result.message)
         case Missing():
             emit(missing_line(result))
-            _install_and_verify(dependency, install, verify, emit)
+            _install_and_verify(dependency, install, verifier, emit)
         case Found():
             if meets_minimum(result):
                 emit(ready_line(result))
                 return
             emit(older_line(result))
-            _install_and_verify(dependency, install, verify, emit)
+            _install_and_verify(dependency, install, verifier, emit)
 
 
 def _install_and_verify(

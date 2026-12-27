@@ -1,11 +1,13 @@
 """Behaviour of the ``nucleus_packages`` dispatch table."""
 
 from collections.abc import Sequence
+from pathlib import Path
 from types import MappingProxyType
 
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import process, stream
 from nucleus.core.cli import Parsed, render_help
 from nucleus_packages import _VERBS, COMMAND_SPEC, console, main
 
@@ -107,6 +109,34 @@ def test_the_arguments_after_the_verb_reach_it_unchanged(
         == 7
     )
     assert seen == [(("init-rustup",), {"rustup": "/nix/rustup", "jq": "/nix/jq"})]
+
+
+def test_install_pwsh_module_supplies_an_explicit_live_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The packages CLI installs a PowerShell module through a live runner."""
+    pwsh = tmp_path / "pwsh"
+    pwsh.write_text("", encoding="utf-8")
+    pwsh.chmod(0o755)
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the child stream options and report success."""
+        calls.append((tuple(argv), options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(stream, "run", fake_run)
+    assert _invoke(("install-pwsh-module", str(pwsh), "Pester", "5.7.1")) == 0
+    assert len(calls) == 1
+    argv, options = calls[0]
+    assert argv[:3] == (str(pwsh), "-NoProfile", "-Command")
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "install-pwsh-module"
+    assert options["stage"] == "install-pwsh-module"
+    report = options["report"]
+    assert isinstance(report, stream.Report)
+    assert report.shows("install-pwsh-module")
+    assert report.log_path is None
 
 
 def test_a_reported_failure_becomes_the_exit_status(

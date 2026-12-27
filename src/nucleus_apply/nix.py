@@ -26,9 +26,6 @@ __all__ = (
     "run",
 )
 
-"""The installable this command evaluates for the flake-locked nixpkgs path."""
-_PIN_INSTALLABLE = "#{self.flakeInputs.nixpkgs.outPath}"
-
 """The colour environment the escalated command forwards unchanged."""
 _COLOR_VARIABLES = ("FORCE_COLOR", "NO_COLOR", "CLICOLOR_FORCE", "TERM")
 
@@ -47,7 +44,7 @@ def run(
     A non-zero status whose stderr carries the keep-derivations GC signature is
     retried once with ``eval-cache = false``, and only then.
     """
-    pinned = _nixpkgs(as_root, report=report, stage=stage)
+    pinned = _nixpkgs(root, as_root, report=report, stage=stage)
 
     def attempt(repair: bool) -> process.Completed:
         """Run one attempt with the configuration that attempt needs."""
@@ -85,7 +82,7 @@ def argv(
     resolved = (
         nixpkgs
         if nixpkgs is not None
-        else _nixpkgs(as_root, report=report, stage=stage)
+        else _nixpkgs(root, as_root, report=report, stage=stage)
     )
     if not as_root:
         return ("nix", "--option", "warn-dirty", "false", *arguments)
@@ -107,6 +104,7 @@ def argv(
 
 
 def _nixpkgs(
+    root: Path,
     as_root: bool,
     *,
     report: stream.Report | None = None,
@@ -116,12 +114,10 @@ def _nixpkgs(
     pinned = os.environ.get(env.PIN_ENV)
     if bool(pinned):
         return pinned
-    evaluation = ["eval", "--raw", "--impure", _PIN_INSTALLABLE]
-    if as_root:
-        evaluation.extend(("--apply", "p: p"))
+    installable = eval_cache.flake_input_nixpkgs_installable(root)
     try:
         completed = stream.run(
-            ("nix", *evaluation),
+            ("nix", "eval", "--raw", "--impure", installable),
             display=stream.Display.LIVE,
             label="apply",
             check=True,
@@ -133,15 +129,17 @@ def _nixpkgs(
     except process.CommandFailed as failure:
         detail = failure.completed.stderr.strip() or str(failure)
         raise ApplyError(
-            f"cannot resolve the flake-locked nixpkgs path outside a flake: {detail}"
+            f"cannot resolve the flake-locked nixpkgs path from {installable}: {detail}"
         ) from failure
     if not completed.ok:
         detail = completed.stderr.strip() or str(completed.returncode)
         raise ApplyError(
-            f"cannot resolve the flake-locked nixpkgs path outside a flake: {detail}"
+            f"cannot resolve the flake-locked nixpkgs path from {installable}: {detail}"
         )
     if not completed.stdout.strip():
-        raise ApplyError("flake-locked nixpkgs evaluation produced an empty store path")
+        raise ApplyError(
+            f"cannot resolve the flake-locked nixpkgs path from {installable}: empty output"
+        )
     return completed.stdout.rstrip("\n")
 
 
@@ -167,7 +165,7 @@ def _attempt(
     resolved = (
         nixpkgs
         if nixpkgs is not None
-        else _nixpkgs(as_root, report=report, stage=stage)
+        else _nixpkgs(root, as_root, report=report, stage=stage)
     )
     if not as_root:
         environment["NIX_PATH"] = f"nixpkgs={resolved}"

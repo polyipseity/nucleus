@@ -386,6 +386,7 @@ def test_shared_help_lists_every_option(
 
 def test_update_build_forwards_before_exit(
     tmp_path: Path,
+    repo: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -423,7 +424,7 @@ def test_update_build_forwards_before_exit(
 
     def build() -> None:
         """Run the real nix lock update and record its completed child."""
-        result.append(flake._run_nix(("flake", "lock")))
+        result.append(flake._run_nix(("flake", "lock"), repo))
 
     thread = threading.Thread(target=build)
     thread.start()

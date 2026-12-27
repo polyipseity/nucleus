@@ -5,4 +5,5 @@ Converge the pinned bootstrap dependencies.
 options:
       --with-check-deps  Also install the check-only dependencies.
       --force-admin      Skip the elevated-caller refusal.
+      --verbose          Show child output while bootstrapping.
   -h, --help             Show help.
