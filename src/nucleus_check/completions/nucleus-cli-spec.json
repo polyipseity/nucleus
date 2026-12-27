@@ -439,7 +439,7 @@
           "takesValue": false
         },
         {
-          "description": "Show child output while bootstrapping.",
+          "description": "Stream child output while bootstrapping (concise by default).",
           "long": "--verbose",
           "takesValue": false
         },
@@ -466,7 +466,7 @@
               "takesValue": false
             },
             {
-              "description": "Show child output while bootstrapping.",
+              "description": "Stream child output while bootstrapping (concise by default).",
               "long": "--verbose",
               "takesValue": false
             }

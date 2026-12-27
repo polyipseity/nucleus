@@ -272,7 +272,7 @@ def run(
         and log is not None
         and report is not None
         and report.log_path is not None
-        and log == report.log_path
+        and log.resolve() == report.log_path.resolve()
     )
     try:
         if log is not None and live:

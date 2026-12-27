@@ -108,7 +108,7 @@ jobs:
       # only safe once the runner keeps no .links, meaning
       # auto-optimise-store = false here plus fresh cache generations.
 
-      # WHY the warning: nix-installer-action writes build-provenance tags for upstream Nix too, which the action reports as an expected build-provenance warning. # ref: https://github.com/DeterminateSystems/nix-installer-action/pull/236
+      # WHY the warning: nix-installer-action writes build-provenance tags for upstream Nix too, which the action reports as an expected warning. # ref: https://github.com/DeterminateSystems/nix-installer-action/pull/236
       - name: Install Nix (POSIX)
         if: runner.os != 'Windows'
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa  # v23

@@ -178,7 +178,13 @@ def cutoff_stamp(threshold: int) -> str:
 
 
 def nixpkgs_pin(root: Path) -> str:
-    """Return the flake-locked nixpkgs path, failing when it cannot be resolved."""
+    """Return the flake-locked nixpkgs path or the ``NUCLEUS_FLAKE_INPUTS_NIXPKGS`` override.
+
+    ``nucleus.core.nix.flake_input_nixpkgs_installable`` supplies the
+    installable. Raise ``UpdateError`` when ``nix`` is missing from PATH, the
+    ``nix eval`` fails, or its eval returns empty output, naming the installable
+    in each eval failure.
+    """
     pinned = os.environ.get(_PIN_ENV)
     if bool(pinned):
         return pinned

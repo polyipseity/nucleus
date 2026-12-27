@@ -86,5 +86,19 @@ def test_nixpkgs_pin_rejects_empty_output(
     """An empty eval answer raises instead of yielding an empty nixpkgs path."""
     installable = f"{repo / 'src'}#flakeInputs.nixpkgs.outPath"
     runner.answer("nix", "eval", "--raw", "--impure", installable, stdout="\n")
-    with pytest.raises(console.UpdateError, match="empty output"):
+    with pytest.raises(console.UpdateError) as raised:
         context.nixpkgs_pin(repo)
+    message = str(raised.value)
+    assert "cannot resolve the flake-locked nixpkgs path" in message
+    assert installable in message
+    assert "empty output" in message
+
+
+def test_nixpkgs_pin_documents_the_override_and_failure_cases() -> None:
+    """The pin resolver documents its environment override and concrete failures."""
+    docstring = context.nixpkgs_pin.__doc__ or ""
+    assert "NUCLEUS_FLAKE_INPUTS_NIXPKGS" in docstring
+    assert "UpdateError" in docstring
+    assert "missing" in docstring.lower()
+    assert "eval" in docstring.lower()
+    assert "empty output" in docstring.lower()

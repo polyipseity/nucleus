@@ -57,13 +57,13 @@ resources:
             Trigger: Daily
 """
 
-# A checkout root carrying an apostrophe and a space.
+"""A checkout root carrying an apostrophe and a space."""
 _APOSTROPHE_ROOT = r"C:\Users\O'Brien\My Repo"
 
-# A primary-user root carrying an apostrophe.
+"""A primary-user root carrying an apostrophe."""
 _APOSTROPHE_USER_ROOT = r"C:\Users\O'Brien\AppData\Local\nucleus"
 
-# A concrete primary-user root for scheduler assertions.
+"""A concrete primary-user root for scheduler assertions."""
 _PRIMARY_USER_ROOT = r"C:\Users\Primary\AppData\Local\nucleus"
 
 

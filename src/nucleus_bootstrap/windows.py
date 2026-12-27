@@ -285,13 +285,13 @@ def _converge(
     status.converge(
         dependency,
         status.probe(dependency, run=run),
-        _installer(pinned, dependency, run),
+        _installer(pinned, dependency, run=run),
         run=run,
     )
 
 
 def _installer(
-    pinned: versions.Versions, dependency: status.Dependency, run: Runner
+    pinned: versions.Versions, dependency: status.Dependency, *, run: Runner
 ) -> Callable[[], Path]:
     """Return the install step for ``dependency``, which returns its binary path."""
 

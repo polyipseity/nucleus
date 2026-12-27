@@ -189,15 +189,13 @@ _s6_install_uv() {
   _s6_installer_output=''
   # check-suppress:suppression_doc: uv installer exit code is checked; its own output is the progress report
   if [ "$_s6_verbose" = true ]; then
-    # check-suppress:suppression_doc: uv installer exit code is checked; its own output is the progress report
     "$_s6_curl" -LsSf "$_s6_installer_url" | sh || _s6_installer_status=$?
   else
     _s6_installer_output="$(
       {
         "$_s6_curl" -LsSf "$_s6_installer_url" | sh
-      } 2>&1 | tail -n 20 | tail -c 4097
+      } 2>&1 | tail -n 20 | tail -c 4096 | iconv -f UTF-8 -t UTF-8 -c
     )" || _s6_installer_status=$?
-    _s6_installer_output="$(printf '%s' "$_s6_installer_output" | tail -c 4096)"
   fi
   if [ "$_s6_installer_status" -ne 0 ]; then
     bootstrap_error "uv installer failed for $_s6_installer_url"

@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import inspect
 import os
 import shutil
 import sys
@@ -1152,3 +1153,9 @@ def test_run_probe_output_follows_verbose(
         assert "bootstrap: running" not in captured.err
         assert "probe-marker" not in combined
         assert "probe-stderr" not in combined
+
+
+def test_installer_requires_keyword_only_run() -> None:
+    """The Windows installer helper takes ``run`` by keyword only."""
+    parameter = inspect.signature(windows._installer).parameters["run"]
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
