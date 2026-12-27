@@ -282,7 +282,7 @@
           "type": "string"
         },
         "scope": {
-          "description": "Service scope (user agent or system daemon). Determines watchdog filtering and elevation requirements.",
+          "description": "Service scope (user agent or system daemon). Owns the scope health store, log root, supervisor domain, and activation reset; user rows use the USER root and system rows the SYSTEM root.",
           "enum": [
             "user",
             "system"
@@ -541,7 +541,7 @@
           "type": "boolean"
         },
         "scope": {
-          "description": "systemd scope",
+          "description": "Service scope (user or system), which owns the scope health store, log root, supervisor domain, and activation reset.",
           "enum": [
             "user",
             "system"

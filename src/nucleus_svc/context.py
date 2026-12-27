@@ -1,7 +1,10 @@
 """Where ``nucleus svc`` finds its host, its registry, its roots, and its boot.
 
-The resolvers here cover the host name, the recorded repository root, the log
-roots from :mod:`nucleus.core.services`, and the boot identity.
+The resolvers here cover the host name, the recorded repository root, the USER
+and SYSTEM roots from :mod:`nucleus.core.roots`, the log roots from
+:mod:`nucleus.core.services`, and the boot identity. ``user_root`` honours
+``NUCLEUS_USER_ROOT``, which the Windows SYSTEM watchdog uses for the primary
+user's USER store; ``system_root`` has no override.
 """
 
 import os
@@ -92,22 +95,35 @@ def uid() -> int:
 
 
 def user_root() -> Path:
-    """Return the USER native root, honouring ``NUCLEUS_USER_ROOT``."""
+    """Return the USER native root, honouring ``NUCLEUS_USER_ROOT``.
+
+    The USER store of scope-owned service state lives below this root.
+    """
     return roots.user_root(platform_.current_host())
 
 
 def system_root() -> Path:
-    """Return the SYSTEM native root of the current host."""
+    """Return the SYSTEM native root of the current host.
+
+    The SYSTEM store of scope-owned service state lives below this root, which
+    has no per-process override.
+    """
     return roots.system_root(platform_.current_host())
 
 
 def log_dir() -> Path:
-    """Return the USER log root, honouring ``NUCLEUS_LOG_DIR``."""
+    """Return the USER log root, honouring ``NUCLEUS_LOG_DIR``.
+
+    User-scope service capture writes below this root.
+    """
     return _managed_log_root("logDir", _LOG_ENV)
 
 
 def system_log_dir() -> Path:
-    """Return the SYSTEM log root, honouring ``NUCLEUS_SYSTEM_LOG_DIR``."""
+    """Return the SYSTEM log root, honouring ``NUCLEUS_SYSTEM_LOG_DIR``.
+
+    System-scope service capture writes below this root.
+    """
     return _managed_log_root("systemLogDir", _SYSTEM_LOG_ENV)
 
 

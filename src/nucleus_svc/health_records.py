@@ -4,7 +4,12 @@ One JSON record per instance lives under ``<scope root>/state/service-stats``:
 the USER store is below the USER root and the SYSTEM store below the SYSTEM
 root. The watchdog, the cloud-mount runner, and the apply-time re-arm write
 through one scope-bound :class:`HealthStore`, so a scope never writes into the
-other scope's root. The block setters assign the fixed key set
+other scope's root. On Windows one SYSTEM watchdog serves both scopes: its task
+sets ``NUCLEUS_USER_ROOT`` to the primary-user root, so a user-scope row opens
+the primary USER store and a system-scope row opens the SYSTEM store. The reset
+owners per scope are documented in
+``.agents/skills/nucleus-service/references/scope-ownership.md``. The
+block setters assign the fixed key set
 :meth:`HealthStore.initialize` writes, which is safe only because every key they
 touch is one of those. A key outside that set goes through
 :meth:`HealthStore.set_field`, which adds it. ``evidence`` and
