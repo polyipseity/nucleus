@@ -24,6 +24,7 @@ __all__ = (
     "live_targets",
     "scope_of",
     "scope_of_document",
+    "scope_of_entry",
     "uses_system_launchd",
 )
 
@@ -209,13 +210,18 @@ def uses_system_launchd(registry: Registry, names: Sequence[str]) -> bool:
     """Return whether the selected rows need privileged launchd access."""
     document = registry.document
     if not names:
-        return any(_is_system_launchd(value) for value in document.values())
+        return any(
+            _is_system_launchd(document, key, value) for key, value in document.items()
+        )
     for name in names:
-        if name in document and _is_system_launchd(document[name]):
+        if name in document and _is_system_launchd(document, name, document[name]):
             return True
-        for value in document.values():
+        for key, value in document.items():
             platform = _host_entry(value)
-            if not _is_system_launchd(value) or platform.get("prefixMatch") is not True:
+            if (
+                not _is_system_launchd(document, key, value)
+                or platform.get("prefixMatch") is not True
+            ):
                 continue
             prefix = entries.text(platform, "service")
             if prefix and name.startswith(prefix):
@@ -223,11 +229,13 @@ def uses_system_launchd(registry: Registry, names: Sequence[str]) -> bool:
     return False
 
 
-def _is_system_launchd(value: jsonio.JSON) -> bool:
+def _is_system_launchd(
+    document: Mapping[str, jsonio.JSON], key: str, value: jsonio.JSON
+) -> bool:
     """Return whether one registry value is a system-scope launchd entry."""
     platform = _host_entry(value)
     return platform.get("type") == "macos-launchctl" and (
-        entries.text(platform, "scope", "system") == "system"
+        scope_of_document(document, key) == "system"
     )
 
 
@@ -259,6 +267,25 @@ def scope_of_document(
 def scope_of(registry: Registry, target: str) -> health_records.Scope:
     """Return the scope ``target`` runs under in ``registry``'s document."""
     return scope_of_document(registry.document, target)
+
+
+def scope_of_entry(entry: Mapping[str, jsonio.JSON]) -> health_records.Scope:
+    """Return the scope one registry host entry declares.
+
+    The declared scope must be ``user`` or ``system``; a missing or unknown
+    scope is an error rather than a silent default.
+
+    Raises:
+        SvcError: When the host entry declares no recognized scope.
+    """
+    value = entry.get("scope")
+    if value == "user":
+        return "user"
+    if value == "system":
+        return "system"
+    raise console.SvcError(
+        f"service row declares scope {value!r}; expected 'user' or 'system'"
+    )
 
 
 def _scope_entry(

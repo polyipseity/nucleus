@@ -446,6 +446,7 @@ def _run(parsed: Parsed, invocation: Invocation) -> int:
             console.error(f"unsupported host '{host}'")
         return _run_reset_health(options, elevated, sudo_available)
     if options.health_verb:
+        health_cli.validate(parsed)
         registry = registry_module.Registry.load(host, sudo_prefix=())
         if options.names:
             health_cli.scope_for(parsed, options.names[0], registry)
@@ -696,7 +697,7 @@ def _act(
             overall = 1
             continue
         if (
-            entries.text(row.entry, "scope", "system") == "system"
+            registry_module.scope_of_entry(row.entry) == "system"
             and not elevated
             and not sudo_available
             and entries.text(row.entry, "type") not in host_services.SERVICE_TYPES

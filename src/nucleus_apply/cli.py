@@ -535,16 +535,19 @@ def _report_command_failure(error: process.CommandFailed, state: _RunState) -> i
             for line in tail.split("\n"):
                 rendered = output.format_stream_line(_COMMAND, line, paint) + "\n"
                 state.log.console_only(rendered, stderr=True)
-        _emit_log_hint(state)
+        _emit_log_hint(state, named=True)
     return 1
 
 
-def _emit_log_hint(state: _RunState) -> None:
+def _emit_log_hint(state: _RunState, *, named: bool = False) -> None:
     """Write the console-only log hint when this run owns a log."""
     if state.log is not None:
-        state.log.console_only(
-            f"{_COMMAND}: see the full log: {state.log.path}\n", stderr=True
+        hint = (
+            f"{_COMMAND}: see the full log for details\n"
+            if named
+            else f"{_COMMAND}: see the full log: {state.log.path}\n"
         )
+        state.log.console_only(hint, stderr=True)
 
 
 def _bounded_tail(text: str) -> str:

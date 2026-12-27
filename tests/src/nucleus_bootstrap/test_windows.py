@@ -1159,3 +1159,9 @@ def test_installer_requires_keyword_only_run() -> None:
     """The Windows installer helper takes ``run`` by keyword only."""
     parameter = inspect.signature(windows._installer).parameters["run"]
     assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_converge_requires_keyword_only_run() -> None:
+    """The Windows converge helper takes ``run`` by keyword only."""
+    parameter = inspect.signature(windows._converge).parameters["run"]
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY

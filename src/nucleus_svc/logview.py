@@ -249,7 +249,7 @@ def _scope_prefix(
     row: registry_module.Row, sudo_prefix: Sequence[str]
 ) -> tuple[str, ...]:
     """Return the prefix for a row's journal reads when the row is system-scope."""
-    if entries.text(row.entry, "scope", "system") == "system":
+    if registry_module.scope_of_entry(row.entry) == "system":
         return tuple(sudo_prefix)
     return ()
 

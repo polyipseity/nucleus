@@ -31,6 +31,7 @@ __all__ = (
     "run",
     "run_elevated",
     "scope_for",
+    "validate",
 )
 
 """The environment entries forwarded into an elevated child."""
@@ -100,6 +101,23 @@ HEALTH_SUBCOMMANDS = tuple(
 )
 
 
+def validate(parsed: core_cli.Parsed) -> tuple[str, tuple[str, ...]]:
+    """Return the requested verb and its arguments, refusing missing arity."""
+    if not parsed.command or parsed.command[-1] not in _VERBS:
+        raise core_cli.UsageError(
+            "missing action (clear, field, is-blocked, set-blocked, state-file)",
+            _USAGE,
+        )
+    verb = parsed.command[-1]
+    arguments: list[str] = []
+    for name in _ARITY[verb]:
+        raw = parsed.values.get(name)
+        if not isinstance(raw, str) or not raw:
+            raise core_cli.UsageError(f"missing required argument '{name}'", _USAGE)
+        arguments.append(raw)
+    return verb, tuple(arguments)
+
+
 def run(
     parsed: core_cli.Parsed,
     *,
@@ -110,16 +128,8 @@ def run(
     reentry_arguments: Sequence[str],
 ) -> int:
     """Execute one parsed health verb and return its status."""
-    if not parsed.command or parsed.command[-1] not in _VERBS:
-        raise core_cli.UsageError(
-            "missing action (clear, field, is-blocked, set-blocked, state-file)",
-            "usage: nucleus svc health <verb>",
-        )
-    verb = parsed.command[-1]
-    arity, handler = _VERBS[verb]
-    arguments = tuple(core_cli.value(parsed, name) for name in _ARITY[verb])
-    if len(arguments) != arity:
-        raise RuntimeError(f"health {verb} expected {arity} arguments")
+    verb, arguments = validate(parsed)
+    handler = _VERBS[verb][1]
     scope = scope_for(parsed, arguments[0], registry)
     if verb in MUTATING_VERBS:
         return mutate(

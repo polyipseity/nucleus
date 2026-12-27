@@ -123,7 +123,7 @@ def run(root: Path, options: Options, pinned: versions.Versions) -> int:
     )
     problems.report()
     for dependency in dependencies:
-        _converge(pinned, dependency, child)
+        _converge(pinned, dependency, run=child)
     if options.with_check_deps:
         provision_pwsh_modules(root, run=child)
     _export_github_path()
@@ -275,7 +275,7 @@ def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
 
 
 def _converge(
-    pinned: versions.Versions, dependency: status.Dependency, run: Runner
+    pinned: versions.Versions, dependency: status.Dependency, *, run: Runner
 ) -> None:
     """Converge one dependency, or name the shared pin this host does not carry."""
     skipped = _POSIX_ONLY.get(dependency.name)

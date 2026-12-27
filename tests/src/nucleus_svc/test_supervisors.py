@@ -169,7 +169,7 @@ def test_systemd_reads_the_restart_counter(monkeypatch: pytest.MonkeyPatch) -> N
     }
     monkeypatch.setattr(stream, "run", Recording(answers))
     backend = supervisors.adapter(
-        {"type": "nixos-systemctl", "service": "redis.service"},
+        {"type": "nixos-systemctl", "service": "redis.service", "scope": "user"},
         sudo_prefix=(),
     )
 
@@ -184,7 +184,7 @@ def test_systemd_treats_masked_as_disabled(monkeypatch: pytest.MonkeyPatch) -> N
     }
     monkeypatch.setattr(stream, "run", Recording(answers))
     backend = supervisors.adapter(
-        {"type": "nixos-systemctl", "service": "redis.service"},
+        {"type": "nixos-systemctl", "service": "redis.service", "scope": "user"},
         sudo_prefix=(),
     )
 
@@ -228,6 +228,23 @@ def test_unknown_type_has_no_backend() -> None:
     """A type neither host owns raises instead of resolving to a guess."""
     with pytest.raises(supervisors.SupervisorError):
         supervisors.adapter({"type": "windows-schtask"}, sudo_prefix=())
+
+
+def test_supervisor_refuses_a_launchd_row_without_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing scope is an error, never an implicit system-scope launchd row."""
+    monkeypatch.setattr(
+        stream,
+        "run",
+        lambda *_args, **_kwargs: pytest.fail("probed before scope validation"),
+    )
+    entry = {"type": "macos-launchctl", "service": "local.x"}
+
+    with pytest.raises(supervisor.console.SvcError, match="declares scope"):
+        supervisor.diagnostic(entry)
+    with pytest.raises(supervisor.console.SvcError, match="declares scope"):
+        supervisor._macos_status(entry, "local.x")
 
 
 @pytest.mark.parametrize(

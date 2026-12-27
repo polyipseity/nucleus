@@ -1138,7 +1138,10 @@ def test_failure_summary_names_phase_operation_status_and_log(
     assert "preflight: cmd arg failed with exit status 3" in captured.err
     assert captured.err.count("failed with exit status 3") == 1
     assert "exited with status" not in captured.err
-    assert f"log: {_report_log(report)}" in captured.err
+    log = _report_log(report)
+    assert f"log: {log}" in captured.err
+    assert captured.err.count(str(log)) == 1
+    assert "apply: see the full log for details" in captured.err
     assert "apply: boom" in captured.err
     assert "apply: line-two" in captured.err
     content = _report_log(report).read_text(encoding="utf-8")
@@ -1158,7 +1161,9 @@ def test_failure_summary_still_appears_when_the_stage_is_verbose(
     assert isinstance(report, stream.Report)
     assert "preflight: cmd arg failed with exit status 3" in captured.err
     assert "apply: boom" not in captured.err
-    assert f"log: {_report_log(report)}" in captured.err
+    log = _report_log(report)
+    assert f"log: {log}" in captured.err
+    assert captured.err.count(str(log)) == 1
     assert (
         _report_log(report)
         .read_text(encoding="utf-8")
@@ -1224,10 +1229,11 @@ def test_rebuild_failure_reports_command_status_tail_and_log_without_empty_detai
     assert summary.count("failed with exit status 7") == 1
     assert "exited with status" not in summary
     assert summary.count(f"log: {log}") == 1
+    assert err.count(str(log)) == 1
     assert ": ;" not in err
     assert "rebuild stderr tail" not in summary
     assert err.count("apply: rebuild stderr tail") == 1
-    assert err.count(f"see the full log: {log}") == 1
+    assert "apply: see the full log for details" in err
     content = log.read_text(encoding="utf-8")
     assert content.count(summary) == 1
     assert "exited with status" not in content
@@ -1279,10 +1285,11 @@ def test_hidden_failure_tail_keeps_last_twenty_lines(
     assert str(sys.executable) in summary
     assert "failed with exit status 3" in summary
     assert summary.count(f"log: {log}") == 1
+    assert err.count(str(log)) == 1
     tail_lines = [line for line in err.splitlines() if line.startswith("apply: line-")]
     assert tail_lines == [f"apply: line-{index:02d}" for index in range(5, 25)]
     assert "apply: line-04" not in err
-    assert f"see the full log: {log}" in err
+    assert "apply: see the full log for details" in err
 
 
 def test_hidden_failure_tail_respects_the_4096_byte_bound(
@@ -1325,6 +1332,7 @@ def test_hidden_failure_tail_respects_the_4096_byte_bound(
     )
     assert "failed with exit status 4" in summary
     assert summary.count(f"log: {log}") == 1
+    assert err.count(str(log)) == 1
     tail_lines = [
         line
         for line in err.splitlines()
@@ -1980,8 +1988,10 @@ def test_hidden_failure_emits_one_summary_and_console_only_tail(
     assert content.count("apply: line-one") == 1
     assert content.count("apply: line-two") == 1
     assert content.count("apply: line-two") == 1
-    assert f"log: {_report_log(report)}" in captured.err
-    assert f"see the full log: {_report_log(report)}" in captured.err
+    log = _report_log(report)
+    assert f"log: {log}" in captured.err
+    assert captured.err.count(str(log)) == 1
+    assert "apply: see the full log for details" in captured.err
 
 
 def test_internal_macos_missing_configure_is_one_f1_error_without_traceback(

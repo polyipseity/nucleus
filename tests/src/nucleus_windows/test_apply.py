@@ -787,13 +787,13 @@ def test_a_hidden_service_failure_has_one_summary_and_console_only_tail(
     captured = capsys.readouterr()
     log = next((tmp_path / "logs").glob("apply-*.log"))
     content = log.read_text(encoding="utf-8")
-    summary = (
-        "rebuild: caddy: caddy --enabled true failed with exit status 3: "
-        "caddy exited with status 3"
-    )
+    summary = "rebuild: caddy: caddy --enabled true failed with exit status 3"
     assert captured.err.count(summary) == 1
+    assert captured.err.count("failed with exit status 3") == 1
+    assert "exited with status" not in captured.err
     assert content.count(summary) == 1
     assert f"log: {log}" in captured.err
+    assert captured.err.count(str(log)) == 1
     assert captured.err.count("line-one") == 1
     assert captured.err.count("line-two") == 1
     assert content.count("line-one") == 0

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus.core.cli import render_help
+from nucleus.core.cli import Parsed, UsageError, render_help
 from nucleus.core.command import command_argv
 from nucleus_svc import (
     cli,
@@ -840,6 +840,30 @@ def test_health_scope_contradiction_is_refused_before_sudo_session(
     assert "--system contradicts" in capsys.readouterr().err
 
 
+def test_malformed_health_command_is_refused_before_sudo_session(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A mutating health verb with no instance never starts a sudo session."""
+    monkeypatch.setattr(
+        cli,
+        "_needs_session",
+        lambda *_args, **_kwargs: pytest.fail("session needed for malformed health"),
+    )
+    monkeypatch.setattr(
+        cli.sudo.SudoSession,
+        "start",
+        lambda _self: pytest.fail("SudoSession started before health validation"),
+    )
+
+    assert _run("health", "clear") == 2
+    assert "missing required argument 'instance'" in capsys.readouterr().err
+    with pytest.raises(UsageError, match="missing required argument 'instance'"):
+        cli._run(
+            Parsed(command=("health", "clear"), values={}),
+            Invocation("svc", ("health", "clear"), frozenset(), {}),
+        )
+
+
 def test_unprivileged_system_health_read_succeeds(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -871,6 +895,7 @@ def test_listing_and_supervisor_read_row_scope_store(
     """Listing and supervisor read a system row's health from the SYSTEM store."""
     monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
     monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
     system_store = health_records.HealthStore(scope="system", root=tmp_path / "system")
     system_store.set_blocked("demo-daemon", "crash-loop", "restart-loop")
     system_store.set_field("demo-daemon", "restarts", [int(time.time())] * 10)

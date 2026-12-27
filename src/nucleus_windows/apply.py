@@ -505,12 +505,12 @@ def _report_failure(error: Exception, state: _RunState) -> int:
     if step:
         prefix += f"{step}: "
     if detail is None and status is not None:
-        detail = f"{operation} failed with exit status {status}: {message}"
+        detail = f"{operation} failed with exit status {status}"
     if detail is None:
         detail = message
-    suffix = f"; log: {state.log.path}" if state.log is not None else ""
-    _emit(f"{prefix}{detail}{suffix}", Level.ERROR)
     hidden = state.report is None or not state.report.shows(state.stage)
+    suffix = f"; log: {state.log.path}" if state.log is not None and not hidden else ""
+    _emit(f"{prefix}{detail}{suffix}", Level.ERROR)
     if hidden and state.log is not None:
         if completed is not None:
             source = completed.stderr.strip() or completed.stdout.strip()

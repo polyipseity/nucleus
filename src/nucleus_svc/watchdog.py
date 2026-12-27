@@ -164,7 +164,7 @@ def managed_services(
         host_entry = _object(hosts.get(_host()))
         if host_entry is None:
             continue
-        if scope is not None and _text(host_entry, "scope", "system") != scope:
+        if scope is not None and registry.scope_of_entry(host_entry) != scope:
             continue
         if host_entry.get("type") == "omitted":
             continue

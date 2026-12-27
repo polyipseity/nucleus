@@ -57,7 +57,7 @@ The Windows deployment resets both scopes explicitly. The user-scope call reache
 
 ## Elevated mutation boundary
 
-`nucleus svc health clear` and `set-blocked` on a SYSTEM row replay through one sudo session on POSIX (`health_cli.mutate`); USER rows never elevate. `nucleus svc reset-health --system` elevates through sudo when not already root, while `--user` runs directly. Host activation calls run as root with `--system` and Home Manager calls run as the user with `--user`.
+`nucleus svc health clear`, `nucleus svc health set-blocked`, `nucleus svc unblock`, `nucleus svc start --unblock`, and `nucleus svc restart --unblock` on a SYSTEM row replay through one sudo session on POSIX (`health_cli.mutate`); USER rows never elevate. `nucleus svc reset-health --system` elevates through sudo when not already root, while `--user` runs directly. Host activation calls run as root with `--system` and Home Manager calls run as the user with `--user`.
 
 `health_cli.scope_for` and the Windows `service_health_main` refuse `--user` or `--system` when it contradicts the registry row scope. A caller cannot redirect a record write to another scope's store by naming a different flag.
 
@@ -77,7 +77,7 @@ macOS activation chowns the system log subdirectories of rows with `runAsUser: t
 
 ## Audit evidence
 
-The audit searched `state_dir`, `service-stats`, `user_root`, `system_root`, `log_dir`, and activation writers in `src/` and inspected every owner.
+The audit searches `state_dir`, `service-stats`, `user_root`, `system_root`, `log_dir`, and activation writers in `src/` and inspects every owner.
 
 | Search | Owners inspected | Result |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ The audit searched `state_dir`, `service-stats`, `user_root`, `system_root`, `lo
 
 ## Audit findings
 
-No service framework writer in the audited scope crosses to the other scope's root. The ownership model above is the durable policy for new state and log writers, and the health-records docstrings and schema descriptions state the same rule.
+No service framework writer crosses to the other scope's root. The ownership model above is the durable policy for new state and log writers, and the health-records docstrings and schema descriptions state the same rule.
 
 Declared elevated writer (owner ruling): the Windows SYSTEM watchdog writes the primary user's USER store for user-scope rows through the task's `NUCLEUS_USER_ROOT` token. Each row resolves its own scope store, and system rows never open the USER store. This is the declared Windows host writer, not a violation.
 

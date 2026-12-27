@@ -558,6 +558,17 @@ def test_status_reports_the_hourly_rate_at_the_warning_threshold(
     assert store.status("status-warn") == "5/hr"
 
 
+def test_status_reports_loop_when_the_consecutive_rule_trips(
+    root: Path, boot: list[str], store: health_records.HealthStore
+) -> None:
+    """The consecutive rule marks status LOOP even below the hourly threshold."""
+    store.initialize("status-consec")
+    store.set_field("status-consec", "restarts", [int(time.time())] * 5)
+
+    assert store.restart_count("status-consec") < 10
+    assert store.status("status-consec") == "LOOP"
+
+
 def test_status_reports_loop_exactly_when_the_predicate_is_true(
     root: Path, boot: list[str], store: health_records.HealthStore
 ) -> None:

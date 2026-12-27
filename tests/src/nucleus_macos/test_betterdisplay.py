@@ -46,10 +46,6 @@ class _Successes:
 
     instances: list[str] = field(default_factory=list)
 
-    def __call__(self, instance: str) -> None:
-        """Record one success against its instance name."""
-        self.instances.append(instance)
-
 
 def _calls(script: Script, program: str) -> list[tuple[str, ...]]:
     """Return the calls that name ``program`` as their executable or verb."""
@@ -340,15 +336,9 @@ def test_headless_step_rejects_an_argument() -> None:
     assert configure_headless_display.run(("extra",)) == 2
 
 
-def _heartbeat(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    answers: Sequence[subprocess.CompletedProcess[str]],
-) -> tuple[Script, _Successes]:
-    """Install a canned runner, temporary roots, and success recorder."""
-    script = Script(list(answers))
-    successes = _Successes()
-    monkeypatch.setattr(_support, "run", script)
+@pytest.fixture
+def heartbeat_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the heartbeat's roots, host, and services document at ``tmp_path``."""
     monkeypatch.setattr(
         heartbeat_betterdisplay.context, "user_root", lambda: tmp_path / "user"
     )
@@ -372,29 +362,48 @@ def _heartbeat(
         },
     )
     monkeypatch.setattr(
-        heartbeat_betterdisplay.health_records.HealthStore,
-        "set_success",
-        staticmethod(successes),
+        heartbeat_betterdisplay.health_records,
+        "boot_id",
+        lambda **_kwargs: "boot-1",
     )
+    return tmp_path
+
+
+def _heartbeat(
+    heartbeat_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answers: Sequence[subprocess.CompletedProcess[str]],
+) -> tuple[Script, _Successes]:
+    """Install a canned runner and success recorder against the heartbeat home."""
+    del heartbeat_home
+    script = Script(list(answers))
+    successes = _Successes()
+    monkeypatch.setattr(_support, "run", script)
+
+    def record(_store: health_records.HealthStore, instance: str) -> None:
+        """Record one success against its instance name."""
+        successes.instances.append(instance)
+
+    monkeypatch.setattr(health_records.HealthStore, "set_success", record)
     return script, successes
 
 
 def test_heartbeat_exits_when_the_app_is_not_running(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    heartbeat_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The watchdog owns restart accounting, so the loop reports and leaves."""
-    script, successes = _heartbeat(tmp_path, monkeypatch, [answer(("pgrep",), 1)])
+    script, successes = _heartbeat(heartbeat_home, monkeypatch, [answer(("pgrep",), 1)])
     assert heartbeat_betterdisplay.run(()) == 1
     assert script.calls == [(betterdisplay.PGREP, "-x", "BetterDisplay")]
     assert successes.instances == []
 
 
 def test_heartbeat_records_one_success_for_a_healthy_screen(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    heartbeat_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A healthy first cycle records success once and mutates nothing."""
     script, successes = _heartbeat(
-        tmp_path,
+        heartbeat_home,
         monkeypatch,
         [answer(("pgrep",)), answer(("pgrep",)), _HEALTHY],
     )
@@ -405,13 +414,13 @@ def test_heartbeat_records_one_success_for_a_healthy_screen(
 
 
 def test_heartbeat_reports_an_anomaly_once(
-    tmp_path: Path,
+    heartbeat_home: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An unexpected connected value is a warning, not a convergence."""
     script, successes = _heartbeat(
-        tmp_path,
+        heartbeat_home,
         monkeypatch,
         [
             answer(("pgrep",)),
@@ -429,11 +438,11 @@ def test_heartbeat_reports_an_anomaly_once(
 
 
 def test_heartbeat_converges_a_missing_screen(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    heartbeat_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A missing screen is recreated and the success is recorded."""
     script, successes = _heartbeat(
-        tmp_path,
+        heartbeat_home,
         monkeypatch,
         [
             answer(("pgrep",)),
@@ -450,11 +459,11 @@ def test_heartbeat_converges_a_missing_screen(
 
 
 def test_heartbeat_exits_when_convergence_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    heartbeat_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failed recreate is a crash, never a silent retry loop inside the tick."""
     _script, successes = _heartbeat(
-        tmp_path,
+        heartbeat_home,
         monkeypatch,
         [
             answer(("pgrep",)),
@@ -479,36 +488,21 @@ def test_health_records_is_the_service_owner() -> None:
 
 
 def test_heartbeat_writes_user_scope_store(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    heartbeat_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The heartbeat resolves the user-scoped row and writes the USER store."""
-    user_root = tmp_path / "user"
-    monkeypatch.setattr(heartbeat_betterdisplay.context, "user_root", lambda: user_root)
-    monkeypatch.setattr(
-        heartbeat_betterdisplay.context, "system_root", lambda: tmp_path / "system"
-    )
-    monkeypatch.setattr(heartbeat_betterdisplay.context, "host_name", lambda: "MacBook")
-    monkeypatch.setattr(
-        heartbeat_betterdisplay.context,
-        "services_document",
-        lambda: {
-            "betterdisplay-heartbeat": {
-                "hosts": {
-                    "MacBook": {
-                        "type": "macos-launchctl",
-                        "service": "local.betterdisplay-heartbeat",
-                        "scope": "user",
-                    }
-                }
-            }
-        },
-    )
     script = Script([answer(("pgrep",)), answer(("pgrep",)), _HEALTHY])
     monkeypatch.setattr(_support, "run", script)
 
     assert heartbeat_betterdisplay.run(("--once",)) == 0
 
-    record = user_root / "state" / "service-stats" / "betterdisplay-heartbeat.json"
+    record = (
+        heartbeat_home
+        / "user"
+        / "state"
+        / "service-stats"
+        / "betterdisplay-heartbeat.json"
+    )
     assert record.is_file()
     assert json.loads(record.read_text(encoding="utf-8"))["lastSuccess"] > 0
-    assert not (tmp_path / "system" / "state").exists()
+    assert not (heartbeat_home / "system" / "state").exists()

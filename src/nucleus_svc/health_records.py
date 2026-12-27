@@ -32,7 +32,7 @@ pass reports the setter calls only.
 import re
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
@@ -385,8 +385,7 @@ class HealthStore:
                     "(restart count)"
                 )
             return 0
-        cutoff = time.time() - _WINDOW_SECONDS
-        return sum(1 for stamp in stamps if stamp > cutoff)
+        return _hourly_restarts(stamps)
 
     def consecutive_failure_count(self, instance: str) -> int:
         """Return the restarts ``instance`` recorded after its last success."""
@@ -396,9 +395,7 @@ class HealthStore:
         stamps = _restart_stamps(record)
         if stamps is None:
             return 0
-        last_success = record.get("lastSuccess")
-        floor = last_success if isinstance(last_success, int | float) else 0
-        return sum(1 for stamp in stamps if stamp > floor)
+        return _consecutive_restarts(record, stamps)
 
     def is_looping(self, instance: str) -> bool:
         """Return whether ``instance`` crosses either loop threshold.
@@ -406,18 +403,10 @@ class HealthStore:
         This is the only place the thresholds are compared, so the status a user
         sees can never disagree with the policy the watchdog enforces.
         """
-        record = self._read(instance)
-        if record is None:
-            return False
-        stamps = _restart_stamps(record)
-        if stamps is None:
-            return False
-        cutoff = time.time() - _WINDOW_SECONDS
-        hourly = sum(1 for stamp in stamps if stamp > cutoff)
-        last_success = record.get("lastSuccess")
-        floor = last_success if isinstance(last_success, int | float) else 0
-        consecutive = sum(1 for stamp in stamps if stamp > floor)
-        return hourly >= _LOOP_RESTARTS or consecutive >= _LOOP_CONSECUTIVE
+        return (
+            self.restart_count(instance, quiet=True) >= _LOOP_RESTARTS
+            or self.consecutive_failure_count(instance) >= _LOOP_CONSECUTIVE
+        )
 
     def status(self, instance: str, *, quiet: bool = False) -> str:
         """Return ``OK``, ``<count>/hr``, or ``LOOP`` for ``instance``.
@@ -427,21 +416,16 @@ class HealthStore:
         record = self._read(instance)
         if record is None:
             return "OK"
-        stamps = _restart_stamps(record)
-        if stamps is None:
+        if _restart_stamps(record) is None:
             if not quiet:
                 console.warn(
                     f"service-health: unreadable health record for {instance} "
                     "(restart count)"
                 )
             return "OK"
-        cutoff = time.time() - _WINDOW_SECONDS
-        count = sum(1 for stamp in stamps if stamp > cutoff)
-        last_success = record.get("lastSuccess")
-        floor = last_success if isinstance(last_success, int | float) else 0
-        consecutive = sum(1 for stamp in stamps if stamp > floor)
-        if count >= _LOOP_RESTARTS or consecutive >= _LOOP_CONSECUTIVE:
+        if self.is_looping(instance):
             return "LOOP"
+        count = self.restart_count(instance, quiet=quiet)
         if count >= _WARN_RESTARTS:
             return f"{count}/hr"
         return "OK"
@@ -558,3 +542,16 @@ def _restart_stamps(record: Mapping[str, JSON]) -> tuple[float, ...] | None:
             return None
         stamps.append(float(item))
     return tuple(stamps)
+
+
+def _hourly_restarts(stamps: Sequence[float]) -> int:
+    """Return the restart stamps inside the hourly window."""
+    cutoff = time.time() - _WINDOW_SECONDS
+    return sum(1 for stamp in stamps if stamp > cutoff)
+
+
+def _consecutive_restarts(record: Mapping[str, JSON], stamps: Sequence[float]) -> int:
+    """Return the restart stamps after the record's last success."""
+    last_success = record.get("lastSuccess")
+    floor = last_success if isinstance(last_success, int | float) else 0
+    return sum(1 for stamp in stamps if stamp > floor)

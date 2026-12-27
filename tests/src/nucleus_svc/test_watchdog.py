@@ -92,6 +92,7 @@ def store(
     monkeypatch.setattr(
         health_records.context, "system_root", lambda: tmp_path / "system"
     )
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
     return health_records.HealthStore(scope="user", root=tmp_path / "user")
 
 
@@ -316,6 +317,44 @@ def test_managed_services_skips_registry_blocks(
     kept = watchdog.managed_services(document)
 
     assert [key for key, _, _ in kept] == ["kept"]
+
+
+def test_scope_filter_reads_each_declared_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A scope filter keeps matching rows and refuses a row with no scope."""
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
+    document = {
+        "user-svc": {
+            "hosts": {
+                "Windows": {
+                    "type": "windows-native",
+                    "service": "user-svc",
+                    "scope": "user",
+                }
+            }
+        },
+        "system-svc": {
+            "hosts": {
+                "Windows": {
+                    "type": "windows-native",
+                    "service": "system-svc",
+                    "scope": "system",
+                }
+            }
+        },
+    }
+
+    kept = watchdog.managed_services(document, scope="user")
+
+    assert [key for key, _, _ in kept] == ["user-svc"]
+    unscoped = {
+        "unscoped": {
+            "hosts": {"Windows": {"type": "windows-native", "service": "unscoped"}}
+        }
+    }
+    with pytest.raises(watchdog.registry.console.SvcError, match="declares scope"):
+        watchdog.managed_services(unscoped, scope="user")
 
 
 def test_prefix_entry_expands_every_instance(store: health_records.HealthStore) -> None:
@@ -685,6 +724,7 @@ def test_watchdog_writes_user_and_system_entries_to_their_own_roots(
     system_root = tmp_path / "system"
     monkeypatch.setattr(health_records.context, "user_root", lambda: user_root)
     monkeypatch.setattr(health_records.context, "system_root", lambda: system_root)
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
     document = {
         "user-svc": {
             "hosts": {
@@ -728,6 +768,7 @@ def test_windows_watchdog_writes_both_scopes_without_domain_filter(
     system_root = tmp_path / "system"
     monkeypatch.setattr(health_records.context, "user_root", lambda: user_root)
     monkeypatch.setattr(health_records.context, "system_root", lambda: system_root)
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
     document = {
         "user-svc": {
             "hosts": {

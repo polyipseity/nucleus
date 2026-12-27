@@ -274,7 +274,7 @@ def _render_json(
 
 def _include(row: registry_module.Row, domain_filter: str) -> bool:
     """Return whether the domain filter shows ``row``."""
-    domain = _text(row.entry, "scope", "system")
+    domain = registry_module.scope_of_entry(row.entry)
     if domain_filter == "user":
         return domain == "user"
     if domain_filter == "system":
@@ -287,7 +287,7 @@ def _unqueryable(
 ) -> bool:
     """Return whether ``row`` needs a privilege this process does not have."""
     return (
-        _text(row.entry, "scope", "system") == "system"
+        registry_module.scope_of_entry(row.entry) == "system"
         and not elevated
         and not sudo_available
     )
