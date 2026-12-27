@@ -407,6 +407,7 @@ def _supervise(
 
     expired_wait: float | None = None
     timed_out = False
+    pumps_finished = False
     try:
         if stdio is Stdio.PIPE:
             for pipe, sink, raw, paint in (
@@ -473,6 +474,7 @@ def _supervise(
             process.end_tree(child, grace=_TERM_GRACE)
             child.wait()
             _finish_pumps(pumps)
+            pumps_finished = True
             watch.on_expire(
                 WaitExpired(
                     argv=command,
@@ -486,10 +488,12 @@ def _supervise(
             process.end_tree(child, grace=_TERM_GRACE)
             child.wait()
             _finish_pumps(pumps)
+            pumps_finished = True
             raise TimeoutError(f"timed out after {timeout}s: {command!r}")
 
         returncode = child.wait()
         _finish_pumps(pumps)
+        pumps_finished = True
         drain()
         completed = process.Completed(
             argv=command,
@@ -517,7 +521,8 @@ def _supervise(
             child.wait()
         raise
     finally:
-        _finish_pumps(pumps)
+        if not pumps_finished:
+            _finish_pumps(pumps)
 
 
 class _Activity:
@@ -627,10 +632,36 @@ class _Pump:
         self._tail = tail
         self._stopped = threading.Event()
         self._pending_cr = False
+        self._close_lock = threading.Lock()
+        self._close_started = False
 
     def stop(self) -> None:
         """Prevent any later line from reaching a sink or log."""
         self._stopped.set()
+
+    def close_reader(self) -> None:
+        """Start closing the raw read end at most once on a daemon thread."""
+        # WHY a daemon thread: on Windows closing a pipe handle with a blocked
+        # reader waits for the pending read, while on Linux the close does not
+        # wake the blocked reader, so the close must neither block the caller
+        # nor run twice when a survivor is finished on more than one path.
+        with self._close_lock:
+            if self._close_started:
+                return
+            self._close_started = True
+        threading.Thread(target=self._close_raw, daemon=True).start()
+
+    def _close_raw(self) -> None:
+        """Close the raw read end, tolerating a pipe already gone."""
+        try:
+            # WHY the raw end: closing the buffered wrapper waits on the reader's
+            # internal lock while it is blocked in read1, so close the raw fd
+            # instead and let the daemon reader observe the closed end.
+            self._pipe.raw.close()
+        except OSError:
+            # WHY: the pipe may already be gone on another path; the daemon
+            # reader is done either way.
+            pass
 
     def run(self) -> None:
         """Read until EOF, forwarding complete lines and capturing raw text."""
@@ -847,11 +878,8 @@ def _finish_pumps(
     survivors = [entry for entry in pumps if entry[1].is_alive()]
     for pump, _thread, _reader in survivors:
         pump.stop()
-    for _pump, _thread, reader in survivors:
-        # WHY the raw end: closing the buffered wrapper waits on the reader's
-        # internal lock while it is blocked in read1, so close the raw fd
-        # instead and let the daemon reader observe the closed end.
-        reader.raw.close()
+    for pump, _thread, _reader in survivors:
+        pump.close_reader()
     stop_deadline = time.monotonic() + _STOP_GRACE
     for _pump, thread, _reader in survivors:
         remaining = stop_deadline - time.monotonic()

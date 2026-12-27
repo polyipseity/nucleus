@@ -509,7 +509,7 @@ def test_grandchild_holding_pipe_does_not_block_return() -> None:
         err=io.StringIO(),
     )
     elapsed = time.monotonic() - started
-    assert elapsed < 5.0
+    assert elapsed < 2.5
     assert completed.stdout == "bye\n"
     assert completed.returncode == 0
 
@@ -1051,6 +1051,36 @@ def test_split_crlf_does_not_emit_a_blank_line() -> None:
     assert completed.stdout == "split\r\n"
 
 
+class _BlockingCloseRaw:
+    """A raw read end whose close waits until released."""
+
+    def __init__(self, started: threading.Event, release: threading.Event) -> None:
+        """Record close attempts and wait for release before returning."""
+        self._started = started
+        self._release = release
+        self.close_calls = 0
+
+    def close(self) -> None:
+        """Signal that close began, then block until released."""
+        self.close_calls += 1
+        self._started.set()
+        self._release.wait(timeout=10)
+
+
+class _BlockedReader:
+    """A pipe reader blocked in read1 with a raw end that blocks on close."""
+
+    def __init__(self, read_release: threading.Event, raw: _BlockingCloseRaw) -> None:
+        """Hold the read release event and expose the blocking raw end."""
+        self._read_release = read_release
+        self.raw = raw
+
+    def read1(self, _size: int) -> bytes:
+        """Block until released, then report EOF."""
+        self._read_release.wait(timeout=10)
+        return b""
+
+
 class _ReleasingReader:
     """A pipe reader that yields a late chunk only after release."""
 
@@ -1124,6 +1154,48 @@ def test_late_bytes_after_finish_are_dropped_not_written_to_closed_log() -> None
         thread.join(timeout=5)
     assert not thread.is_alive()
     assert log.late_writes == 0
+
+
+def test_finish_pumps_does_not_wait_for_blocking_raw_close() -> None:
+    """_finish_pumps returns within the grace bounds while the raw close blocks."""
+    read_release = threading.Event()
+    close_started = threading.Event()
+    close_release = threading.Event()
+    raw = _BlockingCloseRaw(close_started, close_release)
+    reader = cast(io.BufferedReader, _BlockedReader(read_release, raw))
+    pump = stream._Pump(
+        reader,
+        sink=None,
+        log_handle=None,
+        report_handle=None,
+        label="test",
+        watcher=None,
+        activity=stream._Activity(),
+        raw=[],
+        paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
+        tail=None,
+    )
+    thread = threading.Thread(target=pump.run, daemon=True)
+    thread.start()
+    finisher = threading.Thread(
+        target=stream._finish_pumps, args=([(pump, thread, reader)],), daemon=True
+    )
+    started = time.monotonic()
+    finisher.start()
+    try:
+        finisher.join(timeout=2.5)
+        elapsed = time.monotonic() - started
+        assert not finisher.is_alive()
+        assert elapsed < 2.5
+        assert close_started.wait(timeout=1.0)
+        assert not close_release.is_set()
+        assert raw.close_calls == 1
+    finally:
+        read_release.set()
+        close_release.set()
+        thread.join(timeout=5)
+        finisher.join(timeout=5)
+    assert not thread.is_alive()
 
 
 def test_log_open_failure_leaves_no_child_running(tmp_path: Path) -> None:
