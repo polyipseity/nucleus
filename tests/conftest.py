@@ -65,6 +65,22 @@ def restore_published_environment() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _isolate_color_environment() -> Iterator[None]:
+    """Remove ambient colour flags so every test renders deterministically."""
+    # WHY a private monkeypatch: injecting the shared monkeypatch fixture into an
+    # autouse fixture makes every test's own monkeypatch patches outlive the
+    # temporary-link teardown, so its symlink and subprocess cleanup then sees
+    # the test's stubs instead of the real tools.
+    monkeypatch = pytest.MonkeyPatch()
+    try:
+        for name in ("CLICOLOR_FORCE", "FORCE_COLOR", "NO_COLOR"):
+            monkeypatch.delenv(name, raising=False)
+        yield
+    finally:
+        monkeypatch.undo()
+
+
+@pytest.fixture(autouse=True)
 def _fail_on_leaked_environment(request: pytest.FixtureRequest) -> Iterator[None]:
     """Fail a test that publishes a command's environment and leaves it behind.
 

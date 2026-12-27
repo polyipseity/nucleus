@@ -128,6 +128,8 @@ class Report:
     Apply's CLI sets this false because it owns the one final F1 summary and keeps
     its derived tail console-only; standalone callers keep the default true.
     """
+    failure_hint: str | None = None
+    """A guidance line printed after the bounded hidden-failure tail when set."""
 
     def shows(self, stage: str) -> bool:
         """Return whether ``stage`` streams announcements and child output live."""
@@ -141,6 +143,7 @@ class Report:
         log_path: Path | None,
         *,
         stream_failure_tail: bool = True,
+        failure_hint: str | None = None,
     ) -> Report:
         """Build the report for ``stages`` after validating the selected tokens.
 
@@ -158,7 +161,7 @@ class Report:
                 raise ValueError("empty stage token")
             if token not in known:
                 raise ValueError(f"unknown stage: {token!r}")
-        return cls(frozenset(tokens), log_path, stream_failure_tail)
+        return cls(frozenset(tokens), log_path, stream_failure_tail, failure_hint)
 
 
 def run(
@@ -210,7 +213,9 @@ def run(
     out_paint = _destination_palette(paint, stderr=False)
     err_paint = _destination_palette(paint, stderr=True)
     live = display is Display.LIVE
-    shown = live and (report is None or report.shows(stage))
+    stage_visible = report is None or report.shows(stage)
+    shown = live and stage_visible
+    hidden_stage = live and report is not None and not stage_visible
     secret = display is Display.HIDDEN and reason is HiddenReason.SECRET
     report_log_path = (
         report.log_path
@@ -262,10 +267,22 @@ def run(
 
     log_handle: TextIO | None = None
     report_handle: TextIO | None = None
+    same_log_path = (
+        live
+        and log is not None
+        and report is not None
+        and report.log_path is not None
+        and log == report.log_path
+    )
     try:
         if log is not None and live:
             log_handle = _open_log(log)
-        if report is not None and report.log_path is not None:
+        if (
+            report is not None
+            and report.log_path is not None
+            and not secret
+            and not same_log_path
+        ):
             report_handle = _open_log(report.log_path)
     except BaseException:
         _close(log_handle)
@@ -298,8 +315,7 @@ def run(
         _close(log_handle)
         raise
 
-    emit_failure_tail = report is None or report.stream_failure_tail
-    tail = _Tail() if report_log_path is not None and emit_failure_tail else None
+    tail = _Tail() if hidden_stage and report.stream_failure_tail else None
     try:
         return _supervise(
             child,
@@ -313,6 +329,7 @@ def run(
             report_handle=report_handle if report_log_path is not None else None,
             report_log_path=report_log_path,
             tail=tail,
+            failure_hint=report.failure_hint if report is not None else None,
             out_paint=out_paint,
             err_paint=err_paint,
             encoded_input=encoded_input,
@@ -364,6 +381,7 @@ def _supervise(
     report_handle: TextIO | None,
     report_log_path: Path | None,
     tail: _Tail | None,
+    failure_hint: str | None,
     out_paint: output.Palette,
     err_paint: output.Palette,
     encoded_input: bytes | None,
@@ -501,13 +519,14 @@ def _supervise(
             stdout="".join(stdout_raw),
             stderr="".join(stderr_raw),
         )
-        if report_log_path is not None and tail is not None and not completed.ok:
+        if tail is not None and not completed.ok:
             _emit_failure_tail(
                 label=label,
                 displayed=displayed,
                 status=returncode,
                 tail=tail.text(),
                 log_path=report_log_path,
+                failure_hint=failure_hint,
                 paint=err_paint,
                 out_sink=out_sink,
                 err_sink=err_sink,
@@ -811,23 +830,24 @@ def _emit_failure_tail(
     displayed: tuple[str, ...],
     status: int,
     tail: str,
-    log_path: Path,
+    log_path: Path | None,
+    failure_hint: str | None,
     paint: output.Palette,
     out_sink: TextIO,
     err_sink: TextIO,
 ) -> None:
-    """Report one hidden child's failure with its bounded tail and log path."""
-    summary = (
-        f"hidden child failed with status {status}: {shlex.join(displayed)}; "
-        f"log: {log_path}"
-    )
+    """Report one hidden child's failure with its bounded tail and optional hint."""
+    summary = f"hidden child failed with status {status}: {shlex.join(displayed)}"
+    if log_path is not None:
+        summary = f"{summary}; log: {log_path}"
+    lines: list[str] = []
     if tail:
-        tail_lines = "\n".join(
+        lines.extend(
             f"{label}: {line}" if line else f"{label}:" for line in tail.split("\n")
         )
-        message = f"{summary}\n{tail_lines}"
-    else:
-        message = summary
+    if failure_hint is not None:
+        lines.append(f"{label}: {failure_hint}")
+    message = summary if not lines else f"{summary}\n" + "\n".join(lines)
     output.emit(
         label,
         message,

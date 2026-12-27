@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import NoReturn, TextIO, cast
+from typing import NoReturn, Protocol, TextIO, cast, runtime_checkable
 
 from nucleus.core import jsonio
 from nucleus.core.jsonio import JSON
@@ -173,13 +173,23 @@ def palette_for(stdout: object, stderr: object) -> Palette:
     )
 
 
+@runtime_checkable
+class _TerminalSink(Protocol):
+    """A sink that can report whether it is attached to a terminal."""
+
+    def isatty(self) -> bool:
+        """Return whether this sink is a terminal."""
+        ...
+
+
 def _is_terminal(stream: object) -> bool:
     """Return whether ``stream`` reports itself as a terminal.
 
     A sink without ``isatty`` is not a terminal, so it stays plain.
     """
-    checker = getattr(stream, "isatty", None)
-    return bool(checker()) if callable(checker) else False
+    if not isinstance(stream, _TerminalSink):
+        return False
+    return bool(stream.isatty())
 
 
 def format_message(
