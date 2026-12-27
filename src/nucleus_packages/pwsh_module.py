@@ -1,15 +1,33 @@
 """Installing a PowerShell module at its lockfile-pinned version."""
 
 import sys
+from collections.abc import Sequence
+from typing import Protocol
 
 from nucleus.core import cli as core_cli
-from nucleus.core import stream
+from nucleus.core import process, stream
 from nucleus.core.cli import Parsed
 from nucleus_packages import tools
 from nucleus_packages.spec import optional_value, usage_error
 
 """Public API of this module."""
-__all__ = ("run",)
+__all__ = ("InstallRunner", "run")
+
+
+class InstallRunner(Protocol):
+    """A child runner binding the caller's report and stage to ``stream.run``."""
+
+    def __call__(
+        self,
+        argv: Sequence[str],
+        *,
+        display: stream.Display,
+        label: str,
+        check: bool = False,
+    ) -> process.Completed:
+        """Run one module-install child and return its completion."""
+        ...
+
 
 """The label every line of this step carries."""
 _LABEL = "install-pwsh-module"
@@ -163,7 +181,7 @@ $args | Select-Object -Skip 1 | ForEach-Object {
 """
 
 
-def run(parsed: Parsed) -> int:
+def run(parsed: Parsed, *, run: InstallRunner) -> int:
     """Install ``<module>`` at ``<version>`` for the current user.
 
     Positional contract: ``<pwsh> <module> <version> [<privilege-command>]``,
@@ -198,7 +216,7 @@ def run(parsed: Parsed) -> int:
         )
         return 0
     program = _fill(module, version, pwsh, privilege)
-    completed = stream.run(
+    completed = run(
         (pwsh, "-NoProfile", "-Command", program),
         display=stream.Display.LIVE,
         label=_LABEL,

@@ -6,11 +6,12 @@ and returns the step's exit status. Failures are reported through
 path and exit status 2.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
+from nucleus.core import process, stream
 from nucleus.core.cli import Parsed
 from nucleus_packages import (
     archiving,
@@ -33,6 +34,36 @@ __all__ = ("COMMAND_SPEC", "main")
 """How one verb receives the parsed arguments after its name."""
 type Verb = Callable[[Parsed], int]
 
+"""The stage the packages CLI streams a PowerShell module install under."""
+_PWSH_MODULE_STAGE = "install-pwsh-module"
+
+
+def _pwsh_module_verb(parsed: Parsed) -> int:
+    """Run the pwsh module verb with an explicit live runner for the CLI."""
+    report = stream.Report.for_command(
+        (_PWSH_MODULE_STAGE,), (_PWSH_MODULE_STAGE,), None
+    )
+
+    def run(
+        argv: Sequence[str],
+        *,
+        display: stream.Display,
+        label: str,
+        check: bool = False,
+    ) -> process.Completed:
+        """Run one installer child live under the bound report and stage."""
+        return stream.run(
+            argv,
+            display=display,
+            label=label,
+            check=check,
+            stage=_PWSH_MODULE_STAGE,
+            report=report,
+        )
+
+    return pwsh_module.run(parsed, run=run)
+
+
 """The verbs, keyed by the token a caller writes."""
 _VERBS: Mapping[str, Verb] = MappingProxyType(
     {
@@ -40,7 +71,7 @@ _VERBS: Mapping[str, Verb] = MappingProxyType(
         "install-bun-packages": bun.run,
         "install-cargo-binstall-packages": cargo_binstall.run,
         "install-pi-packages": pi.run,
-        "install-pwsh-module": pwsh_module.run,
+        "install-pwsh-module": _pwsh_module_verb,
         "install-uv-tools": uv_tools.run,
         "install-vagrant-plugins": vagrant_plugins.run,
         "sync-rv": rv.run,

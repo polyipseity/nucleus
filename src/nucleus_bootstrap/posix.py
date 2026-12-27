@@ -279,7 +279,8 @@ def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
                         module.minimum or "0",
                         privilege_command(),
                     ),
-                )
+                ),
+                run=run,
             )
             if code != 0:
                 raise BootstrapError("", code, reported=True)

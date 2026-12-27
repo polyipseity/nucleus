@@ -15,6 +15,7 @@ import pytest
 
 from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, process, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_bootstrap import options, runner, versions, windows
 from nucleus_bootstrap.console import BootstrapError
@@ -981,27 +982,82 @@ def test_pwsh_modules_install_a_missing_pin_with_no_privilege(
         rows = "Pester|5.7.1|/Modules/Pester\n" if installed else ""
         return _completed(stdout=rows)
 
-    monkeypatch.setattr(windows.stream, "run", fake_run)
-    monkeypatch.setattr(
-        pwsh_module,
-        "run",
-        lambda parsed: (
-            installed.append(
-                (
-                    core_cli.value(parsed, "pwsh"),
-                    core_cli.value(parsed, "module"),
-                    core_cli.value(parsed, "version"),
-                    core_cli.value(parsed, "privilege-command"),
-                )
+    runners: list[pwsh_module.InstallRunner] = []
+
+    def fake_install(parsed: Parsed, *, run: pwsh_module.InstallRunner) -> int:
+        """Record the verb's positionals and the runner, then report success."""
+        runners.append(run)
+        installed.append(
+            (
+                core_cli.value(parsed, "pwsh"),
+                core_cli.value(parsed, "module"),
+                core_cli.value(parsed, "version"),
+                core_cli.value(parsed, "privilege-command"),
             )
-            or 0
-        ),
-    )
-    windows.provision_pwsh_modules(tmp_path, run=_child())
+        )
+        return 0
+
+    monkeypatch.setattr(windows.stream, "run", fake_run)
+    monkeypatch.setattr(pwsh_module, "run", fake_install)
+    child = _child()
+    windows.provision_pwsh_modules(tmp_path, run=child)
     out = capsys.readouterr().out
     assert installed == [("/PowerShell/pwsh", "Pester", "5.7.1", "")]
+    assert runners == [child]
     assert "bootstrap: Pester 5.7.1 missing; installing" in out
     assert f"bootstrap: Pester 5.7.1 installed at {Path('/Modules/Pester')}" in out
+
+
+@pytest.mark.parametrize(("verbose", "visible"), ((False, False), (True, True)))
+def test_pwsh_module_install_child_follows_bootstrap_verbose(
+    verbose: bool,
+    visible: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The module install child stays hidden by default and streams when verbose."""
+    lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
+    lockfile.parent.mkdir(parents=True)
+    lockfile.write_text('{"psgallery": {"Pester": "5.7.1"}}', encoding="utf-8")
+    pwsh = tmp_path / "pwsh"
+    pwsh.write_text("", encoding="utf-8")
+    pwsh.chmod(0o755)
+    monkeypatch.setattr(
+        windows.shutil, "which", lambda name: str(pwsh) if name == "pwsh" else None
+    )
+    real_run = windows.stream.run
+    script = "print('module-install-marker', flush=True)\n"
+    installs: list[dict[str, object]] = []
+
+    def fake_run(command, **options):
+        """Answer module listings and route the installer through a Python child."""
+        program = command[command.index("-Command") + 1]
+        if program == windows.status.MODULE_LISTING_COMMAND:
+            rows = f"Pester|5.7.1|{tmp_path / 'Pester'}\n" if installs else ""
+            return _completed(stdout=rows)
+        installs.append(options)
+        return real_run((sys.executable, "-c", script), **options)
+
+    monkeypatch.setattr(windows.stream, "run", fake_run)
+    windows.provision_pwsh_modules(tmp_path, run=_child(verbose))
+    assert len(installs) == 1
+    install_options = installs[0]
+    assert install_options["display"] is stream.Display.LIVE
+    assert install_options["label"] == "install-pwsh-module"
+    assert install_options["stage"] == "deps"
+    report = install_options["report"]
+    assert isinstance(report, stream.Report)
+    assert report.shows("deps") is verbose
+    assert report.log_path is None
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+    if visible:
+        assert "install-pwsh-module: running" in captured.err
+        assert "install-pwsh-module: module-install-marker" in combined
+    else:
+        assert "install-pwsh-module: running" not in combined
+        assert "module-install-marker" not in combined
 
 
 def test_pwsh_module_listing_failure_fails_the_run(

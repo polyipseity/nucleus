@@ -509,6 +509,7 @@ def test_pwsh_modules_install_only_a_missing_pin(
     monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
     listings: list[str] = []
     installed: list[tuple[str, ...]] = []
+    runners: list[pwsh_module.InstallRunner] = []
 
     def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
         """Answer the module listing, adding Pester once it is installed."""
@@ -520,8 +521,9 @@ def test_pwsh_modules_install_only_a_missing_pin(
             rows += "Pester|5.7.1|/opt/Pester\n"
         return _completed(stdout=rows)
 
-    def fake_install(parsed: Parsed) -> int:
-        """Record the verb's positionals and report success."""
+    def fake_install(parsed: Parsed, *, run: pwsh_module.InstallRunner) -> int:
+        """Record the verb's positionals and the runner, then report success."""
+        runners.append(run)
         installed.append(
             (
                 core_cli.value(parsed, "pwsh"),
@@ -534,13 +536,66 @@ def test_pwsh_modules_install_only_a_missing_pin(
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
     monkeypatch.setattr(pwsh_module, "run", fake_install)
-    posix.provision_pwsh_modules(tmp_path, run=_child())
+    child = _child()
+    posix.provision_pwsh_modules(tmp_path, run=child)
     out = capsys.readouterr().out
     analyzer = Path("/opt/PSScriptAnalyzer")
     assert installed == [("/usr/bin/pwsh", "Pester", "5.7.1", "/usr/bin/sudo")]
+    assert runners == [child]
     assert "bootstrap: Pester 5.7.1 missing; installing" in out
     assert "bootstrap: Pester 5.7.1 installed at" in out
     assert f"bootstrap: PSScriptAnalyzer 1.25.0 ready at {analyzer}" in out
+
+
+@pytest.mark.parametrize(("verbose", "visible"), ((False, False), (True, True)))
+def test_pwsh_module_install_child_follows_bootstrap_verbose(
+    verbose: bool,
+    visible: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The module install child stays hidden by default and streams when verbose."""
+    _lockfile(tmp_path, '"Pester": "5.7.1"')
+    pwsh = tmp_path / "pwsh"
+    pwsh.write_text("", encoding="utf-8")
+    pwsh.chmod(0o755)
+    monkeypatch.setattr(
+        posix.shutil, "which", lambda name: str(pwsh) if name == "pwsh" else None
+    )
+    monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
+    real_run = stream.run
+    script = "print('module-install-marker', flush=True)\n"
+    installs: list[dict[str, object]] = []
+
+    def fake_run(command, **options):
+        """Answer module listings and route the installer through a Python child."""
+        program = command[command.index("-Command") + 1]
+        if program == posix.status.MODULE_LISTING_COMMAND:
+            rows = f"Pester|5.7.1|{tmp_path / 'Pester'}\n" if installs else ""
+            return _completed(stdout=rows)
+        installs.append(options)
+        return real_run((sys.executable, "-c", script), **options)
+
+    monkeypatch.setattr(posix.stream, "run", fake_run)
+    posix.provision_pwsh_modules(tmp_path, run=_child(verbose))
+    assert len(installs) == 1
+    install_options = installs[0]
+    assert install_options["display"] is stream.Display.LIVE
+    assert install_options["label"] == "install-pwsh-module"
+    assert install_options["stage"] == "deps"
+    report = install_options["report"]
+    assert isinstance(report, stream.Report)
+    assert report.shows("deps") is verbose
+    assert report.log_path is None
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+    if visible:
+        assert "install-pwsh-module: running" in captured.err
+        assert "install-pwsh-module: module-install-marker" in combined
+    else:
+        assert "install-pwsh-module: running" not in combined
+        assert "module-install-marker" not in combined
 
 
 def test_pwsh_module_listing_failure_fails_the_run(
