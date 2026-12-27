@@ -673,7 +673,9 @@ def test_cloud_setup_inherited_child_writes_to_the_console(
 ) -> None:
     """An inherited-stdio child is exercised with a real child and capfd."""
     script = (
-        "import sys; sys.stdout.write('inherited-out\\n'); "
+        "import sys; sys.stdout.reconfigure(newline='\\n'); "
+        "sys.stderr.reconfigure(newline='\\n'); "
+        "sys.stdout.write('inherited-out\\n'); "
         "sys.stderr.write('inherited-err\\n')"
     )
     observed: list[tuple[tuple[str, ...], dict[str, object]]] = []

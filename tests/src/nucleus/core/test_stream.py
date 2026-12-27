@@ -31,8 +31,21 @@ __all__ = ()
 
 
 def _python(code: str, *extra: str) -> tuple[str, ...]:
-    """Return a Python child argv running ``code``."""
-    return (sys.executable, "-c", code, *extra)
+    """Return a Python child argv running ``code`` with LF newline normalization.
+
+    WHY the reconfigure: Windows Python translates ``\\n`` to ``\\r\\n`` on text
+    stdout and stderr, and these tests compare the child's text to literal LF, so
+    the child turns its own newline translation off before running ``code``.
+    WHY exec: the announcement tests split the running line on newlines, so the
+    wrapper stays one line and ``exec`` accepts code that begins with a compound
+    statement such as ``for``.
+    """
+    prefix = (
+        "import sys; sys.stdout.reconfigure(newline='\\n'); "
+        "sys.stderr.reconfigure(newline='\\n'); "
+        f"exec({code!r})"
+    )
+    return (sys.executable, "-c", prefix, *extra)
 
 
 def _never_expire(wait: stream.WaitExpired) -> NoReturn:
@@ -122,17 +135,13 @@ def test_live_line_reaches_console_before_child_exits(tmp_path: Path) -> None:
     """A live child's output is forwarded before the child exits."""
     gate = tmp_path / "release"
     ready = tmp_path / "ready"
-    child = (
-        sys.executable,
-        "-c",
-        (
-            "import pathlib, sys, time; "
-            "sys.stdout.write('token\\n'); sys.stdout.flush(); "
-            f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8'); "
-            "deadline = time.monotonic() + 5\n"
-            f"while not pathlib.Path({str(gate)!r}).exists() "
-            "and time.monotonic() < deadline: time.sleep(0.01)"
-        ),
+    child = _python(
+        "import pathlib, sys, time; "
+        "sys.stdout.write('token\\n'); sys.stdout.flush(); "
+        f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8'); "
+        "deadline = time.monotonic() + 5\n"
+        f"while not pathlib.Path({str(gate)!r}).exists() "
+        "and time.monotonic() < deadline: time.sleep(0.01)"
     )
     out = io.StringIO()
     result: list[process.Completed] = []
@@ -488,7 +497,7 @@ def test_grandchild_holding_pipe_does_not_block_return() -> None:
     """A grandchild holding the pipe open does not block the direct child's return."""
     argv = _python(
         "import subprocess, sys; "
-        "subprocess.Popen((sys.executable, '-c', 'import time; time.sleep(3)')); "
+        "subprocess.Popen((sys.executable, '-c', 'import time; time.sleep(10)')); "
         "sys.stdout.write('bye\\n'); sys.stdout.flush()"
     )
     started = time.monotonic()
@@ -500,7 +509,7 @@ def test_grandchild_holding_pipe_does_not_block_return() -> None:
         err=io.StringIO(),
     )
     elapsed = time.monotonic() - started
-    assert elapsed < 2.5
+    assert elapsed < 5.0
     assert completed.stdout == "bye\n"
     assert completed.returncode == 0
 

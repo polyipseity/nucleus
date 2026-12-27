@@ -34,6 +34,7 @@ def test_store_audit_streams_gc_and_restart_operations(
             return _completed(0)
         return _completed(1)
 
+    monkeypatch.setattr(store.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(store.env, "is_root", lambda **kwargs: False)
     monkeypatch.setattr(store.stream, "run", fake)
     store._gc_roots()

@@ -528,7 +528,7 @@ def test_a_real_hub_junction_is_created_and_repointed(tmp_path: Path) -> None:
     moved_local = tmp_path / "moved-local"
     moved_user = moved_local / "nucleus"
     moved_user.mkdir(parents=True)
-    misc.create_hub(home, local_app_data=moved_local, program_data=system)
+    misc.create_hub(home, local_app_data=moved_user, program_data=system)
     assert (hub / "user").is_junction()
     assert (hub / "user").resolve() == moved_user
     assert (hub / "system").resolve() == system

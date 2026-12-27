@@ -357,7 +357,7 @@ def test_bootstrap_handoff_announces_and_streams(
             (sys.executable, "-c", script),
             display=options["display"],
             label=options["label"],
-            shown_argv=tuple(command),
+            shown_argv=options.get("shown_argv"),
             cwd=options.get("cwd"),
             env=options.get("env"),
             check=False,

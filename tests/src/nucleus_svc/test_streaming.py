@@ -222,8 +222,13 @@ def test_daemon_background_child_is_hidden_with_reason(
     def run(command: list[str], **options: object) -> process.Completed:
         """Record the hidden options, then run a real marker child instead."""
         seen.append((tuple(command), options))
+        child = (
+            "import sys\n"
+            "sys.stdout.reconfigure(newline='\\n')\n"
+            f"print({marker!r}, flush=True)\n"
+        )
         return _REAL_RUN(
-            (sys.executable, "-u", "-c", f"print({marker!r}, flush=True)"),
+            (sys.executable, "-u", "-c", child),
             **_typed(options),
         )
 

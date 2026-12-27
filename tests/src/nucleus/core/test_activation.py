@@ -131,7 +131,10 @@ def test_core_activation_run_returns_completed_and_streams(
             sys.executable,
             "-c",
             (
-                "import os, sys; print(os.environ['NUCLEUS_ACTIVATION_TEST']); "
+                "import os, sys; "
+                "sys.stdout.reconfigure(newline='\\n'); "
+                "sys.stderr.reconfigure(newline='\\n'); "
+                "print(os.environ['NUCLEUS_ACTIVATION_TEST']); "
                 "print('problem', file=sys.stderr)"
             ),
         ),

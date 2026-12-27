@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 import threading
 import time
 from collections.abc import Sequence
@@ -329,6 +330,10 @@ def test_the_entry_point_reports_a_missing_repository_root(
     )
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the child is a POSIX shell-script fake, which Windows cannot run",
+)
 def test_rv_commands_stream(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

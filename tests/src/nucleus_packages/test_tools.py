@@ -1,5 +1,6 @@
 """Tests for running a store binary whose output an operator reads."""
 
+import sys
 import threading
 import time
 from pathlib import Path
@@ -18,6 +19,10 @@ def _invoke(argv: tuple[str, ...]) -> int:
     return main(Invocation("packages", argv, frozenset(), {}))
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the child is a POSIX shell-script fake, which Windows cannot run",
+)
 def test_package_tools_stream_installs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

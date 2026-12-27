@@ -264,6 +264,8 @@ def test_postgres_bootstrap_psql_is_hidden_secret(
         seen.append((tuple(argv), display, label, reason, check))
         script = (
             "import sys\n"
+            "sys.stdout.reconfigure(newline='\\n')\n"
+            "sys.stderr.reconfigure(newline='\\n')\n"
             f"print({password!r}, flush=True)\n"
             f"sys.stderr.write({(password + chr(10))!r})\n"
             "sys.stderr.flush()\n"

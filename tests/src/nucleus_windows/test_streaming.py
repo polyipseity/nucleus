@@ -72,6 +72,8 @@ def _child(
     """Build a child command that writes a ready file, prints lines, and waits."""
     code = [
         "import os, pathlib, sys, time",
+        "sys.stdout.reconfigure(newline='\\n')",
+        "sys.stderr.reconfigure(newline='\\n')",
         f"pathlib.Path({str(ready)!r}).write_text('ready', encoding='utf-8')",
     ]
     code.extend(f"print({line!r}, flush=True)" for line in out_lines)
