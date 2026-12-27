@@ -14,14 +14,18 @@ Two more references are written as text rather than built, so no constructor can
 carry them and the scan above never saw them: a workflow command line and a
 ``prek.toml`` hook entry. Both resolve from the checkout root and name a script
 that only the host running it reaches, so a stale name breaks a runner rather
-than the checkout build. The tokens below are read from those two files, and
-existence at the checkout root is the whole rule.
+than the checkout build. A workflow ``with.configFile`` value is a third text
+reference, resolved the same way from the checkout root. The tokens below are
+read from those files, and existence at the checkout root is the whole rule.
 """
 
 import ast
 import re
 from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
+
+import yaml
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -295,6 +299,40 @@ def test_every_repository_path_a_workflow_names_exists() -> None:
     assert missing == set(), (
         "a workflow runs a path that is not in the checkout, which only the "
         "matching runner reaches:\n" + "\n".join(sorted(missing))
+    )
+
+
+def _config_files(node: object) -> frozenset[str]:
+    """Return every ``configFile`` value nested under a workflow ``with`` mapping."""
+    if isinstance(node, Mapping):
+        mapping = cast("Mapping[object, object]", node)
+        found: set[str] = set()
+        for key, value in mapping.items():
+            if key == "with" and isinstance(value, Mapping):
+                config = cast("Mapping[object, object]", value).get("configFile")
+                if isinstance(config, str):
+                    found.add(config)
+            found.update(_config_files(value))
+        return frozenset(found)
+    if isinstance(node, list):
+        found: set[str] = set()
+        for item in cast("list[object]", node):
+            found.update(_config_files(item))
+        return frozenset(found)
+    return frozenset()
+
+
+def test_every_workflow_config_file_exists() -> None:
+    """Every workflow ``with.configFile`` names a repository path that exists."""
+    found: set[str] = set()
+    for workflow in sorted(_WORKFLOWS.glob("*.yml")):
+        text = workflow.read_text(encoding="utf-8")
+        found.update(_config_files(yaml.safe_load(text)))
+    assert ".commitlintrc.mjs" in found, "commitlint workflow configFile not parsed"
+    missing = {name for name in found if not (_REPO_ROOT / name).exists()}
+    assert missing == set(), (
+        "a workflow points a runner at a config file that is not in the checkout:\n"
+        + "\n".join(sorted(missing))
     )
 
 

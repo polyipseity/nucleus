@@ -11,9 +11,12 @@ import json
 import os
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 import pytest
+import yaml
 
 from nucleus_bootstrap import versions
 from tests.scripts_support import (
@@ -793,6 +796,56 @@ def test_ci_opts_in_to_check_deps_on_both_hosts() -> None:
     """Both CI bootstrap steps pass the shared check-deps flag."""
     text = _CI.read_text(encoding="utf-8")
     assert text.count("--with-check-deps") >= 2, "missing flag in bootstrap steps"
+
+
+def _ci_steps() -> tuple[Mapping[str, object], ...]:
+    """Return every step mapping from the CI workflow's build job."""
+    loaded: object = yaml.safe_load(_CI.read_text(encoding="utf-8"))
+    assert isinstance(loaded, Mapping), f"{_CI} is not a YAML mapping"
+    jobs = cast("Mapping[str, object]", loaded).get("jobs")
+    assert isinstance(jobs, Mapping), f"{_CI} has no jobs mapping"
+    build = cast("Mapping[str, object]", jobs).get("build")
+    assert isinstance(build, Mapping), f"{_CI} has no build job"
+    steps = cast("Mapping[str, object]", build).get("steps")
+    assert isinstance(steps, list), f"{_CI} build job has no steps list"
+    return tuple(
+        cast("Mapping[str, object]", step)
+        for step in cast("list[object]", steps)
+        if isinstance(step, Mapping)
+    )
+
+
+def test_ci_setup_uv_version_matches_env_pins() -> None:
+    """The CI setup-uv version matches the uv pin in both provision env files."""
+    setup = [
+        step
+        for step in _ci_steps()
+        if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    assert len(setup) == 1, f"expected one setup-uv step, found {len(setup)}"
+    with_block = setup[0].get("with")
+    assert isinstance(with_block, Mapping), "setup-uv step has no with mapping"
+    version = cast("Mapping[str, object]", with_block).get("version")
+    for path in (_POSIX_ENV, _WINDOWS_ENV):
+        pinned = _values(path)["NUCLEUS_UV_VERSION"]
+        assert version == pinned, (
+            f"setup-uv version {version!r} != {path.name} NUCLEUS_UV_VERSION {pinned!r}"
+        )
+
+
+def test_ci_bootstrap_steps_pass_check_deps_and_verbose() -> None:
+    """Both CI bootstrap provisioning steps pass --with-check-deps and --verbose."""
+    runs = [
+        str(step.get("run", ""))
+        for step in _ci_steps()
+        if "scripts/bootstrap.sh" in str(step.get("run", ""))
+        or "scripts/bootstrap.ps1" in str(step.get("run", ""))
+    ]
+    assert len(runs) == 2, f"expected two bootstrap steps, found {len(runs)}"
+    for run in runs:
+        assert "--force-admin" in run, f"missing --force-admin in: {run}"
+        assert "--with-check-deps" in run, f"missing --with-check-deps in: {run}"
+        assert "--verbose" in run, f"missing --verbose in: {run}"
 
 
 def test_generated_completions_and_profile_match_the_cli_spec() -> None:
