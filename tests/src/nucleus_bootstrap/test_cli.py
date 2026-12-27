@@ -233,10 +233,7 @@ def test_docs_describe_bootstrap_verbose_and_no_log() -> None:
     assert "`nucleus bootstrap` converges" in readme
     assert "`--verbose`" in readme
     assert "no run log" in readme
-    assert (
-        "`--verbose` streams child output while bootstrapping (concise by default)"
-        in readme
-    )
+    assert "`--verbose` streams child output while bootstrapping." in readme
     assert "`--verbose` appears before `apply`" in readme
     assert "before `apply`" in handling
     assert "before the command token" not in handling
