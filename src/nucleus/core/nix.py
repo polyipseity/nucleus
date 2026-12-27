@@ -3,8 +3,8 @@
 A keep-derivations GC pass can remove a derivation the eval cache still names,
 and that combination reports the signature below. This is a repair for one named
 defect class, not a fallback: the signature must match before the single
-eval-cache-disabled retry, and a retry that fails leaves the first attempt's
-status, so a real failure is never reported as the retry's.
+eval-cache-disabled retry, and a retry that fails returns the first attempt's
+completed result, so a real failure is never reported as the retry's.
 
 ``nucleus apply`` and ``nucleus utils shell run-nix`` both run nix and both need
 this, so the ordering lives here once. Each attempt builds its own environment,
@@ -46,22 +46,24 @@ def repair_config(current: str) -> str:
 
 def run_repairing_eval_cache(
     attempt: Callable[[bool], Completed], *, warn: Callable[[str], None]
-) -> int:
-    """Run one attempt and return its status, retrying once for the named defect.
+) -> Completed:
+    """Run one attempt and return its completed result, retrying once for the named defect.
 
     ``attempt`` is called with ``False`` first, and with ``True`` only when that
     run failed with :data:`EVAL_CACHE_SIGNATURE` on stderr; a ``True`` call
-    extends its own ``NIX_CONFIG`` through :func:`repair_config`. A retry that
-    succeeds makes the status 0 and one that fails keeps the first attempt's.
+    extends its own ``NIX_CONFIG`` through :func:`repair_config`. A failed retry
+    returns ``first``, keeping the first attempt's command, status, and stderr so
+    the failure summary reports one concrete child and one tail. A retry that
+    succeeds returns ``retry``.
     """
     first = attempt(False)
     if first.ok:
-        return 0
+        return first
     if EVAL_CACHE_SIGNATURE not in first.stderr:
-        return first.returncode
+        return first
     warn(
         f"detected {EVAL_CACHE_SIGNATURE} (NixOS/nix PR #15616, keep-derivations "
         "GC); retrying once with eval-cache = false"
     )
     retry = attempt(True)
-    return 0 if retry.ok else first.returncode
+    return retry if retry.ok else first

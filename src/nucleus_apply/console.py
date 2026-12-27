@@ -31,7 +31,14 @@ class ApplyError(Exception):
     """
 
     def __init__(self, message: str, code: int = 1, *, reported: bool = False) -> None:
-        """Hold the message, the status, and whether the line is already written."""
+        """Hold the message, the status, and whether the line is already written.
+
+        Raises:
+            ValueError: When ``message`` is empty or whitespace only, so no failure
+                summary can format a bare ``: ;``.
+        """
+        if not message.strip():
+            raise ValueError("ApplyError message must not be empty")
         super().__init__(message)
         self.code = code
         self.reported = reported

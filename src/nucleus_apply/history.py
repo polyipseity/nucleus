@@ -306,7 +306,15 @@ def _git(
     report: stream.Report | None = None,
     stage: str = "post-apply",
 ) -> process.Completed:
-    """Run one ``git -C root`` probe whose failure is an answer, not an error."""
+    """Run one ``git -C root`` probe whose failure is an answer, not an error.
+
+    The probe streams live to stderr and keeps the child visible; git's
+    ``No tags can describe...`` line on a checkout with no reachable tag is an
+    intentional diagnostic of the history probe, not noise to suppress.
+    """
+    # WHY stderr stays live: a checkout with no reachable tag makes git
+    # describe print "No tags can describe...", and that line is an intentional
+    # history diagnostic rather than a failure to suppress or hide.
     return stream.run(
         ("git", "-C", str(root), *arguments),
         display=stream.Display.LIVE,

@@ -14,8 +14,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
-from nucleus.core import nix as eval_cache
 from nucleus.core import process, stream
+from nucleus.core.nix import (
+    flake_input_nixpkgs_installable,
+    repair_config,
+    run_repairing_eval_cache,
+)
 from nucleus_apply import env
 from nucleus_apply.console import ApplyError, error, warn
 
@@ -38,13 +42,13 @@ def run(
     watch: stream.LockWatch | None = None,
     report: stream.Report | None = None,
     stage: str = "",
-) -> int:
-    """Run ``nix arguments`` and return its status, repairing the eval cache once.
+) -> process.Completed:
+    """Run ``nix arguments`` and return its completed result, repairing the eval cache once.
 
     A non-zero status whose stderr carries the keep-derivations GC signature is
     retried once with ``eval-cache = false``, and only then.
     """
-    pinned = _nixpkgs(root, as_root, report=report, stage=stage)
+    pinned = _nixpkgs(root, report=report, stage=stage)
 
     def attempt(repair: bool) -> process.Completed:
         """Run one attempt with the configuration that attempt needs."""
@@ -59,7 +63,7 @@ def run(
             stage=stage,
         )
 
-    return eval_cache.run_repairing_eval_cache(attempt, warn=warn)
+    return run_repairing_eval_cache(attempt, warn=warn)
 
 
 def argv(
@@ -80,9 +84,7 @@ def argv(
     never inherits the user's.
     """
     resolved = (
-        nixpkgs
-        if nixpkgs is not None
-        else _nixpkgs(root, as_root, report=report, stage=stage)
+        nixpkgs if nixpkgs is not None else _nixpkgs(root, report=report, stage=stage)
     )
     if not as_root:
         return ("nix", "--option", "warn-dirty", "false", *arguments)
@@ -105,7 +107,6 @@ def argv(
 
 def _nixpkgs(
     root: Path,
-    as_root: bool,
     *,
     report: stream.Report | None = None,
     stage: str = "",
@@ -114,7 +115,7 @@ def _nixpkgs(
     pinned = os.environ.get(env.PIN_ENV)
     if bool(pinned):
         return pinned
-    installable = eval_cache.flake_input_nixpkgs_installable(root)
+    installable = flake_input_nixpkgs_installable(root)
     try:
         completed = stream.run(
             ("nix", "eval", "--raw", "--impure", installable),
@@ -131,11 +132,6 @@ def _nixpkgs(
         raise ApplyError(
             f"cannot resolve the flake-locked nixpkgs path from {installable}: {detail}"
         ) from failure
-    if not completed.ok:
-        detail = completed.stderr.strip() or str(completed.returncode)
-        raise ApplyError(
-            f"cannot resolve the flake-locked nixpkgs path from {installable}: {detail}"
-        )
     if not completed.stdout.strip():
         raise ApplyError(
             f"cannot resolve the flake-locked nixpkgs path from {installable}: empty output"
@@ -159,13 +155,11 @@ def _attempt(
     The privileged form embeds the configuration in ``sudo env``, so the retry
     line reaches it through the argv rather than through this process's copy.
     """
-    config = eval_cache.repair_config(_config()) if repair else _config()
+    config = repair_config(_config()) if repair else _config()
     environment = dict(os.environ)
     environment["NIX_CONFIG"] = config
     resolved = (
-        nixpkgs
-        if nixpkgs is not None
-        else _nixpkgs(root, as_root, report=report, stage=stage)
+        nixpkgs if nixpkgs is not None else _nixpkgs(root, report=report, stage=stage)
     )
     if not as_root:
         environment["NIX_PATH"] = f"nixpkgs={resolved}"

@@ -522,12 +522,10 @@ def _report_command_failure(error: process.CommandFailed, state: _RunState) -> i
     """Report a failed child with its operation, status, log, and hidden tail."""
     completed = error.completed
     operation = shlex.join(completed.argv)
-    message = str(error)
     phase = state.history.phase if state.history is not None else state.stage
     suffix = f"; log: {state.log.path}" if state.log is not None else ""
     _write_error(
-        f"{phase}: {operation} failed with exit status "
-        f"{completed.returncode}: {message}{suffix}"
+        f"{phase}: {operation} failed with exit status {completed.returncode}{suffix}"
     )
     hidden = state.report is None or not state.report.shows(state.stage)
     if hidden and state.log is not None:

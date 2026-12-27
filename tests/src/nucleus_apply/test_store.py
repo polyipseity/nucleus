@@ -156,6 +156,29 @@ def test_fail_with_output_reports_once_without_a_replay_parameter(
     assert captured.out == ""
 
 
+@pytest.mark.parametrize("message", ("", "   ", "\t\n"))
+def test_fail_with_output_rejects_empty_message(
+    message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The failure helper rejects an empty or whitespace message without output."""
+    with pytest.raises(ValueError):
+        store._fail_with_output(message)
+    assert capsys.readouterr().err == ""
+
+
+def test_builder_store_reports_a_concrete_error_when_not_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A builder that cannot become ready reports a concrete ApplyError."""
+    monkeypatch.setattr(store.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(store.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(store, "_start_builder", lambda root, **options: False)
+    monkeypatch.setattr(store, "_builder_ready", lambda root, prefix, **options: False)
+    with pytest.raises(store.ApplyError) as raised:
+        store._builder_store(tmp_path, ())
+    assert str(raised.value).strip()
+
+
 def test_failed_store_probes_name_the_streamed_output(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

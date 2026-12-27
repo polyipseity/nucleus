@@ -9,7 +9,7 @@ import platform
 import sys
 from pathlib import Path
 
-from nucleus.core import stream
+from nucleus.core import process, stream
 from nucleus_apply import console, env, nix
 from nucleus_apply.nix import expired
 
@@ -93,7 +93,7 @@ def pre_build(
     match host:
         case "MacBook":
             console.say("pre-building system derivation closure...", label="pre-build")
-            status = nix.run(
+            completed = nix.run(
                 root,
                 (
                     "build",
@@ -106,7 +106,7 @@ def pre_build(
             )
         case "NixOS":
             console.say("pre-building system derivation closure...", label="pre-build")
-            status = nix.run(
+            completed = nix.run(
                 root,
                 ("build", "--no-link", f"{root}/src#nixosConfigurations.NixOS.system"),
                 as_root=True,
@@ -123,7 +123,7 @@ def pre_build(
                 f"pre-building home-manager derivation closure for {user}...",
                 label="pre-build",
             )
-            status = nix.run(
+            completed = nix.run(
                 root,
                 (
                     "build",
@@ -134,8 +134,7 @@ def pre_build(
                 report=report,
                 stage=stage,
             )
-    if status != 0:
-        console.die("pre-build failed — aborting apply", label="pre-build")
+    _require(completed)
 
 
 def pin_flake_inputs(
@@ -148,14 +147,14 @@ def pin_flake_inputs(
     console.say(
         f"pinning flake inputs to {_FLAKE_INPUTS_PROFILE}...", label="flake-inputs"
     )
-    status = nix.run(
+    completed = nix.run(
         root,
         ("build", "--profile", str(_FLAKE_INPUTS_PROFILE), f"{root}/src#flakeInputs"),
         as_root=True,
         report=report,
         stage=stage,
     )
-    if status != 0:
+    if completed.returncode != 0:
         # WHY a warning: the inputs re-fetch next apply, so the pin really is a
         # GC optimisation rather than something activation needs.
         console.warn(
@@ -188,20 +187,20 @@ def pin_devshell(
             )
             return
     console.say(f"pinning devShell closure to {_DEVSHELL_PROFILE}...", label="devshell")
-    status = nix.run(
-        root,
-        (
-            "build",
-            "--profile",
-            str(_DEVSHELL_PROFILE),
-            f"{root}/src#devShells.{system}.default",
-        ),
-        as_root=True,
-        report=report,
-        stage=stage,
+    _require(
+        nix.run(
+            root,
+            (
+                "build",
+                "--profile",
+                str(_DEVSHELL_PROFILE),
+                f"{root}/src#devShells.{system}.default",
+            ),
+            as_root=True,
+            report=report,
+            stage=stage,
+        )
     )
-    if status != 0:
-        console.die("devShell build failed — aborting apply", label="devshell")
 
 
 def install_repo_root(
@@ -227,7 +226,7 @@ def install_repo_root(
             check=False,
             report=report,
             stage=stage,
-        ).returncode
+        )
     )
     _require(
         stream.run(
@@ -239,7 +238,7 @@ def install_repo_root(
             check=False,
             report=report,
             stage=stage,
-        ).returncode
+        )
     )
 
 
@@ -312,7 +311,7 @@ def rebuild(
         on_expire=expired,
         on_end=acquired,
     )
-    status = nix.run(
+    completed = nix.run(
         root,
         (
             "run",
@@ -327,7 +326,7 @@ def rebuild(
         report=report,
         stage=stage,
     )
-    _require(status)
+    _require(completed)
 
 
 def _whole_seconds(name: str, default: int) -> int:
@@ -355,7 +354,7 @@ def _login(*, report: stream.Report | None = None, stage: str = "preflight") -> 
     ).stdout.strip()
 
 
-def _require(status: int) -> None:
-    """Abandon the run with ``status`` when a child failed, printing nothing more."""
-    if status != 0:
-        raise console.ApplyError("", status)
+def _require(completed: process.Completed) -> None:
+    """Abandon the run with a command failure when the child failed, printing nothing more."""
+    if not completed.ok:
+        raise process.CommandFailed(completed)
