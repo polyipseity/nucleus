@@ -95,7 +95,7 @@ def state_file(instance: str) -> Path:
     return state_dir() / f"{safe_instance_name(instance)}.json"
 
 
-def boot_id() -> str:
+def boot_id(*, report: stream.Report | None = None, stage: str = "rebuild") -> str:
     """Return the identity of the current boot, or ``unknown`` when it is unavailable.
 
     The identity is asked for on every call and never cached, because a record's
@@ -124,13 +124,17 @@ def boot_id() -> str:
             out=sys.stderr,
             err=sys.stderr,
             check=True,
+            report=report,
+            stage=stage,
         )
     except OSError, process.CommandFailed:
         return _BOOT_UNKNOWN
     return completed.stdout.strip() or _BOOT_UNKNOWN
 
 
-def initialize(instance: str) -> None:
+def initialize(
+    instance: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Create the record of ``instance`` unless it already carries one.
 
     An existing record is never rewritten, so a record written by an older
@@ -147,7 +151,7 @@ def initialize(instance: str) -> None:
         path,
         {
             "attempts": 0,
-            "boot": boot_id(),
+            "boot": boot_id(report=report, stage=stage),
             "class": None,
             "generation": None,
             "lastExit": 0,
@@ -181,6 +185,8 @@ def set_field(
     value: JSON,
     *,
     dry_run: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Store ``value`` as ``name`` in the record of ``instance``.
 
@@ -192,7 +198,7 @@ def set_field(
         return
     path = state_file(instance)
     if not path.exists():
-        initialize(instance)
+        initialize(instance, report=report, stage=stage)
     record = _read(instance)
     if record is None:
         return
@@ -207,6 +213,8 @@ def set_blocked(
     failure_output: str = "",
     *,
     dry_run: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Block ``instance`` with ``class_`` and ``remedy``, stamped with this boot.
 
@@ -219,7 +227,7 @@ def set_blocked(
     if dry_run:
         _report(instance, "block the service health record")
         return
-    initialize(instance)
+    initialize(instance, report=report, stage=stage)
     path = state_file(instance)
     record = _read(instance)
     if record is None:
@@ -227,7 +235,7 @@ def set_blocked(
     record["state"] = "blocked"
     record["class"] = class_
     record["remedy"] = remedy
-    record["boot"] = boot_id()
+    record["boot"] = boot_id(report=report, stage=stage)
     record["reportedState"] = None
     record["failureOutput"] = None if not failure_output else failure_output
     _write(path, record)
@@ -249,7 +257,9 @@ def set_running(instance: str, *, dry_run: bool = False) -> None:
     _write(path, record)
 
 
-def is_blocked(instance: str) -> bool:
+def is_blocked(
+    instance: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether a block from this boot still stands on ``instance``.
 
     A record from a previous boot stops gating the service, which is how a
@@ -259,7 +269,7 @@ def is_blocked(instance: str) -> bool:
     """
     if field(instance, "state") != "blocked":
         return False
-    current = boot_id()
+    current = boot_id(report=report, stage=stage)
     if current in ("", _BOOT_UNKNOWN):
         return True
     recorded = field(instance, "boot")
@@ -273,12 +283,19 @@ def reported(instance: str, expected: str) -> bool:
     return field(instance, "reportedState") == expected
 
 
-def set_reported(instance: str, state: str, *, dry_run: bool = False) -> None:
+def set_reported(
+    instance: str,
+    state: str,
+    *,
+    dry_run: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Mark ``state`` as reported for ``instance``."""
     if dry_run:
         _report(instance, "mark the reported state")
         return
-    set_field(instance, "reportedState", state)
+    set_field(instance, "reportedState", state, report=report, stage=stage)
 
 
 def clear(instance: str) -> None:
@@ -315,13 +332,19 @@ def clear_all() -> None:
         clear(path.stem)
 
 
-def add_restart(instance: str, reason: str = "") -> None:
+def add_restart(
+    instance: str,
+    reason: str = "",
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Record a restart of ``instance`` and prune the ones older than the window.
 
     A non-empty ``reason`` is reported on stdout, which is where the watchdog's
     captured daemon collects it.
     """
-    initialize(instance)
+    initialize(instance, report=report, stage=stage)
     path = state_file(instance)
     record = _read(instance)
     if record is None:
@@ -335,7 +358,13 @@ def add_restart(instance: str, reason: str = "") -> None:
         print(f"service-health: recorded restart for {instance} ({reason})")
 
 
-def set_success(instance: str, *, dry_run: bool = False) -> None:
+def set_success(
+    instance: str,
+    *,
+    dry_run: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Stamp the last success and the last liveness observation of ``instance``.
 
     ``lastSuccess`` is read by the consecutive-failure count, so its meaning
@@ -348,10 +377,10 @@ def set_success(instance: str, *, dry_run: bool = False) -> None:
     if dry_run:
         _report(instance, "stamp the last-success and liveness times")
         return
-    initialize(instance)
+    initialize(instance, report=report, stage=stage)
     now = int(time.time())
-    set_field(instance, "lastSuccess", now)
-    set_field(instance, "lastLive", now)
+    set_field(instance, "lastSuccess", now, report=report, stage=stage)
+    set_field(instance, "lastLive", now, report=report, stage=stage)
 
 
 def restart_count(instance: str) -> int:
@@ -393,12 +422,19 @@ def status(instance: str) -> str:
     return f"{count}/hr" if count >= health._WARN_RESTARTS else "OK"
 
 
-def set_last_exit_code(instance: str, exit_code: int, *, dry_run: bool = False) -> None:
+def set_last_exit_code(
+    instance: str,
+    exit_code: int,
+    *,
+    dry_run: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Record ``exit_code`` as the last exit code of ``instance``."""
     if dry_run:
         _report(instance, "record the last exit code")
         return
-    set_field(instance, "lastExit", exit_code)
+    set_field(instance, "lastExit", exit_code, report=report, stage=stage)
 
 
 def _report(target: str, action: str) -> None:

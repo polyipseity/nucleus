@@ -21,14 +21,15 @@ import hashlib
 import shutil
 import sys
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import fs, jsonio, output
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Printer
-from nucleus_utils import usage
-from nucleus_utils.console import error
+from nucleus_utils.spec import require_action
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -53,22 +54,9 @@ class ArtifactError(RuntimeError):
     """A pinned artifact cannot be deployed, so the activation must stop."""
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Dispatch one ``artifacts`` verb and return its exit code.
-
-    A bare invocation and ``-h``/``--help`` print the verb usage and exit 0, and
-    an unknown verb is refused with status 1. A deploy that cannot finish reports
-    why through the F1 grammar and exits 1.
-    """
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.ARTIFACTS)
-        return 0
-    verb = args[0]
-    handler = _HANDLERS.get(verb)
-    if handler is None:
-        error(f"unknown verb: {verb}")
-        sys.stderr.write(usage.ARTIFACTS)
-        return 1
+def run(parsed: Parsed) -> int:
+    """Dispatch one ``artifacts`` verb from the parsed invocation."""
+    verb = require_action(parsed, ("deploy-models", "unpack-corpus"))
     printer = Printer(
         command=verb,
         palette=output.palette(),
@@ -76,21 +64,19 @@ def run(args: tuple[str, ...]) -> int:
         stderr=sys.stderr,
     )
     try:
-        return handler(args[1:], printer)
+        if verb == "deploy-models":
+            return _deploy_models(parsed, printer)
+        if verb == "unpack-corpus":
+            return _unpack_corpus(parsed, printer)
+        raise RuntimeError(f"unexpected artifacts command {verb}")
     except (ArtifactError, OSError, zipfile.BadZipFile) as cause:
         return printer.error(str(cause))
 
 
-def _deploy_models(args: tuple[str, ...], printer: Printer) -> int:
-    """Copy each pinned model file into the model directory it belongs in.
-
-    Raises:
-        ArtifactError: When a source is missing or empty, or the copy lands
-            empty. An empty model would be loaded as a corrupt one at run time,
-            so it never reaches the target directory.
-    """
-    directory_text, document = _arguments(args, 2, "deploy-models")
-    directory = Path(directory_text)
+def _deploy_models(parsed: Parsed, printer: Printer) -> int:
+    """Copy each pinned model file into the model directory it belongs in."""
+    directory = Path(core_cli.value(parsed, "model-dir"))
+    document = core_cli.value(parsed, "models-json")
     fs.ensure_dir(directory)
     for file, source in _models(document):
         target = directory / file
@@ -118,16 +104,10 @@ def _deploy_models(args: tuple[str, ...], printer: Printer) -> int:
     return 0
 
 
-def _unpack_corpus(args: tuple[str, ...], printer: Printer) -> int:
-    """Unpack the pinned archive into the NLTK data root, once per archive.
-
-    Raises:
-        ArtifactError: When the source is missing or empty, or the archive does
-            not produce the corpus its consumer reads.
-    """
-    data_text, source_text = _arguments(args, 2, "unpack-corpus")
-    data = Path(data_text)
-    source = Path(source_text)
+def _unpack_corpus(parsed: Parsed, printer: Printer) -> int:
+    """Unpack the pinned archive into the NLTK data root, once per archive."""
+    data = Path(core_cli.value(parsed, "data-dir"))
+    source = Path(core_cli.value(parsed, "source-zip"))
     if not source.is_file():
         raise ArtifactError(
             f"source missing at {source}: the fetchurl derivation was not realised"
@@ -219,27 +199,3 @@ def _digest(path: Path) -> str:
     except OSError as cause:
         raise ArtifactError(f"cannot hash {path}: {cause}") from cause
     return digest.hexdigest()
-
-
-def _arguments(args: tuple[str, ...], count: int, verb: str) -> tuple[str, ...]:
-    """Return exactly ``count`` arguments, or report the verb's usage.
-
-    Raises:
-        ArtifactError: When the count differs, so a verb never half-deploys.
-    """
-    if len(args) != count:
-        raise ArtifactError(f"usage: nucleus utils artifacts {_USAGES[verb]}")
-    return args
-
-
-"""The argument line each verb accepts, as its usage block prints it."""
-_USAGES: Mapping[str, str] = {
-    "deploy-models": "deploy-models <model-dir> <models-json>",
-    "unpack-corpus": "unpack-corpus <data-dir> <source-zip>",
-}
-
-"""The verbs this command dispatches, keyed by the token a caller writes."""
-_HANDLERS: Mapping[str, Callable[[tuple[str, ...], Printer], int]] = {
-    "deploy-models": _deploy_models,
-    "unpack-corpus": _unpack_corpus,
-}

@@ -36,7 +36,14 @@ class SymlinkDeleteProtectionError(Exception):
     """An ``icacls`` call on a symlink was refused, leaving the link as it was."""
 
 
-def set_delete_protection(context: str, path: Path, *, dry_run: bool = False) -> None:
+def set_delete_protection(
+    context: str,
+    path: Path,
+    *,
+    dry_run: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Deny the invoking user the delete permission on the symlink ``path``.
 
     ``context`` labels the reported line.
@@ -52,11 +59,18 @@ def set_delete_protection(context: str, path: Path, *, dry_run: bool = False) ->
         arguments=("/deny", f"{_principal()}:(D)"),
         failure=f"could not apply delete-protection ACL to {path}",
         dry_run=dry_run,
+        report=report,
+        stage=stage,
     )
 
 
 def remove_delete_protection(
-    context: str, path: Path, *, dry_run: bool = False
+    context: str,
+    path: Path,
+    *,
+    dry_run: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Clear the delete-permission denial on the symlink ``path``.
 
@@ -72,6 +86,8 @@ def remove_delete_protection(
         arguments=("/remove:d", _principal()),
         failure=f"could not clear delete-protection ACL from {path} before update",
         dry_run=dry_run,
+        report=report,
+        stage=stage,
     )
 
 
@@ -83,6 +99,8 @@ def _change_acl(
     arguments: Sequence[str],
     failure: str,
     dry_run: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Apply one ``icacls`` change to the link ``path``, or report it when gated.
 
@@ -101,6 +119,8 @@ def _change_acl(
         display=stream.Display.LIVE,
         label=context,
         check=False,
+        report=report,
+        stage=stage,
     )
     if completed.ok:
         return

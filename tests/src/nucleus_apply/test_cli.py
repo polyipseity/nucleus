@@ -1,66 +1,28 @@
 """Tests for the ``nucleus apply`` entry point: help text, flags, and exit codes."""
 
+import ast
 import io
 import json
+import pathlib
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Self
 
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import stream
-from nucleus.core.flags import COMMAND_FLAGS, FLAGS
+from nucleus.core import cli as core_cli
+from nucleus.core import process, space, stream
 from nucleus_apply import cli, history
 from nucleus_integrations.console import IntegrationError
+from nucleus_macos import build_ntfs3g
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 """The usage text ``nucleus apply --help`` prints."""
-_USAGE = """Usage: nucleus apply [subcommand] [options]
-
-Subcommands:
-  apply                     Apply the Nix configuration (default).
-  record --result success|failure [--phase <name>]
-                            Append one history record (used by the Windows apply).
-  status [--history N] [--json]
-                            Show apply history (read-only). Default: newest record.
-                            --history N  show the N newest records, most recent first
-                            --json       emit {"version":1,"entries":[...]}
-  health-check [options]    Run pre-flight health checks.
-                            --min-free-bytes <bytes>
-                                                  minimum free bytes required at the repo filesystem (default: 16000000000)
-                            --secret-health|--no-secret-health
-                                                  enable or disable secret decryption checks (default: on)
-                            --log-health          enable log health checks
-                            --store-audit|--no-store-audit
-                                                  enable or disable the Nix store baseline report
-                            -h, --help            show this help
-  audit-store               Report Nix store baseline.
-  diagnostics <output-file> [failure-message-file]
-                            Collect the evidence for a failed apply into
-                            <output-file>: the nix version and caching keys, the
-                            effective config files, the failing derivation from
-                            the captured message, the newest deriver from the
-                            eval-cache database, the eval-cache listing, and the
-                            process list. Reads nothing and changes nothing.
-
-Apply options:
-  --ai-sync|--no-ai-sync
-  --replica-sync|--no-replica-sync
-  --store-audit|--no-store-audit
-  --health-check|--no-health-check
-                            run or skip pre-rebuild/pre-build health checks (default: on)
-  --min-free-bytes <bytes>
-                            forward the minimum free-bytes threshold to apply-time health checks
-  --target-user=<name>
-  --username=<name>
-  --vm-sync|--no-vm-sync
-  --vm-setup|--no-vm-setup
-  -h, --help                Show this help.
-"""
+_USAGE = core_cli.render_help(cli.COMMAND_SPEC)
 
 
 def _invocation(*args: str) -> Invocation:
@@ -68,10 +30,53 @@ def _invocation(*args: str) -> Invocation:
     return Invocation("apply", args, frozenset(), {})
 
 
+def test_live_checkout_re_exec_replays_pre_command_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live-checkout handoff carries pre-command options before post args."""
+    root = tmp_path / "repo"
+    live = root / "src" / "nucleus_apply" / "__init__.py"
+    live.parent.mkdir(parents=True)
+    live.write_text("", encoding="utf-8")
+    called: list[list[str]] = []
+    monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.env, "ensure_environment", lambda _root: None)
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: tmp_path / "logs")
+    monkeypatch.setattr(
+        cli.preflight.os, "execv", lambda _path, argv: called.append(argv)
+    )
+    monkeypatch.setattr(cli, "_dispatch", lambda _parsed, **_kwargs: 0)
+    prefix = (
+        ("user", "alice"),
+        ("min-free-bytes", "123"),
+        ("verbose", True),
+        ("verbose", "preflight"),
+    )
+    invocation = Invocation(
+        "apply",
+        ("--no-health-check",),
+        frozenset(),
+        {},
+        prefix=prefix,
+    )
+    assert cli.main(invocation) == 0
+    assert len(called) == 1
+    assert called[0][4:] == [
+        "--user=alice",
+        "--min-free-bytes=123",
+        "--verbose",
+        "--verbose=preflight",
+        "--no-health-check",
+    ]
+
+
 def test_help_prints_the_caller_facing_text(capsys: pytest.CaptureFixture[str]) -> None:
     """``--help`` prints the usage text byte for byte and exits 0."""
     assert cli.main(_invocation("--help")) == 0
-    assert capsys.readouterr().out == _USAGE
+    out = capsys.readouterr().out
+    assert out == _USAGE
+    assert "--verbose" in out
+    assert "[<STAGE[,STAGE...]>]..." in out
 
 
 def test_help_text_matches_the_shared_resource(
@@ -79,34 +84,48 @@ def test_help_text_matches_the_shared_resource(
 ) -> None:
     """The printed help equals both the module constant and usage.txt."""
     resource = Path(cli.__file__).with_name("usage.txt")
-    assert cli._USAGE == resource.read_text(encoding="utf-8")
+    expected = resource.read_text(encoding="utf-8").replace(
+        "{min_free_bytes}", str(space.minimum(space.load()))
+    )
+    assert _USAGE == expected
     assert cli.main(_invocation("-h")) == 0
-    assert capsys.readouterr().out == cli._USAGE
+    assert capsys.readouterr().out == expected
 
 
-def test_unknown_flag_reports_an_error(
+def test_unknown_flag_reports_a_usage_error(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An unsupported argument reports one error line and exit status 1."""
-    assert cli.main(_invocation("--nope")) == 1
+    """An unsupported argument reports one F1 usage error plus usage text and exits 2."""
+    monkeypatch.setattr(cli.env, "log_dir", lambda root: empty_history / "logs")
+    assert cli.main(_invocation("--nope")) == 2
     err = capsys.readouterr().err
-    assert err.endswith("apply: error: unsupported argument '--nope'\n")
+    assert "apply: error: unknown option '--nope'\n" in err
+    assert "usage: nucleus apply" in err
 
 
-def test_subcommand_help_matches_the_apply_help(
+def test_subcommand_help_uses_the_shared_renderer(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``status --help`` and ``health-check --help`` print the same usage text."""
+    """``status --help`` and ``health-check --help`` print their nested help."""
     assert cli.main(_invocation("status", "--help")) == 0
-    assert capsys.readouterr().out == _USAGE
+    assert capsys.readouterr().out == core_cli.render_help(
+        cli.COMMAND_SPEC, command=("status",)
+    )
     assert cli.main(_invocation("health-check", "--help")) == 0
-    assert capsys.readouterr().out == _USAGE
+    assert capsys.readouterr().out == core_cli.render_help(
+        cli.COMMAND_SPEC, command=("health-check",)
+    )
 
 
-@pytest.mark.parametrize("name", sorted(COMMAND_FLAGS["apply"] - {"help"}))
+@pytest.mark.parametrize(
+    "name",
+    sorted(option.dest for option in cli.COMMAND_SPEC.options if option.dest != "help"),
+)
 def test_every_apply_flag_exists_in_the_shared_table(name: str) -> None:
-    """Each flag the completion spec binds to ``apply`` is a table entry."""
-    assert name in FLAGS
+    """Each flag the spec declares has a distinct destination."""
+    assert sum(1 for option in cli.COMMAND_SPEC.options if option.dest == name) == 1
 
 
 @pytest.fixture(name="empty_history")
@@ -239,14 +258,14 @@ def _stub_sudo(
             """Return the noninteractive prefix apply passes to privileged calls."""
             return ("sudo", "-n")
 
-        def start(self) -> Self:
+        def start(self, **kwargs: object) -> Self:
             """Record the start or raise the configured authentication failure."""
             if failure:
                 raise cli.sudo.SudoAuthError(failure)
             order.append("sudo-start")
             return self
 
-        def verify(self) -> None:
+        def verify(self, **kwargs: object) -> None:
             """Record one ticket verification at a phase boundary."""
             order.append("sudo-verify")
 
@@ -264,9 +283,10 @@ def _stub_darwin(
     order: list[str] = []
     delivered: list[dict[str, object]] = []
     (root / "src" / "nucleus_utils" / "shell").mkdir(parents=True)
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: user_root / "logs")
     _stub_sudo(monkeypatch, order)
     monkeypatch.setattr(
-        cli.preflight, "install_host_keys", lambda r: order.append("keys")
+        cli.preflight, "install_host_keys", lambda *a, **k: order.append("keys")
     )
     monkeypatch.setattr(
         cli.rebuild, "run_health_check", lambda *a, **k: order.append("health")
@@ -275,26 +295,28 @@ def _stub_darwin(
         cli.rebuild, "pre_build", lambda *a, **k: order.append("pre-build")
     )
     monkeypatch.setattr(
-        cli.rebuild, "pin_flake_inputs", lambda r: order.append("flake-inputs")
-    )
-    monkeypatch.setattr(cli.rebuild, "pin_devshell", lambda r: order.append("devshell"))
-    monkeypatch.setattr(
-        cli.preflight, "linux_builder", lambda r: order.append("builder") or False
+        cli.rebuild, "pin_flake_inputs", lambda *a, **k: order.append("flake-inputs")
     )
     monkeypatch.setattr(
-        cli.rebuild, "install_repo_root", lambda r, h: order.append("repo-root")
+        cli.rebuild, "pin_devshell", lambda *a, **k: order.append("devshell")
     )
-    monkeypatch.setattr(cli.gates, "clear", lambda r, h: order.append("clear") or ())
+    monkeypatch.setattr(
+        cli.preflight, "linux_builder", lambda *a, **k: order.append("builder") or False
+    )
+    monkeypatch.setattr(
+        cli.rebuild, "install_repo_root", lambda *a, **k: order.append("repo-root")
+    )
+    monkeypatch.setattr(cli.gates, "clear", lambda *a, **k: order.append("clear") or ())
     monkeypatch.setattr(
         cli.rebuild,
         "rebuild",
         lambda *a, **k: order.append("rebuild"),
     )
-    monkeypatch.setattr(cli.gates, "repair", lambda r, h, t: order.append("repair"))
-    monkeypatch.setattr(cli.terminal, "run", lambda r: order.append("terminal"))
-    monkeypatch.setattr(cli, "_prek_hooks", lambda r: order.append("prek"))
+    monkeypatch.setattr(cli.gates, "repair", lambda *a, **k: order.append("repair"))
+    monkeypatch.setattr(cli.terminal, "run", lambda *a, **k: order.append("terminal"))
+    monkeypatch.setattr(cli, "_prek_hooks", lambda r, **kwargs: order.append("prek"))
     monkeypatch.setattr(
-        cli, "_caddy_trust", lambda _mode, _prefix: order.append("caddy")
+        cli, "_caddy_trust", lambda _mode, _prefix, **kwargs: order.append("caddy")
     )
 
     def fake_post_apply(r: Path, **options: object) -> cli.post_apply.PostApply:
@@ -339,15 +361,12 @@ def test_darwin_runs_every_phase_in_order(
         "post-apply",
         "sudo-stop",
     ]
-    assert delivered == [
-        {
-            "ai_sync": True,
-            "replica_sync": False,
-            "vm_sync": True,
-            "vm_setup": False,
-            "manual_host": "MacBook",
-        }
-    ]
+    assert delivered[0]["ai_sync"] is True
+    assert delivered[0]["replica_sync"] is False
+    assert delivered[0]["vm_sync"] is True
+    assert delivered[0]["vm_setup"] is False
+    assert delivered[0]["manual_host"] == "MacBook"
+    assert isinstance(delivered[0]["report"], stream.Report)
 
 
 def test_darwin_delivers_every_sync_flag_to_the_post_apply_steps(
@@ -362,15 +381,11 @@ def test_darwin_delivers_every_sync_flag_to_the_post_apply_steps(
         )
         == 0
     )
-    assert delivered == [
-        {
-            "ai_sync": False,
-            "replica_sync": True,
-            "vm_sync": False,
-            "vm_setup": True,
-            "manual_host": "MacBook",
-        }
-    ]
+    assert delivered[0]["ai_sync"] is False
+    assert delivered[0]["replica_sync"] is True
+    assert delivered[0]["vm_sync"] is False
+    assert delivered[0]["vm_setup"] is True
+    assert delivered[0]["manual_host"] == "MacBook"
 
 
 def test_plain_linux_home_manager_starts_sudo_session(
@@ -379,17 +394,20 @@ def test_plain_linux_home_manager_starts_sudo_session(
     """Standalone home-manager applies start one session before elevated post steps."""
     order: list[str] = []
     _stub_sudo(monkeypatch, order)
-    monkeypatch.setattr(cli, "_pre_rebuild", lambda _run, _options: order.append("pre"))
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
     monkeypatch.setattr(
-        cli.gates, "clear", lambda _root, _host: order.append("clear") or ()
+        cli,
+        "_pre_rebuild",
+        lambda _run, _options, *, sudo_prefix, report, stage: (
+            order.append(f"pre:{stage}") or None
+        ),
     )
-    monkeypatch.setattr(
-        cli.rebuild, "switch", lambda *_args, **_kwargs: order.append("switch")
-    )
+    monkeypatch.setattr(cli.gates, "clear", lambda *a, **k: order.append("clear") or ())
+    monkeypatch.setattr(cli.rebuild, "switch", lambda *a, **k: order.append("switch"))
     monkeypatch.setattr(
         cli.gates,
         "repair",
-        lambda _root, _host, _cleared: order.append("repair"),
+        lambda *a, **k: order.append("repair"),
     )
 
     def fake_post(
@@ -398,9 +416,14 @@ def test_plain_linux_home_manager_starts_sudo_session(
         trust: str,
         host: str,
         prefix: tuple[str, ...],
+        *,
+        report: object,
+        stage: str,
+        state: object,
     ) -> None:
         """Record the post-rebuild arguments without touching the host."""
-        order.append(f"post:{trust}:{host}:{prefix}")
+        del _run, _options, report, state
+        order.append(f"post:{trust}:{host}:{prefix}:{stage}")
 
     monkeypatch.setattr(cli, "_post_rebuild", fake_post)
     monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
@@ -410,15 +433,15 @@ def test_plain_linux_home_manager_starts_sudo_session(
     )
     monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
     monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
-    assert cli.main(_invocation("--target-user=admin")) == 0
+    assert cli.main(_invocation("--user=admin")) == 0
     assert order == [
         "sudo-start",
-        "pre",
+        "pre:preflight",
         "clear",
         "switch",
         "repair",
         "sudo-verify",
-        "post:user:NixOS:('sudo', '-n')",
+        "post:user:NixOS:('sudo', '-n'):post-apply",
         "sudo-stop",
     ]
 
@@ -431,14 +454,23 @@ def test_sudo_auth_failure_returns_an_apply_error(
     """A SudoAuthError at the CLI boundary becomes one apply error and status 1."""
     root = empty_history.parent / "repo"
     order: list[str] = []
-    _stub_sudo(monkeypatch, order, failure="sudo authentication failed with status 1")
+    _stub_sudo(
+        monkeypatch,
+        order,
+        failure="sudo -v failed with status 1: a password is required",
+    )
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
     monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(cli.env, "repository_root", lambda: root)
     monkeypatch.setattr(cli.env, "host_name", lambda: "MacBook")
     assert cli.main(_invocation()) == 1
     assert order == []
     err = capsys.readouterr().err
-    assert err.endswith("apply: error: sudo authentication failed with status 1\n")
+    log = next((empty_history / "logs").glob("apply-*.log"))
+    assert err.endswith(
+        "apply: error: sudo -v failed with status 1: a password is required\n"
+        f"apply: see the full log: {log}\n"
+    )
 
 
 def test_caddy_trust_receives_the_session_prefix(
@@ -465,8 +497,9 @@ def test_audit_store_uses_one_session_prefix_on_darwin(
     _stub_sudo(monkeypatch, order)
     seen: list[tuple[Path, Sequence[str]]] = []
 
-    def fake_audit(root: Path, *, sudo_prefix: Sequence[str]) -> None:
+    def fake_audit(root: Path, *, sudo_prefix: Sequence[str], **kwargs: object) -> None:
         """Record the audit root and prefix in the session lifecycle order."""
+        del kwargs
         seen.append((root, sudo_prefix))
         order.append("audit")
 
@@ -486,8 +519,9 @@ def test_audit_store_skips_the_session_on_non_darwin(
     _stub_sudo(monkeypatch, order)
     seen: list[tuple[Path, Sequence[str]]] = []
 
-    def fake_audit(root: Path, *, sudo_prefix: Sequence[str]) -> None:
+    def fake_audit(root: Path, *, sudo_prefix: Sequence[str], **kwargs: object) -> None:
         """Record the audit root and prefix in the session lifecycle order."""
+        del kwargs
         seen.append((root, sudo_prefix))
         order.append("audit")
 
@@ -510,19 +544,24 @@ def test_health_check_store_audit_auth_failure_is_an_apply_error(
     _stub_sudo(
         monkeypatch,
         order,
-        failure="sudo authentication failed with status 1",
+        failure="sudo -v failed with status 1: a password is required",
     )
     monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
     monkeypatch.setattr(cli.health.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(cli.health.shutil, "which", lambda name: "/bin/nix")
     monkeypatch.setattr(cli.health, "_check_disk_space", lambda *args, **options: None)
-    monkeypatch.setattr(cli.health, "_check_connectivity", lambda: None)
-    monkeypatch.setattr(cli.health, "_check_secret_health", lambda root: None)
+    monkeypatch.setattr(cli.health, "_check_connectivity", lambda **k: None)
+    monkeypatch.setattr(cli.health, "_check_secret_health", lambda root, **k: None)
     assert cli.main(_invocation("health-check", "--store-audit")) == 1
     assert order == []
     err = capsys.readouterr().err
     assert "Traceback" not in err
-    assert err.endswith("apply: error: sudo authentication failed with status 1\n")
+    log = next((empty_history / "logs").glob("apply-*.log"))
+    assert err.endswith(
+        "apply: error: sudo -v failed with status 1: a password is required\n"
+        f"apply: see the full log: {log}\n"
+    )
 
 
 def test_an_integration_error_returns_status_one(
@@ -539,6 +578,35 @@ def test_an_integration_error_returns_status_one(
     assert cli.main(_invocation("status")) == 1
 
 
+def test_reported_apply_failure_emits_the_log_hint_once_without_logging_it(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A reported failure keeps its line, adds the console-only log hint once."""
+    root = empty_history.parent / "repo"
+    logs = empty_history / "logs"
+    monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: logs)
+    monkeypatch.setattr(cli.env, "ensure_environment", lambda _root: None)
+
+    def fail(_parsed: object, **_kwargs: object) -> int:
+        """Emit the reported error line and abandon apply with its exception."""
+        cli.console.error("the failure message")
+
+    monkeypatch.setattr(cli, "_dispatch", fail)
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err
+    log = next(logs.glob("apply-*.log"))
+    line = "apply: error: the failure message"
+    hint = f"apply: see the full log: {log}"
+    assert err.count(line) == 1
+    assert err.count(hint) == 1
+    content = log.read_text(encoding="utf-8")
+    assert content.count(line) == 1
+    assert hint not in content
+
+
 def test_an_integration_error_during_phases_returns_status_one(
     empty_history: Path,
 ) -> None:
@@ -549,7 +617,8 @@ def test_an_integration_error_during_phases_returns_status_one(
         """Raise one integration error inside the phase boundary."""
         raise IntegrationError("bad registry")
 
-    assert cli._with_signals(run, phases) == 1
+    with pytest.raises(IntegrationError):
+        cli._with_signals(run, phases)
     entry = history.read_entries()[-1]
     assert entry["result"] == "failure"
     assert entry["phase"] == "preflight"
@@ -573,7 +642,7 @@ def test_an_escaping_error_is_recorded_as_a_failure(empty_history: Path) -> None
 @pytest.mark.parametrize(
     ("args", "message"),
     (
-        (("status", "--history"), "status: --history requires a value\n"),
+        (("status", "--history"), "--history needs a value\n"),
         (
             ("status", "--history", "two"),
             "status: --history requires a non-negative integer\n",
@@ -582,12 +651,8 @@ def test_an_escaping_error_is_recorded_as_a_failure(empty_history: Path) -> None
             ("status", "--history", " "),
             "status: --history requires a non-negative integer\n",
         ),
-        (("status", "--nope"), "status: unsupported argument '--nope'\n"),
-        (("health-check", "--nope"), "unsupported argument '--nope'\n"),
-        (
-            ("health-check", "--min-free-bytes", "0"),
-            "--min-free-bytes requires a positive integer value in bytes\n",
-        ),
+        (("status", "--nope"), "unknown option '--nope'\n"),
+        (("health-check", "--nope"), "unknown option '--nope'\n"),
     ),
 )
 def test_subcommand_refusals_report_an_error(
@@ -596,9 +661,91 @@ def test_subcommand_refusals_report_an_error(
     empty_history: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Each refusal is one F1 error line and status 1."""
-    assert cli.main(Invocation("apply", args, frozenset(), {})) == 1
-    assert capsys.readouterr().err.endswith(f"apply: error: {message}")
+    """Each malformed subcommand invocation is one F1 error line and exits 2."""
+    assert cli.main(Invocation("apply", args, frozenset(), {})) == 2
+    assert f"apply: error: {message}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "value",
+    ("-1", "+1", "1.5", "", " 5", "999999999999999999999999999999"),
+)
+@pytest.mark.parametrize("mode", ("apply", "health-check"))
+def test_min_free_rejects_nonnegative_integer_violations_as_usage_errors(
+    mode: str,
+    value: str,
+    empty_history: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Negative, signed, decimal, empty, and overflow values exit 2."""
+    arguments = ("--min-free-bytes", value)
+    if mode == "health-check":
+        arguments = ("health-check", *arguments)
+    assert cli.main(_invocation(*arguments)) == 2
+    assert (
+        "apply: error: --min-free-bytes requires a nonnegative integer value in bytes\n"
+        in capsys.readouterr().err
+    )
+
+
+def test_apply_parser_accepts_zero_min_free() -> None:
+    """The apply flag grammar accepts a zero byte threshold."""
+    assert cli._parse_apply(("--min-free-bytes", "0")).min_free_bytes == "0"
+
+
+def test_health_check_accepts_zero_and_forwards_it(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A zero threshold reaches the health check instead of being rejected."""
+    seen: list[dict[str, object]] = []
+
+    def fake_run(root: Path, **options: object) -> None:
+        """Record the health options without running host probes."""
+        del root
+        seen.append(options)
+
+    monkeypatch.setattr(cli.health, "run", fake_run)
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
+    assert cli.main(_invocation("health-check", "--min-free-bytes", "0")) == 0
+    assert seen[0]["min_free_bytes"] == 0
+
+
+def test_health_check_parses_the_hidden_sudo_prefix(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hidden prefix option splits into the exact tuple the health run gets."""
+    seen: list[dict[str, object]] = []
+
+    def fake_run(root: Path, **options: object) -> None:
+        """Record the health options without running host probes."""
+        del root
+        seen.append(options)
+
+    monkeypatch.setattr(cli.health, "run", fake_run)
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
+    assert cli.main(_invocation("health-check", "--sudo-prefix", "sudo -n")) == 0
+    assert seen[0]["sudo_prefix"] == ("sudo", "-n")
+
+
+def test_health_check_default_comes_from_the_shared_policy(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An omitted threshold resolves through the shared policy loader."""
+    seen: list[dict[str, object]] = []
+
+    def fake_run(root: Path, **options: object) -> None:
+        """Record the health options without running host probes."""
+        del root
+        seen.append(options)
+
+    monkeypatch.setattr(cli.health, "run", fake_run)
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
+    monkeypatch.setattr(cli.space, "load", lambda: cli.space.Policy(123, 456))
+    assert cli.main(_invocation("health-check")) == 0
+    assert seen[0]["min_free_bytes"] == 123
 
 
 def test_record_appends_one_history_entry(
@@ -616,8 +763,8 @@ def test_record_appends_one_history_entry(
 
 def test_record_rejects_an_unknown_result(capsys: pytest.CaptureFixture[str]) -> None:
     """A result outside the two the record shape allows is a usage error."""
-    assert cli.main(_invocation("record", "--result", "maybe")) != 0
-    assert "--result must be success or failure" in capsys.readouterr().err
+    assert cli.main(_invocation("record", "--result", "maybe")) == 2
+    assert "--result must be one of: success, failure" in capsys.readouterr().err
 
 
 def test_internal_macos_delegates_to_the_macos_step_dispatcher(
@@ -714,3 +861,976 @@ def test_internal_hook_still_runs_the_activation_step(
     document = tmp_path / "paths.json"
     assert cli.main(_invocation("internal", "pre", str(document))) == 0
     assert seen == [("pre", document)]
+
+
+def _report_log(report: stream.Report) -> Path:
+    """Return the report's log path, asserting the run owns one."""
+    path = report.log_path
+    assert path is not None
+    return path
+
+
+def _stream_stub(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    fail: bool = False,
+    unexpected: bool = False,
+) -> tuple[Path, Path, list[object]]:
+    """Stub a Darwin apply whose preflight and rebuild stream known child lines."""
+    reports: list[object] = []
+    empty_history = tmp_path / "nucleus"
+    empty_history.mkdir(parents=True, exist_ok=True)
+    root = tmp_path / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+
+    def preflight_child(
+        root_arg: Path,
+        *,
+        enabled: bool,
+        store_audit: bool,
+        min_free_bytes: str,
+        sudo_prefix: tuple[str, ...] = (),
+        report: stream.Report | None = None,
+        stage: str = "preflight",
+    ) -> None:
+        """Run one short child through the shared report."""
+        del root_arg, enabled, store_audit, min_free_bytes, sudo_prefix
+        reports.append(report)
+        if unexpected:
+            raise RuntimeError("surprise")
+        if fail:
+            raise process.CommandFailed(
+                process.Completed(
+                    argv=("cmd", "arg"),
+                    returncode=3,
+                    stdout="",
+                    stderr="boom\nline-two\n",
+                )
+            )
+        stream.run(
+            (sys.executable, "-c", "print('preflight-child')"),
+            display=stream.Display.LIVE,
+            label="apply",
+            report=report,
+            stage=stage,
+            check=False,
+        )
+
+    def rebuild_child(
+        *args: object,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
+        **options: object,
+    ) -> None:
+        """Run one rebuild child through the shared report."""
+        del args, options
+        reports.append(report)
+        stream.run(
+            (sys.executable, "-c", "print('rebuild-child')"),
+            display=stream.Display.LIVE,
+            label="apply",
+            report=report,
+            stage=stage,
+            check=False,
+        )
+
+    monkeypatch.setattr(cli.rebuild, "run_health_check", preflight_child)
+    monkeypatch.setattr(cli.rebuild, "rebuild", rebuild_child)
+    return root, empty_history / "logs", reports
+
+
+def test_default_apply_hides_child_output_and_logs_each_line_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no --verbose, child lines stay off the console and land in the log once."""
+    _root, logs, reports = _stream_stub(monkeypatch, tmp_path)
+    assert cli.main(_invocation()) == 0
+    captured = capsys.readouterr()
+    assert "apply: preflight-child" not in captured.out
+    assert "apply: rebuild-child" not in captured.out
+    assert "apply: running" not in captured.err
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    assert _report_log(report).parent == logs
+    content = _report_log(report).read_text(encoding="utf-8")
+    assert content.count("apply: preflight-child") == 1
+    assert content.count("apply: rebuild-child") == 1
+
+
+def test_verbose_all_stages_streams_every_child_live_and_logs_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bare --verbose selects every stage for live console output."""
+    _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
+    assert cli.main(_invocation("--verbose")) == 0
+    captured = capsys.readouterr()
+    assert "apply: preflight-child" in captured.out
+    assert "apply: rebuild-child" in captured.out
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    content = _report_log(report).read_text(encoding="utf-8")
+    assert content.count("apply: preflight-child") == 1
+    assert content.count("apply: rebuild-child") == 1
+
+
+def test_verbose_selected_stage_shows_only_that_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--verbose=preflight shows preflight children while rebuild stays hidden."""
+    _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
+    assert cli.main(_invocation("--verbose=preflight")) == 0
+    captured = capsys.readouterr()
+    assert "apply: preflight-child" in captured.out
+    assert "apply: rebuild-child" not in captured.out
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    assert (
+        _report_log(report).read_text(encoding="utf-8").count("apply: rebuild-child")
+        == 1
+    )
+
+
+def test_repeated_verbose_flags_accumulate_stages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Repeated --verbose values accumulate into one stage selection."""
+    _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
+    assert cli.main(_invocation("--verbose=preflight", "--verbose=rebuild")) == 0
+    captured = capsys.readouterr()
+    assert "apply: preflight-child" in captured.out
+    assert "apply: rebuild-child" in captured.out
+
+
+@pytest.mark.parametrize(
+    ("prefix", "field", "expected"),
+    (
+        ((("user", "alice"),), "target_user", "alice"),
+        ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
+        ((("verbose", True),), "verbose", ("preflight", "rebuild", "post-apply")),
+        (
+            (("verbose", "preflight"), ("verbose", "rebuild")),
+            "verbose",
+            ("preflight", "rebuild"),
+        ),
+    ),
+)
+def test_pre_command_options_reach_the_real_apply_handler(
+    prefix: tuple[tuple[str, core_cli.OptionValue], ...],
+    field: str,
+    expected: object,
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pre-command apply options resolve before the real handler's dispatch."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    seen: list[cli._Options] = []
+
+    def capture(
+        run: cli._HistoryState,
+        options: cli._Options,
+        *,
+        sudo_prefix: tuple[str, ...],
+        report: stream.Report,
+        stage: str,
+    ) -> None:
+        """Record the resolved options instead of running the pre-rebuild steps."""
+        del run, sudo_prefix, report, stage
+        seen.append(options)
+
+    monkeypatch.setattr(cli, "_pre_rebuild", capture)
+    invocation = Invocation("apply", (), frozenset(), {}, prefix=prefix)
+    assert cli.main(invocation) == 0
+    assert len(seen) == 1
+    assert getattr(seen[0], field) == expected
+
+
+@pytest.mark.parametrize(
+    "flags",
+    (
+        ("--verbose", "--verbose=preflight"),
+        ("--verbose=preflight", "--verbose"),
+    ),
+)
+def test_mixed_bare_and_valued_verbose_keeps_all_stages(
+    flags: tuple[str, ...],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A bare --verbose mixed with a stage value still selects every stage."""
+    _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
+    assert cli.main(_invocation(*flags)) == 0
+    captured = capsys.readouterr()
+    assert "apply: preflight-child" in captured.out
+    assert "apply: rebuild-child" in captured.out
+
+
+@pytest.mark.parametrize("value", ("", " ", "preflight,unknown", "unknown,unknown"))
+def test_invalid_verbose_stage_is_a_usage_error_listing_valid_stages(
+    value: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Unknown or empty stage tokens exit 2 with valid stages and usage text."""
+    root = tmp_path / "repo"
+    monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: tmp_path / "logs")
+    assert cli.main(_invocation(f"--verbose={value}")) == 2
+    err = capsys.readouterr().err
+    assert "valid stages: preflight, rebuild, post-apply" in err
+    assert "usage: nucleus apply" in err
+
+
+@pytest.mark.parametrize(
+    "flag",
+    (
+        "--ai-sync",
+        "--no-replica-sync",
+        "--vm-sync",
+        "--no-vm-setup",
+        "--health-check",
+        "--no-store-audit",
+        "--target-user=admin",
+        "--username=admin",
+    ),
+)
+def test_reduced_apply_switches_reject_dropped_forms(flag: str) -> None:
+    """Positive defaults and opt-in negations are no longer accepted."""
+    with pytest.raises(core_cli.UsageError):
+        cli._parse_apply((flag,))
+
+
+def test_reduced_apply_switches_keep_the_remaining_forms() -> None:
+    """The reduced POSIX switch set parses."""
+    options = cli._parse_apply(
+        (
+            "--no-ai-sync",
+            "--no-vm-sync",
+            "--no-health-check",
+            "--replica-sync",
+            "--vm-setup",
+            "--store-audit",
+            "--user=bob",
+        )
+    )
+    assert options.ai_sync is False
+    assert options.vm_sync is False
+    assert options.health_check is False
+    assert options.replica_sync is True
+    assert options.vm_setup is True
+    assert options.store_audit is True
+    assert options.target_user == "bob"
+
+
+def test_failure_summary_names_phase_operation_status_and_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed child reports one F1 summary with its log path and hidden tail."""
+    _root, _logs, reports = _stream_stub(monkeypatch, tmp_path, fail=True)
+    assert cli.main(_invocation()) == 1
+    captured = capsys.readouterr()
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    assert "preflight: cmd arg failed with exit status 3" in captured.err
+    assert "cmd exited with status 3" in captured.err
+    assert f"log: {_report_log(report)}" in captured.err
+    assert "apply: boom" in captured.err
+    assert "apply: line-two" in captured.err
+    content = _report_log(report).read_text(encoding="utf-8")
+    assert content.count("preflight: cmd arg failed with exit status 3") == 1
+    assert content.count("apply: boom") == 0
+    assert content.count("line-two") == 0
+
+
+def test_failure_summary_still_appears_when_the_stage_is_verbose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A verbose stage reports the failure line without a hidden tail."""
+    _root, _logs, reports = _stream_stub(monkeypatch, tmp_path, fail=True)
+    assert cli.main(_invocation("--verbose=preflight")) == 1
+    captured = capsys.readouterr()
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    assert "preflight: cmd arg failed with exit status 3" in captured.err
+    assert "apply: boom" not in captured.err
+    assert f"log: {_report_log(report)}" in captured.err
+    assert (
+        _report_log(report)
+        .read_text(encoding="utf-8")
+        .count("preflight: cmd arg failed with exit status 3")
+        == 1
+    )
+
+
+def test_unexpected_exception_is_one_error_without_a_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unseen exception returns 1 with one error line and no traceback."""
+    _stream_stub(monkeypatch, tmp_path, unexpected=True)
+    assert cli.main(_invocation()) == 1
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.err
+    assert "RuntimeError: surprise" in captured.err
+    assert captured.err.rstrip().endswith(".log") or "log: " in captured.err
+
+
+def test_unexpected_exception_adds_a_prefixed_traceback_only_when_verbose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A verbose stage writes prefixed Traceback lines before the failure line."""
+    _stream_stub(monkeypatch, tmp_path, unexpected=True)
+    assert cli.main(_invocation("--verbose=preflight")) == 1
+    err = capsys.readouterr().err
+    assert "Traceback" in err
+    assert "apply: Traceback" in err
+    assert err.index("Traceback") < err.rindex("apply: error:")
+
+
+"""Return the module name one test source file carries under the source root."""
+
+
+def _test_module_name(path: pathlib.Path, root: pathlib.Path) -> str:
+    """Return ``path``'s dotted module name relative to ``root``."""
+    relative = path.relative_to(root)
+    parts = relative.parent if path.name == "__init__.py" else relative.with_suffix("")
+    return ".".join(parts.parts)
+
+
+"""One parsed source module: its imports, functions, classes, and AST."""
+
+
+class _TestModule:
+    """The facts the apply reachability guard reads from one source file."""
+
+    def __init__(self, path: pathlib.Path, name: str) -> None:
+        """Parse ``path`` and index its top-level definitions and imports."""
+        self.path = path
+        self.name = name
+        self.tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        self.functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+        self.classes: dict[str, list[str]] = {}
+        for node in self.tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.functions[node.name] = node
+            elif isinstance(node, ast.ClassDef):
+                methods = [
+                    child for child in node.body if isinstance(child, ast.FunctionDef)
+                ]
+                self.classes[node.name] = [method.name for method in methods]
+                for method in methods:
+                    self.functions[f"{node.name}.{method.name}"] = method
+        self.imports: dict[str, tuple[str, str | None]] = {}
+        for node in self.tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    self.imports[alias.asname or alias.name.split(".", 1)[0]] = (
+                        alias.name,
+                        None,
+                    )
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    package = name.split(".")[:-1]
+                    cut = len(package) - (node.level - 1)
+                    base = ".".join(package[:cut] + ([base] if base else []))
+                for alias in node.names:
+                    self.imports[alias.asname or alias.name] = (base, alias.name)
+
+
+"""Return the module's imported alias target as a function or class marker."""
+
+
+def _test_resolve_parts(
+    modules: Mapping[str, _TestModule], current: _TestModule, parts: Sequence[str]
+) -> tuple[str, str] | None:
+    """Resolve one name or attribute chain to ``(kind, key)`` or none."""
+    if not parts:
+        return None
+    first = parts[0]
+    if len(parts) == 1 and first in current.functions:
+        return ("function", f"{current.name}:{first}")
+    if len(parts) == 1 and first in current.classes:
+        return ("class", f"{current.name}:{first}")
+    alias = current.imports.get(first)
+    if alias is None:
+        return None
+    base, imported = alias
+    module_name: str | None = None
+    rest = list(parts[1:])
+    if imported is None:
+        module_name = base
+    elif f"{base}.{imported}" in modules:
+        module_name = f"{base}.{imported}"
+    else:
+        target = modules.get(base)
+        if target is None:
+            return None
+        if len(parts) == 1 and imported in target.functions:
+            return ("function", f"{base}:{imported}")
+        if len(parts) == 1 and imported in target.classes:
+            return ("class", f"{base}:{imported}")
+        return None
+    if module_name not in modules:
+        return None
+    target = modules[module_name]
+    while rest and f"{module_name}.{rest[0]}" in modules:
+        module_name = f"{module_name}.{rest[0]}"
+        rest = rest[1:]
+        target = modules[module_name]
+    if len(rest) == 1 and rest[0] in target.functions:
+        return ("function", f"{module_name}:{rest[0]}")
+    if len(rest) == 1 and rest[0] in target.classes:
+        return ("class", f"{module_name}:{rest[0]}")
+    return None
+
+
+"""Return the resolution of one call target expression."""
+
+
+def _test_resolve_call(
+    modules: Mapping[str, _TestModule], current: _TestModule, func: ast.expr
+) -> tuple[str, str] | None:
+    """Resolve a call target to a function node or class marker."""
+    parts: list[str] = []
+    cursor = func
+    while isinstance(cursor, ast.Attribute):
+        parts.append(cursor.attr)
+        cursor = cursor.value
+    if not isinstance(cursor, ast.Name):
+        return None
+    parts.append(cursor.id)
+    parts.reverse()
+    return _test_resolve_parts(modules, current, parts)
+
+
+"""Return the function node keys one AST node calls."""
+
+
+def _test_called_nodes(
+    node: ast.AST,
+    modules: Mapping[str, _TestModule],
+    current: _TestModule,
+    edges: dict[str, set[str]],
+) -> None:
+    """Record every statically resolved call in ``node``."""
+    for child in ast.walk(node):
+        if not isinstance(child, ast.Call):
+            continue
+        resolved = _test_resolve_call(modules, current, child.func)
+        if resolved is None:
+            continue
+        kind, key = resolved
+        if kind == "function":
+            edges[key].add(key)
+            # replaced by caller below through explicit edge assembly
+        elif kind == "class":
+            module_name, class_name = key.split(":", 1)
+            for method in modules[module_name].classes.get(class_name, ()):
+                edges[key].add(f"{module_name}:{class_name}.{method}")
+
+
+"""Build the apply call graph and return the reachable function node set."""
+
+
+def _test_apply_reachable_nodes(
+    modules: Mapping[str, _TestModule],
+) -> tuple[set[str], dict[str, set[str]]]:
+    """Return the reachable functions and their call edges from apply roots."""
+    edges: dict[str, set[str]] = {
+        f"{module.name}:{name}": set()
+        for module in modules.values()
+        for name in module.functions
+    }
+    for module in modules.values():
+        for name, function in module.functions.items():
+            node = f"{module.name}:{name}"
+            statements: list[ast.AST] = list(function.body)
+            for default in (
+                *function.args.defaults,
+                *function.args.kw_defaults,
+            ):
+                if default is not None:
+                    statements.append(default)
+            for statement in statements:
+                for child in ast.walk(statement):
+                    if isinstance(child, ast.Call):
+                        resolved = _test_resolve_call(modules, module, child.func)
+                    elif isinstance(child, (ast.Name, ast.Attribute)) and isinstance(
+                        child.ctx, ast.Load
+                    ):
+                        resolved = _test_resolve_call(modules, module, child)
+                    else:
+                        continue
+                    if resolved is None:
+                        continue
+                    kind, key = resolved
+                    if kind == "function":
+                        edges[node].add(key)
+                    else:
+                        target_mod, class_name = key.split(":", 1)
+                        edges[node].update(
+                            f"{target_mod}:{class_name}.{method}"
+                            for method in modules[target_mod].classes.get(
+                                class_name, ()
+                            )
+                        )
+    service_entries = modules.get("nucleus_windows.service_entries")
+    if service_entries is not None:
+        run_node = "nucleus_windows.service_entries:run"
+        for node in service_entries.tree.body:
+            if not isinstance(node, ast.Assign):
+                continue
+            names = [
+                target.id for target in node.targets if isinstance(target, ast.Name)
+            ]
+            if "_ENTRY_POINTS" not in names:
+                continue
+            if not isinstance(node.value, ast.Dict):
+                continue
+            for value in node.value.values:
+                if isinstance(value, ast.Name):
+                    child = f"nucleus_windows.service_entries:{value.id}"
+                    if child in edges:
+                        edges[run_node].add(child)
+    for module_name in (
+        "nucleus_integrations.autostart",
+        "nucleus_integrations.menu_bar",
+    ):
+        module = modules.get(module_name)
+        if module is None:
+            continue
+        all_nodes = {f"{module_name}:{name}" for name in module.functions}
+        for entry in ("run", "main"):
+            key = f"{module_name}:{entry}"
+            if key in edges:
+                edges[key].update(all_nodes)
+    roots = {
+        "nucleus_apply.cli:main",
+        "nucleus_apply.cli:_apply",
+        "nucleus_apply.cli:_health_check",
+        "nucleus_apply.preflight:ensure_not_root",
+        "nucleus_windows.apply:main",
+        "nucleus_windows.apply:_apply",
+        "nucleus_macos.build_ntfs3g:run",
+    }
+    reachable: set[str] = set()
+    pending = list(roots)
+    while pending:
+        node = pending.pop()
+        if node in reachable or node not in edges:
+            continue
+        reachable.add(node)
+        pending.extend(edges[node])
+    return reachable, edges
+
+
+"""Return the function-definition nodes of one module as an AST list."""
+
+
+def _test_function_nodes(tree: ast.AST) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Return every function and method definition in ``tree``."""
+    return [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+
+
+"""Return whether one function has a binding named ``report``."""
+
+
+def _test_has_binding(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, name: str
+) -> bool:
+    """Return whether ``function`` binds a parameter, assignment, or import ``name``."""
+    arguments = {
+        argument.arg for argument in (*function.args.args, *function.args.kwonlyargs)
+    }
+    if name in arguments:
+        return True
+    for node in ast.walk(function):
+        if (
+            isinstance(node, ast.Name)
+            and node.id == name
+            and isinstance(node.ctx, ast.Store)
+        ):
+            return True
+    return False
+
+
+"""Return whether one expression is the local ``report`` name."""
+
+
+def _test_report_reference(expr: ast.expr) -> bool:
+    """Return whether ``expr`` names a threaded or state-held report binding."""
+    if isinstance(expr, ast.Name):
+        return expr.id == "report"
+    return (
+        isinstance(expr, ast.Attribute)
+        and expr.attr == "report"
+        and isinstance(expr.value, ast.Name)
+        and expr.value.id in {"self", "state"}
+    )
+
+
+"""Return one stream.run call's stage keyword validity."""
+
+
+_TEST_ALLOWED_STAGES = frozenset({"preflight", "rebuild", "post-apply", "health"})
+
+"""Call edges whose callee creates or owns the report instead of receiving one."""
+_TEST_EDGE_ALLOWLIST = {
+    ("nucleus_apply.cli:main", "nucleus_apply.cli:_dispatch"): (
+        "entry dispatch creates the report from parsed subcommand options"
+    ),
+    ("nucleus_apply.cli:_dispatch", "nucleus_apply.cli:_health_check"): (
+        "health-check creates its health report"
+    ),
+    ("nucleus_apply.cli:_dispatch", "nucleus_apply.cli:_apply"): (
+        "apply creates its apply report"
+    ),
+    ("nucleus_apply.cli:_dispatch", "nucleus_apply.cli:_audit_store"): (
+        "audit-store has no stream.run child path"
+    ),
+    ("nucleus_apply.cli:_dispatch", "nucleus_apply.cli:_record"): (
+        "history record has no stream.run child path"
+    ),
+    ("nucleus_windows.apply:main", "nucleus_windows.apply:_apply"): (
+        "Windows apply creates its report after parsing options"
+    ),
+    ("nucleus_apply.cli:main", "nucleus_apply.diagnostics:run"): (
+        "standalone diagnostics collector runs before preflight with no RunLog"
+    ),
+    ("nucleus_apply.cli:_record", "nucleus_apply.history:record"): (
+        "standalone record subcommand owns no apply RunLog or report"
+    ),
+}
+
+"""Dynamic dispatch sites whose target is constrained and explicitly modeled."""
+_TEST_DYNAMIC_ALLOWLIST = {
+    ("nucleus_macos.cli", "main", "import_module"): (
+        "internal step dispatcher with module constrained to nucleus_macos.<step>"
+    ),
+    ("nucleus_windows.user_state", "_import_windows", "import_module"): (
+        "fixed winreg platform module import"
+    ),
+}
+
+
+def _test_stage_valid(
+    call: ast.Call, function: ast.FunctionDef | ast.AsyncFunctionDef
+) -> bool:
+    """Return whether ``call`` passes a valid stage argument."""
+    value = next(
+        (keyword.value for keyword in call.keywords if keyword.arg == "stage"), None
+    )
+    if value is None:
+        return False
+    if isinstance(value, ast.Name):
+        return value.id == "stage" and _test_has_binding(function, "stage")
+    return (
+        isinstance(value, ast.Constant)
+        and isinstance(value.value, str)
+        and value.value in _TEST_ALLOWED_STAGES
+    )
+
+
+"""Return the stream.run call offenders in one module."""
+
+
+def _test_stream_offenders(
+    modules: Mapping[str, _TestModule],
+    reachable: set[str],
+) -> tuple[list[str], int]:
+    """Return offending reachable calls and the count of checked stream.run calls."""
+    offenders: list[str] = []
+    checked = 0
+    for key in sorted(reachable):
+        module_name, function_name = key.split(":", 1)
+        module = modules[module_name]
+        function = module.functions.get(function_name)
+        if function is None:
+            continue
+        for child in ast.walk(function):
+            if not isinstance(child, ast.Call):
+                continue
+            func = child.func
+            if not (
+                isinstance(func, ast.Attribute)
+                and func.attr == "run"
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "stream"
+            ):
+                continue
+            checked += 1
+            keywords = {keyword.arg: keyword.value for keyword in child.keywords}
+            report_value = keywords.get("report")
+            reasons: list[str] = []
+            if "stage" not in keywords or not _test_stage_valid(child, function):
+                reasons.append("missing/invalid stage")
+            if report_value is None or not _test_report_reference(report_value):
+                reasons.append("report is not a threaded report reference")
+            if not _test_has_binding(function, "report"):
+                reasons.append("enclosing function has no report binding")
+            if reasons:
+                offenders.append(
+                    f"{module.path}:{child.lineno} ({function.name}): "
+                    + ", ".join(reasons)
+                )
+    return offenders, checked
+
+
+"""Return call-edge offenders that fail to thread report and stage."""
+
+
+def _test_has_parameter(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, name: str
+) -> bool:
+    """Return whether ``function`` declares a parameter named ``name``."""
+    arguments = (*function.args.args, *function.args.kwonlyargs)
+    return any(argument.arg == name for argument in arguments)
+
+
+def _test_dynamic_offenders(
+    modules: Mapping[str, _TestModule], reachable: set[str]
+) -> tuple[list[str], set[tuple[str, str, str]]]:
+    """Return unmodeled dynamic calls and every reachable dynamic site seen."""
+    offenders: list[str] = []
+    observed: set[tuple[str, str, str]] = set()
+    for key in sorted(reachable):
+        module_name, function_name = key.split(":", 1)
+        module = modules[module_name]
+        function = module.functions.get(function_name)
+        if function is None:
+            continue
+        for child in ast.walk(function):
+            if not isinstance(child, ast.Call):
+                continue
+            target = child.func
+            dynamic = False
+            name = ""
+            if isinstance(target, ast.Name):
+                name = target.id
+                dynamic = name in {"__import__", "_invoke"}
+            elif isinstance(target, ast.Attribute):
+                name = target.attr
+                dynamic = name in {"import_module", "__import__", "_invoke"}
+            if dynamic:
+                site = (module_name, function_name, name)
+                observed.add(site)
+                if site not in _TEST_DYNAMIC_ALLOWLIST:
+                    offenders.append(
+                        f"{module.path}:{child.lineno} ({function_name}): "
+                        f"unmodeled dynamic target {name}"
+                    )
+    return offenders, observed
+
+
+def _test_edge_offenders(
+    modules: Mapping[str, _TestModule],
+    reachable: set[str],
+    edges: Mapping[str, set[str]],
+) -> list[str]:
+    """Return calls from reachable functions that omit report or stage downstream."""
+    stream_nodes: set[str] = set()
+    for key in reachable:
+        module_name, function_name = key.split(":", 1)
+        module = modules[module_name]
+        function = module.functions.get(function_name)
+        if function is None:
+            continue
+        for child in ast.walk(function):
+            if (
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Attribute)
+                and child.func.attr == "run"
+                and isinstance(child.func.value, ast.Name)
+                and child.func.value.id == "stream"
+            ):
+                stream_nodes.add(key)
+    sensitive = set(stream_nodes)
+    changed = True
+    while changed:
+        changed = False
+        for key in reachable:
+            if key in sensitive:
+                continue
+            if any(child in sensitive for child in edges.get(key, ())):
+                sensitive.add(key)
+                changed = True
+    offenders: list[str] = []
+    for key in sorted(reachable):
+        if key not in sensitive:
+            continue
+        module_name, function_name = key.split(":", 1)
+        module = modules[module_name]
+        function = module.functions.get(function_name)
+        if function is None:
+            continue
+        for child in ast.walk(function):
+            if not isinstance(child, ast.Call):
+                continue
+            resolved = _test_resolve_call(modules, module, child.func)
+            if resolved is None or resolved[0] != "function":
+                continue
+            callee = resolved[1]
+            if callee not in sensitive or callee == key:
+                continue
+            if (key, callee) in _TEST_EDGE_ALLOWLIST:
+                continue
+            keywords = {keyword.arg: keyword.value for keyword in child.keywords}
+            missing = [name for name in ("report", "stage") if name not in keywords]
+            if missing:
+                offenders.append(
+                    f"{module.path}:{child.lineno} ({function_name} -> {callee}): "
+                    f"missing {', '.join(missing)}"
+                )
+            reasons: list[str] = []
+            report_value = keywords.get("report")
+            if report_value is None or not _test_report_reference(report_value):
+                reasons.append("report is not a threaded report reference")
+            if "stage" in keywords and not _test_stage_valid(child, function):
+                reasons.append("stage is not a bound or allowed stage value")
+            callee_name, callee_function_name = callee.split(":", 1)
+            callee_function = modules[callee_name].functions.get(callee_function_name)
+            if callee_function is not None:
+                if not _test_has_parameter(callee_function, "report"):
+                    reasons.append("callee lacks report parameter")
+                if not _test_has_parameter(callee_function, "stage"):
+                    reasons.append("callee lacks stage parameter")
+            if reasons:
+                offenders.append(
+                    f"{module.path}:{child.lineno} ({function_name} -> {callee}): "
+                    + ", ".join(reasons)
+                )
+    return offenders
+
+
+def test_apply_reachable_stream_calls_thread_report_and_stage() -> None:
+    """Every apply-reachable stream.run threads report and stage from the entry."""
+    repo = Path(__file__).resolve().parents[3]
+    source_root = repo / "src"
+    modules: dict[str, _TestModule] = {}
+    for package in sorted(source_root.iterdir()):
+        if not package.is_dir() or not package.name.startswith("nucleus"):
+            continue
+        for path in sorted(package.rglob("*.py")):
+            name = _test_module_name(path, source_root)
+            modules[name] = _TestModule(path, name)
+    reachable, edges = _test_apply_reachable_nodes(modules)
+    reachable_modules = {key.split(":", 1)[0] for key in reachable}
+    required_modules = {
+        "nucleus_apply.cli",
+        "nucleus_apply.preflight",
+        "nucleus_windows.apply",
+        "nucleus_windows.service_entries",
+        "nucleus_windows.setup_scoop",
+        "nucleus_windows.system_services",
+        "nucleus_windows.secrets.sync",
+    }
+    assert required_modules <= reachable_modules
+    stream_offenders, checked = _test_stream_offenders(modules, reachable)
+    edge_offenders = _test_edge_offenders(modules, reachable, edges)
+    dynamic_offenders, dynamic_observed = _test_dynamic_offenders(modules, reachable)
+    assert stream_offenders == []
+    assert edge_offenders == []
+    assert dynamic_offenders == []
+    assert dynamic_observed == set(_TEST_DYNAMIC_ALLOWLIST)
+    assert checked >= 100
+
+
+def test_default_apply_hides_root_id_child_line_and_logs_it_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The preflight root check's id child is hidden by default and logged once."""
+    _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
+    assert cli.main(_invocation()) == 0
+    captured = capsys.readouterr()
+    assert "env: running id -u" not in captured.err
+    assert "env: running id -u" not in captured.out
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    content = _report_log(report).read_text(encoding="utf-8")
+    env_lines = [line for line in content.splitlines() if line.startswith("env: ")]
+    assert len(env_lines) == 1
+    assert not env_lines[0].startswith("env: running")
+    assert content.count(env_lines[0]) == 1
+
+
+@pytest.mark.parametrize("check_failure", (True, False))
+def test_hidden_failure_emits_one_summary_and_console_only_tail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    check_failure: bool,
+) -> None:
+    """A hidden child failure emits one F1 summary and never duplicates its tail."""
+    _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
+
+    def failing_child(
+        _root: Path,
+        *,
+        enabled: bool,
+        store_audit: bool,
+        min_free_bytes: str,
+        sudo_prefix: tuple[str, ...] = (),
+        report: stream.Report | None = None,
+        stage: str = "preflight",
+    ) -> None:
+        """Run a hidden child failure with check true or false."""
+        del enabled, store_audit, min_free_bytes, sudo_prefix
+        reports.append(report)
+        code = "import sys; print('line-one'); print('line-two', file=sys.stderr); sys.exit(3)"
+        completed = stream.run(
+            (sys.executable, "-c", code),
+            display=stream.Display.LIVE,
+            label="apply",
+            check=check_failure,
+            report=report,
+            stage=stage,
+        )
+        if not check_failure and not completed.ok:
+            raise process.CommandFailed(completed)
+
+    monkeypatch.setattr(cli.rebuild, "run_health_check", failing_child)
+    assert cli.main(_invocation()) == 1
+    captured = capsys.readouterr()
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    assert "hidden child failed with status" not in captured.err
+    assert captured.err.count("failed with exit status 3") == 1
+    assert "line-two" in captured.err
+    assert captured.err.count("apply: line-two") == 1
+    assert "apply: line-one" not in captured.err
+    content = _report_log(report).read_text(encoding="utf-8")
+    assert content.count("failed with exit status 3") == 1
+    assert content.count("apply: line-one") == 1
+    assert content.count("apply: line-two") == 1
+    assert content.count("apply: line-two") == 1
+    assert f"log: {_report_log(report)}" in captured.err
+    assert f"see the full log: {_report_log(report)}" in captured.err
+
+
+def test_internal_macos_missing_configure_is_one_f1_error_without_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An internal build failure reports one F1 error instead of a raw traceback."""
+
+    def fail(argv: Sequence[str]) -> int:
+        """Raise the concrete build error the missing configure produces."""
+        if argv[:1] == ("ntfs3g",):
+            raise build_ntfs3g.BuildError("no configure script found in source")
+        return 0
+
+    monkeypatch.setattr(cli.macos_cli, "main", fail)
+    assert cli.main(_invocation("internal", "macos", "ntfs3g")) == 1
+    err = capsys.readouterr().err
+    assert "internal" in err
+    assert "BuildError: no configure script found in source" in err
+    assert "Traceback" not in err
+    assert err.count("apply: error:") == 1

@@ -622,42 +622,31 @@ def tart_images(state: State) -> None:
         if not token:
             console.warn(f"could not get GHCR token for {old_image}, skipping")
             continue
-        headers = _run(
-            (
-                "curl",
-                "-sL",
-                "-D",
-                "-",
-                "-o",
-                os.devnull,
-                "-H",
-                f"Authorization: Bearer {token}",
-                "-H",
-                _GHCR_ACCEPTS[0],
-                "-H",
-                _GHCR_ACCEPTS[1],
-                "-H",
-                _GHCR_ACCEPTS[2],
-                _GHCR_MANIFEST.format(repo=repo),
-            ),
-            shown_argv=(
-                "curl",
-                "-sL",
-                "-D",
-                "-",
-                "-o",
-                os.devnull,
-                "-H",
-                "Authorization: Bearer <redacted>",
-                "-H",
-                _GHCR_ACCEPTS[0],
-                "-H",
-                _GHCR_ACCEPTS[1],
-                "-H",
-                _GHCR_ACCEPTS[2],
-                _GHCR_MANIFEST.format(repo=repo),
-            ),
-        ).stdout
+        authorization = f"Authorization: Bearer {token}"
+        manifest_argv = (
+            "curl",
+            "-sL",
+            "-D",
+            "-",
+            "-o",
+            os.devnull,
+            "-H",
+            authorization,
+            "-H",
+            _GHCR_ACCEPTS[0],
+            "-H",
+            _GHCR_ACCEPTS[1],
+            "-H",
+            _GHCR_ACCEPTS[2],
+            _GHCR_MANIFEST.format(repo=repo),
+        )
+        shown_manifest_argv = tuple(
+            "Authorization: Bearer <redacted>"
+            if argument == authorization
+            else argument
+            for argument in manifest_argv
+        )
+        headers = _run(manifest_argv, shown_argv=shown_manifest_argv).stdout
         new_digest = _content_digest(headers)
         if not new_digest:
             console.warn(f"could not fetch digest for {old_image}, skipping")

@@ -18,7 +18,7 @@ a stop hook's stdout is its own protocol channel.
 import json
 import shutil
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -58,21 +58,18 @@ _LABEL = "harness"
 _BODY_FIELDS = ("message", "prompt", "text", "tool_name")
 
 
-def run(argv: Sequence[str], payload: str) -> int:
-    """Deliver one lifecycle notification and return 0, whatever happens.
-
-    ``payload`` is the hook's stdin text, already read by the caller so the
-    notification half and any later half see one stream.
-    """
+def run(
+    harness: str,
+    event: str,
+    text: str,
+    as_json: bool,
+    payload: str,
+) -> int:
+    """Deliver one lifecycle notification and return 0, whatever happens."""
     started = harness_audit.now_ms()
-    args, as_json = _split(argv)
-    harness = args[0] if len(args) > 0 else ""
-    event = args[1] if len(args) > 1 else ""
-    text = args[2] if len(args) > 2 else ""
-
     state = _State(harness=harness, event=event, as_json=as_json)
     if not harness or not event:
-        _warn("usage: nucleus utils harness send-notification <harness> <event> [text]")
+        _warn("a harness name and event are required")
         state.emit("invalid")
         return 0
     if event not in EVENTS:
@@ -132,18 +129,6 @@ class _State:
             sys.stdout.write(json.dumps(document, ensure_ascii=False) + "\n")
         except (TypeError, ValueError) as cause:
             _warn(f"could not render the notification document ({cause})")
-
-
-def _split(argv: Sequence[str]) -> tuple[list[str], bool]:
-    """Return ``argv`` without ``--json``, plus whether that flag was present."""
-    as_json = False
-    rest: list[str] = []
-    for token in argv:
-        if token == "--json":
-            as_json = True
-        else:
-            rest.append(token)
-    return rest, as_json
 
 
 def _config() -> Mapping[str, JSON] | None:
@@ -245,7 +230,7 @@ def _deliver(state: _State, *, label: str, started: int) -> None:
     if missing_hermes:
         _warn("hermes is not on PATH: notification dropped")
 
-    _audit(state, label=label, started=started)
+    _audit(state, started=started)
     if state.delivered and not state.failed:
         state.emit("delivered")
     elif state.delivered:
@@ -329,21 +314,25 @@ def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
     return completed.returncode == 0
 
 
-def _audit(state: _State, *, label: str, started: int) -> None:
-    """Record the attempt, warning rather than failing when the append fails."""
-    text = (
-        f"{label}: {state.message}"
-        if state.delivered
-        else f"{label}: notification dropped"
-    )
+def _audit(state: _State, *, started: int) -> None:
+    """Record the operation, outcome, and payload hash without the payload text.
+
+    WHY no summary: a notification body can carry private conversation text, so
+    the audit row records only that a notify ran, its outcome, and a hash.
+    """
+    if state.delivered and not state.failed:
+        outcome = "delivered"
+    elif state.delivered:
+        outcome = "partial"
+    else:
+        outcome = "dropped"
     try:
         harness_audit.record(
             context.log_dir(),
             kind="notify",
             harness=state.harness,
-            decision="none",
+            decision=outcome,
             latency_ms=harness_audit.now_ms() - started,
-            text=harness_audit.summary(text),
             payload_digest=harness_audit.digest(state.message),
         )
     except (OSError, ValueError, console.SvcError) as cause:

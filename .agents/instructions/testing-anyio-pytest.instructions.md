@@ -13,7 +13,7 @@ applyTo: "tests/**/*.py, .agents/skills/**/tests_*/*.py"
 - Prefer explicit, descriptive assertions and failure messages.
 - For static-policy checks (exports/docstrings), prefer AST parsing over importing modules with side effects.
 - Keep tests in the configured paths:
-    - `tests/src/`, mirroring `src/` literally (`tests/src/nucleus/core/test_flags.py` for `src/nucleus/core/flags.py`)
+    - `tests/src/`, mirroring `src/` literally (`tests/src/nucleus/core/test_cli.py` for `src/nucleus/core/cli.py`)
     - `tests/scripts/`, mirroring `scripts/` literally (`tests/scripts/test_apply.py` for `scripts/apply.py`)
     - `tests/` root only for shared helpers, `tests/fixtures/` and allowlisted cross-repo meta-tests (`tests/test_test_layout.py` enforces the mirrors and root allowlist)
     - `.agents/skills/**/tests_*`

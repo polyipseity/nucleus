@@ -80,6 +80,8 @@ def setup_harness_python(
     lockfile_path: Path | None = None,
     user_root: str | None = None,
     uv_path: str | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> HarnessPythonVenv:
     """Provision the harness venv and install its pinned PyYAML, returning it.
 
@@ -109,6 +111,8 @@ def setup_harness_python(
             display=stream.Display.LIVE,
             label=_UV_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _fail(
@@ -124,6 +128,8 @@ def setup_harness_python(
         display=stream.Display.LIVE,
         label=_UV_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         _fail(

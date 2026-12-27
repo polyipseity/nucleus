@@ -12,9 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import output, repo
-from nucleus.core.flags import COMMAND_FLAGS
-from nucleus.core.output import Level, Palette
+from nucleus.core.cli import CommandSpec, Option, Parsed
+from nucleus.core.cli import UsageError as CliUsageError
+from nucleus.core.output import Palette
 from nucleus.core.steps import (
     Step,
     UsageError,
@@ -30,10 +32,62 @@ __all__ = ("main",)
 """The label every line this command writes carries."""
 _COMMAND = "test"
 
-"""The usage line and description printed for ``--help`` and a usage error."""
-_USAGE = """usage: nucleus test [-h|--help] [-q|--quiet] [--fail-fast|--no-fail-fast] [--only-steps=<ids>] [--list-steps]
-  Run the repository test suite. With --quiet, suppress step start/finish lines and the passing verdict (failures always shown). --fail-fast exits immediately on first failure (default); --no-fail-fast accumulates all failures. --only-steps=<ids> runs only the steps with the given comma-separated IDs. --list-steps prints registered step IDs.
-"""
+"""The declarative grammar of ``nucleus test``."""
+COMMAND_SPEC = CommandSpec(
+    name="test",
+    summary="Run repository tests.",
+    description=(
+        "Run the repository test suite. With --quiet, suppress step start/finish "
+        "lines and the passing verdict (failures always shown). --fail-fast exits "
+        "immediately on first failure (default); --no-fail-fast accumulates all "
+        "failures. --only-steps <ids> runs only the steps with the given "
+        "comma-separated IDs. --list-steps prints registered step IDs."
+    ),
+    options=(
+        Option(
+            long="--help", short="-h", dest="help", takes_value=False, help="Show help."
+        ),
+        Option(
+            long="--quiet",
+            short="-q",
+            dest="quiet",
+            takes_value=False,
+            help="Suppress step progress and the passing verdict.",
+        ),
+        Option(
+            long="--fail-fast",
+            short=None,
+            dest="fail_fast",
+            takes_value=False,
+            help="Exit on the first failure.",
+        ),
+        Option(
+            long="--no-fail-fast",
+            short=None,
+            dest="fail_fast",
+            takes_value=False,
+            negates="fail_fast",
+            help="Accumulate every failure.",
+        ),
+        Option(
+            long="--only-steps",
+            short=None,
+            dest="only_steps",
+            takes_value=True,
+            value_source="steps",
+            help="Run only the steps with the given comma-separated IDs.",
+            metavar="IDS",
+        ),
+        Option(
+            long="--list-steps",
+            short=None,
+            dest="list_steps",
+            takes_value=False,
+            help="Print registered step IDs.",
+        ),
+    ),
+    default_action="run",
+)
 
 """The exit code for a caller mistake and for a failed step."""
 _FAILURE_EXIT = 1
@@ -52,7 +106,6 @@ _TIMEOUT_ENV = "NUCLEUS_STEP_TIMEOUT"
 class _Options:
     """The runner arguments ``main`` resolved before touching the tree."""
 
-    help: bool
     list_steps: bool
     only: tuple[str, ...] | None
     quiet: bool
@@ -60,19 +113,16 @@ class _Options:
 
 
 def main(invocation: Invocation) -> int:
-    """Run ``nucleus test`` and return its exit code, never raising for a caller mistake.
-
-    A bare invocation runs the suite; ``-h``/``--help`` prints the usage and
-    exits 0, and so does ``--list-steps``. An unknown argument or unknown step
-    id exits 1, a malformed timeout exits 2, and a missing tool or an
-    undiscoverable checkout exits 1.
-    """
+    """Run ``nucleus test`` and return its exit code."""
     paint = output.palette()
     try:
-        options = _parse(invocation)
-        if options.help:
-            sys.stdout.write(_USAGE)
-            return 0
+        try:
+            parsed = core_cli.parse_invocation(COMMAND_SPEC, invocation)
+            if parsed.help:
+                return core_cli.write_help(COMMAND_SPEC, parsed.command)
+            options = _options_from_parsed(parsed)
+        except CliUsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
         if options.list_steps:
             for step in registered_steps():
                 sys.stdout.write(f"{step.id}\n")
@@ -81,8 +131,10 @@ def main(invocation: Invocation) -> int:
         chosen = steps if options.only is None else _select(steps, options.only)
         return _run(steps, chosen, options, paint)
     except UsageError as error:
-        _usage_error(error, paint)
-        return _FAILURE_EXIT
+        return core_cli.fail_usage(
+            COMMAND_SPEC,
+            CliUsageError(str(error), core_cli.render_usage(COMMAND_SPEC)),
+        )
     except _MalformedSeconds as error:
         report.print_error(str(error), paint=paint)
         return _TIMEOUT_EXIT
@@ -91,63 +143,18 @@ def main(invocation: Invocation) -> int:
         return _FAILURE_EXIT
 
 
-def _parse(invocation: Invocation) -> _Options:
-    """Return the options ``invocation`` carries, or raise ``UsageError``.
-
-    The precedence between the two spellings of a pair is explicit rather than
-    positional: a set-only conflict resolves to the positive flag, whichever
-    order dispatch recorded, and a token after the command overrides it in the
-    order the caller wrote. The deadline is not read here, so ``--help`` and
-    ``--list-steps`` answer even when ``NUCLEUS_STEP_TIMEOUT`` is malformed.
-    """
-    unsupported = invocation.flags - COMMAND_FLAGS[_COMMAND]
-    if unsupported:
-        name = min(unsupported)
-        raise UsageError(f"--{name} is not supported by nucleus test")
+def _options_from_parsed(parsed: Parsed) -> _Options:
+    """Translate a parsed invocation into runner options."""
     only = (
-        _ids(invocation.values["only-steps"])
-        if "only-steps" in invocation.values
+        _ids(core_cli.value(parsed, "only_steps"))
+        if "only_steps" in parsed.values
         else None
     )
-    help_requested = False
-    list_steps = "list-steps" in invocation.flags
-    quiet = "quiet" in invocation.flags
-    fail_fast = "no-fail-fast" not in invocation.flags
-    if "fail-fast" in invocation.flags:
-        fail_fast = True
-    index = 0
-    while index < len(invocation.args):
-        token = invocation.args[index]
-        if token in ("-h", "--help"):
-            help_requested = True
-        elif token in ("-q", "--quiet"):
-            quiet = True
-        elif token == "--fail-fast":
-            fail_fast = True
-        elif token == "--no-fail-fast":
-            fail_fast = False
-        elif token == "--list-steps":
-            list_steps = True
-        elif token == "--only-steps":
-            if index + 1 >= len(invocation.args):
-                raise UsageError("--only-steps needs a value")
-            index += 1
-            only = _ids(invocation.args[index])
-        elif token.startswith("--only-steps="):
-            only = _ids(token.removeprefix("--only-steps="))
-        elif token.startswith("-"):
-            raise UsageError(f"unsupported argument '{token}'")
-        elif not token.startswith("-"):
-            # WHY an error rather than a path: `nucleus test` runs the whole
-            # suite and takes no positional argument.
-            raise UsageError(f"unexpected argument '{token}'")
-        index += 1
     return _Options(
-        help=help_requested,
-        list_steps=list_steps,
+        list_steps=core_cli.flag(parsed, "list_steps"),
         only=only,
-        quiet=quiet,
-        fail_fast=fail_fast,
+        quiet=core_cli.flag(parsed, "quiet"),
+        fail_fast=core_cli.flag(parsed, "fail_fast", default=True),
     )
 
 
@@ -243,16 +250,3 @@ def _announce_pin() -> None:
         'NUCLEUS_PINNED_NIXPKGS="$NIX_PATH_PIN" nucleus test '
         "(no NIX_PATH=, no nix_path prefix)"
     )
-
-
-def _usage_error(error: Exception, paint: Palette) -> None:
-    """Write one F1 error line and the usage to stderr."""
-    output.emit(
-        _COMMAND,
-        str(error),
-        level=Level.ERROR,
-        palette=paint,
-        stdout=sys.stdout,
-        stderr=sys.stderr,
-    )
-    sys.stderr.write(_USAGE)

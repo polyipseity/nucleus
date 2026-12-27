@@ -268,8 +268,8 @@ def test_a_missing_argument_is_a_usage_error(
     ):
         monkeypatch.delenv(name, raising=False)
 
-    assert _invoke(("update-nix-index", "/model")) == 1
-    assert "usage: update-nix-index" in capsys.readouterr().err
+    assert _invoke(("update-nix-index", "/model")) == 2
+    assert "usage: nucleus packages update-nix-index" in capsys.readouterr().err
 
 
 def test_the_platform_spells_arm64_as_aarch64(monkeypatch: pytest.MonkeyPatch) -> None:

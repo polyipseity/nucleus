@@ -9,8 +9,9 @@ behind it. Those two exceptions are the whole of the logic.
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, stream
-from nucleus_cloud import console, context, registry, usage
+from nucleus_cloud import console, context, registry
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -31,37 +32,15 @@ _CACHE_DIRS: tuple[str, ...] = (
 )
 
 
-def run(arguments: Sequence[str]) -> int:
+def run(parsed: core_cli.Parsed) -> int:
     """Run ``cloud reset`` and return its exit code."""
-    dry_run = False
-    replica_filter = ""
-    repo_argument = ""
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        match token:
-            case "--dry-run":
-                dry_run = True
-            case "--replica-id":
-                index += 1
-                if index >= len(arguments) or not arguments[index]:
-                    console.error("--replica-id requires a value")
-                replica_filter = arguments[index]
-            case "--repo-root":
-                index += 1
-                if index >= len(arguments) or not arguments[index]:
-                    console.error("--repo-root requires a value")
-                repo_argument = arguments[index]
-            case "-h" | "--help":
-                usage.write()
-                return 0
-            case _ if token.startswith("--repo-root="):
-                repo_argument = token.removeprefix("--repo-root=")
-                if not repo_argument:
-                    console.error("--repo-root requires a non-empty value")
-            case _:
-                console.error(f"unsupported argument '{token}'", show_usage=True)
-        index += 1
+    dry_run = core_cli.flag(parsed, "dry_run")
+    replica_filter = (
+        core_cli.value(parsed, "replica_id") if "replica_id" in parsed.values else ""
+    )
+    repo_argument = (
+        core_cli.value(parsed, "repo_root") if "repo_root" in parsed.values else ""
+    )
     root = Path(repo_argument) if repo_argument else context.repository_root()
     users_root = root / "src" / "users"
     if not users_root.is_dir():

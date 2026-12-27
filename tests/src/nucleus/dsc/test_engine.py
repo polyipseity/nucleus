@@ -144,11 +144,14 @@ def test_dsc_engine_invocation_streams_live(
         display: stream.Display,
         label: str,
         check: bool = False,
+        report: stream.Report | None = None,
+        stage: str = "",
     ) -> process.Completed:
         """Record the options and stream a gated marker child instead."""
         seen.append((tuple(argv), display, label, check))
         code = (
             "import pathlib, sys, time\n"
+            "sys.stdout.reconfigure(newline='\\n')\n"
             f"pathlib.Path({str(ready)!r}).write_text('ready', encoding='utf-8')\n"
             f"print({marker!r}, flush=True)\n"
             f"while not pathlib.Path({str(gate)!r}).exists():\n"

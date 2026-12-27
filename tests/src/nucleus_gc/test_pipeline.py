@@ -192,7 +192,7 @@ def test_failed_steps_are_summarised_and_exit_nonzero(
     """Each failing step is named once and the run ends with one error line."""
     monkeypatch.setattr(nixgc, "collect_garbage", lambda _expiry: 1)
     monkeypatch.setattr(artifacts, "vm_artifacts", lambda _root, *, dry_run, data: 2)
-    monkeypatch.setattr(logs, "rotate_and_expire", lambda _root, _flags: 3)
+    monkeypatch.setattr(logs, "rotate_and_expire", lambda _root, _flags, **_kwargs: 3)
     arguments = tuple(
         token
         for token in DISABLE
@@ -270,7 +270,9 @@ def test_root_scheduler_runs_duperemove_then_the_user_pass(
         order.append("dispatch")
         return 0
 
-    monkeypatch.setattr(cli, "_dispatch_user", dispatch)
+    monkeypatch.setattr(
+        cli, "_dispatch_user", lambda root, args, _prefix: dispatch(root, args)
+    )
     _forbid(monkeypatch, "wallpapers.stale", "caches.tool_caches", "gitcache.sweep")
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 0
@@ -285,7 +287,7 @@ def test_root_scheduler_aborts_when_the_user_pass_fails(
     monkeypatch.setattr(context, "is_root", lambda: True)
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
     monkeypatch.setattr(nixgc, "duperemove", lambda *, dry_run: 0)
-    monkeypatch.setattr(cli, "_dispatch_user", lambda _root, _arguments: 5)
+    monkeypatch.setattr(cli, "_dispatch_user", lambda _root, _arguments, _prefix: 5)
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 5
     assert capsys.readouterr().out == ""
@@ -301,6 +303,26 @@ def test_system_expiry_aborts_on_a_nix_env_failure(
     monkeypatch.setattr(nixgc, "expire_generations", lambda *args, **kwargs: 4)
     arguments = tuple(token for token in DISABLE if token != "--no-system-gc")
     assert _run(*arguments) == 4
+
+
+def test_root_scheduler_forwards_pre_command_flags_to_the_user_pass(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pre-command dry run reaches the user pass before post-command flags."""
+    monkeypatch.setattr(context, "is_root", lambda: True)
+    monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
+    recorded: list[tuple[str, ...]] = []
+
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Record the dispatched argv instead of running it."""
+        recorded.append(tuple(argv))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(cli.stream, "run", run)
+    invocation = Invocation("gc", DISABLE, frozenset(), {}, prefix=(("dry-run", True),))
+    assert cli.main(invocation) == 0
+    (dispatch,) = recorded
+    assert dispatch[10:] == command_argv(repo / "src", "gc", "--dry-run", *DISABLE)
 
 
 def test_root_scheduler_forwards_its_flags_to_the_user_pass(
@@ -320,8 +342,9 @@ def test_root_scheduler_forwards_its_flags_to_the_user_pass(
     arguments = (*DISABLE, "--dry-run")
     assert _run(*arguments) == 0
     (dispatch,) = recorded
-    assert dispatch[:9] == (
+    assert dispatch[:10] == (
         "sudo",
+        "-n",
         "-u",
         "admin",
         "-H",
@@ -331,7 +354,7 @@ def test_root_scheduler_forwards_its_flags_to_the_user_pass(
         f"REPO_ROOT={repo}",
         "NIX_CONFIG=experimental-features = nix-command flakes\nmin-free = 0",
     )
-    assert dispatch[9:] == command_argv(repo / "src", "gc", *arguments)
+    assert dispatch[10:] == command_argv(repo / "src", "gc", *arguments)
 
 
 def test_dispatched_pass_keeps_a_spaced_argument_whole(
@@ -426,7 +449,7 @@ def test_duperemove_failure_is_summarised(
     monkeypatch.setattr(context, "is_root", lambda: True)
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
     monkeypatch.setattr(nixgc, "duperemove", lambda *, dry_run: 1)
-    monkeypatch.setattr(cli, "_dispatch_user", lambda _root, _arguments: 0)
+    monkeypatch.setattr(cli, "_dispatch_user", lambda _root, _arguments, _prefix: 0)
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 1
     assert capsys.readouterr().err.splitlines()[-1] == (

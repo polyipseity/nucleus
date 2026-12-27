@@ -73,6 +73,7 @@ def _capture(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
         confine_to_home: bool = False,
         protection: core_dev_repos.Protection | None = None,
         effects: core_dev_repos.Effects | None = None,
+        **_kwargs: object,
     ) -> int:
         """Record one convergence call and report no failures."""
         calls.append(

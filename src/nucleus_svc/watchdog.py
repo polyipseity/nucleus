@@ -27,7 +27,7 @@ from functools import partial
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, platform_, process
+from nucleus.core import jsonio, platform_, process, stream
 from nucleus_svc import (
     entries,
     health_records,
@@ -207,6 +207,8 @@ def test_instance(
     host_entry: Mapping[str, jsonio.JSON],
     endpoint: Mapping[str, jsonio.JSON] | None = None,
     probe: Callable[[Mapping[str, jsonio.JSON]], bool | None] | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> str:
     """Apply the rule table to one instance and return the rule that decided it.
 
@@ -214,16 +216,16 @@ def test_instance(
     It receives the endpoint and returns ``True``, ``False``, or ``None`` for
     live, dead, and unknown.
     """
-    adapter = _adapter(host_entry)
+    adapter = _adapter(host_entry, report=report, stage=stage)
     if not adapter.enabled(target):
         if is_configured:
-            _not_loaded(instance)
+            _not_loaded(instance, report=report, stage=stage)
         return "user-disabled"
-    if health_records.is_blocked(instance):
-        _report_blocked(instance)
+    if health_records.is_blocked(instance, report=report, stage=stage):
+        _report_blocked(instance, report=report, stage=stage)
         return "blocked"
     if health_records.field(instance, "state") == "not-loaded":
-        _not_loaded(instance)
+        _not_loaded(instance, report=report, stage=stage)
         return "not-loaded"
     firing = _text(host_entry, "firing") or "daemon"
     live = adapter.live(target)
@@ -238,6 +240,8 @@ def test_instance(
             last_exit=last_exit,
             endpoint=endpoint,
             probe=probe,
+            report=report,
+            stage=stage,
         )
     if firing == "timer":
         return "timer-idle"
@@ -251,6 +255,8 @@ def iteration(
     *,
     scope: str | None = None,
     probe: Callable[[Mapping[str, jsonio.JSON]], bool | None] | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> tuple[str, ...]:
     """Run the rule table once over every managed instance.
 
@@ -259,12 +265,12 @@ def iteration(
     """
     decisions: list[str] = []
     for key, service, host_entry in managed_services(document, scope=scope):
-        if _adapter_or_none(host_entry) is None:
+        if _adapter_or_none(host_entry, report=report, stage=stage) is None:
             _info(f"unsupported type {_text(host_entry, 'type')} for {key}")
             continue
         network = _object(service.get("network"))
         endpoint = None if network is None else _object(network.get("default"))
-        configured, live = _prefix_instances(host_entry)
+        configured, live = _prefix_instances(host_entry, report=report, stage=stage)
         prefix = host_entry.get("prefixMatch") is True
         for instance, target, is_configured in instance_targets(
             key, host_entry, configured=configured, live=live
@@ -279,6 +285,8 @@ def iteration(
                 host_entry=entry,
                 endpoint=endpoint,
                 probe=probe,
+                report=report,
+                stage=stage,
             )
             decisions.append(f"{instance}:{decision}")
     return tuple(decisions)
@@ -286,6 +294,9 @@ def iteration(
 
 def _prefix_instances(
     host_entry: Mapping[str, jsonio.JSON],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Return the configured and live ids a prefix-match entry expands to.
 
@@ -299,7 +310,9 @@ def _prefix_instances(
     if kind == entries.SCHEDULED_TASK_TYPE:
         return (
             service_instance.configured_instance_list(host_entry),
-            service_instance.prefix_instance_list(host_entry),
+            service_instance.prefix_instance_list(
+                host_entry, report=report, stage=stage
+            ),
         )
     if kind in supervisor.SUPPORTED_TYPES:
         host = _host()
@@ -307,7 +320,7 @@ def _prefix_instances(
             entries.configured_instance_ids(
                 host_entry, registry.configured_mounts(host)
             ),
-            supervisor.live_instances(host_entry),
+            supervisor.live_instances(host_entry, report=report, stage=stage),
         )
     return (), ()
 
@@ -318,6 +331,8 @@ def run(
     probe: Callable[[Mapping[str, jsonio.JSON]], bool | None] | None = None,
     sleep: Callable[[float], None] | None = None,
     scope: str | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Run the watchdog once, or forever, and return the exit status."""
     sleeper = time.sleep if sleep is None else sleep
@@ -326,7 +341,9 @@ def run(
         _info(f"services registry is not an object at {_services_path()}")
         return 1
     while True:
-        for decision in iteration(document, probe=probe, scope=scope):
+        for decision in iteration(
+            document, probe=probe, scope=scope, report=report, stage=stage
+        ):
             _info(decision)
         if oneshot:
             return 0
@@ -342,6 +359,8 @@ def _while_live(
     last_exit: int,
     endpoint: Mapping[str, jsonio.JSON] | None,
     probe: Callable[[Mapping[str, jsonio.JSON]], bool | None] | None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> str:
     """Apply the live-service rules: loop, broken, wedged, then healthy.
 
@@ -354,14 +373,20 @@ def _while_live(
     stored = health_records.field(instance, "generation")
     if stored is not None:
         if generation != stored:
-            health_records.add_restart(instance, "supervisor")
+            health_records.add_restart(
+                instance, "supervisor", report=report, stage=stage
+            )
         else:
-            health_records.set_success(instance)
-    health_records.set_field(instance, "generation", generation)
-    health_records.set_last_exit_code(instance, last_exit)
+            health_records.set_success(instance, report=report, stage=stage)
+    health_records.set_field(
+        instance, "generation", generation, report=report, stage=stage
+    )
+    health_records.set_last_exit_code(instance, last_exit, report=report, stage=stage)
     if health_records.is_looping(instance):
         _notice(f"{instance} is looping; stopping it")
-        health_records.set_blocked(instance, "crash-loop", "restart-loop")
+        health_records.set_blocked(
+            instance, "crash-loop", "restart-loop", report=report, stage=stage
+        )
         adapter.stop(target)
         return "looping"
     if last_exit == EX_CONFIG:
@@ -414,17 +439,23 @@ def _bounded_repair(adapter: _Supervisor, target: str) -> int:
     return outcome[0] if outcome else 1
 
 
-def _not_loaded(instance: str) -> None:
+def _not_loaded(
+    instance: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Mark an instance not-loaded and report the transition once."""
-    health_records.initialize(instance)
+    health_records.initialize(instance, report=report, stage=stage)
     if health_records.field(instance, "state") != "not-loaded":
-        health_records.set_field(instance, "state", "not-loaded")
+        health_records.set_field(
+            instance, "state", "not-loaded", report=report, stage=stage
+        )
     if not health_records.reported(instance, "not-loaded"):
         _notice(f"{instance} is configured but not loaded")
-        health_records.set_reported(instance, "not-loaded")
+        health_records.set_reported(instance, "not-loaded", report=report, stage=stage)
 
 
-def _report_blocked(instance: str) -> None:
+def _report_blocked(
+    instance: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Report a blocked record once per state and class pair."""
     state = health_records.field(instance, "state")
     blocked_class = health_records.field(instance, "class")
@@ -433,12 +464,17 @@ def _report_blocked(instance: str) -> None:
         return
     remedy = health_records.field(instance, "remedy")
     _notice(f"{instance} is blocked ({blocked_class}): {remedy}")
-    health_records.set_reported(instance, expected)
+    health_records.set_reported(instance, expected, report=report, stage=stage)
 
 
-def _adapter(host_entry: Mapping[str, jsonio.JSON]) -> _Supervisor:
+def _adapter(
+    host_entry: Mapping[str, jsonio.JSON],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> _Supervisor:
     """Return the adapter for ``host_entry``, or raise for an unowned kind."""
-    adapter = _adapter_or_none(host_entry)
+    adapter = _adapter_or_none(host_entry, report=report, stage=stage)
     if adapter is None:
         raise WatchdogError(
             f"no supervisor adapter for type {_text(host_entry, 'type')!r}"
@@ -446,7 +482,12 @@ def _adapter(host_entry: Mapping[str, jsonio.JSON]) -> _Supervisor:
     return adapter
 
 
-def _adapter_or_none(host_entry: Mapping[str, jsonio.JSON]) -> _Supervisor | None:
+def _adapter_or_none(
+    host_entry: Mapping[str, jsonio.JSON],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> _Supervisor | None:
     """Return the adapter for ``host_entry``, or ``None`` when no kind owns it.
 
     The Windows kinds resolve from this module's table; the POSIX kinds resolve
@@ -458,7 +499,9 @@ def _adapter_or_none(host_entry: Mapping[str, jsonio.JSON]) -> _Supervisor | Non
     if owned is not None:
         return owned
     try:
-        posix = supervisors.adapter(host_entry, sudo_prefix=())
+        posix = supervisors.adapter(
+            host_entry, sudo_prefix=(), report=report, stage=stage
+        )
     except supervisors.SupervisorError:
         return None
     return _Supervisor(

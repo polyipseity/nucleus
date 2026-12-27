@@ -14,8 +14,9 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, process, stream
-from nucleus_cloud import console, context, mounts, registry, usage
+from nucleus_cloud import console, context, mounts, registry
 
 """The label every cloud process line carries."""
 _LABEL = "cloud"
@@ -30,18 +31,9 @@ _WINDOWS_SCAN = (
 )
 
 
-def run(arguments: Sequence[str]) -> int:
+def run(parsed: core_cli.Parsed) -> int:
     """Run ``cloud status`` and return its exit code."""
-    as_json = False
-    for token in arguments:
-        match token:
-            case "-h" | "--help":
-                usage.write()
-                return 0
-            case "--json":
-                as_json = True
-            case _:
-                console.error(f"unsupported argument '{token}'", show_usage=True)
+    as_json = core_cli.flag(parsed, "json")
     entry, root = _cloud_entry()
     targets = _targets(entry, root)
     if not targets:
@@ -74,12 +66,8 @@ def run(arguments: Sequence[str]) -> int:
     return 0
 
 
-def restart(args: Sequence[str]) -> int:
-    """Run ``cloud restart`` and return its exit code.
-
-    ``restart`` reads no arguments, so a stray token is not a caller mistake.
-    """
-    del args
+def restart() -> int:
+    """Run ``cloud restart`` and return its exit code."""
     entry, root = _cloud_entry()
     targets = _targets(entry, root)
     if not targets:

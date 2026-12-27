@@ -22,15 +22,17 @@ from pathlib import Path
 from typing import Any, cast
 
 from nucleus import Invocation
-from nucleus.core import jsonio, output
+from nucleus.core import cli as core_cli
+from nucleus.core import jsonio, output, stream
+from nucleus.core.cli import Parsed, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_apply import main as nucleus_apply_main
+from nucleus_apply import run_status
 from nucleus_svc import log_management
 from nucleus_windows import apply as windows_apply
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main")
 
 """The label every line this command writes carries."""
 _COMMAND = "apply"
@@ -72,7 +74,12 @@ _SW_SHOWNORMAL = 1
 _INFINITE = 0xFFFFFFFF
 
 """The usage text ``-h`` and ``--help`` print."""
-_USAGE = Path(__file__).with_name("apply-usage.txt").read_text(encoding="utf-8")
+
+"""The declarative grammar shared with the Windows apply."""
+COMMAND_SPEC = windows_apply.COMMAND_SPEC
+
+"""The verbose stages an apply run selects between."""
+_STAGES = ("preflight", "rebuild", "post-apply")
 
 """The flags that take no value, in the order the usage text lists them."""
 _SWITCHES = (
@@ -85,9 +92,6 @@ _SWITCHES = (
     "--no-vm-sync",
     "--vm-setup",
 )
-
-"""The actions the entry runs besides applying."""
-_ACTIONS = ("apply", "status")
 
 """The driver that imports this module from the checkout and calls its ``main``.
 
@@ -122,7 +126,7 @@ class _EntryError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class _Values:
-    """The ten values the elevated session converges with."""
+    """The values the elevated session converges with."""
 
     users: tuple[str, ...] = ()
     """The users to configure; empty means the session user alone."""
@@ -133,13 +137,16 @@ class _Values:
     switches: frozenset[str] = frozenset()
     """The no-value flags the caller selected."""
 
+    min_free_bytes: str = ""
+    """The optional nonnegative free-byte threshold override."""
+
+    verbose: tuple[str, ...] = ()
+    """The stages ``--verbose`` selected."""
+
 
 @dataclass(frozen=True, slots=True)
 class _Options:
     """Everything the entry's command line selects."""
-
-    action: str = "apply"
-    """The action to run, one of :data:`_ACTIONS`."""
 
     users: tuple[str, ...] = ()
     """The users to configure, as the caller named them."""
@@ -150,16 +157,22 @@ class _Options:
     switches: frozenset[str] = frozenset()
     """The no-value flags the caller selected."""
 
+    min_free_bytes: str = ""
+    """The optional nonnegative free-byte threshold override."""
+
+    verbose: tuple[str, ...] = ()
+    """The stages ``--verbose`` selected."""
+
     params_json: Path | None = None
     """The document a re-launched elevated session reads its values from."""
-
-    remaining: tuple[str, ...] = ()
-    """The arguments after a non-apply action, forwarded to ``nucleus apply``."""
 
     help: bool = False
     """Whether the caller asked for the usage text instead of a run."""
 
 
+# ref: mingw-w64 `winnt.h` -- HANDLE is `typedef void *HANDLE` (PVOID), so
+# ctypes represents the opaque process HANDLE as `c_void_p` in this structure
+# and in the kernel32 prototypes below.
 class _ShellExecuteInfo(ctypes.Structure):
     """``SHELLEXECUTEINFOW``, the one shell elevation call that answers a process."""
 
@@ -184,83 +197,109 @@ class _ShellExecuteInfo(ctypes.Structure):
 
 def main(invocation: Invocation) -> int:
     """Run the Windows apply entry and return its exit code."""
-    options = _parse(invocation.args)
-    if options is None:
-        return _USAGE_EXIT
-    if options.help:
-        sys.stdout.write(_USAGE)
-        return 0
     try:
+        try:
+            parsed = core_cli.parse_invocation(
+                COMMAND_SPEC, invocation, allow_hidden=True
+            )
+        except UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
+        if parsed.help:
+            return core_cli.write_help(COMMAND_SPEC, parsed.command)
+        if parsed.command == ("status",):
+            # WHY the handover: status is the Python command's, and it exits with
+            # the status that command returned.
+            return run_status(parsed)
+        options = _options_from_parsed(parsed)
         return _run(options)
     except _EntryError as error:
         _emit(str(error), Level.ERROR)
         return 1
+    except UsageError as error:
+        return core_cli.fail_usage(COMMAND_SPEC, error)
 
 
 def _run(options: _Options) -> int:
     """Run the action ``options`` selects."""
-    match options.action:
-        case "status":
-            # WHY the handover: status is the Python command's, and it exits with
-            # the status that command returned.
-            return nucleus_apply_main(
-                Invocation("status", ("status", *options.remaining), frozenset(), {})
-            )
-        case _:
-            return _apply(options)
+    return _apply(options)
 
 
 def _parse(arguments: Sequence[str]) -> _Options | None:
-    """Parse the command line, or answer ``None`` after reporting the mistake."""
-    users: list[str] = []
-    config_files: list[str] = []
-    switches: set[str] = set()
-    action = "apply"
-    params_json: Path | None = None
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        match token:
-            case "-h" | "--help":
-                return _Options(help=True)
-            case "--user" | "--config-file" | "--action" | "--params-json":
-                if index + 1 >= len(arguments):
-                    _emit(f"{token} requires a value", Level.ERROR)
-                    return None
-                index += 1
-                value = arguments[index]
-                match token:
-                    case "--user":
-                        users.append(value)
-                    case "--config-file":
-                        config_files.append(value)
-                    case "--action":
-                        action = value
-                    case _:
-                        params_json = Path(value)
-                if token == "--action" and action != "apply":
-                    if action not in _ACTIONS:
-                        _emit(
-                            f"Unknown action '{action}'. Valid actions: apply, status.",
-                            Level.ERROR,
-                        )
-                        return None
-                    return _Options(
-                        action=action, remaining=tuple(arguments[index + 1 :])
-                    )
-            case _ if token in _SWITCHES:
-                switches.add(token)
-            case _:
-                _emit(f"unsupported argument '{token}'", Level.ERROR)
-                return None
-        index += 1
+    """Parse the command line with the shared grammar, or answer ``None``."""
+    try:
+        parsed = core_cli.parse(COMMAND_SPEC, arguments, allow_hidden=True)
+        if parsed.help:
+            return _Options(help=True)
+        return _options_from_parsed(parsed)
+    except UsageError:
+        return None
+
+
+def _options_from_parsed(parsed: Parsed) -> _Options:
+    """Return the entry options ``parsed`` carries."""
+    users = core_cli.values(parsed, "user")
+    config_files = core_cli.values(parsed, "config_file")
+    if any(not user for user in users):
+        raise UsageError(
+            "--user requires a non-empty value",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        )
+    if any(not path for path in config_files):
+        raise UsageError(
+            "--config-file requires a non-empty value",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        )
+    switches = frozenset(
+        flag
+        for flag in _SWITCHES
+        if core_cli.flag(parsed, flag.removeprefix("--").replace("-", "_"))
+    )
+    params_raw = parsed.values.get("params_json")
+    params_json = None
+    if params_raw is not None:
+        params_json = Path(core_cli.value(parsed, "params_json"))
+    min_free_bytes = ""
+    if "min_free_bytes" in parsed.values:
+        value = core_cli.value(parsed, "min_free_bytes")
+        if not value or not value.isascii() or not value.isdigit():
+            raise UsageError(
+                "--min-free-bytes requires a nonnegative integer value in bytes",
+                core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+            )
+        min_free_bytes = value.lstrip("0") or "0"
+    verbose = _verbose_stages(parsed)
+    try:
+        stream.Report.for_command(_STAGES, verbose, None)
+    except ValueError as error:
+        raise UsageError(
+            f"invalid --verbose value: {error}; valid stages: {', '.join(_STAGES)}",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        ) from error
     return _Options(
-        action=action,
-        users=tuple(users),
-        config_files=tuple(config_files),
-        switches=frozenset(switches),
+        users=users,
+        config_files=config_files,
+        switches=switches,
+        min_free_bytes=min_free_bytes,
+        verbose=verbose,
         params_json=params_json,
     )
+
+
+def _verbose_stages(parsed: Parsed) -> tuple[str, ...]:
+    """Return the selected verbose stages from the parsed option value."""
+    raw = parsed.values.get("verbose")
+    if raw is None:
+        return ()
+    if raw is True:
+        return _STAGES
+    if isinstance(raw, str):
+        return tuple(raw.split(","))
+    if isinstance(raw, tuple):
+        tokens: list[str] = []
+        for item in raw:
+            tokens.extend(item.split(","))
+        return tuple(tokens)
+    raise TypeError("verbose is not a repeatable string option")
 
 
 def _apply(options: _Options) -> int:
@@ -275,6 +314,8 @@ def _apply(options: _Options) -> int:
             users=options.users,
             config_files=options.config_files,
             switches=options.switches,
+            min_free_bytes=options.min_free_bytes,
+            verbose=options.verbose,
         )
     )
 
@@ -297,7 +338,7 @@ def _relaunch(values: _Values) -> int:
 
 
 def _write_params(values: _Values) -> Path:
-    """Write the ten values to a fresh temporary document and answer its path."""
+    """Write the twelve values to a fresh temporary document and answer its path."""
     handle, name = tempfile.mkstemp(prefix="nucleus-apply-", suffix=".json")
     path = Path(name)
     try:
@@ -310,7 +351,15 @@ def _write_params(values: _Values) -> Path:
 
 
 def _relaunch_parameters(path: Path) -> str:
-    """Return the command line the UAC re-launch runs: this entry and nothing else."""
+    """Return the command line the UAC re-launch runs: this entry and nothing else.
+
+    ``subprocess.list2cmdline`` quotes arguments into one Windows command line
+    using the Microsoft C runtime rules its stdlib docstring cites (MSDN
+    "Parsing C++ Command-Line Arguments"): spaces and tabs, double quotes,
+    backslashes before quotes, and doubled backslash pairs. The elevated entry
+    re-parses that command line, so this standard quoting contract is required
+    rather than a hand-written join.
+    """
     source = Path(__file__).resolve().parent.parent
     return subprocess.list2cmdline((_DRIVER, str(source), "--params-json", str(path)))
 
@@ -328,6 +377,8 @@ def _document(values: _Values) -> dict[str, JSON]:
     document: dict[str, JSON] = {
         "users": list(values.users),
         "config_files": list(values.config_files),
+        "min_free_bytes": values.min_free_bytes,
+        "verbose": list(values.verbose),
     }
     for flag in _SWITCHES:
         document[flag.removeprefix("--").replace("-", "_")] = flag in values.switches
@@ -339,6 +390,11 @@ def _values(document: JSON) -> _Values:
     if not isinstance(document, Mapping):
         raise TypeError("the apply parameters are not a JSON object")
     body = cast("Mapping[str, JSON]", document)
+    min_free = body.get("min_free_bytes")
+    if min_free is not None and not isinstance(min_free, str):
+        raise TypeError(
+            "the apply parameters carry a min_free_bytes value that is no string"
+        )
     return _Values(
         users=_names(body.get("users"), "users"),
         config_files=_names(body.get("config_files"), "config_files"),
@@ -347,6 +403,8 @@ def _values(document: JSON) -> _Values:
             for flag in _SWITCHES
             if body.get(flag.removeprefix("--").replace("-", "_")) is True
         ),
+        min_free_bytes="" if min_free is None else min_free,
+        verbose=_names(body.get("verbose"), "verbose"),
     )
 
 
@@ -394,6 +452,10 @@ def _apply_arguments(values: _Values) -> tuple[str, ...]:
     for config_file in values.config_files:
         arguments += ["--config-file", config_file]
     arguments += [flag for flag in _SWITCHES if flag in values.switches]
+    if values.min_free_bytes != "":
+        arguments += ["--min-free-bytes", values.min_free_bytes]
+    for stage in values.verbose:
+        arguments.append(f"--verbose={stage}")
     return tuple(arguments)
 
 

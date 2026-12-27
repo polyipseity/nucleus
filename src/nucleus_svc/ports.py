@@ -88,10 +88,9 @@ def wait_for_port(port: str, timeout: float = 5.0) -> bool:
     for _ in range(attempts):
         completed = stream.run(
             ("lsof", "-i", f":{port}"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.BACKGROUND,
             label="svc",
-            out=sys.stderr,
-            err=sys.stderr,
             check=False,
         )
         if "LISTEN" in completed.stdout:
@@ -110,10 +109,9 @@ def _listeners(port: str) -> tuple[str, ...]:
     """Return the pids listening on ``port``."""
     completed = stream.run(
         ("lsof", "-ti", f":{port}"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.BACKGROUND,
         label="svc",
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
     )
     if not completed.ok:

@@ -298,7 +298,7 @@ def test_approval_writes_one_event_with_its_source(
 
 
 def test_notification_writes_one_notify_event(tmp_path: Path) -> None:
-    """A notification writes one kind=notify event with the labelled summary."""
+    """A notification records operation, outcome, and hash with no payload text."""
     env, home, log_dir, _ = _setup(tmp_path, with_hermes=True)
     _write_config(home, {"harness-notify": {"channels": ["telegram"]}})
     audit = _reset_audit(log_dir)
@@ -309,7 +309,11 @@ def test_notification_writes_one_notify_event(tmp_path: Path) -> None:
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert _only_field(audit, "notify", "harness") == "pi"
-    assert _only_field(audit, "notify", "summary") == "finished: turn finished"
+    assert _only_field(audit, "notify", "decision") == "delivered"
+    assert _only_field(audit, "notify", "summary") is None
+    digest = _only_field(audit, "notify", "digest")
+    assert isinstance(digest, str) and len(digest) == 16
+    assert "turn finished" not in audit.read_text(encoding="utf-8")
 
 
 def test_filter_verdict_writes_its_identity_and_allow_included(

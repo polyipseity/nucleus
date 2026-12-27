@@ -137,7 +137,13 @@ _CHANNELS = (
 )
 
 
-def sync_vscode_extension_manifest(*, repo_root: Path, enabled: bool) -> None:
+def sync_vscode_extension_manifest(
+    *,
+    repo_root: Path,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Install the managed extensions on both channels, or remove them.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json``; an absent lockfile, or
@@ -146,11 +152,24 @@ def sync_vscode_extension_manifest(*, repo_root: Path, enabled: bool) -> None:
     pins = _version_pins(repo_root)
     home = _home()
     for channel in _CHANNELS:
-        _sync_channel(channel, home / channel.extensions, pins, enabled=enabled)
+        _sync_channel(
+            channel,
+            home / channel.extensions,
+            pins,
+            enabled=enabled,
+            report=report,
+            stage=stage,
+        )
 
 
 def _sync_channel(
-    channel: _Channel, extensions_dir: Path, pins: Mapping[str, str], *, enabled: bool
+    channel: _Channel,
+    extensions_dir: Path,
+    pins: Mapping[str, str],
+    *,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Converge ``channel``'s extensions, then prune its extension directory."""
     # WHY: what this converges is Windows state -- the VS Code CLIs below the
@@ -168,9 +187,11 @@ def _sync_channel(
         return
     for extension_id in _MANAGED:
         if enabled:
-            _install(cli, extension_id, pins.get(extension_id))
+            _install(
+                cli, extension_id, pins.get(extension_id), report=report, stage=stage
+            )
         else:
-            _uninstall(cli, extension_id)
+            _uninstall(cli, extension_id, report=report, stage=stage)
     if not enabled or not extensions_dir.is_dir():
         return
     _prune(extensions_dir, channel.name, pins)
@@ -178,7 +199,14 @@ def _sync_channel(
     _discard(extensions_dir / _OBSOLETE_MARKER)
 
 
-def _install(cli: str, extension_id: str, version: str | None) -> None:
+def _install(
+    cli: str,
+    extension_id: str,
+    version: str | None,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Install one managed extension, raising when the CLI exits non-zero."""
     spec = extension_id if version is None else f"{extension_id}@{version}"
     argv = [cli, "--install-extension", spec]
@@ -190,6 +218,8 @@ def _install(cli: str, extension_id: str, version: str | None) -> None:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if completed.ok:
         return
@@ -201,13 +231,21 @@ def _install(cli: str, extension_id: str, version: str | None) -> None:
     raise ExtensionManifestError(message)
 
 
-def _uninstall(cli: str, extension_id: str) -> None:
+def _uninstall(
+    cli: str,
+    extension_id: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Remove one managed extension, raising when the CLI exits non-zero."""
     completed = stream.run(
         [cli, "--uninstall-extension", extension_id],
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if completed.ok:
         return

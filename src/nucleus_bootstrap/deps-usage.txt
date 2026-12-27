@@ -1,0 +1,8 @@
+usage: nucleus bootstrap deps [options]
+
+Converge the pinned bootstrap dependencies.
+
+options:
+      --with-check-deps  Also install the check-only dependencies.
+      --force-admin      Skip the elevated-caller refusal.
+  -h, --help             Show help.

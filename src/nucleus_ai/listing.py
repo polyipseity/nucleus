@@ -5,10 +5,11 @@ offline and stays cheap enough for scripts to call often.
 """
 
 import sys
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_ai import console, document
 
@@ -30,9 +31,12 @@ class Options:
     as_json: bool = False
 
 
-def run(arguments: Sequence[str], *, manifest: Path) -> int:
+def run(parsed: Parsed, *, manifest: Path) -> int:
     """Run one list pass and return its exit code."""
-    options = _parse(arguments)
+    options = Options(
+        profile=core_cli.value(parsed, "profile") if "profile" in parsed.values else "",
+        as_json=core_cli.flag(parsed, "json"),
+    )
     if not manifest.is_file():
         raise console.AiError(f"models manifest not found at {manifest}")
     models = document.read_models(manifest)
@@ -44,25 +48,6 @@ def run(arguments: Sequence[str], *, manifest: Path) -> int:
         return 0
     _write_table(models)
     return 0
-
-
-def _parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing unsupported arguments."""
-    options = Options()
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        if token in ("--profile", "--ai-profile"):
-            if index + 1 >= len(arguments):
-                raise console.AiError(f"{token} requires a value")
-            index += 1
-            options = replace(options, profile=arguments[index])
-        elif token == "--json":
-            options = replace(options, as_json=True)
-        else:
-            raise console.AiError(f"list: unsupported argument '{token}'", usage=True)
-        index += 1
-    return options
 
 
 def _document(models: document.Models, profile: str) -> JSON:

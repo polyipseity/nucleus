@@ -5,9 +5,13 @@ announces the command and its input before spawn, prefixes every forwarded
 message line with the caller's label, writes complete lines atomically, and
 still returns the raw captured streams as :class:`nucleus.core.process.Completed`.
 ``Display.LIVE`` shows the child while ``Display.HIDDEN`` stays silent and
-requires a :class:`HiddenReason`. A :class:`LockWatch` starts only when the
-configured marker line appears, reports its elapsed time, and expires the whole
-child tree when the watched wait exceeds its deadline.
+requires a :class:`HiddenReason`. A :class:`Report` gates console visibility by
+stage and appends every non-secret line to the run log while that stage is
+hidden. A :class:`LockWatch` starts only when the configured marker line
+appears, reports its elapsed time, and expires the whole child tree when the
+watched wait exceeds its deadline; prompts stay unbuffered, and expiry stops
+pump forwarding before terminating the child so termination output is never
+forwarded before or after the expiry callback.
 
 The module also owns writing captured child output to this process's console,
 which cannot always carry it: :func:`forward_text` picks the one replacement
@@ -29,13 +33,14 @@ from enum import StrEnum
 from pathlib import Path
 from typing import IO, NoReturn, TextIO, cast
 
-from nucleus.core import process
+from nucleus.core import output, process
 
 """Public API of this module."""
 __all__ = (
     "Display",
     "HiddenReason",
     "LockWatch",
+    "Report",
     "Stdio",
     "WaitExpired",
     "forward_text",
@@ -50,6 +55,15 @@ _DRAIN_GRACE = 1.0
 
 """How often the caller thread polls the child and the watch, in seconds."""
 _POLL_SECONDS = 0.02
+
+"""How long a stopped reader gets to finish an in-flight line, in seconds."""
+_STOP_GRACE = 0.5
+
+"""The most child lines a hidden failure tail may carry."""
+_TAIL_LINES = 20
+
+"""The most UTF-8 bytes a hidden failure tail may carry."""
+_TAIL_BYTES = 4096
 
 """The one process-wide lock that keeps forwarded lines and announcements atomic."""
 _LOCK = threading.Lock()
@@ -101,6 +115,52 @@ class LockWatch:
     on_end: Callable[[int], None] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Report:
+    """The visibility policy and log destination of one reported command run."""
+
+    verbose_stages: frozenset[str]
+    log_path: Path | None
+    """Where hidden child lines are appended, or ``None`` when no log is owned."""
+    stream_failure_tail: bool = True
+    """Whether ``stream.run`` prints its own hidden-failure summary and tail.
+
+    Apply's CLI sets this false because it owns the one final F1 summary and keeps
+    its derived tail console-only; standalone callers keep the default true.
+    """
+
+    def shows(self, stage: str) -> bool:
+        """Return whether ``stage`` streams announcements and child output live."""
+        return stage in self.verbose_stages
+
+    @classmethod
+    def for_command(
+        cls,
+        stages: Sequence[str],
+        selected: Sequence[str] | str,
+        log_path: Path | None,
+        *,
+        stream_failure_tail: bool = True,
+    ) -> Report:
+        """Build the report for ``stages`` after validating the selected tokens.
+
+        ``selected`` is either one comma-separated string or a sequence of stage
+        tokens.
+
+        Raises:
+            ValueError: When a known stage or a selected token is empty or a
+                selected token is not a known stage.
+        """
+        known = frozenset(_stage_tokens(stages))
+        tokens = selected.split(",") if isinstance(selected, str) else tuple(selected)
+        for token in tokens:
+            if not token.strip():
+                raise ValueError("empty stage token")
+            if token not in known:
+                raise ValueError(f"unknown stage: {token!r}")
+        return cls(frozenset(tokens), log_path, stream_failure_tail)
+
+
 def run(
     argv: Sequence[str],
     *,
@@ -121,6 +181,8 @@ def run(
     merge: bool = False,
     out: TextIO | None = None,
     err: TextIO | None = None,
+    stage: str = "",
+    report: Report | None = None,
 ) -> process.Completed:
     """Run one child with live visibility and optional marker-watched expiry."""
     if not argv:
@@ -128,6 +190,8 @@ def run(
     command = tuple(argv)
     if display is Display.HIDDEN and reason is None:
         raise ValueError("hidden display needs a hidden reason")
+    if display is Display.HIDDEN and log is not None:
+        raise ValueError("hidden display cannot write a log")
     if merge and stdio is not Stdio.PIPE:
         raise ValueError("merge needs the pipe stdio")
     if input is not None and stdio is not Stdio.PIPE:
@@ -138,23 +202,35 @@ def run(
         if watch.interval <= 0:
             raise ValueError("lock watch interval must be positive")
 
+    displayed = command if shown_argv is None else tuple(shown_argv)
     encoded_input = None if input is None else input.encode("utf-8")
     out_sink = out if out is not None else sys.stdout
     err_sink = err if err is not None else sys.stderr
+    paint = output.palette_for(out_sink, err_sink)
+    out_paint = _destination_palette(paint, stderr=False)
+    err_paint = _destination_palette(paint, stderr=True)
     live = display is Display.LIVE
+    shown = live and (report is None or report.shows(stage))
+    secret = display is Display.HIDDEN and reason is HiddenReason.SECRET
+    report_log_path = (
+        report.log_path
+        if report is not None
+        and report.log_path is not None
+        and not shown
+        and not secret
+        else None
+    )
 
-    if live:
-        announcement = [
-            f"{label}: running {shlex.join(shown_argv or command)}\n",
-        ]
+    if shown:
+        announcements = [f"running {shlex.join(displayed)}"]
         if cwd is not None:
-            announcement.append(f"{label}: cwd {cwd}\n")
+            announcements.append(f"cwd {cwd}")
         if shown_input is not None:
-            announcement.append(f"{label}: stdin {shown_input!r}\n")
+            announcements.append(f"stdin {shown_input!r}")
         elif encoded_input is not None:
-            announcement.append(f"{label}: stdin {len(encoded_input)} bytes\n")
-        for line in announcement:
-            _announce(err_sink, line)
+            announcements.append(f"stdin {len(encoded_input)} bytes")
+        for message in announcements:
+            _announce(err_sink, label, message, err_paint)
 
     child_env = dict(os.environ)
     if env is not None:
@@ -184,50 +260,75 @@ def run(
         stdout_arg = subprocess.PIPE
         stderr_arg = subprocess.PIPE
 
+    log_handle: TextIO | None = None
+    report_handle: TextIO | None = None
+    try:
+        if log is not None and live:
+            log_handle = _open_log(log)
+        if report is not None and report.log_path is not None:
+            report_handle = _open_log(report.log_path)
+    except BaseException:
+        _close(log_handle)
+        raise
+
     grouped = timeout is not None or (watch is not None and watch.deadline > 0)
     child: subprocess.Popen[bytes]
-    if sys.platform != "win32" and grouped:
-        child = subprocess.Popen(
-            command,
-            cwd=cwd,
-            env=child_env,
-            stdin=stdin_arg,
-            stdout=stdout_arg,
-            stderr=stderr_arg,
-            process_group=0,
-        )
-    else:
-        child = subprocess.Popen(
-            command,
-            cwd=cwd,
-            env=child_env,
-            stdin=stdin_arg,
-            stdout=stdout_arg,
-            stderr=stderr_arg,
-        )
+    try:
+        if sys.platform != "win32" and grouped:
+            child = subprocess.Popen(
+                command,
+                cwd=cwd,
+                env=child_env,
+                stdin=stdin_arg,
+                stdout=stdout_arg,
+                stderr=stderr_arg,
+                process_group=0,
+            )
+        else:
+            child = subprocess.Popen(
+                command,
+                cwd=cwd,
+                env=child_env,
+                stdin=stdin_arg,
+                stdout=stdout_arg,
+                stderr=stderr_arg,
+            )
+    except BaseException:
+        _close(report_handle)
+        _close(log_handle)
+        raise
 
-    log_handle: TextIO | None = None
-    if log is not None and live:
-        log.parent.mkdir(parents=True, exist_ok=True)
-        log_handle = log.open("a", encoding="utf-8")
+    emit_failure_tail = report is None or report.stream_failure_tail
+    tail = _Tail() if report_log_path is not None and emit_failure_tail else None
     try:
         return _supervise(
             child,
             command=command,
+            displayed=displayed,
             label=label,
-            live=live,
+            show_console=shown,
             out_sink=out_sink,
             err_sink=err_sink,
             log_handle=log_handle,
+            report_handle=report_handle if report_log_path is not None else None,
+            report_log_path=report_log_path,
+            tail=tail,
+            out_paint=out_paint,
+            err_paint=err_paint,
             encoded_input=encoded_input,
             timeout=timeout,
             watch=watch,
             stdio=stdio,
             check=check,
         )
+    except BaseException:
+        if child.poll() is None:
+            process.end_tree(child, grace=_TERM_GRACE)
+            child.wait()
+        raise
     finally:
-        if log_handle is not None:
-            log_handle.close()
+        _close(report_handle)
+        _close(log_handle)
 
 
 def forward_text(stream: TextIO, text: str) -> None:
@@ -254,11 +355,17 @@ def _supervise(
     child: subprocess.Popen[bytes],
     *,
     command: tuple[str, ...],
+    displayed: tuple[str, ...],
     label: str,
-    live: bool,
+    show_console: bool,
     out_sink: TextIO,
     err_sink: TextIO,
     log_handle: TextIO | None,
+    report_handle: TextIO | None,
+    report_log_path: Path | None,
+    tail: _Tail | None,
+    out_paint: output.Palette,
+    err_paint: output.Palette,
     encoded_input: bytes | None,
     timeout: float | None,
     watch: LockWatch | None,
@@ -278,27 +385,6 @@ def _supervise(
     stdout_raw: list[str] = []
     stderr_raw: list[str] = []
     pumps: list[tuple[_Pump, threading.Thread, io.BufferedReader]] = []
-    if stdio is Stdio.PIPE:
-        for pipe, sink, raw in (
-            (child.stdout, out_sink if live else None, stdout_raw),
-            (child.stderr, err_sink if live else None, stderr_raw),
-        ):
-            if pipe is None:
-                continue
-            reader = cast(io.BufferedReader, pipe)
-            pump = _Pump(
-                reader,
-                sink=sink,
-                log_handle=log_handle if live else None,
-                label=label,
-                watcher=watcher,
-                activity=activity,
-                raw=raw,
-            )
-            thread = threading.Thread(target=pump.run, daemon=True)
-            thread.start()
-            pumps.append((pump, thread, reader))
-
     started_at = time.monotonic()
     waiting_since: float | None = None
     next_report = 0.0
@@ -321,59 +407,122 @@ def _supervise(
 
     expired_wait: float | None = None
     timed_out = False
-    while True:
-        drain()
-        if child.poll() is not None:
-            break
-        now = time.monotonic()
-        if (
-            watch is not None
-            and waiting_since is not None
-            and watch.deadline > 0
-            and now - waiting_since >= watch.deadline
-        ):
-            expired_wait = now - waiting_since
-            break
-        if watch is not None and waiting_since is not None:
-            while now >= next_report:
-                watch.on_wait(int(now - waiting_since))
-                next_report += watch.interval
-        if timeout is not None and now - started_at >= timeout:
-            timed_out = True
-            break
-        time.sleep(_POLL_SECONDS)
+    pumps_finished = False
+    try:
+        if stdio is Stdio.PIPE:
+            for pipe, sink, raw, paint in (
+                (
+                    child.stdout,
+                    out_sink if show_console else None,
+                    stdout_raw,
+                    out_paint,
+                ),
+                (
+                    child.stderr,
+                    err_sink if show_console else None,
+                    stderr_raw,
+                    err_paint,
+                ),
+            ):
+                if pipe is None:
+                    continue
+                reader = cast(io.BufferedReader, pipe)
+                pump = _Pump(
+                    reader,
+                    sink=sink,
+                    log_handle=log_handle,
+                    report_handle=report_handle,
+                    label=label,
+                    watcher=watcher,
+                    activity=activity,
+                    raw=raw,
+                    paint=paint,
+                    tail=tail,
+                )
+                thread = threading.Thread(target=pump.run, daemon=True)
+                thread.start()
+                pumps.append((pump, thread, reader))
 
-    if expired_wait is not None and watch is not None:
-        process.end_tree(child, grace=_TERM_GRACE)
-        child.wait()
-        _finish_pumps(pumps)
-        watch.on_expire(
-            WaitExpired(
-                argv=command,
-                waited=int(expired_wait),
-                deadline=watch.deadline,
-                last_output_age=activity.age(),
+        while True:
+            drain()
+            if child.poll() is not None:
+                break
+            now = time.monotonic()
+            if (
+                watch is not None
+                and waiting_since is not None
+                and watch.deadline > 0
+                and now - waiting_since >= watch.deadline
+            ):
+                expired_wait = now - waiting_since
+                break
+            if watch is not None and waiting_since is not None:
+                while now >= next_report:
+                    watch.on_wait(int(now - waiting_since))
+                    next_report += watch.interval
+            if timeout is not None and now - started_at >= timeout:
+                timed_out = True
+                break
+            time.sleep(_POLL_SECONDS)
+
+        if expired_wait is not None and watch is not None:
+            # WHY stop before terminating: output a signal handler emits while
+            # shutting down is not live progress, and draining it could emit an
+            # end marker or line after the watch had already expired.
+            for pump, _pump_thread, _reader in pumps:
+                pump.stop()
+            process.end_tree(child, grace=_TERM_GRACE)
+            child.wait()
+            _finish_pumps(pumps)
+            pumps_finished = True
+            watch.on_expire(
+                WaitExpired(
+                    argv=command,
+                    waited=int(expired_wait),
+                    deadline=watch.deadline,
+                    last_output_age=activity.age(),
+                )
             )
-        )
-        raise RuntimeError("lock watch expiry callback returned")
-    if timed_out:
-        process.end_tree(child, grace=_TERM_GRACE)
-        child.wait()
-        _finish_pumps(pumps)
-        raise TimeoutError(f"timed out after {timeout}s: {command!r}")
+            raise RuntimeError("lock watch expiry callback returned")
+        if timed_out:
+            process.end_tree(child, grace=_TERM_GRACE)
+            child.wait()
+            _finish_pumps(pumps)
+            pumps_finished = True
+            raise TimeoutError(f"timed out after {timeout}s: {command!r}")
 
-    returncode = child.wait()
-    _finish_pumps(pumps)
-    drain()
-    completed = process.Completed(
-        argv=command,
-        returncode=returncode,
-        stdout="".join(stdout_raw),
-        stderr="".join(stderr_raw),
-    )
-    if check and not completed.ok:
-        raise process.CommandFailed(completed)
-    return completed
+        returncode = child.wait()
+        _finish_pumps(pumps)
+        pumps_finished = True
+        drain()
+        completed = process.Completed(
+            argv=command,
+            returncode=returncode,
+            stdout="".join(stdout_raw),
+            stderr="".join(stderr_raw),
+        )
+        if report_log_path is not None and tail is not None and not completed.ok:
+            _emit_failure_tail(
+                label=label,
+                displayed=displayed,
+                status=returncode,
+                tail=tail.text(),
+                log_path=report_log_path,
+                paint=err_paint,
+                out_sink=out_sink,
+                err_sink=err_sink,
+            )
+        if check and not completed.ok:
+            raise process.CommandFailed(completed)
+        return completed
+    except BaseException:
+        if child.poll() is None:
+            process.end_tree(child, grace=_TERM_GRACE)
+            child.wait()
+        raise
+    finally:
+        if not pumps_finished:
+            _finish_pumps(pumps)
 
 
 class _Activity:
@@ -430,6 +579,29 @@ class _Watcher:
         return events
 
 
+class _Tail:
+    """The bounded tail of the last child lines a hidden failure may show."""
+
+    def __init__(self) -> None:
+        """Start with no recorded child lines."""
+        self._lock = threading.Lock()
+        self._lines: deque[str] = deque(maxlen=_TAIL_LINES)
+
+    def add(self, line: str) -> None:
+        """Record one child line, dropping the oldest beyond the line bound."""
+        with self._lock:
+            self._lines.append(line)
+
+    def text(self) -> str:
+        """Return the recorded lines joined and bounded to the byte limit."""
+        with self._lock:
+            lines = list(self._lines)
+        encoded = "\n".join(lines).encode("utf-8")
+        if len(encoded) <= _TAIL_BYTES:
+            return "\n".join(lines)
+        return encoded[-_TAIL_BYTES:].decode("utf-8", errors="ignore")
+
+
 class _Pump:
     """Decode one child pipe, capture its raw text, and forward its complete lines."""
 
@@ -439,19 +611,57 @@ class _Pump:
         *,
         sink: TextIO | None,
         log_handle: TextIO | None,
+        report_handle: TextIO | None,
         label: str,
         watcher: _Watcher | None,
         activity: _Activity,
         raw: list[str],
+        paint: output.Palette,
+        tail: _Tail | None,
     ) -> None:
-        """Bind the reader to its sink, log, label, and shared buffers."""
+        """Bind the reader to its sinks, logs, label, and shared buffers."""
         self._pipe = pipe
         self._sink = sink
         self._log_handle = log_handle
+        self._report_handle = report_handle
         self._label = label
         self._watcher = watcher
         self._activity = activity
         self._raw = raw
+        self._paint = paint
+        self._tail = tail
+        self._stopped = threading.Event()
+        self._pending_cr = False
+        self._close_lock = threading.Lock()
+        self._close_started = False
+
+    def stop(self) -> None:
+        """Prevent any later line from reaching a sink or log."""
+        self._stopped.set()
+
+    def close_reader(self) -> None:
+        """Start closing the raw read end at most once on a daemon thread."""
+        # WHY a daemon thread: on Windows closing a pipe handle with a blocked
+        # reader waits for the pending read, while on Linux the close does not
+        # wake the blocked reader, so the close must neither block the caller
+        # nor run twice when a survivor is finished on more than one path.
+        with self._close_lock:
+            if self._close_started:
+                return
+            self._close_started = True
+        threading.Thread(target=self._close_raw, daemon=True).start()
+
+    def _close_raw(self) -> None:
+        """Close the raw read end, tolerating a pipe already gone."""
+        try:
+            # WHY the raw end: closing the buffered wrapper waits on the reader's
+            # internal lock while it is blocked in read1, so close the raw fd
+            # instead and let the daemon reader observe the closed end.
+            self._pipe.raw.close()
+        except OSError:
+            # WHY: the pipe may already be gone on another path; the daemon
+            # reader is done either way.
+            pass
 
     def run(self) -> None:
         """Read until EOF, forwarding complete lines and capturing raw text."""
@@ -481,26 +691,64 @@ class _Pump:
 
     def _feed(self, buffer: str) -> str:
         """Emit each complete line in ``buffer`` and return its unterminated tail."""
-        lines, remainder = _split_lines(buffer)
+        lines, remainder, pending = _split_lines(buffer, self._pending_cr)
+        self._pending_cr = pending
         for line in lines:
             self._emit(line)
         return remainder
 
     def _emit(self, line: str) -> None:
-        """Apply marker matching to ``line`` and forward it when display is live."""
+        """Apply marker matching to ``line`` and forward it to every active sink."""
+        if self._stopped.is_set():
+            return
         if self._watcher is not None:
             self._watcher.observe(line)
-        if self._sink is None:
+        if self._tail is not None:
+            self._tail.add(line)
+        if (
+            self._sink is None
+            and self._log_handle is None
+            and self._report_handle is None
+        ):
             return
-        _write_line(self._sink, self._log_handle, self._label, line)
+        _write_line(
+            self._sink,
+            self._log_handle,
+            self._report_handle,
+            self._label,
+            line,
+            self._paint,
+            self._stopped,
+        )
 
 
-def _split_lines(buffer: str) -> tuple[list[str], str]:
-    """Split complete newline- or carriage-return-terminated lines from ``buffer``."""
+def _stage_tokens(stages: Sequence[str]) -> tuple[str, ...]:
+    """Return the known stage tokens after refusing empty or blank ones.
+
+    Raises:
+        ValueError: When a stage token is empty or whitespace only.
+    """
+    tokens = tuple(stages)
+    for token in tokens:
+        if not token.strip():
+            raise ValueError("empty stage token")
+    return tokens
+
+
+def _split_lines(buffer: str, pending_cr: bool = False) -> tuple[list[str], str, bool]:
+    """Split complete newline- or carriage-return-terminated lines from ``buffer``.
+
+    ``pending_cr`` names whether the previous read ended on a carriage return,
+    so a leading line feed here closes that CRLF instead of opening a blank
+    line. The returned flag carries the same state to the next read.
+    """
     lines: list[str] = []
     start = 0
     index = 0
     length = len(buffer)
+    if pending_cr and index < length and buffer[index] == "\n":
+        index = 1
+        start = 1
     while index < length:
         char = buffer[index]
         if char == "\n" or char == "\r":
@@ -511,23 +759,95 @@ def _split_lines(buffer: str) -> tuple[list[str], str]:
             start = index
         else:
             index += 1
-    return lines, buffer[start:]
+    trailing = pending_cr if not buffer else buffer.endswith("\r")
+    return lines, buffer[start:], trailing
 
 
-def _write_line(sink: TextIO, log_handle: TextIO | None, label: str, line: str) -> None:
-    """Write one prefixed child line to the terminal sink and optional log atomically."""
-    text = f"{label}: {line}\n" if line else f"{label}:\n"
+def _write_line(
+    sink: TextIO | None,
+    log_handle: TextIO | None,
+    report_handle: TextIO | None,
+    label: str,
+    line: str,
+    paint: output.Palette,
+    stopped: threading.Event,
+) -> None:
+    """Write one prefixed child line to every active sink atomically."""
+    plain = f"{label}: {line}\n" if line else f"{label}:\n"
+    console = (
+        f"{output.format_stream_line(label, line, paint)}\n"
+        if sink is not None
+        else None
+    )
     with _LOCK:
-        forward_text(sink, text)
+        if stopped.is_set():
+            return
+        if sink is not None and console is not None:
+            forward_text(sink, console)
         if log_handle is not None:
-            log_handle.write(text)
+            log_handle.write(plain)
             log_handle.flush()
+        if report_handle is not None:
+            report_handle.write(plain)
+            report_handle.flush()
 
 
-def _announce(sink: TextIO, text: str) -> None:
+def _destination_palette(paint: output.Palette, *, stderr: bool) -> output.Palette:
+    """Return the palette a write to one destination uses for every style."""
+    enabled = paint.stderr_enabled if stderr else paint.stdout_enabled
+    return output.Palette(stdout_enabled=enabled, stderr_enabled=enabled)
+
+
+def _announce(sink: TextIO, label: str, message: str, paint: output.Palette) -> None:
     """Write one prefixed announcement line atomically and flush it."""
+    text = f"{output.format_message(label, message, paint=paint)}\n"
     with _LOCK:
         forward_text(sink, text)
+
+
+def _emit_failure_tail(
+    *,
+    label: str,
+    displayed: tuple[str, ...],
+    status: int,
+    tail: str,
+    log_path: Path,
+    paint: output.Palette,
+    out_sink: TextIO,
+    err_sink: TextIO,
+) -> None:
+    """Report one hidden child's failure with its bounded tail and log path."""
+    summary = (
+        f"hidden child failed with status {status}: {shlex.join(displayed)}; "
+        f"log: {log_path}"
+    )
+    if tail:
+        tail_lines = "\n".join(
+            f"{label}: {line}" if line else f"{label}:" for line in tail.split("\n")
+        )
+        message = f"{summary}\n{tail_lines}"
+    else:
+        message = summary
+    output.emit(
+        label,
+        message,
+        level=output.Level.ERROR,
+        palette=paint,
+        stdout=out_sink,
+        stderr=err_sink,
+    )
+
+
+def _open_log(path: Path) -> TextIO:
+    """Create ``path``'s parent directories and open it for appending."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path.open("a", encoding="utf-8")
+
+
+def _close(handle: TextIO | None) -> None:
+    """Close ``handle`` when one is open."""
+    if handle is not None:
+        handle.close()
 
 
 def _write_input(pipe: IO[bytes], payload: bytes) -> None:
@@ -549,15 +869,19 @@ def _write_input(pipe: IO[bytes], payload: bytes) -> None:
 def _finish_pumps(
     pumps: Sequence[tuple[_Pump, threading.Thread, io.BufferedReader]],
 ) -> None:
-    """Join readers within the drain grace, closing read ends left by grandchildren."""
+    """Join readers within the drain grace, stop survivors, and close their read ends."""
     deadline = time.monotonic() + _DRAIN_GRACE
     for _pump, thread, _reader in pumps:
         remaining = deadline - time.monotonic()
         if remaining > 0:
             thread.join(timeout=remaining)
-    for _pump, thread, reader in pumps:
-        if thread.is_alive():
-            # WHY the raw end: closing the buffered wrapper waits on the reader's
-            # internal lock while it is blocked in read1, so close the raw fd
-            # instead and let the daemon reader observe the closed end.
-            reader.raw.close()
+    survivors = [entry for entry in pumps if entry[1].is_alive()]
+    for pump, _thread, _reader in survivors:
+        pump.stop()
+    for pump, _thread, _reader in survivors:
+        pump.close_reader()
+    stop_deadline = time.monotonic() + _STOP_GRACE
+    for _pump, thread, _reader in survivors:
+        remaining = stop_deadline - time.monotonic()
+        if remaining > 0:
+            thread.join(timeout=remaining)

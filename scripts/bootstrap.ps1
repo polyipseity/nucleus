@@ -11,20 +11,27 @@ $root = Split-Path -Parent $PSScriptRoot
 # and scripts/apply.py. PowerShell matching is case-sensitive.
 function Get-BootstrapHelpTarget {
   param([string[]]$Arguments)
-  $helpSeen = $false
+  $command = ''
   $index = 0
   while ($index -lt $Arguments.Length) {
     $token = $Arguments[$index]
     switch -CaseSensitive ($token) {
-      '-h' { $helpSeen = $true }
-      '--help' { $helpSeen = $true }
-      '-Help' { $helpSeen = $true }
+      '-h' {
+        if ($command -eq 'deps') { return 'deps' }
+        return 'bootstrap'
+      }
+      '--help' {
+        if ($command -eq 'deps') { return 'deps' }
+        return 'bootstrap'
+      }
       '--with-check-deps' { }
-      '-WithCheckDeps' { }
       '--force-admin' { }
-      '-ForceAdmin' { }
+      'deps' {
+        if ($command) { return $null }
+        $command = 'deps'
+      }
       'apply' {
-        if ($helpSeen) { return 'bootstrap' }
+        if ($command) { return $null }
         $rest = @()
         if ($index + 1 -lt $Arguments.Length) {
           $rest = @($Arguments[($index + 1)..($Arguments.Length - 1)])
@@ -39,13 +46,16 @@ function Get-BootstrapHelpTarget {
     }
     $index += 1
   }
-  if ($helpSeen) { return 'bootstrap' }
   return $null
 }
 
 $helpTarget = Get-BootstrapHelpTarget -Arguments $args
 if ($helpTarget -eq 'bootstrap') {
   [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_bootstrap/usage.txt')))
+  exit 0
+}
+if ($helpTarget -eq 'deps') {
+  [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_bootstrap/deps-usage.txt')))
   exit 0
 }
 if ($helpTarget -eq 'apply') {

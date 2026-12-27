@@ -6,12 +6,13 @@ import platform as host_platform
 import shutil
 import sys
 import tempfile
-from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus.core import fs, jsonio, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks
+from nucleus_packages.spec import optional_value, usage_error
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -29,7 +30,7 @@ _PINNED = frozenset({"aarch64-darwin", "x86_64-linux"})
 _FILE_MODE = 0o644
 
 
-def run(argv: Sequence[str]) -> int:
+def run(parsed: Parsed) -> int:
     """Download the pinned database when the local copy's hash differs.
 
     Positional contract: ``<model-dir> <sha256sum> <jq> <lockfile>``, each of
@@ -42,12 +43,20 @@ def run(argv: Sequence[str]) -> int:
     never land as the local database, so the file is verified while it is still a
     temporary file and the last good database stays in place otherwise.
     """
-    usage = (
-        "usage: update-nix-index <model-dir> <sha256sum> <jq> <lockfile> "
-        "[NIX_INDEX_MODEL_DIR] [NIX_INDEX_SHA256SUM] [NIX_INDEX_JQ] "
-        "[NIX_INDEX_LOCKFILE]"
+    model_dir = os.environ.get("NIX_INDEX_MODEL_DIR") or optional_value(
+        parsed, "model-dir"
     )
-    model_dir, sha256sum, lockfile = _arguments(argv, usage)
+    sha256sum = os.environ.get("NIX_INDEX_SHA256SUM") or optional_value(
+        parsed, "sha256sum"
+    )
+    lockfile = os.environ.get("NIX_INDEX_LOCKFILE") or optional_value(
+        parsed, "lockfile"
+    )
+    if not model_dir or not sha256sum or not lockfile:
+        raise usage_error(
+            parsed,
+            "update-nix-index requires model-dir, sha256sum, and lockfile",
+        )
     target = _platform()
     if target not in _PINNED:
         console.say(
@@ -63,26 +72,6 @@ def run(argv: Sequence[str]) -> int:
     _download(url, want, sha256sum, database, target)
     console.done(label=_LABEL)
     return 0
-
-
-def _arguments(argv: Sequence[str], usage: str) -> tuple[str, str, str]:
-    """Return the model directory, hash tool, and lockfile, or report the usage.
-
-    WHY the environment first: the systemd unit and the launchd agent call this
-    with the four variables set, and the activation passes them positionally, so
-    either source has to work.
-    """
-    model_dir = os.environ.get("NIX_INDEX_MODEL_DIR") or _positional(argv, 0)
-    sha256sum = os.environ.get("NIX_INDEX_SHA256SUM") or _positional(argv, 1)
-    lockfile = os.environ.get("NIX_INDEX_LOCKFILE") or _positional(argv, 3)
-    if not model_dir or not sha256sum or not lockfile:
-        console.error(usage, label=_LABEL)
-    return (model_dir, sha256sum, lockfile)
-
-
-def _positional(argv: Sequence[str], index: int) -> str:
-    """Return ``argv[index]``, or ``""`` when the caller supplied no such argument."""
-    return argv[index] if len(argv) > index else ""
 
 
 def _platform() -> str:

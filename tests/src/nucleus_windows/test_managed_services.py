@@ -1,12 +1,13 @@
 """Pin the managed-service enable and repair passes."""
 
 import json
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
 from nucleus_windows import managed_services
 from nucleus_windows.managed_services import (
@@ -139,10 +140,10 @@ def test_entries_without_a_host_row_are_dropped(
     ]
 
 
-def test_the_enable_pass_clears_a_native_gate_without_starting(
+def test_the_enable_pass_emits_the_native_startup_program_without_starting(
     tmp_path: Path, scripts: list[str]
 ) -> None:
-    """A native service gets StartupType Automatic and is never started here."""
+    """The enable pass emits StartupType Automatic and no Start-Service program."""
     path = _registry(
         tmp_path,
         {"caddy": _entry({"type": "windows-native", "service": "nucleus-caddy"})},
@@ -154,10 +155,10 @@ def test_the_enable_pass_clears_a_native_gate_without_starting(
     ]
 
 
-def test_the_enable_pass_enables_a_scheduled_task(
+def test_the_enable_pass_emits_the_scheduled_task_enable_program(
     tmp_path: Path, scripts: list[str]
 ) -> None:
-    """A scheduled task is enabled in its own folder and never started."""
+    """The enable pass emits an enable for the task's folder and no start."""
     path = _registry(
         tmp_path,
         {
@@ -174,6 +175,39 @@ def test_the_enable_pass_enables_a_scheduled_task(
             "-TaskName 'NucleusCamillaDSP' -ErrorAction Stop"
         )
     ]
+
+
+def test_native_program_boundary_emits_live_powershell_pipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The native arm emits the PowerShell command and options to the stream boundary."""
+    path = _registry(
+        tmp_path,
+        {"caddy": _entry({"type": "windows-native", "service": "nucleus-caddy"})},
+    )
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def _run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the emitted PowerShell invocation without spawning it."""
+        calls.append((tuple(argv), options))
+        return _completed()
+
+    monkeypatch.setattr(managed_services.stream, "run", _run)
+
+    assert enable_managed_service_set(path, "Windows") == ("caddy",)
+    assert len(calls) == 1
+    argv, options = calls[0]
+    assert argv == (
+        managed_services.process.executable("powershell"),
+        "-NoProfile",
+        "-Command",
+        "Set-Service -Name 'nucleus-caddy' -StartupType Automatic -ErrorAction Stop",
+    )
+    assert options["display"] is stream.Display.LIVE
+    assert options["label"] == "managed-services"
+    assert options["out"] is sys.stderr
+    assert options["err"] is sys.stderr
+    assert options["check"] is False
 
 
 def test_the_enable_pass_leaves_a_user_autostart_row_alone(
@@ -216,7 +250,7 @@ def test_a_prefix_match_entry_expands_to_live_instances(
     monkeypatch.setattr(
         managed_services.service_instance,
         "scheduled_tasks",
-        lambda: (
+        lambda **kwargs: (
             ("\\NucleusCloudMount", "NucleusCloudMount-work"),
             ("\\NucleusCloudMount", "NucleusCloudMount-iCloud"),
             ("\\NucleusOther", "unrelated"),
@@ -240,7 +274,7 @@ def test_a_prefix_match_entry_expands_to_live_instances(
     monkeypatch.setattr(
         managed_services,
         "_clear_gate",
-        lambda row: displays.append(row.display_name),
+        lambda row, **kwargs: displays.append(row.display_name),
     )
 
     assert enable_managed_service_set(path, "Windows") == (
@@ -322,10 +356,10 @@ def test_repair_leaves_a_loaded_service_alone(tmp_path: Path, probe: _Probe) -> 
     assert len(probe.scripts) == 1
 
 
-def test_repair_starts_a_registered_but_stopped_service(
+def test_repair_emits_the_create_or_update_and_start_program(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A stopped service goes through the create-or-update-and-start helper."""
+    """A stopped service emits the create-or-update-and-start PowerShell program."""
     path = _registry(
         tmp_path,
         {
@@ -360,10 +394,10 @@ def test_repair_starts_a_registered_but_stopped_service(
     assert seen[0].strip().endswith("Start-Service -Name 'nucleus-caddy'")
 
 
-def test_repair_reads_the_command_line_from_scm(
+def test_repair_emits_the_scm_command_line_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without a registry binary path, repair reuses the registered command line."""
+    """Without a registry binary path, repair reads the command line through CIM."""
     seen: list[str] = []
 
     def _run(argv: Sequence[str], **kwargs: object) -> process.Completed:

@@ -903,7 +903,10 @@ def _icacls_and_reg(
 
 
 def test_vscode_config_disabled_removes_only_managed_symlinks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    protected_links: set[str],
 ) -> None:
     """A disabled run unlinks what the repo owns and keeps a link pointing elsewhere."""
     app_data = _appdata(monkeypatch, tmp_path)
@@ -923,7 +926,10 @@ def test_vscode_config_disabled_removes_only_managed_symlinks(
 
 
 def test_vscode_config_links_every_managed_item(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    protected_links: set[str],
 ) -> None:
     """Each channel gets a symlink per managed file and directory, and both channels alike."""
     app_data = _appdata(monkeypatch, tmp_path)
@@ -949,7 +955,10 @@ def test_vscode_config_links_every_managed_item(
 
 
 def test_vscode_config_correct_symlink_is_a_noop(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    protected_links: set[str],
 ) -> None:
     """An item already pointing at its repo source is left untouched and unreported."""
     app_data = _appdata(monkeypatch, tmp_path)
@@ -994,7 +1003,10 @@ def test_a_link_that_reaches_the_source_is_the_same_link(tmp_path: Path) -> None
 
 
 def test_vscode_config_real_file_reports_and_stops(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    protected_links: set[str],
 ) -> None:
     """A real file where a managed symlink belongs is reported, and the run stops."""
     app_data = _appdata(monkeypatch, tmp_path)
@@ -1606,7 +1618,7 @@ def fixture_protected_links(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     """
     protected: set[str] = set()
 
-    def protect(link: Path, *, remove: bool) -> None:
+    def protect(link: Path, *, remove: bool, **_kwargs: object) -> None:
         """Record the protection the product leaves on ``link``."""
         if remove:
             protected.discard(str(link))

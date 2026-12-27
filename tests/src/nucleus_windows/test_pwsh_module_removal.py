@@ -581,12 +581,12 @@ def test_invoke_powershell_module_setup_grants_before_clearing_an_image_copy(
     monkeypatch.setattr(
         pwsh_module_removal,
         "enable_module_tree_removal",
-        lambda path: order.append(f"grant:{path}"),
+        lambda path, **kwargs: order.append(f"grant:{path}"),
     )
     monkeypatch.setattr(
         pwsh_module_removal,
         "clear_module_tree_read_only_attribute",
-        lambda path: order.append(f"clear:{path}"),
+        lambda path, **kwargs: order.append(f"clear:{path}"),
     )
     pwsh_module_removal.invoke_powershell_module_setup(
         repo_root=_lockfile(tmp_path, _pins()), module_path=per_user
@@ -697,7 +697,7 @@ def test_invoke_powershell_module_setup_records_a_failed_grant(
     image = _module_tree(tmp_path, "MachineModules", "6.5.0")
     _children(monkeypatch, per_user, listing=[("6.5.0", image)])
 
-    def refuse(_path: Path) -> None:
+    def refuse(_path: Path, **_kwargs: object) -> None:
         """Fail the grant the way a denied take-ownership does."""
         raise pwsh_module_removal.PwshModuleRemovalError("could not take ownership")
 

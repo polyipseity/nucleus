@@ -2,7 +2,7 @@
 
 import os
 import shutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -25,7 +25,12 @@ _FALLBACKS: Mapping[str, str] = {
 }
 
 
-def rotate_and_expire(root: Path, options: Options) -> int:
+def rotate_and_expire(
+    root: Path,
+    options: Options,
+    *,
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
+) -> int:
     """Rotate and expire the USER and SYSTEM logs, returning the last failure."""
     services = root / "src" / "nucleus_svc" / "services.json"
     if not services.is_file():
@@ -69,6 +74,7 @@ def rotate_and_expire(root: Path, options: Options) -> int:
                 max_files=max_files,
                 compress=compress,
                 expiry=expiry,
+                sudo_prefix=sudo_prefix,
             )
             or status
         )
@@ -115,12 +121,18 @@ def _expire(root: Path, scope: str, *, expiry: str) -> int:
 
 
 def _escalate(
-    root: Path, *, max_size: str, max_files: str, compress: str, expiry: str
+    root: Path,
+    *,
+    max_size: str,
+    max_files: str,
+    compress: str,
+    expiry: str,
+    sudo_prefix: Sequence[str],
 ) -> int:
     """Rotate and expire the SYSTEM scope as root through the logs command."""
     return stream.run(
         (
-            "sudo",
+            *sudo_prefix,
             *command_argv(
                 root / "src",
                 "logs",

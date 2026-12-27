@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, output
+from nucleus.core import jsonio, output, stream
 from nucleus.core.output import Level
 from nucleus_windows import misc
 
@@ -44,7 +44,14 @@ class _Endpoint:
     """The port the endpoint listens on."""
 
 
-def sync_caddy_service(repo_root: Path, program_data: Path, *, enabled: bool) -> bool:
+def sync_caddy_service(
+    repo_root: Path,
+    program_data: Path,
+    *,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Converge the TLS ingress, answering whether it should exist.
 
     The binary is looked up before anything else, so a host that has not had
@@ -60,7 +67,7 @@ def sync_caddy_service(repo_root: Path, program_data: Path, *, enabled: bool) ->
         )
         return False
     if not enabled:
-        misc.remove_nucleus_service(_SERVICE)
+        misc.remove_nucleus_service(_SERVICE, report=report, stage=stage)
         return False
     root = program_data / "nucleus" / "caddy"
     for subdirectory in (root / "log", root / "config", root / "data"):
@@ -92,6 +99,8 @@ def sync_caddy_service(repo_root: Path, program_data: Path, *, enabled: bool) ->
         f'"{binary}" run --config "{root / "Caddyfile"}" --adapter caddyfile',
         "nucleus Caddy HTTPS proxy",
         "Managed local Caddy TLS ingress for all configured service HTTPS endpoints",
+        report=report,
+        stage=stage,
     )
     _report("ensured HTTPS proxy service (nucleus-caddy).")
     return True

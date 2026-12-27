@@ -45,6 +45,7 @@ __all__ = (
     "NTFS3G_BIN",
     "PROVIDER_ROOT",
     "Build",
+    "BuildError",
     "ProviderError",
     "provider_digest",
     "provider_identity",
@@ -115,6 +116,10 @@ class ProviderError(Exception):
     """A fuse-t installation the build cannot fingerprint or identify."""
 
 
+class BuildError(Exception):
+    """A build input file the stages need is missing or not executable."""
+
+
 @dataclass(frozen=True, slots=True)
 class Build:
     """The inputs one activation computed for the build."""
@@ -138,7 +143,12 @@ class Build:
     sdk_dev_dir: str
 
 
-def run(argv: Sequence[str]) -> int:
+def run(
+    argv: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> int:
     """Build the fork when the installed copy no longer matches its inputs.
 
     ``argv`` carries one JSON document of build inputs.
@@ -170,7 +180,7 @@ def run(argv: Sequence[str]) -> int:
     except ProviderError as cause:
         _support.fail(_LABEL, str(cause))
     _support.say(_LABEL, f"building from source: {reason} (log: {LOG_FILE})")
-    code = _build(build, digest, identity)
+    code = _build(build, digest, identity, report=report, stage=stage)
     if code != 0:
         _support.error(_LABEL, f"BUILD FAILED (exit {code}); see {LOG_FILE.resolve()}")
         return code
@@ -368,7 +378,14 @@ def _inputs(document: str) -> Build:
     )
 
 
-def _build(build: Build, digest: str, identity: str) -> int:
+def _build(
+    build: Build,
+    digest: str,
+    identity: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> int:
     """Copy the sources, run every stage, then record the install.
 
     Returns the failing stage's status, or 0 when the build and its record are
@@ -383,7 +400,9 @@ def _build(build: Build, digest: str, identity: str) -> int:
             _support.fail(_LABEL, f"cannot copy {build.source} into {tree} ({cause}).")
         _support.make_writable(tree, _LABEL, False)
         _support.create_directory(LOG_FILE.parent, _LABEL, False)
-        code = _stages(build, tree, environment, digest, identity)
+        code = _stages(
+            build, tree, environment, digest, identity, report=report, stage=stage
+        )
         if code != 0:
             return code
         _support.create_directory(FINGERPRINT_FILE.parent, _LABEL, False)
@@ -432,7 +451,14 @@ def _environment(build: Build) -> dict[str, str]:
 
 
 def _stages(
-    build: Build, tree: Path, environment: Mapping[str, str], digest: str, identity: str
+    build: Build,
+    tree: Path,
+    environment: Mapping[str, str],
+    digest: str,
+    identity: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Patch, regenerate autotools, configure, build, and install, logging each.
 
@@ -459,27 +485,68 @@ def _stages(
         )
         for patch in patches:
             if code := _exec(
-                ("patch", "-p1"), tree, environment, LOG_FILE, stdin=patch
+                ("patch", "-p1"),
+                tree,
+                environment,
+                LOG_FILE,
+                stdin=patch,
+                report=report,
+                stage=stage,
             ):
                 return code
         _status(log, "running autotools...")
         for argv in _AUTOTOOLS:
-            if code := _exec(argv, tree, environment, LOG_FILE):
+            if code := _exec(
+                argv, tree, environment, LOG_FILE, report=report, stage=stage
+            ):
                 return code
         _status(log, "configuring...")
-        configure = ("configure", *shlex.split(build.configure_flags))
-        if code := _exec(configure, tree, {**environment, "LDFLAGS": ""}, LOG_FILE):
+        configure_file = _configure(tree, build.source)
+        configure = (str(configure_file), *shlex.split(build.configure_flags))
+        if code := _exec(
+            configure,
+            tree,
+            {**environment, "LDFLAGS": ""},
+            LOG_FILE,
+            report=report,
+            stage=stage,
+        ):
             return code
         _status(log, "building...")
         link_environment = {**environment, "LDFLAGS": build.link_flags}
         flags = f"LDFLAGS={build.link_flags}"
-        if code := _exec(("make", _jobs(), flags), tree, link_environment, LOG_FILE):
+        if code := _exec(
+            ("make", _jobs(), flags),
+            tree,
+            link_environment,
+            LOG_FILE,
+            report=report,
+            stage=stage,
+        ):
             return code
         _status(log, "installing...")
-        code = _exec(("make", "install", flags), tree, link_environment, LOG_FILE)
+        code = _exec(
+            ("make", "install", flags),
+            tree,
+            link_environment,
+            LOG_FILE,
+            report=report,
+            stage=stage,
+        )
         if not code:
             _status(log, "build finished")
         return code
+
+
+def _configure(tree: Path, source: Path) -> Path:
+    """Return the executable configure script in ``tree``, or raise :class:`BuildError`."""
+    configure = tree / "configure"
+    if not configure.is_file() or not os.access(configure, os.X_OK):
+        raise BuildError(
+            f"configure is missing or not executable at {configure} "
+            f"(downloaded source {source})"
+        )
+    return configure
 
 
 def _exec(
@@ -489,6 +556,8 @@ def _exec(
     log: Path,
     *,
     stdin: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Run one stage live, teeing its ordered prefixed lines into ``log``."""
     if stdin is None:
@@ -509,6 +578,8 @@ def _exec(
         log=log,
         merge=True,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.returncode
 

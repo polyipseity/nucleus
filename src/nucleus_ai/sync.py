@@ -9,9 +9,11 @@ status zero so a later apply converges instead of failing the run.
 import sys
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
+from nucleus.core.cli import Parsed
 from nucleus_ai import console, context, document, ollama
 
 """Public API of this module."""
@@ -29,13 +31,18 @@ class Options:
 
 
 def run(
-    arguments: Sequence[str],
+    parsed: Parsed,
     *,
     settings: context.Paths,
     environment: context.Environment,
 ) -> int:
     """Run one sync pass and return its exit code."""
-    options = _parse(arguments)
+    options = Options(
+        dry_run=core_cli.flag(parsed, "dry_run"),
+        gc_only=core_cli.flag(parsed, "gc_only"),
+        profile=core_cli.value(parsed, "profile") if "profile" in parsed.values else "",
+        as_json=core_cli.flag(parsed, "json"),
+    )
     profile = options.profile or environment.sync_profile or environment.host
     pulled: list[str] = []
     removed: list[str] = []
@@ -103,31 +110,6 @@ def run(
 
     _report(profile, options, pulled, removed)
     return 0
-
-
-def _parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing unsupported arguments."""
-    options = Options()
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        if token == "--dry-run":
-            options = replace(options, dry_run=True)
-        elif token in ("--ollama-profile", "--ai-profile"):
-            if index + 1 >= len(arguments):
-                raise console.AiError(f"{token} requires a value")
-            index += 1
-            options = replace(options, profile=arguments[index])
-        elif token == "--gc-only":
-            options = replace(options, gc_only=True)
-        elif token == "--no-gc-only":
-            options = replace(options, gc_only=False)
-        elif token == "--json":
-            options = replace(options, as_json=True)
-        else:
-            raise console.AiError(f"sync: unsupported argument '{token}'", usage=True)
-        index += 1
-    return options
 
 
 def _desired(manifest: Path, profile: str) -> tuple[str, ...]:

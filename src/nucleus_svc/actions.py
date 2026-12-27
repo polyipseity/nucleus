@@ -308,13 +308,16 @@ def _systemd(
 ) -> bool:
     """Run one systemd arm."""
     scope_flag = ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
+    privilege = sudo_prefix if entries.text(entry, "scope", "system") != "user" else ()
     svc_id = entries.text(entry, "service") or entries.text(entry, "taskPath")
     match action:
         case "status":
             supervisor.status(name, entry, sudo_prefix)
             return True
         case "start":
-            enabled_text = supervisor.systemd_state(scope_flag, "is-enabled", svc_id)
+            enabled_text = supervisor.systemd_state(
+                scope_flag, "is-enabled", svc_id, sudo_prefix=privilege
+            )
             # WHY only the exact disabled verdict: static and generated units are
             # not enabled but cannot be enabled.
             enabled = False if enabled_text == "disabled" else None
@@ -322,24 +325,24 @@ def _systemd(
             if note:
                 console.warn(note)
             ports.cleanup(entry)
-            supervisor.systemd_run(scope_flag, "start", svc_id)
+            supervisor.systemd_run(scope_flag, "start", svc_id, sudo_prefix=privilege)
             return _ready(name, entry, "started", sudo_prefix=sudo_prefix)
         case "stop":
             if not stop_disable:
                 note = warning("stop", entry, None)
                 if note:
                     console.warn(note)
-            supervisor.systemd_run(scope_flag, "stop", svc_id)
+            supervisor.systemd_run(scope_flag, "stop", svc_id, sudo_prefix=privilege)
             return True
         case "restart":
             ports.cleanup(entry)
-            supervisor.systemd_run(scope_flag, "restart", svc_id)
+            supervisor.systemd_run(scope_flag, "restart", svc_id, sudo_prefix=privilege)
             return _ready(name, entry, "restarted", sudo_prefix=sudo_prefix)
         case "enable":
-            supervisor.systemd_run(scope_flag, "enable", svc_id)
+            supervisor.systemd_run(scope_flag, "enable", svc_id, sudo_prefix=privilege)
             return True
         case "disable":
-            supervisor.systemd_run(scope_flag, "disable", svc_id)
+            supervisor.systemd_run(scope_flag, "disable", svc_id, sudo_prefix=privilege)
             return True
         case _:
             return False

@@ -429,6 +429,7 @@ def test_a_posix_entry_skips_the_windows_instance_helpers(
         host_entry: Mapping[str, jsonio.JSON],
         endpoint: Mapping[str, jsonio.JSON] | None = None,
         probe: object = None,
+        **kwargs: object,
     ) -> str:
         """Record the call and report a live decision."""
         seen.append((instance, target, host_entry, is_configured))
@@ -461,14 +462,16 @@ def test_a_posix_prefix_entry_uses_posix_instance_resolution(
     mounts = ({"id": "iCloud", "enable": True, "remoteName": "iCloud"},)
     hosts_asked: list[str] = []
 
-    def configured_mounts(host: str) -> tuple[jsonio.JSON, ...]:
+    def configured_mounts(host: str, **kwargs: object) -> tuple[jsonio.JSON, ...]:
         """Record the host the mounts are resolved for."""
         hosts_asked.append(host)
         return mounts
 
     live_entries: list[Mapping[str, jsonio.JSON]] = []
 
-    def live_instances(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+    def live_instances(
+        entry: Mapping[str, jsonio.JSON], **kwargs: object
+    ) -> tuple[str, ...]:
         """Record the entry queried for live instances and answer one unit."""
         live_entries.append(entry)
         return ("local.cloud-mount.live",)
@@ -501,6 +504,7 @@ def test_a_posix_prefix_entry_uses_posix_instance_resolution(
         host_entry: Mapping[str, jsonio.JSON],
         endpoint: Mapping[str, jsonio.JSON] | None = None,
         probe: object = None,
+        **kwargs: object,
     ) -> str:
         """Record the call and report a live decision."""
         seen.append((instance, target, host_entry, is_configured))
@@ -543,12 +547,16 @@ def test_a_windows_prefix_entry_still_uses_the_windows_helpers(
     document = {"cloud-drive": {"hosts": {"Windows": host_entry}}}
     windows_calls: list[str] = []
 
-    def configured_list(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+    def configured_list(
+        entry: Mapping[str, jsonio.JSON], **kwargs: object
+    ) -> tuple[str, ...]:
         """Record the Windows configured lookup and answer one instance."""
         windows_calls.append("configured")
         return ("\\NucleusCloudMount\\NucleusCloudMount-One",)
 
-    def prefix_list(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+    def prefix_list(
+        entry: Mapping[str, jsonio.JSON], **kwargs: object
+    ) -> tuple[str, ...]:
         """Record the Windows live lookup and answer one instance."""
         windows_calls.append("live")
         return ("\\NucleusCloudMount\\NucleusCloudMount-Live",)
@@ -556,13 +564,15 @@ def test_a_windows_prefix_entry_still_uses_the_windows_helpers(
     posix_calls: list[str] = []
 
     def configured_ids(
-        entry: Mapping[str, jsonio.JSON], mounts: object
+        entry: Mapping[str, jsonio.JSON], mounts: object, **kwargs: object
     ) -> tuple[str, ...]:
         """Record an unexpected POSIX configured lookup."""
         posix_calls.append("configured")
         return ()
 
-    def live_instances(entry: Mapping[str, jsonio.JSON]) -> tuple[str, ...]:
+    def live_instances(
+        entry: Mapping[str, jsonio.JSON], **kwargs: object
+    ) -> tuple[str, ...]:
         """Record an unexpected POSIX live lookup."""
         posix_calls.append("live")
         return ()
@@ -583,6 +593,7 @@ def test_a_windows_prefix_entry_still_uses_the_windows_helpers(
         host_entry: Mapping[str, jsonio.JSON],
         endpoint: Mapping[str, jsonio.JSON] | None = None,
         probe: object = None,
+        **kwargs: object,
     ) -> str:
         """Record the call and report a live decision."""
         seen.append((instance, target, host_entry, is_configured))
@@ -624,6 +635,7 @@ def test_a_live_observation_records_generation_once(
         value: jsonio.JSON,
         *,
         dry_run: bool = False,
+        **kwargs: object,
     ) -> None:
         """Record generation writes and delegate to the real setter."""
         if name == "generation":

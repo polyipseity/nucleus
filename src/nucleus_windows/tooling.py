@@ -80,7 +80,12 @@ def sccache_cache_dir(environ: Mapping[str, str]) -> str:
     return str(PureWindowsPath(local_app_data, *_CACHE_LEAF))
 
 
-def clear_sccache_cache(environ: Mapping[str, str]) -> None:
+def clear_sccache_cache(
+    environ: Mapping[str, str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Stop the sccache server and delete the local cache files.
 
     A host without sccache warns and does nothing: a tool that is not installed
@@ -94,11 +99,17 @@ def clear_sccache_cache(environ: Mapping[str, str]) -> None:
         )
         return
     _emit(_SCCACHE, "clearing cache", None)
-    _stop_server(sccache)
+    _stop_server(sccache, report=report, stage=stage)
     _clear_cache_dir(Path(sccache_cache_dir(environ)))
 
 
-def assert_tool_available(name: str, tool_type: str = "Command") -> None:
+def assert_tool_available(
+    name: str,
+    tool_type: str = "Command",
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Verify that the required tool ``name`` is available.
 
     ``tool_type`` selects the probe: ``Command`` for a program on ``PATH`` and
@@ -110,7 +121,7 @@ def assert_tool_available(name: str, tool_type: str = "Command") -> None:
     check never installs anything: provisioning and pre-flight are separate, and
     a check that provisioned would hide a broken apply.
     """
-    if _tool_available(name, _validated_type(tool_type)):
+    if _tool_available(name, _validated_type(tool_type), report=report, stage=stage):
         return
     # WHY a bare print: the line is written unprefixed, because the message
     # already carries its own ``check: error:`` prefix.
@@ -191,7 +202,13 @@ def _validated_type(tool_type: str) -> ToolType:
     )
 
 
-def _tool_available(name: str, tool_type: ToolType) -> bool:
+def _tool_available(
+    name: str,
+    tool_type: ToolType,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Return whether ``name`` resolves, by the probe ``tool_type`` selects.
 
     A ``Command`` is looked up on ``PATH``, the only scope a pre-flight asks
@@ -199,10 +216,15 @@ def _tool_available(name: str, tool_type: ToolType) -> bool:
     """
     if tool_type == "Command":
         return shutil.which(name) is not None
-    return _module_available(name)
+    return _module_available(name, report=report, stage=stage)
 
 
-def _module_available(name: str) -> bool:
+def _module_available(
+    name: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Return whether ``Get-Module -ListAvailable`` lists the module ``name``.
 
     WHY one function: a module lives in the PowerShell session's module path,
@@ -221,11 +243,18 @@ def _module_available(name: str) -> bool:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     return bool(completed.stdout.strip())
 
 
-def _stop_server(sccache: str) -> None:
+def _stop_server(
+    sccache: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Stop the running sccache server, whatever it answers.
 
     WHY one function: the server is a per-user process holding the cache open, so
@@ -239,6 +268,8 @@ def _stop_server(sccache: str) -> None:
         display=stream.Display.LIVE,
         label=_SCCACHE,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 

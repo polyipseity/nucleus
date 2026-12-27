@@ -120,7 +120,7 @@ def test_no_sshd_warns_and_answers_false(
 ) -> None:
     """A machine without sshd cannot generate a key yet."""
     warned: list[str] = []
-    monkeypatch.setattr(system_keys, "_service_known", lambda _name: False)
+    monkeypatch.setattr(system_keys, "_service_known", lambda _name, **kwargs: False)
     monkeypatch.setattr(system_keys, "_emit", lambda m, level=None: warned.append(m))
     assert system_keys.initialize_ssh_host_key(tmp_path / "key") is False
     assert len(warned) == 1
@@ -133,12 +133,16 @@ def test_an_absent_key_after_the_wait_warns(
     """A key that never appears is a warning that names the timeout."""
     warned: list[str] = []
     calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(system_keys, "_service_known", lambda _name: True)
-    monkeypatch.setattr(system_keys, "_service_running", lambda _name: False)
-    monkeypatch.setattr(system_keys, "_service", lambda n, a: calls.append((n, a)))
+    monkeypatch.setattr(system_keys, "_service_known", lambda _name, **kwargs: True)
+    monkeypatch.setattr(system_keys, "_service_running", lambda _name, **kwargs: False)
+    monkeypatch.setattr(
+        system_keys, "_service", lambda n, a, **kwargs: calls.append((n, a))
+    )
     monkeypatch.setattr(system_keys.time, "sleep", lambda _s: None)
     monkeypatch.setattr(
-        system_keys, "_emit", lambda m, level=None: warned.append(m) if level else None
+        system_keys,
+        "_emit",
+        lambda m, level=None, **kwargs: warned.append(m) if level else None,
     )
     assert (
         system_keys.initialize_ssh_host_key(tmp_path / "key", timeout_seconds=2)
@@ -156,16 +160,18 @@ def test_a_generated_key_reports_success(
     key = tmp_path / "key"
     messages: list[str] = []
     calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(system_keys, "_service_known", lambda _name: True)
-    monkeypatch.setattr(system_keys, "_service_running", lambda _name: False)
+    monkeypatch.setattr(system_keys, "_service_known", lambda _name, **kwargs: True)
+    monkeypatch.setattr(system_keys, "_service_running", lambda _name, **kwargs: False)
     monkeypatch.setattr(
-        system_keys, "_service", lambda n, a: (calls.append((n, a)), key.write_text(""))
+        system_keys,
+        "_service",
+        lambda n, a, **kwargs: (calls.append((n, a)), key.write_text("")),
     )
     monkeypatch.setattr(system_keys.time, "sleep", lambda _s: None)
     monkeypatch.setattr(
         system_keys,
         "_emit",
-        lambda m, level=None: messages.append(m) if level is None else None,
+        lambda m, level=None, **kwargs: messages.append(m) if level is None else None,
     )
     assert system_keys.initialize_ssh_host_key(key) is True
     assert calls == [("sshd", "start"), ("sshd", "stop")]
@@ -175,8 +181,12 @@ def test_a_generated_key_reports_success(
 def test_rdp_enables_the_service_and_rule(monkeypatch: pytest.MonkeyPatch) -> None:
     """Enabling starts the service and adds the inbound rule."""
     calls: list[object] = []
-    monkeypatch.setattr(system_keys, "_service", lambda n, a: calls.append((n, a)))
-    monkeypatch.setattr(system_keys, "_firewall", lambda v, n: calls.append((v, n)))
+    monkeypatch.setattr(
+        system_keys, "_service", lambda n, a, **kwargs: calls.append((n, a))
+    )
+    monkeypatch.setattr(
+        system_keys, "_firewall", lambda v, n, **kwargs: calls.append((v, n))
+    )
     assert system_keys.windows_rdp() is True
     assert calls == [("TermService", "start"), ("add", system_keys._RDP_RULE)]
 
@@ -184,7 +194,11 @@ def test_rdp_enables_the_service_and_rule(monkeypatch: pytest.MonkeyPatch) -> No
 def test_rdp_disables_the_service_and_rule(monkeypatch: pytest.MonkeyPatch) -> None:
     """Disabling removes the rule and stops the service."""
     calls: list[object] = []
-    monkeypatch.setattr(system_keys, "_service", lambda n, a: calls.append((n, a)))
-    monkeypatch.setattr(system_keys, "_firewall", lambda v, n: calls.append((v, n)))
+    monkeypatch.setattr(
+        system_keys, "_service", lambda n, a, **kwargs: calls.append((n, a))
+    )
+    monkeypatch.setattr(
+        system_keys, "_firewall", lambda v, n, **kwargs: calls.append((v, n))
+    )
     assert system_keys.windows_rdp(enabled=False) is False
     assert calls == [("delete", system_keys._RDP_RULE), ("TermService", "stop")]

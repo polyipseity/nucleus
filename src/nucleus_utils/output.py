@@ -24,14 +24,16 @@ wrap the same function and would re-read the leading pair.
 
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from nucleus.core import cli as core_cli
 from nucleus.core import output
+from nucleus.core.cli import Parsed
 from nucleus.core.output import Level
-from nucleus_utils import usage
 from nucleus_utils.console import error
+from nucleus_utils.spec import require_action
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -72,71 +74,31 @@ _VERBS: Mapping[str, _Verb] = MappingProxyType(
 )
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Dispatch one ``nucleus utils output`` call and return its exit code.
-
-    A bare invocation and ``-h``/``--help`` print the verb usage and exit 0. An
-    unknown verb, a call with no resolvable label, a message verb with no words,
-    or a ``done`` carrying a message is refused with status 1 rather than printed
-    under a guess.
-    """
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.OUTPUT)
-        return 0
-    verb = _VERBS.get(args[0])
-    if verb is None:
-        error(f"unknown verb: {args[0]}")
-        sys.stderr.write(usage.OUTPUT)
-        return 1
-    call = _call(args[1:], args[0], verb)
-    if call is None:
-        return 1
-    label, message = call
-    if verb.done:
-        sys.stdout.write(output.format_done(label, paint=output.palette()) + "\n")
-    else:
-        output.emit(
-            label,
-            message,
-            level=verb.level,
-            palette=output.palette(),
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-        )
-    return verb.status
-
-
-def _call(args: Sequence[str], token: str, verb: _Verb) -> tuple[str, str] | None:
-    """Return the label and the single-line message, or report why the call cannot print.
-
-    ``--label`` followed by a value is read only at the start of the arguments,
-    because the label pair is read before the remaining arguments, so a later
-    ``--label`` is a word of the message. The words are joined with single spaces
-    so one call prints one line, never one line per argument.
-    """
-    words = tuple(args)
-    label: str | None = None
-    if words[:1] == (_LABEL_FLAG,):
-        if len(words) < 2:
-            error(f"{_LABEL_FLAG} needs a value")
-            sys.stderr.write(usage.OUTPUT)
-            return None
-        label = words[1]
-        words = words[2:]
-    if label is None:
-        label = os.environ.get(_LABEL_VARIABLE)
+def run(parsed: Parsed) -> int:
+    """Print one F1 line from the parsed output invocation."""
+    token = require_action(parsed, tuple(_VERBS))
+    verb = _VERBS[token]
+    label = (
+        core_cli.value(parsed, "label")
+        if "label" in parsed.values
+        else os.environ.get(_LABEL_VARIABLE)
+    )
     if label is None:
         error(f"no label: give {_LABEL_FLAG} <label> or set {_LABEL_VARIABLE}")
-        sys.stderr.write(usage.OUTPUT)
-        return None
+        return 1
     if verb.done:
-        if words:
-            error("done carries no message")
-            sys.stderr.write(usage.OUTPUT)
-            return None
-        return label, ""
+        sys.stdout.write(output.format_done(label, paint=output.palette()) + "\n")
+        return verb.status
+    words = core_cli.values(parsed, "message") if "message" in parsed.values else ()
     if not words:
         error(f"{token} needs a message")
-        sys.stderr.write(usage.OUTPUT)
-        return None
-    return label, " ".join(words)
+        return 1
+    output.emit(
+        label,
+        " ".join(words),
+        level=verb.level,
+        palette=output.palette(),
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
+    return verb.status

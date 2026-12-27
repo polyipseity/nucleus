@@ -58,7 +58,14 @@ _RANDOMIZATION = "RandomizationEnabled"
 _COMMAND = "windows-system"
 
 
-def trust_caddy_local_ca(repo_root: Path, *, enabled: bool, attempts: int = 20) -> bool:
+def trust_caddy_local_ca(
+    repo_root: Path,
+    *,
+    enabled: bool,
+    attempts: int = 20,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Trust Caddy's local CA, answering whether trust converged.
 
     The operation is best-effort on purpose: failing trust must not roll back an
@@ -82,6 +89,8 @@ def trust_caddy_local_ca(repo_root: Path, *, enabled: bool, attempts: int = 20) 
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         ).ok:
             _emit("local CA trusted successfully.")
             return True
@@ -104,7 +113,13 @@ def managed_sshd_keys(lines: Sequence[str], *, enabled: bool) -> tuple[str, ...]
     return kept + (_SSHD_MANAGED if enabled else ())
 
 
-def openssh_server(program_data: Path, *, enabled: bool = True) -> bool:
+def openssh_server(
+    program_data: Path,
+    *,
+    enabled: bool = True,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Converge OpenSSH Server's config, service state, and firewall rule."""
     config = program_data / "ssh" / "sshd_config"
     if not config.is_file():
@@ -121,34 +136,36 @@ def openssh_server(program_data: Path, *, enabled: bool = True) -> bool:
             )
         )
     )
-    if not _service_known("sshd"):
+    if not _service_known("sshd", report=report, stage=stage):
         _emit(
             "OpenSSH service not installed; skipping service and firewall convergence.",
             Level.WARNING,
         )
         return False
     if enabled:
-        _service("sshd", "config", "start=auto")
-        _service("sshd", "start")
+        _service("sshd", "config", "start=auto", report=report, stage=stage)
+        _service("sshd", "start", report=report, stage=stage)
         return True
-    if _service_running("sshd"):
-        _service("sshd", "stop")
-    _service("sshd", "config", "start=demand")
-    _firewall("OpenSSH-Server-In-TCP", enabled=False)
+    if _service_running("sshd", report=report, stage=stage):
+        _service("sshd", "stop", report=report, stage=stage)
+    _service("sshd", "config", "start=demand", report=report, stage=stage)
+    _firewall("OpenSSH-Server-In-TCP", enabled=False, report=report, stage=stage)
     return False
 
 
-def wifi_mac_randomization(*, enabled: bool) -> tuple[str, ...]:
+def wifi_mac_randomization(
+    *, enabled: bool, report: stream.Report | None = None, stage: str = "rebuild"
+) -> tuple[str, ...]:
     """Set the randomisation value on every Wi-Fi adapter, returning their names.
 
     Bluetooth and virtual adapters are skipped, because the setting is wireless
     hardware's and writing it elsewhere does nothing.
     """
-    interfaces = _registry_children(_WLAN_INTERFACES)
+    interfaces = _registry_children(_WLAN_INTERFACES, report=report, stage=stage)
     if not interfaces:
         _emit(
             "WlanSvc registry path not found; skipping Wi-Fi MAC randomization."
-            if not _registry_exists(_WLAN_INTERFACES)
+            if not _registry_exists(_WLAN_INTERFACES, report=report, stage=stage)
             else "No WlanSvc interfaces found; skipping Wi-Fi MAC randomization.",
             Level.WARNING,
         )
@@ -158,15 +175,19 @@ def wifi_mac_randomization(*, enabled: bool) -> tuple[str, ...]:
     touched: list[str] = []
     for guid in interfaces:
         path = f"{_WLAN_INTERFACES}\\{guid}"
-        name = _registry_value(path, "InterfaceName")
-        description = _registry_value(path, "InterfaceDescription")
+        name = _registry_value(path, "InterfaceName", report=report, stage=stage)
+        description = _registry_value(
+            path, "InterfaceDescription", report=report, stage=stage
+        )
         labelled = name if isinstance(name, str) else ""
         if not _is_wireless(name, description):
             continue
         parameters = f"{path}\\Parameters"
-        _registry_make(parameters)
-        if _registry_value(parameters, _RANDOMIZATION) != target and not _registry_set(
-            parameters, _RANDOMIZATION, target
+        _registry_make(parameters, report=report, stage=stage)
+        if _registry_value(
+            parameters, _RANDOMIZATION, report=report, stage=stage
+        ) != target and not _registry_set(
+            parameters, _RANDOMIZATION, target, report=report, stage=stage
         ):
             _emit(
                 f"failed to set RandomizationEnabled on interface {guid} ({labelled})",
@@ -184,7 +205,13 @@ def wifi_mac_randomization(*, enabled: bool) -> tuple[str, ...]:
     return tuple(touched)
 
 
-def power_policy(system_root: Path, *, enabled: bool) -> tuple[tuple[str, ...], ...]:
+def power_policy(
+    system_root: Path,
+    *,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> tuple[tuple[str, ...], ...]:
     """Converge the active power scheme, returning the commands it ran.
 
     The active scheme is resolved once, so convergence and cleanup both target
@@ -200,6 +227,8 @@ def power_policy(system_root: Path, *, enabled: bool) -> tuple[tuple[str, ...], 
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         raise RuntimeError(
@@ -214,6 +243,8 @@ def power_policy(system_root: Path, *, enabled: bool) -> tuple[tuple[str, ...], 
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             raise RuntimeError(f"{change.failure} Exit code: {completed.returncode}")
@@ -368,22 +399,36 @@ def _is_wireless(name: str | int | None, description: str | int | None) -> bool:
 """The PowerShell command each registry helper runs."""
 
 
-def _registry_exists(path: str) -> bool:
+def _registry_exists(
+    path: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether the registry key ``path`` exists."""
-    return _powershell(f"Test-Path -Path '{path}'") == "True"
+    return (
+        _powershell(f"Test-Path -Path '{path}'", report=report, stage=stage) == "True"
+    )
 
 
-def _registry_children(path: str) -> tuple[str, ...]:
+def _registry_children(
+    path: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> tuple[str, ...]:
     """Return the child key names below ``path``."""
     printed = _powershell(
-        f"Get-ChildItem -Path '{path}' | Select-Object -ExpandProperty PSChildName"
+        f"Get-ChildItem -Path '{path}' | Select-Object -ExpandProperty PSChildName",
+        report=report,
+        stage=stage,
     )
     return tuple(line for line in printed.splitlines() if line)
 
 
-def _registry_value(path: str, name: str) -> str | int | None:
+def _registry_value(
+    path: str, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str | int | None:
     """Return one registry value, or ``None`` when it is absent."""
-    printed = _powershell(f"(Get-ItemProperty -Path '{path}' -Name '{name}').{name}")
+    printed = _powershell(
+        f"(Get-ItemProperty -Path '{path}' -Name '{name}').{name}",
+        report=report,
+        stage=stage,
+    )
     if not printed:
         return None
     try:
@@ -392,20 +437,33 @@ def _registry_value(path: str, name: str) -> str | int | None:
         return printed
 
 
-def _registry_make(path: str) -> None:
+def _registry_make(
+    path: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Create the registry key ``path``."""
-    _powershell(f"$null = New-Item -Path '{path}' -Force")
+    _powershell(f"$null = New-Item -Path '{path}' -Force", report=report, stage=stage)
 
 
-def _registry_set(path: str, name: str, value: int) -> bool:
+def _registry_set(
+    path: str,
+    name: str,
+    value: int,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Set one ``DWORD`` registry value, answering whether it took."""
     printed = _powershell(
-        f"Set-ItemProperty -Path '{path}' -Name '{name}' -Value {value} -Type DWord; $?"
+        f"Set-ItemProperty -Path '{path}' -Name '{name}' -Value {value} -Type DWord; $?",
+        report=report,
+        stage=stage,
     )
     return printed == "True"
 
 
-def _powershell(script: str) -> str:
+def _powershell(
+    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str:
     """Run one PowerShell expression and return its trimmed output.
 
     The registry has no Python binding, so the host's own shell is the callable
@@ -420,11 +478,15 @@ def _powershell(script: str) -> str:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.stdout.strip()
 
 
-def _service_known(name: str) -> bool:
+def _service_known(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether ``name`` resolves as a service."""
     return stream.run(
         ("sc.exe", "query", name),
@@ -433,10 +495,14 @@ def _service_known(name: str) -> bool:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     ).ok
 
 
-def _service_running(name: str) -> bool:
+def _service_running(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether ``name`` is running."""
     completed = stream.run(
         ("sc.exe", "query", name),
@@ -445,21 +511,37 @@ def _service_running(name: str) -> bool:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.ok and "RUNNING" in completed.stdout
 
 
-def _service(name: str, action: str, *arguments: str) -> None:
+def _service(
+    name: str,
+    action: str,
+    *arguments: str,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Start, stop, or reconfigure ``name``."""
     stream.run(
         ("sc.exe", action, name, *arguments),
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 
-def _firewall(name: str, *, enabled: bool) -> None:
+def _firewall(
+    name: str,
+    *,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Enable or disable the built-in firewall rule ``name``."""
     verb = "enable" if enabled else "disable"
     stream.run(
@@ -476,6 +558,8 @@ def _firewall(name: str, *, enabled: bool) -> None:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 

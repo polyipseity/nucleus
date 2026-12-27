@@ -63,17 +63,23 @@ _BUILDER_REMOTE = (
 )
 
 
-def audit(root: Path, *, sudo_prefix: Sequence[str]) -> None:
+def audit(
+    root: Path,
+    *,
+    sudo_prefix: Sequence[str],
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> None:
     """Print the whole store baseline report, stopping at the first failed section."""
-    _closures()
-    _generations(sudo_prefix)
-    _reclaim_hint(sudo_prefix)
-    _gc_roots()
+    _closures(report=report, stage=stage)
+    _generations(sudo_prefix, report=report, stage=stage)
+    _reclaim_hint(sudo_prefix, report=report, stage=stage)
+    _gc_roots(report=report, stage=stage)
     _stale_results(root)
-    _builder_store(root, sudo_prefix)
+    _builder_store(root, sudo_prefix, report=report, stage=stage)
 
 
-def _closures() -> None:
+def _closures(*, report: stream.Report | None = None, stage: str = "health") -> None:
     """List the biggest closures overall and grouped by path prefix."""
     console.say("nix store closures (top 20 by closure size)")
     if shutil.which("nix") is None:
@@ -85,11 +91,13 @@ def _closures() -> None:
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
     if not listing.ok:
         _fail_with_output(
-            "nix path-info --json --all --closure-size failed; see output below",
-            listing.stderr,
+            "nix path-info --json --all --closure-size failed; "
+            "output was streamed above"
         )
     parsed = _parsed(listing.stdout)
     sizes = _sizes(parsed)
@@ -166,10 +174,15 @@ def _human_size(size: int) -> str:
     return f"{size // 1000000000} GB"
 
 
-def _generations(sudo_prefix: Sequence[str]) -> None:
+def _generations(
+    sudo_prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> None:
     """Print the system profile's generations and count them."""
     console.say("system profile generations")
-    listing = _capture_generations(sudo_prefix)
+    listing = _capture_generations(sudo_prefix, report=report, stage=stage)
     if listing is None:
         console.error(
             "no system profile listing command available for generation audit"
@@ -179,19 +192,31 @@ def _generations(sudo_prefix: Sequence[str]) -> None:
     console.say(f"generation count: {count}")
 
 
-def _capture_generations(sudo_prefix: Sequence[str]) -> tuple[str, int] | None:
+def _capture_generations(
+    sudo_prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> tuple[str, int] | None:
     """Return the generation listing and its line count, or none when nothing can list it."""
     if shutil.which("darwin-rebuild") is not None:
         listing = stream.run(
-            _privileged(("darwin-rebuild", "--list-generations"), sudo_prefix),
+            _privileged(
+                ("darwin-rebuild", "--list-generations"),
+                sudo_prefix,
+                report=report,
+                stage=stage,
+            ),
             display=stream.Display.LIVE,
             label=_LABEL,
             check=False,
             out=sys.stderr,
             err=sys.stderr,
+            report=report,
+            stage=stage,
         )
         if not listing.ok:
-            _fail_with_output("", listing.stdout + listing.stderr)
+            _fail_with_output("")
         text = listing.stdout + listing.stderr
         return text, len(text.splitlines())
     if shutil.which("nix-env") is not None:
@@ -204,18 +229,25 @@ def _capture_generations(sudo_prefix: Sequence[str]) -> tuple[str, int] | None:
                     check=False,
                     out=sys.stderr,
                     err=sys.stderr,
+                    report=report,
+                    stage=stage,
                 )
                 text = listing.stdout
                 return text, len(text.splitlines())
     return None
 
 
-def _reclaim_hint(sudo_prefix: Sequence[str]) -> None:
+def _reclaim_hint(
+    sudo_prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> None:
     """Print how many generations the intersection retention policy could reclaim."""
     console.say("generation reclaim hint (intersection retention)")
     keep = _whole(os.environ.get("NUCLEUS_GC_GENERATIONS_KEEP"), 7)
     age = os.environ.get("NUCLEUS_GC_EXPIRY") or "7d"
-    captured = _capture_generations(sudo_prefix)
+    captured = _capture_generations(sudo_prefix, report=report, stage=stage)
     if captured is None:
         console.error(
             "no system profile listing command available for generation audit"
@@ -277,7 +309,7 @@ def _cutoff(age: str) -> float:
     return time.time() - amount * factor
 
 
-def _gc_roots() -> None:
+def _gc_roots(*, report: stream.Report | None = None, stage: str = "health") -> None:
     """Print the store's GC roots bucketed by what keeps them alive."""
     console.say("gc roots by category")
     if shutil.which("nix-store") is None:
@@ -289,11 +321,12 @@ def _gc_roots() -> None:
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
     if not listing.ok:
         _fail_with_output(
-            "nix-store --gc --print-roots failed; see output below",
-            listing.stdout + listing.stderr,
+            "nix-store --gc --print-roots failed; output was streamed above"
         )
     roots = listing.stdout.splitlines()
     for bucket in _BUCKETS:
@@ -348,7 +381,13 @@ def _results(root: Path) -> list[Path]:
     return found
 
 
-def _builder_store(root: Path, sudo_prefix: Sequence[str]) -> None:
+def _builder_store(
+    root: Path,
+    sudo_prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> None:
     """Report the linux-builder's own store on macOS, starting the builder when needed."""
     console.say("linux-builder vm store (MacBook only)")
     if platform.system() != "Darwin":
@@ -356,27 +395,32 @@ def _builder_store(root: Path, sudo_prefix: Sequence[str]) -> None:
         return
     if shutil.which("ssh") is None:
         console.error("ssh unavailable; cannot audit linux-builder store")
-    started = _start_builder(root)
+    started = _start_builder(root, report=report, stage=stage)
     try:
-        if not _builder_ready(root, sudo_prefix):
+        if not _builder_ready(root, sudo_prefix, report=report, stage=stage):
             raise ApplyError("", 1)
-        parsed = _parsed(_ssh_store())
+        parsed = _parsed(_ssh_store(report=report, stage=stage))
         for path, size in _top(_sizes(parsed), _TOP_BUILDER_CLOSURES):
             console.say(f"{_human_size(size)}\t{path}")
     finally:
         if started:
-            _builder(root, "stop")
+            _builder(root, "stop", report=report, stage=stage)
 
 
-def _start_builder(root: Path) -> bool:
+def _start_builder(
+    root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> bool:
     """Start the builder when it is idle, and report whether this run started it."""
-    if _builder(root, "status").ok:
+    if _builder(root, "status", report=report, stage=stage).ok:
         return False
     console.notice(
         "starting linux-builder for store audit (takes ~30-60s)...",
         label="linux-builder",
     )
-    if _builder(root, "start").ok:
+    if _builder(root, "start", report=report, stage=stage).ok:
         return True
     console.warn(
         "failed to start linux-builder; store audit may fail", label="linux-builder"
@@ -384,19 +428,33 @@ def _start_builder(root: Path) -> bool:
     return False
 
 
-def _builder(root: Path, action: str) -> process.Completed:
+def _builder(
+    root: Path,
+    action: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> process.Completed:
     """Run one ``svc`` action against the linux-builder instance."""
     return stream.run(
         command_argv(root / "src", "svc", action, "linux-builder"),
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 
-def _builder_ready(root: Path, sudo_prefix: Sequence[str]) -> bool:
+def _builder_ready(
+    root: Path,
+    sudo_prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> bool:
     """Return whether the launchd job is loaded, kickstarting it once when it is not."""
-    if _builder(root, "status").ok:
+    if _builder(root, "status", report=report, stage=stage).ok:
         return True
     loaded = stream.run(
         ("launchctl", "print", f"system/{_BUILDER_LABEL}"),
@@ -405,6 +463,8 @@ def _builder_ready(root: Path, sudo_prefix: Sequence[str]) -> bool:
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
     if loaded.ok:
         return True
@@ -416,10 +476,14 @@ def _builder_ready(root: Path, sudo_prefix: Sequence[str]) -> bool:
         _privileged(
             ("launchctl", "kickstart", "-k", f"system/{_BUILDER_LABEL}"),
             sudo_prefix,
+            report=report,
+            stage=stage,
         ),
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not kicked.ok:
         console.error(
@@ -429,9 +493,8 @@ def _builder_ready(root: Path, sudo_prefix: Sequence[str]) -> bool:
     return True
 
 
-def _ssh_store() -> str:
+def _ssh_store(*, report: stream.Report | None = None, stage: str = "health") -> str:
     """Return the builder's store listing, making three attempts."""
-    captured = ""
     for attempt in range(1, 4):
         listing = stream.run(
             (
@@ -448,32 +511,39 @@ def _ssh_store() -> str:
             check=False,
             out=sys.stderr,
             err=sys.stderr,
+            report=report,
+            stage=stage,
         )
         if listing.ok:
             return listing.stdout
-        captured = listing.stderr
         if attempt < 3:
             console.say(f"linux-builder ssh attempt {attempt} failed; retrying in 5s")
             time.sleep(5)
     _fail_with_output(
-        "linux-builder store audit failed after 3 attempts; see output below", captured
+        "linux-builder store audit failed after 3 attempts; output was streamed above"
     )
     return ""
 
 
-def _privileged(argv: tuple[str, ...], sudo_prefix: Sequence[str]) -> tuple[str, ...]:
+def _privileged(
+    argv: tuple[str, ...],
+    sudo_prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> tuple[str, ...]:
     """Return ``argv`` prefixed with ``sudo_prefix`` unless already root."""
-    if env.is_root():
+    if env.is_root(report=report, stage=stage):
         return argv
     return (*sudo_prefix, *argv)
 
 
-def _fail_with_output(message: str, output: str) -> None:
-    """Report ``output`` on stderr and abandon the run."""
-    if output and not output.endswith("\n"):
-        output = f"{output}\n"
-    if output:
-        stream.forward_text(sys.stderr, output)
+def _fail_with_output(message: str) -> None:
+    """Report the failure once and abandon the run.
+
+    WHY no output parameter: every child here streams live or logs already, so
+    replaying captured output would duplicate every line.
+    """
     if message:
         console.error(message)
     raise ApplyError("", 1)

@@ -218,22 +218,34 @@ def test_a_missing_pin_evaluates_live_and_keeps_parsed_output_on_stderr(
     )
     assert options["display"] is stream.Display.LIVE
     assert options["label"] == "apply"
-    assert options["check"] is False
+    assert options["check"] is True
     assert options["out"] is sys.stderr
     assert options["err"] is sys.stderr
+    assert options["report"] is None
+    assert options["stage"] == ""
 
 
-def test_a_missing_pin_falls_back_to_the_placeholder(
+def test_a_missing_pin_eval_failure_reports_the_concrete_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An eval that cannot answer keeps a placeholder path, which no build reads."""
+    """An eval that cannot answer fails with its concrete error and no placeholder."""
     monkeypatch.delenv(env.PIN_ENV, raising=False)
-    monkeypatch.setattr(
-        nix.stream,
-        "run",
-        lambda argv, **options: _completed(1),
-    )
-    assert nix._nixpkgs(as_root=True) == "/nix/store/placeholder-nixpkgs"
+
+    def fail(argv: Sequence[str], **options: object) -> process.Completed:
+        """Answer a non-zero eval with a concrete stderr message."""
+        del argv, options
+        return _completed(1, "error: path does not contain a flake")
+
+    monkeypatch.setattr(nix.stream, "run", fail)
+    with pytest.raises(nix.ApplyError, match="path does not contain a flake"):
+        nix._nixpkgs(as_root=True)
+
+
+def test_expired_is_the_public_store_lock_expiry_callback() -> None:
+    """The store-lock expiry callback is public and no private spelling remains."""
+    assert callable(nix.expired)
+    assert not hasattr(nix, "_expired")
+    assert nix.expired.__name__ == "expired"
 
 
 def test_nix_module_keeps_no_keepalive_or_captured_run() -> None:

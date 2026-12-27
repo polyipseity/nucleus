@@ -1,5 +1,10 @@
 ---
 # WinGet DSC v3 - HKLM Storage Sense policy values
+# ref: https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-storage -- Storage Sense policy names and the Downloads exclusion.
+# The policy names, registry key/value names, and allowed values below follow
+# that page's StorageSense.admx mappings. Downloads cleanup is intentionally
+# excluded: ConfigStorageSenseDownloadsCleanupThreshold stays 0 (never delete
+# files in Downloads), and no scheduled task cleans Downloads.
 $schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
 resources:
   - name: enableStorageSenseForAutomaticDisk
@@ -7,13 +12,26 @@ resources:
     metadata:
       description: >-
         Enable Storage Sense for automatic disk cleanup (Microsoft Policy CSP
-        Storage/AllowStorageSenseGlobal). Storage Sense natively handles
-        Recycle Bin, temporary files, and Downloads cleanup at the configured
-        cadence, replacing the previous COM-based Recycle Bin scheduled task
-        with a first-party Windows mechanism.
+        Storage/AllowStorageSenseGlobal). Storage Sense natively handles the
+        Recycle Bin and temporary files at the configured cadence, replacing
+        the previous COM-based Recycle Bin scheduled task with a first-party
+        Windows mechanism.
     properties:
       keyPath: HKLM\Software\Policies\Microsoft\Windows\StorageSense
       valueName: AllowStorageSenseGlobal
+      valueData:
+        DWord: 1
+
+  - name: allowStorageSenseTemporaryFilesCleanup
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: >-
+        Allow Storage Sense temporary files cleanup (Microsoft Policy CSP
+        Storage/AllowStorageSenseTemporaryFilesCleanup). Temporary files that
+        are not in use may be deleted.
+    properties:
+      keyPath: HKLM\Software\Policies\Microsoft\Windows\StorageSense
+      valueName: AllowStorageSenseTemporaryFilesCleanup
       valueData:
         DWord: 1
 
@@ -29,6 +47,19 @@ resources:
       valueName: ConfigStorageSenseGlobalCadence
       valueData:
         DWord: 1
+
+  - name: setDownloadsCleanupThreshold
+    type: Microsoft.Windows/Registry
+    metadata:
+      description: >-
+        Keep Downloads cleanup disabled (Microsoft Policy CSP
+        Storage/ConfigStorageSenseDownloadsCleanupThreshold). 0 means Storage
+        Sense never deletes files in the user's Downloads folder.
+    properties:
+      keyPath: HKLM\Software\Policies\Microsoft\Windows\StorageSense
+      valueName: ConfigStorageSenseDownloadsCleanupThreshold
+      valueData:
+        DWord: 0
 
   - name: setRecycleBinCleanupThreshold
     type: Microsoft.Windows/Registry

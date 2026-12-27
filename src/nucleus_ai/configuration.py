@@ -5,10 +5,11 @@ plus the model count each profile declares.
 """
 
 import sys
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_ai import console, context, document
 
@@ -30,30 +31,19 @@ class Options:
 
 
 def run(
-    arguments: Sequence[str],
+    parsed: Parsed,
     *,
     manifest: Path,
     environment: context.Environment,
 ) -> int:
     """Run one config pass and return its exit code."""
-    options = _parse(arguments)
+    options = Options(as_json=core_cli.flag(parsed, "json"))
     models = document.read_models(manifest)
     if options.as_json:
         sys.stdout.write(document.pretty(_document(models, environment)))
         return 0
     _write_text(models, environment)
     return 0
-
-
-def _parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing unsupported arguments."""
-    options = Options()
-    for token in arguments:
-        if token == "--json":
-            options = replace(options, as_json=True)
-        else:
-            raise console.AiError(f"config: unsupported argument '{token}'", usage=True)
-    return options
 
 
 def _document(models: document.Models, environment: context.Environment) -> JSON:

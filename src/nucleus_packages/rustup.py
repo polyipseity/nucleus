@@ -2,12 +2,15 @@
 
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import stream
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks, tools
+from nucleus_packages.spec import usage_error
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -22,7 +25,7 @@ _SECTION = "rustup"
 _DEFAULT_CHANNEL = "stable"
 
 
-def run(argv: Sequence[str]) -> int:
+def run(parsed: Parsed) -> int:
     """Set the default toolchain to none, then install the locked channels.
 
     Positional contract: ``<rustup> [<jq>]``. ``jq`` stays in the list so Nix
@@ -32,9 +35,9 @@ def run(argv: Sequence[str]) -> int:
     project that declares none must not silently build with a global stable. The
     Windows initialisation makes the same choice.
     """
-    if not argv or not argv[0]:
-        console.error("usage: init-rustup <rustup> [<jq>]", label=_LABEL)
-    rustup = argv[0]
+    rustup = core_cli.value(parsed, "rustup")
+    if not rustup:
+        raise usage_error(parsed, "rustup path must not be empty")
     environment = _environment(rustup)
     # WHY a missing store binary is a hard error: this activation entry exists to
     # initialise rustup, and cargo-binstall depends on what it installs.

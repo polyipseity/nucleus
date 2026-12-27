@@ -5,10 +5,11 @@ proxy and gateway topology can change without touching this command.
 """
 
 import sys
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_ai import console, document
 
@@ -29,9 +30,9 @@ class Options:
     as_json: bool = False
 
 
-def run(arguments: Sequence[str], *, registry: Path) -> int:
+def run(parsed: Parsed, *, registry: Path) -> int:
     """Run one endpoint pass and return its exit code."""
-    options = _parse(arguments)
+    options = Options(as_json=core_cli.flag(parsed, "json"))
     if not registry.is_file():
         raise console.AiError(f"services registry not found at {registry}")
     services = document.read_services(registry)
@@ -40,19 +41,6 @@ def run(arguments: Sequence[str], *, registry: Path) -> int:
         return 0
     _write_table(services)
     return 0
-
-
-def _parse(arguments: Sequence[str]) -> Options:
-    """Return the options ``arguments`` name, refusing unsupported arguments."""
-    options = Options()
-    for token in arguments:
-        if token == "--json":
-            options = replace(options, as_json=True)
-        else:
-            raise console.AiError(
-                f"endpoint: unsupported argument '{token}'", usage=True
-            )
-    return options
 
 
 def _document(services: document.Services) -> JSON:

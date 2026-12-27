@@ -317,8 +317,8 @@ def test_a_missing_argument_is_a_usage_error(
     _home(monkeypatch, tmp_path)
     _runner(monkeypatch)
 
-    assert _invoke(("install-pi-packages", "/nix/jq", _binary(tmp_path, "pi"))) == 1
-    assert "usage: install-pi-packages" in capsys.readouterr().err
+    assert _invoke(("install-pi-packages", "/nix/jq", _binary(tmp_path, "pi"))) == 2
+    assert "usage: nucleus packages install-pi-packages" in capsys.readouterr().err
 
 
 def test_a_malformed_desired_list_is_reported(

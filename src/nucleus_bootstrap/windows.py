@@ -17,11 +17,13 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import stream
 from nucleus_bootstrap import console, handoff, status, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
 from nucleus_packages import pwsh_module
+from nucleus_packages.spec import COMMAND_SPEC as PACKAGES_SPEC
 
 """Public API of this module."""
 __all__ = (
@@ -247,7 +249,18 @@ def provision_pwsh_modules(root: Path) -> None:
             module: status.Dependency = dependency,
         ) -> Path:
             """Install one pinned module and return its placeholder location."""
-            code = pwsh_module.run((pwsh, module.name, module.minimum or "0", ""))
+            code = pwsh_module.run(
+                core_cli.parse(
+                    PACKAGES_SPEC,
+                    (
+                        "install-pwsh-module",
+                        pwsh,
+                        module.name,
+                        module.minimum or "0",
+                        "",
+                    ),
+                )
+            )
             if code != 0:
                 raise BootstrapError("", code, reported=True)
             return Path()

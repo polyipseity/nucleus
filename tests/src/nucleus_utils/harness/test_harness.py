@@ -63,6 +63,16 @@ def test_a_bare_harness_lists_every_verb_and_exits_0(
     assert captured.err == ""
 
 
+def test_repeatable_harness_option_marks_its_help_placeholder(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The repeatable ``--harness`` option shows its kind in help."""
+    assert _invoke("harness", "merge-models", "--help") == 0
+    out = capsys.readouterr().out
+    assert "--harness" in out
+    assert "<HARNESS>..." in out
+
+
 def test_harness_help_lists_every_verb_and_exits_0(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -79,12 +89,11 @@ def test_an_unknown_verb_fails_and_lists_the_valid_verbs(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An unknown verb exits non-zero, names the error, and prints the list to stderr."""
-    assert _invoke("harness", "no-such-verb") == 1
+    assert _invoke("harness", "no-such-verb") == 2
 
     captured = capsys.readouterr()
-    assert "unknown harness verb: no-such-verb" in captured.err
-    assert "send-notification" in captured.err
-    assert "merge-models" in captured.err
+    assert "unknown command 'no-such-verb'" in captured.err
+    assert "usage: nucleus utils harness" in captured.err
 
 
 def test_decide_call_runs_in_process_and_renders_the_harness_document(
@@ -135,16 +144,26 @@ def test_merge_models_runs_in_process(
     """``merge-models`` calls the merge module directly and forwards its status."""
     seen: list[tuple[str, ...]] = []
 
-    def fake_main(argv: tuple[str, ...]) -> int:
-        """Record the forwarded argv and answer a failure status."""
-        seen.append(argv)
+    def fake_merge(**options: object) -> int:
+        """Record the forwarded options and answer a failure status."""
+        seen.append(tuple(sorted(options)))
         return 4
 
-    monkeypatch.setattr(harness.merge_harness_models, "main", fake_main)
+    monkeypatch.setattr(harness.merge_harness_models, "merge_options", fake_merge)
 
     assert _invoke("harness", "merge-models", "--check") == 4
 
-    assert seen == [("--check",)]
+    assert seen == [
+        (
+            "check",
+            "harness",
+            "home",
+            "host",
+            "litellm_master_key_file",
+            "registry",
+            "repo_root",
+        )
+    ]
     assert capsys.readouterr() == ("", "")
 
 
@@ -238,8 +257,8 @@ def test_unknown_top_level_names_are_rejected_as_unknown_subcommands(
     """Every unknown top-level name exits non-zero and names itself as an unknown subcommand."""
     for alias in _UNKNOWN_TOP_LEVEL_NAMES:
         capsys.readouterr()
-        assert _invoke(alias) == 1
-        assert "unknown subcommand" in capsys.readouterr().err
+        assert _invoke(alias) == 2
+        assert "unknown command" in capsys.readouterr().err
 
 
 def _substitute(value: JSON, key: str) -> JSON:

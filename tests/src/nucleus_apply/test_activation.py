@@ -13,6 +13,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import process, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.platform_ import Host
 from nucleus_apply import activation, cli
 
@@ -563,22 +564,19 @@ def test_converge_toolchain_links_runs_the_utils_command(
 ) -> None:
     """The step runs converge-toolchain-links with the link dir and targets."""
     paths = _paths(tmp_path)
-    captured: list[tuple[str, ...]] = []
+    captured: list[Parsed] = []
 
-    def run(arguments: tuple[str, ...]) -> int:
-        """Record the configs arguments and answer success."""
-        captured.append(arguments)
+    def run(parsed: Parsed) -> int:
+        """Record the parsed configs invocation and answer success."""
+        captured.append(parsed)
         return 0
 
     monkeypatch.setattr(activation.configs, "run", run)
     assert activation.converge_toolchain_links(paths) == 0
-    assert captured == [
-        (
-            "converge-toolchain-links",
-            str(paths.toolchain_link_dir),
-            paths.toolchain_targets_json,
-        )
-    ]
+    assert len(captured) == 1
+    assert captured[0].command == ("converge-toolchain-links",)
+    assert captured[0].values["link-dir"] == str(paths.toolchain_link_dir)
+    assert captured[0].values["targets-json"] == paths.toolchain_targets_json
 
 
 def test_provision_homebrew_gcc16_links_to_the_enhanced_sdk_gcc(
@@ -873,16 +871,18 @@ def test_launch_editors_passes_the_empty_console_user_argument(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The editors verb is called in process with the Nix empty-string arg."""
-    calls: list[tuple[str, ...]] = []
+    calls: list[Parsed] = []
 
-    def run(args: tuple[str, ...]) -> int:
-        """Record the editors argv and answer success."""
-        calls.append(args)
+    def run(parsed: Parsed) -> int:
+        """Record the parsed editors invocation and answer success."""
+        calls.append(parsed)
         return 0
 
     monkeypatch.setattr(activation.editors, "run", run)
     assert activation.launch_editors(_paths(tmp_path)) == 0
-    assert calls == [("launch-nvim", "")]
+    assert len(calls) == 1
+    assert calls[0].command == ("launch-nvim",)
+    assert calls[0].values["path"] == ""
 
 
 def test_ensure_camilladsp_log_dir_creates_the_console_user_directory(
@@ -958,21 +958,18 @@ def test_nixos_launch_nvim_passes_the_profile_bin_nvim(
 ) -> None:
     """The NixOS step passes the home-manager profile's bin/nvim to editors."""
     paths = _nixos_paths(tmp_path)
-    calls: list[tuple[str, ...]] = []
+    calls: list[Parsed] = []
 
-    def run(args: tuple[str, ...]) -> int:
-        """Record the editors argv and answer success."""
-        calls.append(args)
+    def run(parsed: Parsed) -> int:
+        """Record the parsed editors invocation and answer success."""
+        calls.append(parsed)
         return 0
 
     monkeypatch.setattr(activation.editors, "run", run)
     assert activation.launch_nixos_nvim(paths) == 0
-    assert calls == [
-        (
-            "launch-nvim",
-            str(tmp_path / "profile" / "bin" / "nvim"),
-        )
-    ]
+    assert len(calls) == 1
+    assert calls[0].command == ("launch-nvim",)
+    assert calls[0].values["path"] == str(tmp_path / "profile" / "bin" / "nvim")
 
 
 def test_nixos_root_symlinks_create_roots_then_hub(

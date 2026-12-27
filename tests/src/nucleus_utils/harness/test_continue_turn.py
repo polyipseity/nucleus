@@ -38,6 +38,11 @@ def fixture_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+def _turn(argv: tuple[str, ...], payload: str) -> int:
+    """Run ``continue-turn`` from its single optional harness test argv."""
+    return continue_turn.run(argv[0] if argv else "", payload)
+
+
 def _queue(roots: Path, harness: str, name: str, text: str) -> Path:
     """Write one queued prompt as the plugin would."""
     directory = roots / "nucleus" / continue_turn._QUEUE / harness
@@ -53,7 +58,7 @@ def test_cursor_receives_the_followup_message(
     """A queued prompt becomes the one document Cursor acts on."""
     _queue(roots, "cursor", "1-a.json", "keep going")
 
-    assert continue_turn.run(("cursor",), "") == 0
+    assert _turn(("cursor",), "") == 0
     assert json.loads(capsys.readouterr().out) == {"followup_message": "keep going"}
 
 
@@ -63,7 +68,7 @@ def test_copilot_receives_the_block_decision(
     """VS Code continues only on the documented block decision."""
     _queue(roots, "copilot", "1-a.json", "keep going")
 
-    assert continue_turn.run(("copilot",), "") == 0
+    assert _turn(("copilot",), "") == 0
     document = json.loads(capsys.readouterr().out)
     assert document["hookSpecificOutput"] == {
         "hookEventName": "Stop",
@@ -76,7 +81,7 @@ def test_an_empty_queue_still_prints_the_empty_document(
     roots: Path, wired: list[tuple[str, bool]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Nothing queued is not a failure; the harness gets a valid document."""
-    assert continue_turn.run(("cursor",), "") == 0
+    assert _turn(("cursor",), "") == 0
     assert json.loads(capsys.readouterr().out) == {}
 
 
@@ -87,7 +92,7 @@ def test_only_the_newest_prompt_is_consumed(
     older = _queue(roots, "cursor", "1-a.json", "first")
     newer = _queue(roots, "cursor", "2-b.json", "second")
 
-    assert continue_turn.run(("cursor",), "") == 0
+    assert _turn(("cursor",), "") == 0
     assert json.loads(capsys.readouterr().out) == {"followup_message": "second"}
     assert not newer.exists()
     assert older.exists()
@@ -99,7 +104,7 @@ def test_an_empty_prompt_is_discarded_rather_than_injected(
     """A blank prompt would block the turn on nothing, so it is consumed."""
     path = _queue(roots, "cursor", "1-a.json", "   ")
 
-    assert continue_turn.run(("cursor",), "") == 0
+    assert _turn(("cursor",), "") == 0
     assert json.loads(capsys.readouterr().out) == {}
     assert not path.exists()
 
@@ -114,7 +119,7 @@ def test_driving_disabled_drops_the_queue_instead_of_delivering_it(
     )
     path = _queue(roots, "cursor", "1-a.json", "keep going")
 
-    assert continue_turn.run(("cursor",), "") == 0
+    assert _turn(("cursor",), "") == 0
     assert json.loads(capsys.readouterr().out) == {}
     assert not path.exists()
 
@@ -128,7 +133,7 @@ def test_a_turn_is_still_announced_when_driving_is_disabled(
         json.dumps({"harness-drive": {"enable": False}}), encoding="utf-8"
     )
 
-    assert continue_turn.run(("pi",), "") == 0
+    assert _turn(("pi",), "") == 0
     capsys.readouterr()
     assert wired == [("pi", False)]
 
@@ -143,18 +148,20 @@ def test_notify_disabled_skips_the_notification_and_the_drive(
     )
     path = _queue(roots, "cursor", "1-a.json", "keep going")
 
-    assert continue_turn.run(("cursor",), "") == 0
+    assert _turn(("cursor",), "") == 0
     assert json.loads(capsys.readouterr().out) == {}
     assert wired == []
     assert path.exists()
 
 
-def test_a_missing_harness_name_is_a_usage_line_and_exit_zero(
+def test_a_missing_harness_name_warns_without_usage_and_exits_zero(
     roots: Path, wired: list[tuple[str, bool]], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A stop hook may not fail the turn, so a usage mistake still exits 0."""
-    assert continue_turn.run((), "") == 0
-    assert "usage:" in capsys.readouterr().err
+    """Runtime validation warns without printing manual usage text."""
+    assert _turn((), "") == 0
+    captured = capsys.readouterr()
+    assert "usage:" not in captured.err
+    assert "a harness name is required" in captured.err
 
 
 def test_an_unparsable_config_still_prints_a_document(
@@ -164,7 +171,7 @@ def test_an_unparsable_config_still_prints_a_document(
     config = roots / "home" / ".local" / "state" / "nucleus" / "config.json"
     config.write_text("{not json", encoding="utf-8")
 
-    assert continue_turn.run(("cursor",), "") == 0
+    assert _turn(("cursor",), "") == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out) == {}
     assert "not driving" in captured.err
@@ -176,5 +183,5 @@ def test_pi_and_opencode_receive_no_document(
     """These harnesses are driven through their own APIs, so stdout stays empty."""
     _queue(roots, "pi", "1-a.json", "keep going")
 
-    assert continue_turn.run(("pi",), "") == 0
+    assert _turn(("pi",), "") == 0
     assert capsys.readouterr().out == ""

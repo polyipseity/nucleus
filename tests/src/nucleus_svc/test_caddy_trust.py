@@ -141,6 +141,7 @@ def test_a_sudo_run_recovers_the_proxy_then_retries(
         *,
         label: str,
         sudo_prefix: object = (),
+        **kwargs: object,
     ) -> bool:
         """Fail the first time, succeed once the proxy is back."""
         assert label == "caddy-trust"
@@ -150,7 +151,7 @@ def test_a_sudo_run_recovers_the_proxy_then_retries(
 
     prefixes: list[tuple[str, ...]] = []
 
-    def recover(prefix: tuple[str, ...]) -> bool:
+    def recover(prefix: tuple[str, ...], **kwargs: object) -> bool:
         """Record the prefix handed to the launchd recovery path."""
         prefixes.append(prefix)
         return True
@@ -173,12 +174,14 @@ def test_the_recovery_passes_the_session_prefix_to_supervisor_calls(
     monkeypatch.setattr(
         caddy_trust.supervisor,
         "bootout_wait",
-        lambda target, prefix: seen.append((f"bootout:{target}", prefix)) or True,
+        lambda target, prefix, **kwargs: (
+            seen.append((f"bootout:{target}", prefix)) or True
+        ),
     )
     monkeypatch.setattr(
         caddy_trust.supervisor,
         "bootstrap_plist",
-        lambda scope, plist, target, prefix: (
+        lambda scope, plist, target, prefix, **kwargs: (
             seen.append((f"bootstrap:{scope}:{plist}:{target}", prefix)) or (True, "")
         ),
     )

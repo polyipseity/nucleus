@@ -13,8 +13,7 @@ import shutil
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from types import MappingProxyType
-from typing import NoReturn, TextIO, cast
+from typing import cast
 
 from nucleus.core import jsonio, stream
 from nucleus.core.process import Completed
@@ -22,7 +21,7 @@ from nucleus_vm import android, console, context, files, identity, tools
 from nucleus_vm.options import Options
 
 """Public API of this module."""
-__all__ = ("check_flag", "run")
+__all__ = ("run",)
 
 """The post-provision manual printed when no flag is given."""
 MANUAL = """Android post-provision (jqssun LineageOS 23 user build)
@@ -49,16 +48,6 @@ Booted system:
  12. nucleus vm android-config Android --fake-wifi
 """
 
-"""The flag block printed after the usage line."""
-USAGE = """  --gapps               Sideload MindTheGapps in recovery (requires userdebug recovery).
-  --adb-keys            Install host ~/.android/adbkey.pub (recovery or booted system).
-  --magisk              Install Magisk on booted Lineage (user build).
-  --root                Enable rooted debugging on booted Lineage (requires --magisk).
-  --fake-wifi           Create wlan0 via virt_wifi on eth0 (requires Magisk su).
-  --fake-wifi-revert    Remove persisted fake Wi-Fi and restore eth0.
-  -h|--help             Show usage.
-"""
-
 """Every accepted flag with the step it runs, in execution order."""
 STEPS: tuple[tuple[str, str], ...] = (
     ("--gapps", "gapps"),
@@ -68,12 +57,6 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("--fake-wifi", "fake-wifi"),
     ("--fake-wifi-revert", "fake-wifi-revert"),
 )
-
-"""The flags that print help instead of running a step."""
-_HELP_FLAGS = ("-h", "--help")
-
-"""Near-miss flags with their registered replacement hint."""
-_FLAG_HINTS: Mapping[str, str] = MappingProxyType({"--adb-debug": "--adb-keys"})
 
 """The host tools every flag needs, in check order."""
 _REQUIRED = ("adb", "curl", "fastboot", "unzip")
@@ -176,26 +159,10 @@ _INSTALL_ATTEMPTS = 12
 _DEVICE = "device"
 
 
-def check_flag(flag: str) -> None:
-    """Accept one workflow flag or refuse it with usage and the reason.
-
-    Raises:
-        VmError: When the flag is not accepted.
-    """
-    if flag in _HELP_FLAGS or any(known == flag for known, _ in STEPS):
-        return
-    hint = _FLAG_HINTS.get(flag)
-    if hint is not None:
-        _refuse(f"unknown flag: {flag} (did you mean {hint}?)")
-    _refuse(f"unsupported flag: {flag}")
-
-
 def run(options: Options) -> int:
     """Run every requested Android post-provision step for the one named guest."""
     vm = android._single_android(options, "android-config")
-    steps = _steps(options.arguments[1:])
-    if steps is None:
-        return 0
+    steps = options.android_steps
     if not steps:
         sys.stdout.write(MANUAL)
         return 0
@@ -217,40 +184,6 @@ def run(options: Options) -> int:
             _fake_wifi_revert(guest)
     console.say(f"android-config complete for {vm.id!r}")
     return 0
-
-
-def _steps(arguments: Sequence[str]) -> list[str] | None:
-    """Return the steps the flags request, or ``None`` once help was printed.
-
-    An empty list means no flag was given, so printing the manual is the whole
-    action. ``--help`` returns immediately without running a step.
-    """
-    requested: set[str] = set()
-    for flag in arguments:
-        if flag in _HELP_FLAGS:
-            _usage(sys.stdout)
-            return None
-        check_flag(flag)
-        requested.update(step for known, step in STEPS if known == flag)
-    return [step for _, step in STEPS if step in requested]
-
-
-def _usage(stream: TextIO) -> None:
-    """Write the usage text to ``stream``; a caller mistake repeats it on stderr."""
-    stream.write(
-        f"usage: nucleus vm android-config <vm-name> <vm-index> [options]\n{USAGE}"
-    )
-
-
-def _refuse(message: str) -> NoReturn:
-    """Report a caller mistake with the usage text and abandon the run.
-
-    Raises:
-        VmError: With the line already written.
-    """
-    console.error_line(message)
-    _usage(sys.stderr)
-    raise console.VmError(message, reported=True)
 
 
 def _require_tools() -> None:

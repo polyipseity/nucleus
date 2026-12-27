@@ -13,8 +13,11 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import process, stream
-from nucleus_apply import diagnostics
+from nucleus.core.cli import Parsed
+from nucleus_apply import cli, diagnostics
 
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
@@ -296,10 +299,17 @@ def test_output_probe_streams_live_to_stderr(monkeypatch: pytest.MonkeyPatch) ->
     assert calls[0]["err"] is sys.stderr
 
 
+def _parsed(*arguments: str) -> Parsed:
+    """Parse one diagnostics route through the production ``nucleus apply`` grammar."""
+    return core_cli.parse(cli.COMMAND_SPEC, ("diagnostics", *arguments))
+
+
 def test_run_requires_an_output_path(capsys: pytest.CaptureFixture[str]) -> None:
-    """A missing report path is a caller mistake that exits with status 2."""
-    assert diagnostics.run(()) == 2
-    assert capsys.readouterr().err.startswith("usage: nucleus apply diagnostics ")
+    """A missing report path is a shared usage mistake that exits with status 2."""
+    assert cli.main(Invocation("apply", ("diagnostics",), frozenset(), {})) == 2
+    error = capsys.readouterr().err
+    assert "missing required argument 'output-file'" in error
+    assert "usage: nucleus apply diagnostics [options] <output-file>" in error
 
 
 def test_run_writes_the_report_and_exits_zero(
@@ -310,7 +320,7 @@ def test_run_writes_the_report_and_exits_zero(
     _cache(tmp_path, monkeypatch, _CURRENT)
     _config(tmp_path, monkeypatch)
     message = _message(tmp_path, _SECOND)
-    assert diagnostics.run((str(tmp_path / "report.txt"), str(message))) == 0
+    assert diagnostics.run(_parsed(str(tmp_path / "report.txt"), str(message))) == 0
     assert _SECOND in _report(tmp_path)
 
 
@@ -324,6 +334,31 @@ def test_run_reports_an_unwritable_report(
     blocked = tmp_path / "blocked"
     blocked.write_text("a file where the directory belongs\n")
     with pytest.raises(Exception) as raised:
-        diagnostics.run((str(blocked / "report.txt"),))
+        diagnostics.run(_parsed(str(blocked / "report.txt")))
     assert "cannot write" in str(raised.value)
     assert "cannot write" in capsys.readouterr().err
+
+
+def test_diagnostics_forwards_report_and_stage_to_stream_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every evidence probe runs through the supplied report and stage."""
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record each probe's options and answer success."""
+        del argv
+        calls.append(options)
+        return process.Completed(argv=(), returncode=0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(stream, "run", fake)
+    report = stream.Report(frozenset({"diagnostics"}), tmp_path / "apply.log")
+    diagnostics.collect(
+        tmp_path / "report.txt",
+        None,
+        report=report,
+        stage="diagnostics",
+    )
+    assert calls
+    assert all(options["report"] is report for options in calls)
+    assert all(options["stage"] == "diagnostics" for options in calls)

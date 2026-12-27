@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core.cli import CommandSpec, Option, Subcommand
 from nucleus_check.completions import generate
 from tests.scripts_support import capture, require_tool
 
@@ -52,111 +53,6 @@ def _completion_text(root: Path) -> str:
     rendered = generate.render_all(root)
     assert set(rendered) == {_ZSH_FILE}
     return rendered[_ZSH_FILE]
-
-
-def _write_spec(root: Path, document: object) -> Path:
-    """Write a CLI spec under ``root`` and return its path."""
-    path = root / "src/nucleus_check/completions/nucleus-cli-spec.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = document if isinstance(document, str) else json.dumps(document)
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
-def _provider_spec() -> dict[str, object]:
-    """Return a one-command spec using every dynamic completion provider source."""
-    return {
-        "$schema": "./nucleus-cli-spec.schema.json",
-        "apps": [
-            {
-                "name": "demo",
-                "summary": "Provider coverage fixture.",
-                "globalFlags": [],
-                "subcommands": [
-                    {
-                        "name": "lockfile",
-                        "description": "provider fixture",
-                        "flags": [
-                            {
-                                "long": "--sections",
-                                "takesValue": True,
-                                "valueType": "string",
-                                "valueSource": "sections",
-                                "description": "s",
-                            },
-                            {
-                                "long": "--steps",
-                                "takesValue": True,
-                                "valueType": "string",
-                                "valueSource": "steps",
-                                "description": "s",
-                            },
-                            {
-                                "long": "--vm",
-                                "takesValue": True,
-                                "valueType": "string",
-                                "valueSource": "vm-ids",
-                                "description": "s",
-                            },
-                            {
-                                "long": "--log",
-                                "takesValue": True,
-                                "valueType": "string",
-                                "valueSource": "log-names",
-                                "description": "s",
-                            },
-                            {
-                                "long": "--config",
-                                "takesValue": True,
-                                "valueType": "string",
-                                "valueSource": "config-keys",
-                                "description": "s",
-                            },
-                            {
-                                "long": "--replica",
-                                "takesValue": True,
-                                "valueType": "string",
-                                "valueSource": "replicas",
-                                "description": "s",
-                            },
-                            {
-                                "long": "--profile",
-                                "takesValue": True,
-                                "valueType": "string",
-                                "valueSource": "profiles",
-                                "description": "s",
-                            },
-                        ],
-                        "positionals": [
-                            {
-                                "name": "svc",
-                                "valueSource": "services",
-                                "description": "s",
-                            },
-                            {
-                                "name": "ep",
-                                "valueSource": "endpoints",
-                                "description": "s",
-                            },
-                        ],
-                    }
-                ],
-            },
-            {
-                "name": "other",
-                "summary": "Second provider fixture.",
-                "globalFlags": [
-                    {
-                        "long": "--svc",
-                        "takesValue": True,
-                        "valueSource": "services",
-                        "description": "s",
-                    }
-                ],
-                "subcommands": [],
-            },
-        ],
-    }
 
 
 def test_render_reproduces_the_single_committed_file() -> None:
@@ -253,9 +149,10 @@ def test_check_reports_a_stale_flag_value(
     root = _copy_tree(tmp_path)
     profile = root / "src/nucleus_utils/shell/profile.ps1.in"
     text = profile.read_text(encoding="utf-8")
-    assert "'--ai-profile'," in text
+    assert "'--ollama-profile'," in text
     profile.write_text(
-        text.replace("'--ai-profile',", "'--ai-profile-retired',", 1), encoding="utf-8"
+        text.replace("'--ollama-profile',", "'--ollama-profile-retired',", 1),
+        encoding="utf-8",
     )
     monkeypatch.setattr(generate, "_root", lambda: root)
 
@@ -332,100 +229,6 @@ def test_unknown_argument_is_a_usage_error(
     assert "--nope" in capsys.readouterr().err
 
 
-def test_a_missing_spec_is_an_error(tmp_path: Path) -> None:
-    """A tree without the CLI spec fails loudly instead of discovering commands elsewhere."""
-    with pytest.raises(ValueError, match="nucleus CLI spec not found"):
-        generate.read_spec(tmp_path)
-
-
-def test_an_unreadable_spec_is_an_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A spec that cannot be read is reported with its path."""
-    spec = _write_spec(tmp_path, {"apps": [{"name": "demo"}]})
-    original = Path.read_text
-
-    def deny(self: Path, *args: str, **kwargs: str) -> str:
-        """Fail only reads of the spec path to simulate a permission error."""
-        if self == spec:
-            raise PermissionError("denied")
-        return original(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "read_text", deny)
-    with pytest.raises(OSError, match="cannot read nucleus CLI spec"):
-        generate.read_spec(tmp_path)
-
-
-def test_invalid_json_in_the_spec_is_an_error(tmp_path: Path) -> None:
-    """Malformed JSON names the spec and the parse failure."""
-    _write_spec(tmp_path, "{not json")
-    with pytest.raises(ValueError, match="invalid JSON"):
-        generate.read_spec(tmp_path)
-
-
-def test_a_non_object_spec_is_an_error(tmp_path: Path) -> None:
-    """A top-level array is not a spec object."""
-    _write_spec(tmp_path, [])
-    with pytest.raises(TypeError, match="expected a JSON object"):
-        generate.read_spec(tmp_path)
-
-
-def test_a_spec_without_an_apps_list_is_an_error(tmp_path: Path) -> None:
-    """A spec object needs an ``apps`` list."""
-    _write_spec(tmp_path, {})
-    with pytest.raises(TypeError, match="'apps' must be a list"):
-        generate.read_spec(tmp_path)
-
-
-def test_an_empty_apps_list_is_an_error(tmp_path: Path) -> None:
-    """An empty ``apps`` list leaves no commands and is rejected."""
-    _write_spec(tmp_path, {"apps": []})
-    with pytest.raises(ValueError, match="non-empty list"):
-        generate.read_spec(tmp_path)
-
-
-def test_an_app_entry_must_be_an_object_with_a_non_empty_string_name(
-    tmp_path: Path,
-) -> None:
-    """Each app object needs a non-empty string name."""
-    cases: tuple[tuple[object, type[Exception], str], ...] = (
-        ("demo", TypeError, "every app must be an object"),
-        ({}, TypeError, "string 'name'"),
-        ({"name": 5}, TypeError, "string 'name'"),
-        ({"name": ""}, ValueError, "non-empty 'name'"),
-    )
-    for app, error, message in cases:
-        _write_spec(tmp_path, {"apps": [app]})
-        with pytest.raises(error, match=message):
-            generate.read_spec(tmp_path)
-
-
-def test_duplicate_app_names_are_an_error(tmp_path: Path) -> None:
-    """The same command name twice is rejected rather than silently merged."""
-    _write_spec(tmp_path, {"apps": [{"name": "demo"}, {"name": "demo"}]})
-    with pytest.raises(ValueError, match="duplicate app name 'demo'"):
-        generate.read_spec(tmp_path)
-
-
-def test_a_malformed_spec_raises_rather_than_writing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A spec whose shapes are wrong is an error, never a silent default."""
-    root = _copy_tree(tmp_path)
-    existing = (root / "src/nucleus_check/completions/zsh" / _ZSH_FILE).read_bytes()
-    profile = root / "src/nucleus_utils/shell/profile.ps1.in"
-    profile_before = profile.read_bytes()
-    _write_spec(root, {"apps": "not-a-list"})
-    monkeypatch.setattr(generate, "_root", lambda: root)
-
-    with pytest.raises(TypeError, match="'apps' must be a list"):
-        generate.main(("generate",))
-    assert (
-        root / "src/nucleus_check/completions/zsh" / _ZSH_FILE
-    ).read_bytes() == existing
-    assert profile.read_bytes() == profile_before
-
-
 @pytest.mark.parametrize(
     ("command", "source", "expected"),
     (
@@ -455,14 +258,9 @@ def test_a_malformed_spec_raises_rather_than_writing(
             "ai",
             "profiles",
             (
-                "_call_program 'profiles' nucleus ai list --json 2>/dev/null | "
+                "_call_program 'profiles' nucleus ai list --json | "
                 "jq -r '.profiles[]?.profile // empty'"
             ),
-        ),
-        (
-            "gc",
-            "profiles",
-            "_call_program 'profiles' nucleus gc --list-profiles 2>/dev/null || true",
         ),
         (
             "svc",
@@ -483,35 +281,36 @@ def test_provider_actions_use_the_nucleus_command_word(
     assert "nucleus-" not in action
 
 
-def test_dynamic_providers_emit_nucleus_command_word_calls(tmp_path: Path) -> None:
-    """The provider fixture wires every dynamic source through ``nucleus <command>``."""
-    _write_spec(tmp_path, _provider_spec())
-    text = _completion_text(tmp_path)
+def test_dynamic_providers_emit_nucleus_command_word_calls() -> None:
+    """Every dynamic provider calls ``nucleus <command>`` without shell redirection."""
+    text = _completion_text(_REPO_ROOT)
     expected = (
-        "_call_program 'sections' nucleus demo lockfile --list-sections",
-        "_call_program 'steps' nucleus demo --list-steps",
-        "_call_program 'vm-ids' nucleus demo list --json | jq -r '.[].id'",
+        "_call_program 'sections' nucleus update lockfile --list-sections",
+        "_call_program 'steps' nucleus check --list-steps",
+        "_call_program 'steps' nucleus test --list-steps",
+        "_call_program 'vm-ids' nucleus vm list --json | jq -r '.[].id'",
         "_call_program 'log-names' nucleus logs --list-logs",
-        "_call_program 'config-keys' nucleus demo list --json | jq -r 'keys[]'",
-        "_call_program 'replicas' nucleus demo --list-replicas",
-        "_call_program 'profiles' nucleus demo --list-profiles 2>/dev/null || true",
-        "_call_program 'endpoints' nucleus demo endpoint --list-endpoints \"$words[2]\"",
+        "_call_program 'config-keys' nucleus config list --json | jq -r 'keys[]'",
+        "_call_program 'replicas' nucleus cloud --list-replicas",
+        (
+            "_call_program 'profiles' nucleus ai list --json | "
+            "jq -r '.profiles[]?.profile // empty'"
+        ),
+        "_call_program 'endpoints' nucleus svc endpoint --list-endpoints \"$words[2]\"",
     )
     missing = tuple(provider for provider in expected if provider not in text)
     assert not missing, missing
+    assert "2>/dev/null" not in text
+    assert "|| true" not in text
     assert re.search(r"(?<![A-Za-z0-9_-])nucleus-[a-z][a-z0-9-]*", text) is None
 
 
-def test_shared_service_helper_is_emitted_once_before_the_commands(
-    tmp_path: Path,
-) -> None:
-    """The service helper appears once at top level and asks ``nucleus svc``."""
-    _write_spec(tmp_path, _provider_spec())
-    text = _completion_text(tmp_path)
+def test_shared_service_helper_is_emitted_once_before_the_commands() -> None:
+    """The service helper appears once and asks ``nucleus svc``."""
+    text = _completion_text(_REPO_ROOT)
     assert text.count("_nucleus_svc_services() {") == 1
     helper = text.index("_nucleus_svc_services() {")
-    assert helper < text.index("_nucleus_demo() {")
-    assert helper < text.index("_nucleus_other() {")
+    assert helper < text.index("_nucleus_svc() {")
     assert "nucleus svc --list-services" in text
     assert "nucleus svc logs --json" in text
     assert "services.json" not in text
@@ -522,69 +321,57 @@ def test_escape_spec_text_escapes_zsh_metacharacters() -> None:
     assert generate.escape_spec_text("a'b\"c$d\\e`f") == "a'\\''b\\\"c\\$d\\\\e\\`f"
 
 
+def _metacharacter_spec() -> CommandSpec:
+    """Return a one-command live spec whose description carries metacharacters."""
+    return CommandSpec(
+        name="demo",
+        summary="Metacharacter fixture.",
+        description="Metacharacter fixture.",
+        options=(
+            Option(
+                long="--mode",
+                short=None,
+                dest="mode",
+                takes_value=False,
+                help=_METACHAR_DESCRIPTION,
+            ),
+        ),
+        subcommands=(
+            Subcommand(
+                name="run",
+                summary=_METACHAR_DESCRIPTION,
+                handler="run",
+                options=(
+                    Option(
+                        long="--mode",
+                        short=None,
+                        dest="mode",
+                        takes_value=False,
+                        help=_METACHAR_DESCRIPTION,
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
 def test_metacharacter_description_is_escaped_in_generated_text(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A description with shell metacharacters appears escaped, not raw."""
-    spec = {
-        "$schema": "./nucleus-cli-spec.schema.json",
-        "apps": [
-            {
-                "name": "demo",
-                "summary": "Metacharacter fixture.",
-                "globalFlags": [],
-                "subcommands": [
-                    {
-                        "name": "run",
-                        "description": _METACHAR_DESCRIPTION,
-                        "flags": [
-                            {
-                                "long": "--mode",
-                                "takesValue": False,
-                                "description": _METACHAR_DESCRIPTION,
-                            }
-                        ],
-                        "positionals": [],
-                    }
-                ],
-            }
-        ],
-    }
-    _write_spec(tmp_path, spec)
+    monkeypatch.setattr(generate, "live_specs", lambda root: (_metacharacter_spec(),))
     text = _completion_text(tmp_path)
     assert generate.escape_spec_text(_METACHAR_DESCRIPTION) in text
     assert _METACHAR_DESCRIPTION not in text
 
 
 @_NO_ZSH
-def test_metacharacter_description_file_passes_zsh_syntax(tmp_path: Path) -> None:
+def test_metacharacter_description_file_passes_zsh_syntax(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The generated file with a metacharacter description parses under ``zsh -n``."""
     zsh = require_tool("zsh")
-    spec = {
-        "$schema": "./nucleus-cli-spec.schema.json",
-        "apps": [
-            {
-                "name": "demo",
-                "summary": "Metacharacter fixture.",
-                "globalFlags": [],
-                "subcommands": [
-                    {
-                        "name": "run",
-                        "description": _METACHAR_DESCRIPTION,
-                        "flags": [
-                            {
-                                "long": "--mode",
-                                "takesValue": False,
-                                "description": _METACHAR_DESCRIPTION,
-                            }
-                        ],
-                        "positionals": [],
-                    }
-                ],
-            }
-        ],
-    }
-    _write_spec(tmp_path, spec)
+    monkeypatch.setattr(generate, "live_specs", lambda root: (_metacharacter_spec(),))
     path = tmp_path / _ZSH_FILE
     path.write_text(_completion_text(tmp_path), encoding="utf-8")
     completed = capture((zsh, "-f", "-n", str(path)), cwd=_REPO_ROOT)

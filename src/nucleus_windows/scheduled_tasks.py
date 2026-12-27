@@ -116,7 +116,9 @@ def _command(script: str) -> tuple[str, str, str, str]:
     return (process.executable("powershell"), "-NoProfile", "-Command", script)
 
 
-def run(script: str) -> None:
+def run(
+    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Run one Task Scheduler statement, failing when it exits non-zero.
 
     Raises:
@@ -129,12 +131,16 @@ def run(script: str) -> None:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         raise ScheduledTaskError(completed.returncode, completed.stderr)
 
 
-def _probe(script: str) -> process.Completed:
+def _probe(
+    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> process.Completed:
     """Run one read-only Task Scheduler probe without raising on a non-zero exit."""
     return stream.run(
         _command(script),
@@ -143,6 +149,8 @@ def _probe(script: str) -> process.Completed:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 
@@ -151,67 +159,106 @@ def _available() -> bool:
     return shutil.which(process.executable("powershell")) is not None
 
 
-def _present(name: str) -> bool:
+def _present(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Answer whether the scheduler knows ``name`` without failing when absent."""
     if not _available():
         return False
     completed = _probe(
         f"if (Get-ScheduledTask -TaskName {quote(name)} -ErrorAction SilentlyContinue) "
-        "{ 'present' }"
+        "{ 'present' }",
+        report=report,
+        stage=stage,
     )
     return completed.ok and "present" in completed.stdout
 
 
-def exists(name: str) -> bool:
+def exists(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Answer whether Task Scheduler knows ``name``.
 
     Only Windows has Task Scheduler, so anywhere else the answer is that no such
     task exists rather than a failure.
     """
-    return _present(name)
+    return _present(name, report=report, stage=stage)
 
 
-def state(name: str) -> user_services.TaskState | None:
+def state(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> user_services.TaskState | None:
     """Return the live task's state, or ``None`` when it is not registered."""
-    if not _present(name):
+    if not _present(name, report=report, stage=stage):
         return None
     completed = _probe(
         f"(Get-ScheduledTask -TaskName {quote(name)} "
-        "-ErrorAction SilentlyContinue).State"
+        "-ErrorAction SilentlyContinue).State",
+        report=report,
+        stage=stage,
     )
     return user_services.TaskState(running="Running" in completed.stdout)
 
 
-def register(name: str, execute: str, argument: str) -> None:
+def register(
+    name: str,
+    execute: str,
+    argument: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Register ``name`` to run ``execute`` with ``argument`` at logon."""
-    run(logon_task_script(name, execute, argument))
+    run(logon_task_script(name, execute, argument), report=report, stage=stage)
 
 
-def unregister(name: str) -> None:
+def unregister(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Remove the registered task ``name``."""
-    run(f"Unregister-ScheduledTask -TaskName {quote(name)} -Confirm:$false")
+    run(
+        f"Unregister-ScheduledTask -TaskName {quote(name)} -Confirm:$false",
+        report=report,
+        stage=stage,
+    )
 
 
-def restart(name: str) -> None:
+def restart(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Start the newly registered task ``name``."""
-    run(f"Start-ScheduledTask -TaskName {quote(name)}")
+    run(f"Start-ScheduledTask -TaskName {quote(name)}", report=report, stage=stage)
 
 
 class LiveTasks:
     """Drive the Windows scheduling cmdlets for :class:`user_services.Tasks`."""
 
-    def existing(self, name: str) -> user_services.TaskState | None:
+    def existing(
+        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    ) -> user_services.TaskState | None:
         """Return the live task's state, or ``None`` when it is not registered."""
-        return state(name)
+        return state(name, report=report, stage=stage)
 
-    def unregister(self, name: str) -> None:
+    def unregister(
+        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    ) -> None:
         """Remove the registered task ``name``."""
-        unregister(name)
+        unregister(name, report=report, stage=stage)
 
-    def register(self, name: str, execute: str, argument: str) -> None:
+    def register(
+        self,
+        name: str,
+        execute: str,
+        argument: str,
+        *,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
+    ) -> None:
         """Register ``name`` to run ``execute`` with ``argument`` at logon."""
-        register(name, execute, argument)
+        register(name, execute, argument, report=report, stage=stage)
 
-    def restart(self, name: str) -> None:
+    def restart(
+        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    ) -> None:
         """Start the newly registered task ``name``."""
-        restart(name)
+        restart(name, report=report, stage=stage)

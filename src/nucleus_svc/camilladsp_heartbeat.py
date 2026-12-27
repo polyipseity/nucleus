@@ -39,7 +39,6 @@ Toggles come from `~/.local/state/nucleus/config.json`:
 `camilladsp.heartbeat` gates the loop, `camilladsp.enable` gates device binding.
 """
 
-import argparse
 import ctypes
 import errno
 import hashlib
@@ -52,14 +51,15 @@ import socket
 import sys
 import time
 import uuid
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
 
 from nucleus.core import stream
+from nucleus.core.cli import Parsed
+from nucleus_svc.daemon_spec import optional_value, usage_error
 
 """Public API of this module."""
 __all__ = ("main",)
@@ -1464,29 +1464,24 @@ def run(port: int, config_file: Path) -> int:
         time.sleep(sleep_seconds)
 
 
-@dataclass(frozen=True, slots=True)
-class _Options:
-    """The parsed command line."""
-
-    port: int
-    config: Path
-
-
-def _parse(arguments: Sequence[str]) -> _Options:
-    """Parse the heartbeat's own flags."""
-    # WHY prog is fixed: the Windows handover starts this module through `-c`, so
-    # the derived argv[0] would spell the usage line `-c`.
-    parser = argparse.ArgumentParser(
-        prog="nucleus svc daemon camilladsp-heartbeat",
-        description="CamillaDSP device binding heartbeat",
-    )
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    namespace = parser.parse_args(tuple(arguments))
-    return _Options(port=int(namespace.port), config=Path(namespace.config))
+def _options(parsed: Parsed) -> tuple[int, Path]:
+    """Return the configured port and config path from parsed daemon options."""
+    port_text = optional_value(parsed, "port")
+    if not port_text:
+        port = DEFAULT_PORT
+    else:
+        try:
+            port = int(port_text)
+        except ValueError as error:
+            raise usage_error(
+                parsed, f"--port must be a whole number, got {port_text!r}"
+            ) from error
+    config_text = optional_value(parsed, "config")
+    config = Path(config_text) if config_text else DEFAULT_CONFIG
+    return (port, config)
 
 
-def main(argv: Sequence[str]) -> int:
+def main(parsed: Parsed) -> int:
     """Run the resident loop and answer the caller's status."""
-    options = _parse(argv)
-    return run(options.port, options.config)
+    port, config = _options(parsed)
+    return run(port, config)

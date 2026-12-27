@@ -12,18 +12,22 @@ order.
 
 import getpass
 import os
+import shlex
 import sys
 import tempfile
+import traceback
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 from nucleus import Invocation
-from nucleus.core import output, stream, users
+from nucleus.core import cli as core_cli
+from nucleus.core import output, process, space, stream, users
+from nucleus.core.cli import CommandSpec, Option, Parsed, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_apply import history
+from nucleus_apply import STATUS_SUBCOMMAND, history, runlog
 from nucleus_svc import log_management
 from nucleus_windows import (
     config_deploy,
@@ -37,16 +41,28 @@ from nucleus_windows import (
     user_services,
     wallpapers,
 )
+from nucleus_windows import space as windows_space
 from nucleus_windows.secrets import decrypt as secrets_decrypt
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main")
 
 """The label every line this command writes carries."""
 _COMMAND = "apply"
 
 """The host name the apply records and passes to the host-keyed steps."""
 _HOST = "Windows"
+
+"""The usage text ``-h`` and ``--help`` print."""
+
+"""The verbose stages an apply run selects between."""
+_STAGES = ("preflight", "rebuild", "post-apply")
+
+"""The maximum child lines the hidden failure tail carries."""
+_TAIL_LINES = 20
+
+"""The maximum UTF-8 bytes the hidden failure tail carries."""
+_TAIL_BYTES = 4096
 
 """The DSC files the host applies when no ``-ConfigFile`` is given, in order."""
 _DEFAULT_CONFIG_FILES = (
@@ -118,9 +134,171 @@ _SWITCHES = frozenset(
     }
 )
 
+"""The declarative grammar of ``nucleus apply`` on Windows."""
+COMMAND_SPEC = CommandSpec(
+    name="apply",
+    summary="Apply the Nix configuration for this host.",
+    description=(
+        "Apply the Nix configuration on Windows, record the outcome in the "
+        "apply history, or show that history."
+    ),
+    options=(
+        Option(
+            long="--user",
+            short=None,
+            dest="user",
+            takes_value=True,
+            repeatable=True,
+            help="Configure this user; repeatable, defaults to the session user.",
+            metavar="NAME",
+        ),
+        Option(
+            long="--config-file",
+            short=None,
+            dest="config_file",
+            takes_value=True,
+            repeatable=True,
+            help="Apply this DSC file; repeatable, defaults to the host set.",
+            metavar="FILE",
+            platforms=("windows",),
+        ),
+        Option(
+            long="--no-optional-parity",
+            short=None,
+            dest="no_optional_parity",
+            takes_value=False,
+            help="Skip the secrets, user-state, and system parity groups.",
+            platforms=("windows",),
+        ),
+        Option(
+            long="--no-secrets-parity",
+            short=None,
+            dest="no_secrets_parity",
+            takes_value=False,
+            help="Skip the per-user secret materialization.",
+            platforms=("windows",),
+        ),
+        Option(
+            long="--no-user-state-parity",
+            short=None,
+            dest="no_user_state_parity",
+            takes_value=False,
+            help="Skip the per-user home convergence.",
+            platforms=("windows",),
+        ),
+        Option(
+            long="--no-system-parity",
+            short=None,
+            dest="no_system_parity",
+            takes_value=False,
+            help="Skip the machine-level remote-access and power steps.",
+            platforms=("windows",),
+        ),
+        Option(
+            long="--no-ai-sync",
+            short=None,
+            dest="no_ai_sync",
+            takes_value=False,
+            help="Skip the post-apply model sync.",
+        ),
+        Option(
+            long="--replica-sync",
+            short=None,
+            dest="replica_sync",
+            takes_value=False,
+            help="Run the post-apply replica sync now.",
+        ),
+        Option(
+            long="--no-vm-sync",
+            short=None,
+            dest="no_vm_sync",
+            takes_value=False,
+            help="Skip the post-apply VM config refresh.",
+        ),
+        Option(
+            long="--vm-setup",
+            short=None,
+            dest="vm_setup",
+            takes_value=False,
+            help="Provision the VMs fully in the post-apply.",
+        ),
+        Option(
+            long="--min-free-bytes",
+            short=None,
+            dest="min_free_bytes",
+            takes_value=True,
+            help=(
+                "Require this many free bytes on the system drive "
+                f"(default: {space.minimum(space.load())})."
+            ),
+            metavar="BYTES",
+            value_type="bytes",
+        ),
+        Option(
+            long="--verbose",
+            short=None,
+            dest="verbose",
+            takes_value=True,
+            repeatable=True,
+            optional_value=True,
+            help=(
+                "Stream announcements and child lines live; --verbose alone "
+                "selects all stages."
+            ),
+            metavar="STAGE[,STAGE...]",
+        ),
+        Option(
+            long="--help",
+            short="-h",
+            dest="help",
+            takes_value=False,
+            help="Show help.",
+        ),
+        Option(
+            long="--params-json",
+            short=None,
+            dest="params_json",
+            takes_value=True,
+            hidden=True,
+            help="Read the elevated re-launch values from this document.",
+            metavar="FILE",
+            value_type="path",
+            platforms=("windows",),
+        ),
+    ),
+    subcommands=(STATUS_SUBCOMMAND,),
+    default_action="apply",
+)
+
 
 class _ApplyError(RuntimeError):
     """A step failed, so the apply stops and reports it."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        step: str = "",
+        operation: str = "",
+        status: int | None = None,
+        completed: process.Completed | None = None,
+    ) -> None:
+        """Hold the summary fields and any completed child that carries a tail."""
+        super().__init__(message)
+        self.step = step
+        self.operation = operation
+        self.status = status
+        self.completed = completed
+
+
+@dataclass(slots=True)
+class _RunState:
+    """The run log, report, stage, and step shared by the failure boundary."""
+
+    log: runlog.RunLog | None = None
+    report: stream.Report | None = None
+    stage: str = "preflight"
+    step: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +334,15 @@ class _Options:
 
     vm_setup: bool = False
     """Whether to provision the VMs fully in the post-apply."""
+
+    min_free_bytes: str = ""
+    """The optional nonnegative free-byte threshold override."""
+
+    verbose: tuple[str, ...] = ()
+    """The stages ``--verbose`` selected, empty when output stays summarized."""
+
+    help: bool = False
+    """Whether the caller asked for the usage text."""
 
     @property
     def secrets(self) -> bool:
@@ -213,11 +400,20 @@ class _History:
         self._root = root
         self._user = user
         self.phase = "preflight"
+        self.report: stream.Report | None = None
 
     def record_success(self) -> None:
         """Append one successful record, warning when it cannot be written."""
         try:
-            history.record("success", "", self._root, _HOST, self._user)
+            history.record(
+                "success",
+                "",
+                self._root,
+                _HOST,
+                self._user,
+                report=self.report,
+                stage="post-apply",
+            )
         except (history.HistoryError, OSError) as error:
             _emit(f"failed to record apply success: {error}", Level.WARNING)
 
@@ -227,64 +423,242 @@ class _History:
         WHY nothing is reported: the run is already ending with the failure that
         matters, and a record that cannot be written must not replace it.
         """
+        stage = self.phase if self.phase in _STAGES else "post-apply"
         try:
-            history.record("failure", self.phase, self._root, _HOST, self._user)
+            history.record(
+                "failure",
+                self.phase,
+                self._root,
+                _HOST,
+                self._user,
+                report=self.report,
+                stage=stage,
+            )
         except history.HistoryError, OSError:
             return
 
 
 def main(invocation: Invocation) -> int:
     """Run the Windows apply and return its exit code."""
-    options = _options(invocation.args)
-    if options is None:
-        return 2
+    state = _RunState()
     try:
-        _apply(options)
-    except _ApplyError as error:
-        _emit(str(error), Level.ERROR)
-        return 1
-    return 0
+        log = runlog.RunLog.create(log_management.repo_root())
+        state.log = log
+    except Exception as error:  # noqa: BLE001 - pre-log failure boundary
+        return _report_failure(error, state)
+    with log:
+        try:
+            try:
+                parsed = core_cli.parse_invocation(
+                    COMMAND_SPEC, invocation, allow_hidden=True
+                )
+            except UsageError as error:
+                return core_cli.fail_usage(COMMAND_SPEC, error)
+            if parsed.help:
+                return core_cli.write_help(COMMAND_SPEC, parsed.command)
+            options = _apply_options(parsed)
+            _apply(options, log=log, state=state)
+            return 0
+        except UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
+        except Exception as error:  # noqa: BLE001 - top-level failure boundary
+            return _report_failure(error, state)
+
+
+def _report_failure(error: Exception, state: _RunState) -> int:
+    """Emit one F1 failure summary with fields and the hidden tail, then return 1."""
+    if isinstance(error, process.CommandFailed):
+        completed = error.completed
+        operation = shlex.join(completed.argv)
+        status = completed.returncode
+        message = str(error)
+        step = state.step
+        detail: str | None = None
+    elif isinstance(error, _ApplyError):
+        completed = error.completed
+        operation = error.operation or error.step or state.step
+        status = error.status
+        message = str(error)
+        step = error.step or state.step
+        detail = None
+    elif isinstance(error, OSError):
+        completed = None
+        operation = state.step or state.stage
+        status = None
+        message = str(error)
+        step = state.step
+        detail = f"{type(error).__name__}: {error}"
+    else:
+        completed = None
+        operation = state.step or state.stage
+        status = None
+        message = str(error)
+        step = state.step
+        detail = f"{type(error).__name__}: {error}"
+    if (
+        not isinstance(error, (process.CommandFailed, _ApplyError, OSError))
+        and state.report is not None
+        and state.report.shows(state.stage)
+    ):
+        _traceback(error)
+    prefix = f"{state.stage}: "
+    if step:
+        prefix += f"{step}: "
+    if detail is None and status is not None:
+        detail = f"{operation} failed with exit status {status}: {message}"
+    if detail is None:
+        detail = message
+    suffix = f"; log: {state.log.path}" if state.log is not None else ""
+    _emit(f"{prefix}{detail}{suffix}", Level.ERROR)
+    hidden = state.report is None or not state.report.shows(state.stage)
+    if hidden and state.log is not None:
+        if completed is not None:
+            source = completed.stderr.strip() or completed.stdout.strip()
+            tail = _bounded_tail(source)
+            if tail:
+                paint = output.palette_for(sys.stderr, sys.stderr)
+                for line in tail.split("\n"):
+                    rendered = output.format_stream_line(_COMMAND, line, paint) + "\n"
+                    state.log.console_only(rendered, stderr=True)
+        state.log.console_only(
+            f"{_COMMAND}: see the full log: {state.log.path}\n", stderr=True
+        )
+    return 1
+
+
+def _bounded_tail(text: str) -> str:
+    """Return the last bounded lines and bytes of ``text``."""
+    lines = text.splitlines()[-_TAIL_LINES:]
+    encoded = "\n".join(lines).encode("utf-8")
+    if len(encoded) <= _TAIL_BYTES:
+        return "\n".join(lines)
+    return encoded[-_TAIL_BYTES:].decode("utf-8", errors="ignore")
+
+
+def _traceback(error: Exception) -> None:
+    """Write a prefixed traceback for an unexpected exception."""
+    paint = output.palette_for(sys.stderr, sys.stderr)
+    for line in traceback.format_exception(error):
+        for part in line.rstrip("\n").splitlines():
+            sys.stderr.write(output.format_message(_COMMAND, part, paint=paint) + "\n")
+    sys.stderr.flush()
 
 
 def _options(arguments: Sequence[str]) -> _Options | None:
-    """Parse the command line, or answer ``None`` after reporting the mistake."""
-    users: list[str] = []
-    config_files: list[str] = []
-    switches: set[str] = set()
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        match token:
-            case "--user" | "--config-file":
-                if index + 1 >= len(arguments):
-                    _emit(f"{token} requires a value", Level.ERROR)
-                    return None
-                index += 1
-                if token == "--user":
-                    users.append(arguments[index])
-                else:
-                    config_files.append(arguments[index])
-            case _ if token in _SWITCHES:
-                switches.add(token)
-            case _:
-                _emit(f"unsupported argument '{token}'", Level.ERROR)
-                return None
-        index += 1
+    """Parse the command line with the shared grammar, or answer ``None``."""
+    try:
+        parsed = core_cli.parse(COMMAND_SPEC, arguments, allow_hidden=True)
+        if parsed.help:
+            return _Options(help=True)
+        return _apply_options(parsed)
+    except UsageError:
+        return None
+
+
+def _apply_options(parsed: Parsed) -> _Options:
+    """Return the apply options ``parsed`` carries."""
+    switches = {
+        flag: core_cli.flag(parsed, flag.removeprefix("--").replace("-", "_"))
+        for flag in _SWITCHES
+    }
+    min_free_bytes = ""
+    if "min_free_bytes" in parsed.values:
+        min_free_bytes = _nonnegative(core_cli.value(parsed, "min_free_bytes"))
+        if min_free_bytes == "":
+            raise UsageError(
+                "--min-free-bytes requires a nonnegative integer value in bytes",
+                core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+            )
+    verbose = _verbose_stages(parsed)
+    try:
+        stream.Report.for_command(_STAGES, verbose, None)
+    except ValueError as error:
+        raise UsageError(
+            f"invalid --verbose value: {error}; valid stages: {', '.join(_STAGES)}",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        ) from error
+    users = core_cli.values(parsed, "user")
+    config_files = core_cli.values(parsed, "config_file") or _DEFAULT_CONFIG_FILES
+    if any(not user for user in users):
+        raise UsageError(
+            "--user requires a non-empty value",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        )
+    if any(not path for path in config_files):
+        raise UsageError(
+            "--config-file requires a non-empty value",
+            core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+        )
     return _Options(
-        users=tuple(users),
-        config_files=tuple(config_files) or _DEFAULT_CONFIG_FILES,
-        no_optional_parity="--no-optional-parity" in switches,
-        no_secrets_parity="--no-secrets-parity" in switches,
-        no_user_state_parity="--no-user-state-parity" in switches,
-        no_system_parity="--no-system-parity" in switches,
-        no_ai_sync="--no-ai-sync" in switches,
-        replica_sync="--replica-sync" in switches,
-        no_vm_sync="--no-vm-sync" in switches,
-        vm_setup="--vm-setup" in switches,
+        users=users,
+        config_files=config_files,
+        no_optional_parity=switches["--no-optional-parity"],
+        no_secrets_parity=switches["--no-secrets-parity"],
+        no_user_state_parity=switches["--no-user-state-parity"],
+        no_system_parity=switches["--no-system-parity"],
+        no_ai_sync=switches["--no-ai-sync"],
+        replica_sync=switches["--replica-sync"],
+        no_vm_sync=switches["--no-vm-sync"],
+        vm_setup=switches["--vm-setup"],
+        min_free_bytes=min_free_bytes,
+        verbose=verbose,
     )
 
 
-def _apply(options: _Options) -> None:
+def _verbose_stages(parsed: Parsed) -> tuple[str, ...]:
+    """Return the selected verbose stages from the parsed option value."""
+    raw = parsed.values.get("verbose")
+    if raw is None:
+        return ()
+    if raw is True:
+        return _STAGES
+    if isinstance(raw, str):
+        return tuple(raw.split(","))
+    if isinstance(raw, tuple):
+        tokens: list[str] = []
+        for item in raw:
+            tokens.extend(item.split(","))
+        return tuple(tokens)
+    raise TypeError("verbose is not a repeatable string option")
+
+
+def _nonnegative(value: str) -> str:
+    """Return the normalized nonnegative integer, or empty when ``value`` is invalid."""
+    if not value or not value.isascii() or not value.isdigit():
+        return ""
+    return value.lstrip("0") or "0"
+
+
+def _usage_error(message: str) -> None:
+    """Write one F1 usage error and the usage line to stderr."""
+    output.emit(
+        _COMMAND,
+        message,
+        level=Level.ERROR,
+        palette=output.palette(),
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )
+    sys.stderr.write(core_cli.render_usage(COMMAND_SPEC) + "\n")
+    sys.stderr.flush()
+
+
+def _set_phase(
+    record: _History, state: _RunState | None, stage: str, step: str
+) -> None:
+    """Track the current stage and step for both history and failure reporting."""
+    record.phase = stage
+    if state is not None:
+        state.stage = stage
+        state.step = step
+
+
+def _apply(
+    options: _Options,
+    *,
+    log: runlog.RunLog | None = None,
+    state: _RunState | None = None,
+) -> None:
     """Run every phase in order, recording the outcome in the apply history."""
     root = log_management.repo_root()
     os.environ["NUCLEUS_REPO_ROOT"] = str(root)
@@ -292,17 +666,37 @@ def _apply(options: _Options) -> None:
     document = user_registry.assemble(root)
     paths = _paths(root, document)
     record = _History(root, getpass.getuser())
+    report = (
+        stream.Report.for_command(
+            _STAGES, options.verbose, log.path, stream_failure_tail=False
+        )
+        if log is not None
+        else None
+    )
+    record.report = report
+    if state is not None:
+        state.report = report
+        state.stage = "preflight"
+        state.step = "preflight"
     try:
-        selected, config_files = _preflight(document, options)
-        _identity(paths, options, selected)
-        wallpaper = _wallpapers(paths, selected)
-        record.phase = "rebuild"
-        cleared = _dsc(paths, config_files, wallpaper)
-        _toolchains(paths, options)
-        _user_surfaces(paths, options, selected)
-        _services(paths, options, selected, cleared)
-        record.phase = "post-apply"
-        _post_apply(paths, options)
+        _set_phase(record, state, "preflight", "preflight")
+        selected, config_files = _preflight(
+            document, options, report=report, stage="preflight"
+        )
+        _set_phase(record, state, "preflight", "identity")
+        _identity(paths, options, selected, report=report, stage="preflight")
+        _set_phase(record, state, "preflight", "wallpapers")
+        wallpaper = _wallpapers(paths, selected, report=report, stage="preflight")
+        _set_phase(record, state, "rebuild", "dsc")
+        cleared = _dsc(paths, config_files, wallpaper, report=report, stage="rebuild")
+        _set_phase(record, state, "rebuild", "toolchains")
+        _toolchains(paths, options, report=report, stage="rebuild")
+        _set_phase(record, state, "rebuild", "user-surfaces")
+        _user_surfaces(paths, options, selected, report=report, stage="rebuild")
+        _set_phase(record, state, "rebuild", "services")
+        _services(paths, options, selected, cleared, report=report, stage="rebuild")
+        _set_phase(record, state, "post-apply", "post-apply")
+        _post_apply(paths, options, report=report, stage="post-apply")
     except BaseException:
         record.record_failure()
         raise
@@ -310,7 +704,11 @@ def _apply(options: _Options) -> None:
 
 
 def _preflight(
-    document: Mapping[str, JSON], options: _Options
+    document: Mapping[str, JSON],
+    options: _Options,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> tuple[tuple[user_registry.UserRecord, ...], tuple[str, ...]]:
     """Validate the requested users and return them with the DSC files to apply."""
     try:
@@ -337,11 +735,26 @@ def _preflight(
         config_files = config_deploy.config_files(records, wanted, options.config_files)
     except config_deploy.ConfigDeployError as error:
         raise _ApplyError(str(error)) from error
+    try:
+        policy = space.load()
+        minimum = (
+            int(options.min_free_bytes)
+            if options.min_free_bytes != ""
+            else policy.min_free_bytes
+        )
+        windows_space.check_system_drive(minimum, report=report, stage=stage)
+    except (space.SpaceError, windows_space.SpaceCheckError) as error:
+        raise _ApplyError(str(error)) from error
     return selected, config_files
 
 
 def _identity(
-    paths: _Paths, options: _Options, users: tuple[user_registry.UserRecord, ...]
+    paths: _Paths,
+    options: _Options,
+    users: tuple[user_registry.UserRecord, ...],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Prove the machine identity, create each hub, and materialize secrets."""
     if options.system:
@@ -351,14 +764,24 @@ def _identity(
             str(paths.machine_ssh_key),
             "--timeout-seconds",
             "10",
+            report=report,
+            stage=stage,
         )
-        _register_host_key(paths)
+        _register_host_key(paths, report=report, stage=stage)
     # The per-user ~/.nucleus hub and its junctions need the elevated context.
     for user in users:
-        _service("misc", "--name", "hub", "--user-home", str(user.home))
+        _service(
+            "misc",
+            "--name",
+            "hub",
+            "--user-home",
+            str(user.home),
+            report=report,
+            stage=stage,
+        )
     if options.secrets:
         for user in users:
-            _sync_user_secret(paths, user)
+            _sync_user_secret(paths, user, report=report, stage=stage)
     else:
         _service(
             "secrets",
@@ -368,6 +791,8 @@ def _identity(
             "remove-managed",
             "--users",
             ",".join(user.name for user in users),
+            report=report,
+            stage=stage,
         )
     for user in users:
         secret_file = paths.secrets_dir / "users" / f"{user.name}.yml"
@@ -389,10 +814,14 @@ def _identity(
             user.name,
             "--secrets-dir",
             str(paths.secrets_dir),
+            report=report,
+            stage=stage,
         )
 
 
-def _register_host_key(paths: _Paths) -> None:
+def _register_host_key(
+    paths: _Paths, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Register the machine's SSH host key as a SOPS age recipient."""
     _service(
         "secrets",
@@ -408,10 +837,18 @@ def _register_host_key(paths: _Paths) -> None:
         str(paths.repo_root / _SOPS_YAML),
         "--secrets-dir",
         str(paths.secrets_dir),
+        report=report,
+        stage=stage,
     )
 
 
-def _sync_user_secret(paths: _Paths, user: user_registry.UserRecord) -> None:
+def _sync_user_secret(
+    paths: _Paths,
+    user: user_registry.UserRecord,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Materialize one user's secrets from their own SSH key, else the primary's."""
     own_key = user.home / ".ssh" / f"ssh_personal_{user.name}"
     fallback = own_key if own_key.is_file() else paths.primary_ssh_key
@@ -431,10 +868,16 @@ def _sync_user_secret(paths: _Paths, user: user_registry.UserRecord) -> None:
     ]
     if str(fallback).strip():
         arguments += ["--ssh-key-fallback-path", str(fallback)]
-    _service("secrets", *arguments)
+    _service("secrets", *arguments, report=report, stage=stage)
 
 
-def _wallpapers(paths: _Paths, users: tuple[user_registry.UserRecord, ...]) -> str:
+def _wallpapers(
+    paths: _Paths,
+    users: tuple[user_registry.UserRecord, ...],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> str:
     """Deploy the decrypted wallpapers and return the one that is now active.
 
     The deployed path feeds the DSC wallpaper resource, so it is read from the
@@ -457,8 +900,12 @@ def _wallpapers(paths: _Paths, users: tuple[user_registry.UserRecord, ...]) -> s
                     host_key_path=paths.machine_ssh_key,
                     sops_exe=Path(paths.sops),
                     primary_ssh_key_path=paths.primary_ssh_key or None,
+                    report=report,
+                    stage=stage,
                 ),
             ),
+            report=report,
+            stage=stage,
         )
         wallpapers.remove_stale(
             record.home / "Pictures" / "wallpapers",
@@ -476,18 +923,23 @@ def _wallpapers(paths: _Paths, users: tuple[user_registry.UserRecord, ...]) -> s
 
 
 def _dsc(
-    paths: _Paths, config_files: tuple[str, ...], wallpaper: str
+    paths: _Paths,
+    config_files: tuple[str, ...],
+    wallpaper: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> tuple[str, ...]:
     """Pin the DSC files from the lockfile, then apply them through DSC v3.
 
     Returns the services whose enable gates the pinning pass cleared, which the
     repair after the services converge restores.
     """
-    _locked_documents(paths)
+    _locked_documents(paths, report=report, stage=stage)
     # The gates are cleared before DSC so the rebuild sees enabled targets; no
     # target starts here, and the repair after the services runs once.
     cleared = managed_services.enable_managed_service_set(
-        paths.repo_root / _SERVICES_JSON, _HOST
+        paths.repo_root / _SERVICES_JSON, _HOST, report=report, stage=stage
     )
     for name in _remapped(config_files):
         _service(
@@ -504,12 +956,16 @@ def _dsc(
             tempfile.gettempdir(),
             "--fallback-wallpaper",
             "",
+            report=report,
+            stage=stage,
         )
-    _resize_application_log()
+    _resize_application_log(report=report, stage=stage)
     return cleared
 
 
-def _locked_documents(paths: _Paths) -> None:
+def _locked_documents(
+    paths: _Paths, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Write every lockfile-pinned copy of a DSC file the engine will apply."""
     lockfile = str(paths.repo_root / _LOCKFILE)
     for name in _LOCKED_CONFIG_FILES:
@@ -523,6 +979,8 @@ def _locked_documents(paths: _Paths) -> None:
             lockfile,
             "--output-path",
             str(target),
+            report=report,
+            stage=stage,
         )
     packages = _locked_path(paths, _PACKAGES_CONFIG)
     packages.parent.mkdir(parents=True, exist_ok=True)
@@ -536,7 +994,7 @@ def _locked_documents(paths: _Paths) -> None:
     ]
     for name in tooling.enabled_packages(paths.repo_root, _COMMAND):
         arguments += ["--enabled-packages", name]
-    _service("winget-dsc", *arguments)
+    _service("winget-dsc", *arguments, report=report, stage=stage)
 
 
 def _locked_path(paths: _Paths, config_file: str) -> Path:
@@ -558,7 +1016,9 @@ def _pinned_name(config_file: str) -> str:
     return config_file.replace(_DSC_SUFFIX, _LOCKED_SUFFIX)
 
 
-def _resize_application_log() -> None:
+def _resize_application_log(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Raise the Application event log's maximum size to 200 MiB.
 
     WHY the failure is ignored: a log that already carries the size exits
@@ -569,31 +1029,91 @@ def _resize_application_log() -> None:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage="rebuild",
     )
 
 
-def _toolchains(paths: _Paths, options: _Options) -> None:
+def _toolchains(
+    paths: _Paths,
+    options: _Options,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Provision every toolchain the user-state steps below depend on."""
     root = str(paths.repo_root)
     session = getpass.getuser()
-    _service("setup", "--repo-root", root, "--name", "rustup", "--user", session)
-    _service("setup", "--repo-root", root, "--name", "scoop")
-    _service("setup", "--repo-root", root, "--name", "cargo-binstall")
+    _service(
+        "setup",
+        "--repo-root",
+        root,
+        "--name",
+        "rustup",
+        "--user",
+        session,
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "setup", "--repo-root", root, "--name", "scoop", report=report, stage=stage
+    )
+    _service(
+        "setup",
+        "--repo-root",
+        root,
+        "--name",
+        "cargo-binstall",
+        report=report,
+        stage=stage,
+    )
     if options.user_state:
-        _bun(paths)
+        _bun(paths, report=report, stage=stage)
         # pi itself is a bun global package, so it follows the bun step that
         # made the pi CLI reachable.
-        _service("setup", "--repo-root", root, "--name", "pi")
-    _service("setup", "--repo-root", root, "--name", "uv")
-    _service("setup", "--repo-root", root, "--name", "harness-python")
-    _service("setup", "--repo-root", root, "--name", "pwsh-modules")
-    _service("setup", "--repo-root", root, "--name", "camilladsp")
-    _service("setup", "--repo-root", root, "--name", "camillagui")
-    _service("setup", "--repo-root", root, "--name", "source-builds")
-    _prek_hook(paths)
+        _service(
+            "setup", "--repo-root", root, "--name", "pi", report=report, stage=stage
+        )
+    _service("setup", "--repo-root", root, "--name", "uv", report=report, stage=stage)
+    _service(
+        "setup",
+        "--repo-root",
+        root,
+        "--name",
+        "harness-python",
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "setup",
+        "--repo-root",
+        root,
+        "--name",
+        "pwsh-modules",
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "setup", "--repo-root", root, "--name", "camilladsp", report=report, stage=stage
+    )
+    _service(
+        "setup", "--repo-root", root, "--name", "camillagui", report=report, stage=stage
+    )
+    _service(
+        "setup",
+        "--repo-root",
+        root,
+        "--name",
+        "source-builds",
+        report=report,
+        stage=stage,
+    )
+    _prek_hook(paths, report=report, stage=stage)
 
 
-def _bun(paths: _Paths) -> None:
+def _bun(
+    paths: _Paths, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Install the declared bun globals, after making DSC's bun resolve.
 
     WHY the explicit resolution: WinGet updates the persisted machine and user
@@ -607,10 +1127,20 @@ def _bun(paths: _Paths) -> None:
             "ensure the Oven-sh.Bun DSC package was installed before this setup step"
         )
     _prepend_path(str(Path(bun).parent))
-    _service("setup", "--repo-root", str(paths.repo_root), "--name", "bun")
+    _service(
+        "setup",
+        "--repo-root",
+        str(paths.repo_root),
+        "--name",
+        "bun",
+        report=report,
+        stage=stage,
+    )
 
 
-def _prek_hook(paths: _Paths) -> None:
+def _prek_hook(
+    paths: _Paths, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Create ``~/dev`` and install the declared repository's Git hooks."""
     arguments = [
         "setup-misc",
@@ -623,11 +1153,16 @@ def _prek_hook(paths: _Paths) -> None:
     ]
     if paths.prek:
         arguments += ["--prek-exe", paths.prek]
-    _service(*arguments)
+    _service(*arguments, report=report, stage=stage)
 
 
 def _user_surfaces(
-    paths: _Paths, options: _Options, users: tuple[user_registry.UserRecord, ...]
+    paths: _Paths,
+    options: _Options,
+    users: tuple[user_registry.UserRecord, ...],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Converge every per-user surface: skills, editors, configs, and clones."""
     root = str(paths.repo_root)
@@ -644,8 +1179,18 @@ def _user_surfaces(
             label,
             "--enabled",
             parity,
+            report=report,
+            stage=stage,
         )
-    _service("superpowers-plugin", "--repo-root", root, "--enabled", parity)
+    _service(
+        "superpowers-plugin",
+        "--repo-root",
+        root,
+        "--enabled",
+        parity,
+        report=report,
+        stage=stage,
+    )
     for section in ("deepfilternet", "nltk", "qmd", "whisper"):
         _service(
             "artifacts",
@@ -655,6 +1200,8 @@ def _user_surfaces(
             section,
             "--enabled",
             parity,
+            report=report,
+            stage=stage,
         )
     _service(
         "agents-skill-manifest",
@@ -666,6 +1213,8 @@ def _user_surfaces(
         parity,
         "--extra-skills-source",
         str(Path(managed_paths.user_root(os.environ)).joinpath(*_SUPERPOWERS_SKILLS)),
+        report=report,
+        stage=stage,
     )
     _service(
         "links",
@@ -677,6 +1226,8 @@ def _user_surfaces(
         "cursor-config",
         "--enabled",
         parity,
+        report=report,
+        stage=stage,
     )
     _service(
         "clawhub-skill-manifest",
@@ -686,6 +1237,8 @@ def _user_surfaces(
         session,
         "--enabled",
         parity,
+        report=report,
+        stage=stage,
     )
     _service(
         "editors",
@@ -697,6 +1250,8 @@ def _user_surfaces(
         session,
         "--vscode-config",
         "true",
+        report=report,
+        stage=stage,
     )
     _service(
         "editors",
@@ -706,6 +1261,8 @@ def _user_surfaces(
         parity,
         "--vscode-extensions",
         "true",
+        report=report,
+        stage=stage,
     )
     _service(
         "editors",
@@ -715,16 +1272,52 @@ def _user_surfaces(
         parity,
         "--cursor-extensions",
         "true",
+        report=report,
+        stage=stage,
     )
-    _service("setup-misc", "--home", str(Path.home()), "--enabled", parity)
     _service(
-        "editors", "--repo-root", root, "--enabled", parity, "--vscode-trust", "true"
+        "setup-misc",
+        "--home",
+        str(Path.home()),
+        "--enabled",
+        parity,
+        report=report,
+        stage=stage,
     )
-    _service("editors", "--repo-root", root, "--enabled", parity, "--pi-trust", "true")
+    _service(
+        "editors",
+        "--repo-root",
+        root,
+        "--enabled",
+        parity,
+        "--vscode-trust",
+        "true",
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "editors",
+        "--repo-root",
+        root,
+        "--enabled",
+        parity,
+        "--pi-trust",
+        "true",
+        report=report,
+        stage=stage,
+    )
     # check-suppress:config-method: method 3 (merge) -- LibreOffice owns
     # registrymodifications.xcu and overwrites it on exit, so a symlink would be
     # replaced; the merge keeps the user's own keys.
-    _service("libreoffice", "--repo-root", root, "--enabled", parity)
+    _service(
+        "libreoffice",
+        "--repo-root",
+        root,
+        "--enabled",
+        parity,
+        report=report,
+        stage=stage,
+    )
     _service(
         "git-ssh",
         "--repo-root",
@@ -735,6 +1328,8 @@ def _user_surfaces(
         parity,
         "--system-drive",
         _environment("SystemDrive"),
+        report=report,
+        stage=stage,
     )
     _service(
         "app-configs",
@@ -744,6 +1339,8 @@ def _user_surfaces(
         "obsidian",
         "--enabled",
         parity,
+        report=report,
+        stage=stage,
     )
     # check-suppress:config-method: method 3 (merge) -- RimSort writes theme,
     # sorting, and window state into settings.json, so the merge preserves both
@@ -758,14 +1355,28 @@ def _user_surfaces(
         parity,
         "--host",
         _HOST,
+        report=report,
+        stage=stage,
     )
-    _steamcmd(paths, options.user_state, users)
-    _service("app-configs", "--repo-root", root, "--app", "picard", "--enabled", parity)
+    _steamcmd(paths, options.user_state, users, report=report, stage=stage)
+    _service(
+        "app-configs",
+        "--repo-root",
+        root,
+        "--app",
+        "picard",
+        "--enabled",
+        parity,
+        report=report,
+        stage=stage,
+    )
     # WHY QtPass goes through the merge: its settings live in the registry on
     # Windows, so a writable symlink has no target.
     # check-suppress:config-method: method 3 (merge) -- QtPass native settings
     # store shared with the POSIX settings JSON.
-    _service("qtpass", "--repo-root", root, "--enabled", parity)
+    _service(
+        "qtpass", "--repo-root", root, "--enabled", parity, report=report, stage=stage
+    )
     # After Git and SSH, so a clone sees the same secret and key ordering.
     _service(
         "dev-repos",
@@ -775,6 +1386,8 @@ def _user_surfaces(
         session,
         "--enabled",
         _enabled(options.user_state and _dev_repos_enabled(users, session)),
+        report=report,
+        stage=stage,
     )
     _service(
         "shell-profile",
@@ -784,6 +1397,8 @@ def _user_surfaces(
         session,
         "--enabled",
         parity,
+        report=report,
+        stage=stage,
     )
     # check-suppress:config-method: method 1 (writable symlink) -- the tool
     # configs below symlink the repository's own files.
@@ -798,6 +1413,8 @@ def _user_surfaces(
             parity,
             "--user",
             session,
+            report=report,
+            stage=stage,
         )
     _service(
         "user-configs",
@@ -809,6 +1426,8 @@ def _user_surfaces(
         "true",
         "--user",
         session,
+        report=report,
+        stage=stage,
     )
     _service(
         "hermes-config",
@@ -819,9 +1438,27 @@ def _user_surfaces(
         "--enabled",
         "true",
         *_identity_arguments(paths),
+        report=report,
+        stage=stage,
     )
-    _service("nucleus-app-shim", "--repo-root", root, "--enabled", parity)
-    _service("safe-delete", "--repo-root", root, "--enabled", "true")
+    _service(
+        "nucleus-app-shim",
+        "--repo-root",
+        root,
+        "--enabled",
+        parity,
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "safe-delete",
+        "--repo-root",
+        root,
+        "--enabled",
+        "true",
+        report=report,
+        stage=stage,
+    )
     _service(
         "user-configs",
         "--repo-root",
@@ -832,11 +1469,18 @@ def _user_surfaces(
         "true",
         "--user",
         session,
+        report=report,
+        stage=stage,
     )
 
 
 def _steamcmd(
-    paths: _Paths, user_state: bool, users: tuple[user_registry.UserRecord, ...]
+    paths: _Paths,
+    user_state: bool,
+    users: tuple[user_registry.UserRecord, ...],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Provision SteamCMD where each selected user's RimSort settings expect it."""
     arguments = [
@@ -852,7 +1496,7 @@ def _steamcmd(
     if user_state:
         for user in users:
             arguments += ["--user", f"{user.name}={user.home}"]
-    _service("steamcmd", *arguments)
+    _service("steamcmd", *arguments, report=report, stage=stage)
 
 
 def _dev_repos_enabled(
@@ -870,6 +1514,9 @@ def _services(
     options: _Options,
     users: tuple[user_registry.UserRecord, ...],
     cleared: tuple[str, ...],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Converge the daemons, then restore the gates the DSC pass cleared."""
     root = str(paths.repo_root)
@@ -887,6 +1534,8 @@ def _services(
         "--secrets-dir",
         str(paths.secrets_dir),
         *_identity_arguments(paths),
+        report=report,
+        stage=stage,
     )
     # After the harness configs sync, so each harness's final shape is known
     # before the model slots are merged into it.
@@ -902,50 +1551,154 @@ def _services(
         str(_program_data() / "nucleus" / "secrets" / "env_litellm_master_key"),
         "--enabled",
         parity,
+        report=report,
+        stage=stage,
     )
-    _service("rv-packages", "--repo-root", root, "--enabled", parity)
+    _service(
+        "rv-packages",
+        "--repo-root",
+        root,
+        "--enabled",
+        parity,
+        report=report,
+        stage=stage,
+    )
     if options.user_state:
-        _service("cloud-drives", "--repo-root", root, "--enabled", "true")
+        _service(
+            "cloud-drives",
+            "--repo-root",
+            root,
+            "--enabled",
+            "true",
+            report=report,
+            stage=stage,
+        )
     # The health re-arm clears every instance record so no blocked state or loop
     # history survives an apply, matching the POSIX resetServiceHealth step.
-    _service("service-health")
+    _service("service-health", report=report, stage=stage)
     _service(
         "ensure-log-dir",
         "--services-json",
         str(paths.repo_root / _SERVICES_JSON),
         "--repo-root",
         root,
+        report=report,
+        stage=stage,
     )
-    _service("caddy", "--repo-root", root, "--enabled", "true")
-    _service("caddy-ca", "--repo-root", root, "--enabled", "true")
-    _service("jellyfin-accounts", "--repo-root", root, *_identity_arguments(paths))
-    _service("jellyfin-libraries", "--repo-root", root, *_identity_arguments(paths))
-    _service("symlink-manifest", "--repo-root", root, "--enabled", parity)
+    _service(
+        "caddy", "--repo-root", root, "--enabled", "true", report=report, stage=stage
+    )
+    _service(
+        "caddy-ca", "--repo-root", root, "--enabled", "true", report=report, stage=stage
+    )
+    _service(
+        "jellyfin-accounts",
+        "--repo-root",
+        root,
+        *_identity_arguments(paths),
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "jellyfin-libraries",
+        "--repo-root",
+        root,
+        *_identity_arguments(paths),
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "symlink-manifest",
+        "--repo-root",
+        root,
+        "--enabled",
+        parity,
+        report=report,
+        stage=stage,
+    )
     home = _environment("USERPROFILE")
-    _service("discord-music-rpc", "--enabled", parity, "--user", session)
+    _service(
+        "discord-music-rpc",
+        "--enabled",
+        parity,
+        "--user",
+        session,
+        report=report,
+        stage=stage,
+    )
     try:
         port = str(user_services.port_from_services(paths.repo_root / _SERVICES_JSON))
     except (TypeError, ValueError) as error:
         raise _ApplyError(str(error)) from error
-    _service("camilladsp-service", "--enabled", parity, "--home", home, "--port", port)
-    _service("camilladsp-heartbeat", "--enabled", parity, "--port", port)
-    _service("camilladsp-gui", "--enabled", parity, "--home", home)
+    _service(
+        "camilladsp-service",
+        "--enabled",
+        parity,
+        "--home",
+        home,
+        "--port",
+        port,
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "camilladsp-heartbeat",
+        "--enabled",
+        parity,
+        "--port",
+        port,
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "camilladsp-gui",
+        "--enabled",
+        parity,
+        "--home",
+        home,
+        report=report,
+        stage=stage,
+    )
     # Auto-start and icon visibility have one owner each, and that owner reads
     # apps.json, so these converge the same declaration macOS reads.
-    _service("autostart", "apply" if options.user_state else "disable-all")
-    _service("menu-bar", "apply" if options.user_state else "disable-all")
+    _service(
+        "autostart",
+        "apply" if options.user_state else "disable-all",
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "menu-bar",
+        "apply" if options.user_state else "disable-all",
+        report=report,
+        stage=stage,
+    )
     # Input parity: en-US plus zh-HK Cangjie, switched with Win+Space because
     # Windows reserves it. That is the one accepted deviation from Ctrl+Space.
-    _service("input-language", "--enabled", "true")
-    _service("redis", "--repo-root", root, "--enabled", "true")
-    _service("postgres", "--repo-root", root, "--enabled", "true")
-    _service("replica-task", "--repo-root", root, "--enabled", parity)
-    _service("openssh", "--enabled", _enabled(options.system))
+    _service("input-language", "--enabled", "true", report=report, stage=stage)
+    _service(
+        "redis", "--repo-root", root, "--enabled", "true", report=report, stage=stage
+    )
+    _service(
+        "postgres", "--repo-root", root, "--enabled", "true", report=report, stage=stage
+    )
+    _service(
+        "replica-task",
+        "--repo-root",
+        root,
+        "--enabled",
+        parity,
+        report=report,
+        stage=stage,
+    )
+    _service(
+        "openssh", "--enabled", _enabled(options.system), report=report, stage=stage
+    )
     # Re-run after sshd starts, which generates host keys on a fresh machine. It
     # is a no-op once the key is registered, so a first apply needs no second run.
     if options.system:
-        _register_host_key(paths)
-    _service("rdp", "--enabled", _enabled(options.system))
+        _register_host_key(paths, report=report, stage=stage)
+    _service("rdp", "--enabled", _enabled(options.system), report=report, stage=stage)
     # WHY the repair after the last service-mutating step: rdp stops TermService
     # when its parity is off, so the gates are restored only once every service
     # write has landed. It reports through its exit status, which ``_service``
@@ -960,8 +1713,16 @@ def _services(
         _HOST,
         "--targets",
         ",".join(cleared),
+        report=report,
+        stage=stage,
     )
-    _service("power-policy", "--enabled", _enabled(options.system))
+    _service(
+        "power-policy",
+        "--enabled",
+        _enabled(options.system),
+        report=report,
+        stage=stage,
+    )
     _service(
         "user-state",
         "path",
@@ -969,17 +1730,39 @@ def _services(
         managed_paths.managed_path_directories(os.environ),
         "--enabled",
         parity,
+        report=report,
+        stage=stage,
     )
-    _service("wifi-mac", "--enabled", _enabled(options.system))
-    _service("terminal-activation", "--local-app-data", _environment("LOCALAPPDATA"))
+    _service(
+        "wifi-mac", "--enabled", _enabled(options.system), report=report, stage=stage
+    )
+    _service(
+        "terminal-activation",
+        "--local-app-data",
+        _environment("LOCALAPPDATA"),
+        report=report,
+        stage=stage,
+    )
     # WHY terminal-activations (last resort): this stage runs in the user's
     # terminal context (outside the Nix rebuild) for macOS TCC-sensitive
     # commands. The Windows manifest is absent by default, but the mechanism is
     # shared cross-platform. See src/nucleus_utils/terminal-activations.nix.
-    _service("agent-host-shell", "--program-data", _environment("PROGRAMDATA"))
+    _service(
+        "agent-host-shell",
+        "--program-data",
+        _environment("PROGRAMDATA"),
+        report=report,
+        stage=stage,
+    )
 
 
-def _post_apply(paths: _Paths, options: _Options) -> None:
+def _post_apply(
+    paths: _Paths,
+    options: _Options,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Run the best-effort post-apply steps: verification, syncs, and GC."""
     arguments = ["--repo-root", str(paths.repo_root)]
     for flag, wanted in (
@@ -990,7 +1773,7 @@ def _post_apply(paths: _Paths, options: _Options) -> None:
     ):
         if wanted:
             arguments.append(flag)
-    _service("post-apply", *arguments)
+    _service("post-apply", *arguments, report=report, stage=stage)
 
 
 def _identity_arguments(paths: _Paths) -> tuple[str, ...]:
@@ -1042,15 +1825,37 @@ def _primary_ssh_key(document: Mapping[str, JSON]) -> Path:
     return Path(home) / ".ssh" / f"ssh_personal_{name}"
 
 
-def _service(service: str, *arguments: str) -> None:
+def _service(
+    service: str,
+    *arguments: str,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Converge one service step, failing the apply when it does not answer zero.
 
     Raises:
         _ApplyError: When the step reported a non-zero status.
     """
-    status = service_entries.run((service, *arguments))
+    argv = (service, *arguments)
+    operation = shlex.join(argv)
+    try:
+        status = service_entries.run(argv, report=report, stage=stage)
+    except process.CommandFailed as error:
+        completed = error.completed
+        raise _ApplyError(
+            str(error),
+            step=service,
+            operation=shlex.join(completed.argv),
+            status=completed.returncode,
+            completed=completed,
+        ) from error
     if status != 0:
-        raise _ApplyError(f"{service} failed with status {status}")
+        raise _ApplyError(
+            f"{service} failed with status {status}",
+            step=service,
+            operation=operation,
+            status=status,
+        )
 
 
 def _prepend_path(directory: str) -> None:

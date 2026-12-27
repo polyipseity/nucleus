@@ -3,7 +3,7 @@
 import pytest
 
 from nucleus.core import process, stream
-from nucleus_svc import supervisors
+from nucleus_svc import context, supervisor, supervisors
 
 """Public API of this test module."""
 __all__ = ()
@@ -51,7 +51,7 @@ def launchd(monkeypatch: pytest.MonkeyPatch) -> Recording:
     recorder = Recording(answers)
     monkeypatch.setattr(stream, "run", recorder)
     monkeypatch.setattr(supervisors, "_launchd_plist", lambda _scope, _label: _Plist())
-    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda: 501)
+    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda **kwargs: 501)
     return recorder
 
 
@@ -105,7 +105,7 @@ def test_system_launchd_reads_carry_the_session_prefix(
     recorder = Recording(answers)
     monkeypatch.setattr(stream, "run", recorder)
     monkeypatch.setattr(supervisors, "_launchd_plist", lambda _scope, _label: _Plist())
-    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda: 501)
+    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda **kwargs: 501)
     backend = supervisors.adapter(
         {"type": "macos-launchctl", "service": "local.redis", "scope": "system"},
         sudo_prefix=("sudo", "-n"),
@@ -129,7 +129,7 @@ def test_launchd_reads_a_never_exited_job_as_zero(
         ("launchctl", "print", "gui/501/local.redis"): _NEVER
     }
     monkeypatch.setattr(stream, "run", Recording(answers))
-    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda: 501)
+    monkeypatch.setattr(supervisors.supervisor, "session_uid", lambda **kwargs: 501)
     backend = supervisors.adapter(
         {"type": "macos-launchctl", "service": "local.redis", "scope": "user"},
         sudo_prefix=(),
@@ -228,3 +228,139 @@ def test_unknown_type_has_no_backend() -> None:
     """A type neither host owns raises instead of resolving to a guess."""
     with pytest.raises(supervisors.SupervisorError):
         supervisors.adapter({"type": "windows-schtask"}, sudo_prefix=())
+
+
+@pytest.mark.parametrize(
+    ("scope", "flag", "prefix"),
+    (("system", "--system", ("sudo", "-n")), ("user", "--user", ())),
+)
+def test_systemd_backend_threads_scope_prefix_through_every_operation(
+    monkeypatch: pytest.MonkeyPatch,
+    scope: str,
+    flag: str,
+    prefix: tuple[str, ...],
+) -> None:
+    """All seven systemd operations use the prefix only for system scope."""
+    unit = "redis.service"
+    base = (*prefix, "systemctl", flag)
+    answers: dict[tuple[str, ...], str] = {
+        (*base, "is-enabled", unit): "enabled\n",
+        (*base, "status", unit): "Active: active (running)\n",
+        (*base, "show", "-p", "NRestarts", unit): "3\n",
+        (*base, "show", "-p", "ExecMainStatus", unit): "1\n",
+    }
+    for verb in ("start", "stop", "restart"):
+        answers[(*base, verb, unit)] = ""
+    recorder = Recording(answers)
+    monkeypatch.setattr(stream, "run", recorder)
+    backend = supervisors.systemd(scope, unit, sudo_prefix=("sudo", "-n"))
+
+    assert backend.enabled(unit) is True
+    assert backend.live(unit) is True
+    assert backend.generation(unit) == 3
+    assert backend.last_exit(unit) == 1
+    assert backend.start(unit) is True
+    assert backend.stop(unit) is True
+    assert backend.repair(unit) is True
+    assert recorder.calls == [
+        (*base, "is-enabled", unit),
+        (*base, "status", unit),
+        (*base, "show", "-p", "NRestarts", unit),
+        (*base, "show", "-p", "ExecMainStatus", unit),
+        (*base, "start", unit),
+        (*base, "stop", unit),
+        (*base, "restart", unit),
+    ]
+    if prefix:
+        assert all(call[: len(prefix)] == prefix for call in recorder.calls)
+    else:
+        assert all(call[:1] == ("systemctl",) for call in recorder.calls)
+
+
+def test_supervisor_read_probes_stay_hidden_and_actions_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read-only probes hide with the background reason; actions stay live."""
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record each call and answer print as absent, everything else ok."""
+        seen.append((tuple(argv), options))
+        absent = tuple(argv)[-1].startswith("system/")
+        if absent:
+            return process.Completed(
+                argv=tuple(argv), returncode=1, stdout="", stderr="not found"
+            )
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(stream, "run", run)
+    monkeypatch.setattr(context, "uid", lambda: 0)
+    monkeypatch.setattr(supervisor.platform, "mac_ver", lambda: ("15.6", (), ""))
+    supervisor.session_uid()
+    supervisor.job_loaded("system/local.x", ("sudo", "-n"))
+    supervisor.service_enabled("system", "local.x", ())
+    supervisor.diagnostic(
+        {"type": "macos-launchctl", "service": "local.x", "scope": "system"},
+        ("sudo", "-n"),
+    )
+    supervisor.diagnostic(
+        {"type": "nixos-systemctl", "service": "x.service", "scope": "system"},
+        ("sudo", "-n"),
+    )
+    supervisor.systemd_state((), "is-active", "x.service")
+    supervisor.systemd_show((), "x.service", "MainPID")
+    supervisor.live_instances(
+        {
+            "type": "macos-launchctl",
+            "service": "local.",
+            "scope": "system",
+            "prefixMatch": True,
+        }
+    )
+    supervisor.live_instances(
+        {
+            "type": "nixos-systemctl",
+            "service": "x.",
+            "scope": "system",
+            "prefixMatch": True,
+        }
+    )
+    supervisor._launchctl_list_line(("launchctl", "list"), "local.x")
+    assert len(seen) == 10
+    for argv, options in seen:
+        assert options["display"] is stream.Display.HIDDEN, argv
+        assert options["reason"] is stream.HiddenReason.BACKGROUND, argv
+        assert options["label"] == "svc", argv
+
+    seen.clear()
+    supervisor.service_enable("system/local.x", ("sudo", "-n"))
+    supervisor.bootout_wait("system/local.x", ("sudo", "-n"))
+    supervisor.bootstrap_plist(
+        "system",
+        "/Library/LaunchDaemons/local.x.plist",
+        "system/local.x",
+        ("sudo", "-n"),
+    )
+    supervisor.systemd_run((), "restart", "x.service")
+    assert [argv for argv, _options in seen] == [
+        ("sudo", "-n", "launchctl", "enable", "system/local.x"),
+        ("sudo", "-n", "launchctl", "bootout", "system/local.x"),
+        ("sudo", "-n", "launchctl", "print", "system/local.x"),
+        ("sudo", "-n", "launchctl", "print", "system/local.x"),
+        (
+            "sudo",
+            "-n",
+            "launchctl",
+            "bootstrap",
+            "system",
+            "/Library/LaunchDaemons/local.x.plist",
+        ),
+        ("systemctl", "restart", "x.service"),
+    ]
+    assert seen[0][1]["display"] is stream.Display.LIVE
+    assert seen[1][1]["display"] is stream.Display.LIVE
+    assert seen[2][1]["display"] is stream.Display.HIDDEN
+    assert seen[3][1]["display"] is stream.Display.HIDDEN
+    assert seen[4][1]["display"] is stream.Display.LIVE
+    assert seen[5][1]["display"] is stream.Display.LIVE
+    assert all(options["label"] == "svc" for _argv, options in seen)

@@ -5,6 +5,7 @@ path so the subprocess it would start is replaced and the real checkout is never
 touched.
 """
 
+import importlib
 import importlib.util
 import sys
 import threading
@@ -15,13 +16,16 @@ from types import ModuleType
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, space, stream
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 """The launcher under test, whose path cannot be imported by module name."""
 _APPLY_PATH = Path(__file__).resolve().parents[2] / "scripts" / "apply.py"
+
+"""The platform-only module unavailable when forcing ``win32`` on a POSIX host."""
+_WINREG_MODULE = "winreg"
 
 
 @pytest.fixture(scope="module", name="launcher")
@@ -89,6 +93,7 @@ def test_main_runs_the_checkout_apply_through_locked_uv(
     assert options == {
         "display": stream.Display.LIVE,
         "label": "apply",
+        "shown_argv": ("nucleus", "apply", "status", "--json"),
         "env": environment,
         "stdio": stream.Stdio.INHERIT,
         "check": False,
@@ -96,14 +101,37 @@ def test_main_runs_the_checkout_apply_through_locked_uv(
 
 
 @pytest.mark.parametrize(
-    ("platform", "args", "usage_name"),
+    ("platform", "args", "usage_name", "command"),
     (
-        ("darwin", ("--help",), "nucleus_apply/usage.txt"),
-        ("darwin", ("-h",), "nucleus_apply/usage.txt"),
-        ("darwin", ("status", "--help"), "nucleus_apply/usage.txt"),
-        ("darwin", ("health-check", "-h"), "nucleus_apply/usage.txt"),
-        ("win32", ("--help",), "nucleus_windows/apply-usage.txt"),
-        ("win32", ("-h",), "nucleus_windows/apply-usage.txt"),
+        ("darwin", ("--help",), "nucleus_apply/usage.txt", ()),
+        ("darwin", ("-h",), "nucleus_apply/usage.txt", ()),
+        ("darwin", ("status", "--help"), "nucleus_apply/usage.txt", ("status",)),
+        (
+            "darwin",
+            ("--min-free-bytes", "0", "status", "--help"),
+            "nucleus_apply/usage.txt",
+            ("status",),
+        ),
+        (
+            "darwin",
+            ("health-check", "-h"),
+            "nucleus_apply/usage.txt",
+            ("health-check",),
+        ),
+        ("win32", ("--help",), "nucleus_windows/apply-usage.txt", ()),
+        ("win32", ("-h",), "nucleus_windows/apply-usage.txt", ()),
+        (
+            "win32",
+            ("--user", "admin", "status", "--help"),
+            "nucleus_windows/apply-usage.txt",
+            ("status",),
+        ),
+        (
+            "win32",
+            ("--config-file", "host.yml", "status", "--help"),
+            "nucleus_windows/apply-usage.txt",
+            ("status",),
+        ),
     ),
 )
 def test_main_prints_usage_for_apply_help_without_uv(
@@ -114,31 +142,58 @@ def test_main_prints_usage_for_apply_help_without_uv(
     platform: str,
     args: tuple[str, ...],
     usage_name: str,
+    command: tuple[str, ...],
 ) -> None:
     """The launcher prints the shared apply usage for help requests and starts no uv command."""
+    forced_on_posix = platform == "win32" and sys.platform != "win32"
     monkeypatch.setattr(sys, "platform", platform)
+    if forced_on_posix:
+        monkeypatch.setitem(sys.modules, _WINREG_MODULE, ModuleType(_WINREG_MODULE))
 
     assert launcher.main(args) == 0
 
     output = capsys.readouterr()
     root = Path(__file__).resolve().parents[2]
-    assert output.out == (root / "src" / usage_name).read_text(encoding="utf-8")
+    module = (
+        importlib.import_module("nucleus_windows.apply")
+        if platform == "win32"
+        else importlib.import_module("nucleus_apply.cli")
+    )
+    help_spec = (
+        importlib.import_module("nucleus_apply.cli").COMMAND_SPEC
+        if platform == "win32" and command == ("status",)
+        else module.COMMAND_SPEC
+    )
+    usage = (
+        (root / "src" / usage_name)
+        .read_text(encoding="utf-8")
+        .replace("{min_free_bytes}", str(space.minimum(space.load())))
+        if not command
+        else importlib.import_module("nucleus.core.cli").render_help(
+            help_spec, command=command
+        )
+    )
+    assert output.out == usage
     assert output.err == ""
     assert captured == []
 
 
-def test_main_on_windows_forwards_status_help_to_uv(
+def test_main_on_windows_prints_status_help_without_uv(
     launcher: ModuleType,
     captured: list[tuple[tuple[str, ...], Mapping[str, str], Mapping[str, object]]],
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """On Windows the status help form is not intercepted and still launches uv."""
+    """On Windows the status help form renders the shared nested help."""
+    forced_on_posix = sys.platform != "win32"
     monkeypatch.setattr(sys, "platform", "win32")
-
-    assert launcher.main(("status", "--help")) == 3
-
-    command, _, _ = captured[-1]
-    assert command[-3:] == ("apply", "status", "--help")
+    if forced_on_posix:
+        monkeypatch.setitem(sys.modules, _WINREG_MODULE, ModuleType(_WINREG_MODULE))
+    for arguments in (("status", "--help"), ("status", "--history", "2", "--help")):
+        assert launcher.main(arguments) == 0
+        out = capsys.readouterr().out
+        assert "usage: nucleus apply status" in out
+        assert captured == []
 
 
 def test_scripts_apply_and_prek_child_output_streams(

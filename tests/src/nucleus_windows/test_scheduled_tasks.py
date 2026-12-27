@@ -179,20 +179,20 @@ def test_live_tasks_delegates_every_operation(monkeypatch: pytest.MonkeyPatch) -
     """The live scheduler calls the module operations for every protocol method."""
     calls: list[tuple[str, ...]] = []
 
-    def existing(name: str) -> user_services.TaskState:
+    def existing(name: str, **kwargs: object) -> user_services.TaskState:
         """Record the lookup and answer a running task."""
         calls.append(("existing", name))
         return user_services.TaskState(running=True)
 
-    def unregister(name: str) -> None:
+    def unregister(name: str, **kwargs: object) -> None:
         """Record the removal."""
         calls.append(("unregister", name))
 
-    def register(name: str, execute: str, argument: str) -> None:
+    def register(name: str, execute: str, argument: str, **kwargs: object) -> None:
         """Record the registration."""
         calls.append(("register", name, execute, argument))
 
-    def restart(name: str) -> None:
+    def restart(name: str, **kwargs: object) -> None:
         """Record the restart."""
         calls.append(("restart", name))
 

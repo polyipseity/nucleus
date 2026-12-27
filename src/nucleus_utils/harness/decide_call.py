@@ -29,7 +29,7 @@ from nucleus.core.jsonio import JSON, loads
 from nucleus_svc import console, context
 from nucleus_utils import harness_audit, sandbox
 from nucleus_utils.harness import request_approval
-from nucleus_utils.harness.contract import TIMEOUTS, Decision
+from nucleus_utils.harness.contract import Decision
 
 """Public API of this module."""
 __all__ = ("decide", "render", "run")
@@ -46,9 +46,6 @@ _FILTERS = Path("filters")
 """The decisions, weakest first, which is also the rank order."""
 _RANK = {"allow": 1, "ask": 2, "deny": 3}
 
-"""The source names the decision contract accepts."""
-_SOURCES = ("all-timeouts", "hermes", "none", "prompt", "resolver-error")
-
 """The reason a filter cannot state a verdict."""
 _FILTER_ERROR = "filter-error"
 
@@ -59,10 +56,9 @@ _LABEL = "harness"
 _DESCRIPTION_CHARS = 200
 
 
-def run(argv: Sequence[str], payload: str) -> int:
-    """Decide one call for ``argv[0]``, print its document, and return 0."""
+def run(harness: str, payload: str) -> int:
+    """Decide one call for ``harness``, print its document, and return 0."""
     started = harness_audit.now_ms()
-    harness = argv[0] if argv else ""
     _report_sandbox(harness, payload)
 
     tool, description = _describe(payload)
@@ -345,56 +341,6 @@ def _resolve(harness: str, tool: str, description: str) -> Decision | None:
     return None
 
 
-def _unused_validate(raw: str) -> Decision | None:
-    """Return the resolver's document when it satisfies the contract, else ``None``.
-
-    A document that fails any field of ``decision-contract.schema.json`` is not a
-    decision, so the runner keeps the caller's own ``ask``.
-    """
-    try:
-        parsed = loads(raw)
-    except ValueError:
-        return None
-    if not isinstance(parsed, Mapping):
-        return None
-    document = cast("Mapping[str, JSON]", parsed)
-    expected = sorted(
-        ("version", "decision", "reason", "source", "timeouts", "timedOutSources")
-    )
-    if sorted(document) != expected:
-        return None
-    if document.get("version") != 1:
-        return None
-    decision = document.get("decision")
-    if decision not in ("allow", "deny", "ask"):
-        return None
-    reason = document.get("reason")
-    if not isinstance(reason, str):
-        return None
-    source = document.get("source")
-    if source not in _SOURCES:
-        return None
-    timeouts = document.get("timeouts")
-    if not isinstance(timeouts, Mapping):
-        return None
-    if dict(cast("Mapping[str, JSON]", timeouts)) != TIMEOUTS:
-        return None
-    timed_out = document.get("timedOutSources")
-    if not isinstance(timed_out, (list, tuple)):
-        return None
-    names: list[str] = []
-    for name in timed_out:
-        if name not in ("hermes", "prompt"):
-            return None
-        names.append(cast("str", name))
-    return Decision(
-        cast("str", decision),
-        reason,
-        cast("str", source),
-        tuple(names),
-    )
-
-
 def _audit(
     harness: str,
     decision: str,
@@ -520,7 +466,7 @@ def _report_sandbox(harness: str, payload: str) -> None:
         return
 
     _ = payload
-    sandbox.run((harness, "--format", "check"))
+    sandbox.report(harness, output_format="check")
 
 
 def _text(value: JSON) -> str:

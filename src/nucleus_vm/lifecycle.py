@@ -73,7 +73,7 @@ def stop(options: Options) -> int:
 def _one_vm(options: Options, resolved: context.Context, message: str) -> Vm:
     """Return the single VM the line names, or abandon the run."""
     if not options.arguments:
-        console.error(message, show_usage=True)
+        console.error(message)
     return manifest.require(resolved.vms, options.arguments[0])
 
 

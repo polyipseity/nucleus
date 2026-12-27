@@ -170,5 +170,5 @@ def test_a_bare_call_is_a_usage_error(
     _unlocked(monkeypatch)
     _capture(monkeypatch)
 
-    assert _invoke(("init-rustup",)) == 1
-    assert "usage: init-rustup" in capsys.readouterr().err
+    assert _invoke(("init-rustup",)) == 2
+    assert "usage: nucleus packages init-rustup" in capsys.readouterr().err

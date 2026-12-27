@@ -79,3 +79,40 @@ def test_ollama_streams_generation_wait(
     assert "pull-end" in stdout
     assert "pull-note" in stderr
     assert "ai: running " in stderr
+
+
+def test_ollama_list_streams_live_to_stderr_and_parses_stdout_apart(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The list probe shows its table on stderr while stdout stays parsed state."""
+    real_run = ollama.core_stream.run
+    code = (
+        "import sys; sys.stdout.write('NAME ID SIZE MODIFIED\\n'); "
+        "sys.stdout.write('gemma4:latest abc 1 GB now\\n'); "
+        "sys.stderr.write('list-note\\n')"
+    )
+    observed: list[dict[str, object]] = []
+
+    def run(argv, **options):
+        """Run the real child with the live list options and record them."""
+        observed.append(dict(options))
+        return real_run((sys.executable, "-c", code), **options)
+
+    monkeypatch.setattr(ollama.core_stream, "run", run)
+
+    assert ollama.responding(_ENVIRONMENT)
+    assert ollama.installed(_ENVIRONMENT) == ("gemma4:latest",)
+
+    captured = capfd.readouterr()
+    assert captured.out == ""
+    assert "ai: running " in captured.err
+    assert "ai: NAME ID SIZE MODIFIED" in captured.err
+    assert "ai: gemma4:latest abc 1 GB now" in captured.err
+    assert "ai: list-note" in captured.err
+    assert all(
+        options["display"] is ollama.core_stream.Display.LIVE
+        and options["label"] == "ai"
+        and options["out"] is sys.stderr
+        and options["err"] is sys.stderr
+        for options in observed
+    )

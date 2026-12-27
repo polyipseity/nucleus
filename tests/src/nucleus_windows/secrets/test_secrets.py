@@ -1028,6 +1028,8 @@ def test_the_decryption_arguments_are_forwarded(
             "sops_exe": paths["sops_exe"],
             "run": seen[0]["run"],
             "primary_ssh_key_path": tmp_path / "id_ed25519",
+            "report": None,
+            "stage": "rebuild",
         }
     ]
 
@@ -1975,6 +1977,8 @@ def test_a_per_user_secret_file_is_materialized_and_reported(
             "username": _MANAGED_USER,
             "run": seen[0]["run"],
             "ssh_key_fallback_path": None,
+            "report": None,
+            "stage": "rebuild",
         }
     ]
     assert capsys.readouterr().out == (
@@ -2081,6 +2085,8 @@ def test_a_jit_run_stops_at_the_first_missing_file(
             "username": _MANAGED_USER,
             "run": seen[0]["run"],
             "ssh_key_fallback_path": None,
+            "report": None,
+            "stage": "rebuild",
         }
     ]
 

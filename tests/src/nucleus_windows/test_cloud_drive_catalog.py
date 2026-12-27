@@ -238,7 +238,7 @@ def test_the_task_program_escapes_a_wrapper_path_apostrophe(tmp_path):
 def test_a_failed_registration_is_a_cloud_drive_error(tmp_path, monkeypatch):
     """A non-zero Task Scheduler exit surfaces as the mount step's own error."""
 
-    def fail(_script: str) -> None:
+    def fail(_script: str, **_kwargs: object) -> None:
         """Fail every task registration with a fixed scheduler status."""
         raise scheduled_tasks.ScheduledTaskError(5, "denied")
 

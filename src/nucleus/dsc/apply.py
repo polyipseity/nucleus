@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from nucleus.core import output
+from nucleus.core import output, stream
 from nucleus.core.output import Level
 from nucleus.dsc import document, engine
 
@@ -44,6 +44,8 @@ def apply_configuration(
     temp_dir: Path | None = None,
     fallback_wallpaper: Path | None = None,
     run: bool = True,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> Path:
     """Apply ``config_path``, returning the file the DSC engine was handed.
 
@@ -98,7 +100,7 @@ def apply_configuration(
     if not run:
         return resolved
     try:
-        engine.run_config(engine.Verb.SET, resolved)
+        engine.run_config(engine.Verb.SET, resolved, report=report, stage=stage)
     except engine.DscEngineError as error:
         raise ApplyError(f"DSC apply failed for '{config_path}': {error}") from error
     return resolved

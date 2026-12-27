@@ -13,26 +13,18 @@ when a ``hermes`` CLI already exists and an archive is present.
 import os
 import shutil
 import sys
-from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import stream
+from nucleus.core.cli import Parsed
 
 """Public API of this module."""
 __all__ = ("run", "run_restore")
 
 """The label every line from this command carries."""
 _LABEL = "hermes-backup"
-
-"""The two modes the backup accepts."""
-_MODES = ("full", "quick")
-
-"""The usage line reported for anything else."""
-_USAGE = "usage: hermes-backup {full|quick}"
-
-"""The usage line the restore reports for anything else."""
-_RESTORE_USAGE = "usage: nucleus utils hermes-restore [--force]"
 
 """The archive name upstream writes a full backup under."""
 _ARCHIVE_GLOB = "hermes-backup-full-*.zip"
@@ -44,17 +36,13 @@ _RESTORE_LABEL = "hermes-restore"
 _RETENTION = "3"
 
 
-def run(argv: Sequence[str]) -> int:
-    """Run the requested backup, or report the usage for another argument."""
-    arguments = tuple(argv)
-    if len(arguments) != 1 or arguments[0] not in _MODES:
-        sys.stderr.write(f"{_USAGE}\n")
-        return 2
+def run(parsed: Parsed) -> int:
+    """Run the requested backup from the parsed invocation."""
     hermes = shutil.which("hermes")
     if hermes is None:
         sys.stderr.write(f"{_LABEL}: hermes is not on PATH\n")
         return 1
-    if arguments[0] == "quick":
+    if core_cli.value(parsed, "mode") == "quick":
         argv = (hermes, "backup", "--quick")
     else:
         backup_dir = Path.home() / "data" / "hermes-agent" / "backups"
@@ -70,23 +58,14 @@ def run(argv: Sequence[str]) -> int:
     return completed.returncode
 
 
-def run_restore(argv: Sequence[str]) -> int:
+def run_restore(parsed: Parsed) -> int:
     """Import the newest full archive unless live state is newer.
 
     ``--force`` overrides that guard. The import itself always receives
     ``--force`` so an existing profile does not refuse the newer archive a second
     time.
     """
-    force = False
-    for argument in tuple(argv):
-        if argument == "--force":
-            force = True
-        elif argument in ("-h", "--help"):
-            sys.stdout.write(f"{_RESTORE_USAGE}\n")
-            return 0
-        else:
-            sys.stderr.write(f"{_RESTORE_USAGE}\n")
-            return 2
+    force = core_cli.flag(parsed, "force")
     backup_dir = Path.home() / "data" / "hermes-agent" / "backups"
     archives = sorted(
         backup_dir.glob(_ARCHIVE_GLOB), key=lambda path: path.stat().st_mtime_ns

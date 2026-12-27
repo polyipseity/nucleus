@@ -15,8 +15,8 @@ A service is never a public command. `camilladsp-heartbeat` is reached through t
 Stop at the first fit:
 
 1. Not user-facing (library, daemon helper, activation step, or package-owned payload under `src/nucleus_utils/`): keep it a plain module or script, with no PATH command.
-2. A variant of an existing command: add a subcommand to an existing package's dispatch under `src/nucleus/` (`pyproject.toml` `nucleus.commands` entry points, flag metadata in `src/nucleus/core/flags.py`).
-3. A new top-level concern: register a `src/nucleus_<name>/` package with its `nucleus.commands` entry point and `COMMAND_FLAGS` entry. An entry that must never be invoked by hand stays internal and is wired from its store path.
+2. A variant of an existing command: add a subcommand to an existing package's dispatch under `src/nucleus/` (`pyproject.toml` `nucleus.commands` entry points, `CommandSpec` declared in `src/nucleus/core/cli.py`).
+3. A new top-level concern: register a `src/nucleus_<name>/` package with its `nucleus.commands` entry point and `CommandSpec` declaration. An entry that must never be invoked by hand stays internal and is wired from its store path.
 
 ## Internal invocation
 

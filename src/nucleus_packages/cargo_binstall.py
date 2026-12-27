@@ -6,9 +6,12 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import stream
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks
+from nucleus_packages.spec import optional_value, usage_error
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -19,17 +22,11 @@ _LABEL = "cargo-binstall"
 """The lockfile section holding the crate pins."""
 _SECTION = "cargo-binstall"
 
-"""The argument list every caller must satisfy."""
-_USAGE = (
-    "usage: install-cargo-binstall-packages <jq> <awk> <desired-json> <cargo> "
-    "<cargo-binstall> [<sccache>]"
-)
-
 """A ``cargo install --list`` header line, ``<crate> v<version>:``."""
 _HEADER = re.compile(r"^(?P<name>[A-Za-z0-9_-]+) v(?P<version>\S*)")
 
 
-def run(argv: Sequence[str]) -> int:
+def run(parsed: Parsed) -> int:
     """Install the desired crates and remove the rest.
 
     Positional contract: ``<jq> <awk> <desired-json> <cargo> <cargo-binstall>
@@ -39,15 +36,16 @@ def run(argv: Sequence[str]) -> int:
     ``jq`` and ``awk`` stay in the list so Nix keeps passing the same argv; the
     crate list is read here.
     """
-    if len(argv) < 5 or not argv[4]:
-        console.error(
-            "cargo-binstall store-path bin argument (arg 5) is required", label=_LABEL
+    cargo = core_cli.value(parsed, "cargo")
+    cargo_binstall = core_cli.value(parsed, "cargo-binstall")
+    sccache = optional_value(parsed, "sccache")
+    if not cargo_binstall:
+        raise usage_error(
+            parsed, "cargo-binstall store-path bin argument (arg 5) is required"
         )
-    cargo, cargo_binstall = argv[3], argv[4]
-    sccache = argv[5] if len(argv) > 5 else ""
     environment = _environment(cargo, sccache)
     document = locks.read(locks.discover().lockfile)
-    wanted = _desired(argv[2])
+    wanted = _desired(core_cli.value(parsed, "desired-json"))
     recorded = _recorded(environment)
     to_remove = [crate for crate in recorded if crate not in wanted]
     to_install = [

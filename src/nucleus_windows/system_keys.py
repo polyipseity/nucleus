@@ -60,7 +60,12 @@ def guest_ssh_public_key(
 
 
 def initialize_ssh_host_key(
-    key_path: Path, *, timeout_seconds: int = 10, present: bool | None = None
+    key_path: Path,
+    *,
+    timeout_seconds: int = 10,
+    present: bool | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> bool:
     """Generate the SSH host key by starting sshd once, answering whether it exists.
 
@@ -78,17 +83,17 @@ def initialize_ssh_host_key(
 
     if appeared():
         return True
-    if not _service_known("sshd"):
+    if not _service_known("sshd", report=report, stage=stage):
         _emit(
             "sshd service not installed; SSH host key cannot be generated yet.  "
             "Keys will be generated when sshd is available (enable the OpenSSH "
             "Server Windows optional feature)."
         )
         return False
-    was_running = _service_running("sshd")
+    was_running = _service_running("sshd", report=report, stage=stage)
     if not was_running:
         _emit("starting sshd temporarily to generate SSH host keys...")
-        _service("sshd", "start")
+        _service("sshd", "start", report=report, stage=stage)
     elapsed = 0
     while not appeared() and elapsed < timeout_seconds:
         time.sleep(1)
@@ -96,7 +101,7 @@ def initialize_ssh_host_key(
     if not was_running:
         # WHY: sshd enablement belongs to the OpenSSH Server step, so this start
         # is only to make the key appear and the service goes back as it was.
-        _service("sshd", "stop")
+        _service("sshd", "stop", report=report, stage=stage)
     if _exists(key_path):
         _emit("SSH host keys generated.")
         return True
@@ -108,7 +113,9 @@ def initialize_ssh_host_key(
     return False
 
 
-def windows_rdp(*, enabled: bool = True) -> bool:
+def windows_rdp(
+    *, enabled: bool = True, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Converge the Remote Desktop service and its firewall rule.
 
     The rule opens TCP 3389 inbound. Disabling the feature closes the rule and
@@ -116,11 +123,11 @@ def windows_rdp(*, enabled: bool = True) -> bool:
     means here.
     """
     if not enabled:
-        _firewall("delete", _RDP_RULE)
-        _service("TermService", "stop")
+        _firewall("delete", _RDP_RULE, report=report, stage=stage)
+        _service("TermService", "stop", report=report, stage=stage)
         return False
-    _service("TermService", "start")
-    _firewall("add", _RDP_RULE)
+    _service("TermService", "start", report=report, stage=stage)
+    _firewall("add", _RDP_RULE, report=report, stage=stage)
     return True
 
 
@@ -157,7 +164,9 @@ def _exists(path: Path) -> bool:
     return path.exists()
 
 
-def _service_known(name: str) -> bool:
+def _service_known(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether ``name`` resolves as a service."""
     return stream.run(
         ("sc.exe", "query", name),
@@ -166,10 +175,14 @@ def _service_known(name: str) -> bool:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     ).ok
 
 
-def _service_running(name: str) -> bool:
+def _service_running(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether ``name`` is running."""
     completed = stream.run(
         ("sc.exe", "query", name),
@@ -178,11 +191,19 @@ def _service_running(name: str) -> bool:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.ok and "RUNNING" in completed.stdout
 
 
-def _service(name: str, action: str) -> None:
+def _service(
+    name: str,
+    action: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Start or stop ``name``.
 
     ``sc.exe`` is the service control the host provides, so this is the one call
@@ -195,10 +216,14 @@ def _service(name: str, action: str) -> None:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 
-def _firewall(verb: str, name: str) -> None:
+def _firewall(
+    verb: str, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Add or delete the inbound firewall rule ``name``.
 
     ``netsh`` writes the host firewall, which exists only on Windows.
@@ -232,6 +257,8 @@ def _firewall(verb: str, name: str) -> None:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 

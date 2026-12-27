@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core.cli import render_help
 from nucleus.core.jsonio import JSON
 from nucleus_config import cli, defaults, store
 
@@ -72,25 +73,25 @@ def _write(config_file: Path, document: str) -> None:
 def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str], token: str) -> None:
     """Both help spellings print the usage and exit 0."""
     assert _invoke([token]) == 0
-    assert capsys.readouterr().out == cli._USAGE
+    assert capsys.readouterr().out == render_help(cli.COMMAND_SPEC)
 
 
 def test_unknown_command_prints_one_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A word outside the subcommand set writes one error line and exits 1."""
-    assert _invoke(["bogus"]) == 1
+    """A word outside the subcommand set writes one error line and exits 2."""
+    assert _invoke(["bogus"]) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "config: error: unknown command 'bogus'\n"
+    assert captured.err.startswith("config: error: unknown command 'bogus'\n")
 
 
 def test_missing_command_names_the_empty_word(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A bare invocation prints ``unknown command ''``."""
-    assert _invoke([]) == 1
-    assert capsys.readouterr().err == "config: error: unknown command ''\n"
+    """A bare invocation prints the shared help."""
+    assert _invoke([]) == 0
+    assert capsys.readouterr().out == render_help(cli.COMMAND_SPEC)
 
 
 def test_get_prints_the_declared_fallback_verbatim(
@@ -137,10 +138,10 @@ def test_get_unknown_key_exits_one_with_no_output(
 
 def test_get_rejects_a_second_key(capsys: pytest.CaptureFixture[str]) -> None:
     """A second word is refused instead of silently ignored."""
-    assert _invoke(["get", "camilladsp.enable", "ignored"]) == 1
+    assert _invoke(["get", "camilladsp.enable", "ignored"]) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "config: error: unsupported argument 'ignored'\n"
+    assert captured.err.startswith("config: error: unexpected argument 'ignored'\n")
 
 
 def test_get_prints_a_section_as_indented_json(
@@ -193,11 +194,11 @@ def test_get_with_no_arguments_merges_and_sorts(
 def test_set_requires_a_key_and_a_value(
     capsys: pytest.CaptureFixture[str], args: list[str]
 ) -> None:
-    """Fewer than two words writes one error line and exits 1."""
-    assert _invoke(args) == 1
+    """Fewer than two words writes one error line and exits 2."""
+    assert _invoke(args) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "config: error: set requires a key and a value\n"
+    assert captured.err.startswith("config: error: missing required argument")
 
 
 def test_set_stores_a_boolean_not_the_string(
@@ -489,10 +490,10 @@ def test_list_rejects_an_unsupported_argument(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A stray word is refused instead of ignored."""
-    assert _invoke(["list", "extra"]) == 1
+    assert _invoke(["list", "extra"]) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "config: error: unsupported argument 'extra'\n"
+    assert captured.err.startswith("config: error: unexpected argument 'extra'\n")
 
 
 def test_list_help_prints_the_usage(
@@ -500,7 +501,7 @@ def test_list_help_prints_the_usage(
 ) -> None:
     """``list -h`` prints the usage and exits 0."""
     assert _invoke(["list", "-h"]) == 0
-    assert capsys.readouterr().out == cli._USAGE
+    assert capsys.readouterr().out == render_help(cli.COMMAND_SPEC, command=("list",))
 
 
 def test_interrupt_exits_130(monkeypatch: pytest.MonkeyPatch) -> None:

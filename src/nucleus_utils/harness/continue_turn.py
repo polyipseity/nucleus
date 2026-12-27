@@ -55,12 +55,11 @@ def wire(*, notify: Callable[..., int], sandbox: Callable[[str], object]) -> Non
     _sandbox_reporter = sandbox
 
 
-def run(argv: tuple[str, ...], payload: str) -> int:
-    """Drive one turn for ``argv[0]`` and return 0, never failing the harness."""
+def run(harness: str, payload: str) -> int:
+    """Drive one turn for ``harness`` and return 0, never failing the harness."""
     started = harness_audit.now_ms()
-    harness = argv[0] if argv else ""
     if not harness:
-        sys.stderr.write("usage: nucleus utils harness continue-turn <harness>\n")
+        _warn("a harness name is required")
         return 0
 
     config = _config()

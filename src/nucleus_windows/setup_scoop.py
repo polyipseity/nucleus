@@ -98,7 +98,12 @@ class _Package:
     """Whether the manifest produces no command, such as a per-user font."""
 
 
-def setup_scoop(*, repo_root: Path | None = None) -> None:
+def setup_scoop(
+    *,
+    repo_root: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Converge the declared Scoop package set declaratively.
 
     ``repo_root`` locates ``src/lockfiles/lockfile.json``,
@@ -145,15 +150,15 @@ def setup_scoop(*, repo_root: Path | None = None) -> None:
     provisioned = _provision_user_scoop(Path(shims), root / _MANIFESTS)
 
     for bucket in _BASE_BUCKETS:
-        if not _add_bucket(bucket):
+        if not _add_bucket(bucket, report=report, stage=stage):
             return
-    if not _add_bucket(_FONTS_BUCKET, _FONTS_BUCKET_URL):
+    if not _add_bucket(_FONTS_BUCKET, _FONTS_BUCKET_URL, report=report, stage=stage):
         return
     if provisioned is not None:
         _emit(_COMMAND, provisioned, None)
 
     installed = _installed_apps(Path(shims))
-    versions = _installed_versions()
+    versions = _installed_versions(report=report, stage=stage)
     to_remove = _apps_to_remove(installed, packages)
     to_install = _packages_to_install(packages, installed, versions, pins)
 
@@ -164,6 +169,8 @@ def setup_scoop(*, repo_root: Path | None = None) -> None:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _emit(
@@ -182,6 +189,8 @@ def setup_scoop(*, repo_root: Path | None = None) -> None:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _emit(
@@ -205,6 +214,8 @@ def setup_scoop(*, repo_root: Path | None = None) -> None:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
 
     if not to_remove and not to_install:
@@ -310,14 +321,22 @@ def _manifest_files(source: Path) -> tuple[Path, ...]:
     return tuple(sorted(path for path in source.glob("*.json") if path.is_file()))
 
 
-def _add_bucket(bucket: str, url: str | None = None) -> bool:
+def _add_bucket(
+    bucket: str,
+    url: str | None = None,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Register ``bucket`` unless it is listed already, returning whether it is.
 
     ``scoop bucket list`` exits non-zero while nothing is registered, so its
     status is ignored and the listing itself is the check. WHY the positive
     match: a negative test against a listing would pass on almost any output.
     """
-    if re.search(rf"(?im)^{re.escape(bucket)}\b", _bucket_listing()):
+    if re.search(
+        rf"(?im)^{re.escape(bucket)}\b", _bucket_listing(report=report, stage=stage)
+    ):
         return True
     _emit(_COMMAND, f"adding bucket '{bucket}'", None)
     argv = (
@@ -330,6 +349,8 @@ def _add_bucket(bucket: str, url: str | None = None) -> bool:
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         _emit(
@@ -341,7 +362,9 @@ def _add_bucket(bucket: str, url: str | None = None) -> bool:
     return True
 
 
-def _bucket_listing() -> str:
+def _bucket_listing(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str:
     """Return ``scoop bucket list`` output, with both streams contributing."""
     completed = stream.run(
         (_SCOOP, "bucket", "list"),
@@ -350,6 +373,8 @@ def _bucket_listing() -> str:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.stdout + completed.stderr
 
@@ -366,7 +391,9 @@ def _installed_apps(shims: Path) -> tuple[str, ...]:
     return tuple(sorted(path.name for path in apps_dir.iterdir() if path.is_dir()))
 
 
-def _installed_versions() -> dict[str, str]:
+def _installed_versions(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> dict[str, str]:
     """Return the version ``scoop list`` reports for each app, keyed casefolded.
 
     WHY casefolded keys: Windows names compare case-insensitively, so a
@@ -379,6 +406,8 @@ def _installed_versions() -> dict[str, str]:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     versions: dict[str, str] = {}
     for line in (completed.stdout + completed.stderr).splitlines():

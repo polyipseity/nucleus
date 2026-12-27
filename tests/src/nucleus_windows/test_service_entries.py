@@ -1,10 +1,13 @@
 """Pin the Windows service entry points and their error statuses."""
 
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from nucleus_windows import post_apply, service_entries
+from nucleus.core import process, stream
+from nucleus_windows import misc, post_apply, service_entries
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -175,6 +178,7 @@ def test_safe_delete_main_uses_the_managed_user_root_and_profile(
         user_profile: Path,
         *,
         enabled: bool,
+        **_kwargs: object,
     ) -> None:
         """Record the two roots the shims converge under."""
         del repo_root, enabled
@@ -248,6 +252,7 @@ def test_cloud_drives_main_uses_the_managed_user_root(
         *,
         logs: Path,
         cloud_drive_dir: Path,
+        **_kwargs: object,
     ) -> None:
         """Record the two directories below the USER root."""
         del home, config, repo_root, rclone_dir
@@ -317,7 +322,9 @@ def test_redis_and_postgres_use_program_data_from_the_environment(
     monkeypatch.setenv("PROGRAMDATA", str(program_data))
     captured: list[Path] = []
 
-    def converge(repo_root: Path, program_data: Path, *, enabled: bool) -> bool:
+    def converge(
+        repo_root: Path, program_data: Path, *, enabled: bool, **_kwargs: object
+    ) -> bool:
         """Record ProgramData without touching the service."""
         del repo_root, enabled
         captured.append(program_data)
@@ -341,7 +348,9 @@ def test_caddy_main_uses_program_data_from_the_environment(
     monkeypatch.setenv("PROGRAMDATA", str(program_data))
     captured: list[Path] = []
 
-    def converge(repo_root: Path, data: Path, *, enabled: bool) -> bool:
+    def converge(
+        repo_root: Path, data: Path, *, enabled: bool, **_kwargs: object
+    ) -> bool:
         """Record the ProgramData the Caddy step received."""
         del repo_root, enabled
         captured.append(data)
@@ -365,7 +374,7 @@ def test_openssh_main_uses_program_data_from_the_environment(
     monkeypatch.setenv("PROGRAMDATA", str(program_data))
     captured: list[Path] = []
 
-    def openssh(data: Path, *, enabled: bool = True) -> bool:
+    def openssh(data: Path, *, enabled: bool = True, **_kwargs: object) -> bool:
         """Record the ProgramData the OpenSSH step received."""
         del enabled
         captured.append(data)
@@ -392,6 +401,7 @@ def test_litellm_main_uses_program_data_from_the_environment(
         secrets_dir: Path,
         secrets_file: Path,
         decrypt: object,
+        **_kwargs: object,
     ) -> bool:
         """Record the ProgramData the LiteLLM step received."""
         del repo_root, enabled, secrets_dir, secrets_file, decrypt
@@ -598,7 +608,7 @@ def test_replica_task_main_reports_a_failing_callback(
 ) -> None:
     """A failing task removal is one F1 runtime error, never a traceback."""
 
-    def fail(_repo_root: Path, *, enabled: bool) -> bool:
+    def fail(_repo_root: Path, *, enabled: bool, **_kwargs: object) -> bool:
         """Raise the scheduler failure the entry point must report."""
         del enabled
         raise service_entries.scheduled_tasks.ScheduledTaskError(5, "denied")
@@ -1074,3 +1084,161 @@ def test_discord_config_link_keeps_the_default_overlay_without_a_user_one(
     source = repo / "src" / "users" / "default" / "discord-music-rpc" / "config.yml"
     assert target.is_symlink()
     assert target.resolve() == source.resolve()
+
+
+def test_rv_packages_entry_threads_report_and_stage_to_the_core_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Windows service entry preserves the caller's report and stage."""
+    seen: list[tuple[stream.Report | None, str]] = []
+    report = stream.Report(frozenset(), tmp_path / "apply.log")
+
+    def fake(
+        repo_root: Path,
+        *,
+        enabled: bool,
+        rv_exe: str,
+        report: stream.Report | None = None,
+        stage: str = "",
+    ) -> None:
+        """Record the threaded options without touching rv."""
+        del repo_root, enabled, rv_exe
+        seen.append((report, stage))
+
+    monkeypatch.setattr(service_entries.rv_packages, "rv_packages", fake)
+    status = service_entries.rv_packages_main(
+        ("--repo-root", str(tmp_path), "--enabled", "false"),
+        report=report,
+        stage="post-apply",
+    )
+    assert status == 0
+    assert seen == [(report, "post-apply")]
+
+
+def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A post-apply step runs through stream.run with the caller's report and stage."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    captured: dict[str, object] = {}
+
+    def fake_post_apply(
+        repo_root: Path,
+        *,
+        options: post_apply.Options,
+        run: object,
+        available: object,
+        gc: object,
+    ) -> tuple[str, ...]:
+        """Capture and call the threaded step and collector callbacks."""
+        del options, available
+        captured["run"] = run
+        captured["gc"] = gc
+        assert callable(run) and callable(gc)
+        captured["step"] = run("vm-sync", repo_root)
+        captured["gc_status"] = gc(repo_root)
+        return ()
+
+    monkeypatch.setattr(post_apply, "post_apply", fake_post_apply)
+    monkeypatch.setattr(
+        service_entries,
+        "command_argv",
+        lambda _src, *_args: (
+            sys.executable,
+            "-c",
+            "import sys; sys.stdout.write('post-apply-child\\n')",
+        ),
+    )
+    log = tmp_path / "apply.log"
+    hidden = stream.Report(frozenset(), log)
+    assert (
+        service_entries.post_apply_main(
+            ("--repo-root", str(root)), report=hidden, stage="post-apply"
+        )
+        == 0
+    )
+    captured_out = capsys.readouterr()
+    assert captured["step"] is True
+    assert captured["gc_status"] == 0
+    assert "post-apply-child" not in captured_out.out
+    assert "post-apply: running " not in captured_out.err
+    hidden_log = log.read_text(encoding="utf-8")
+    assert hidden_log.count("post-apply: post-apply-child") == 2
+
+    shown_log = tmp_path / "shown.log"
+    shown = stream.Report(frozenset({"post-apply"}), shown_log)
+    assert (
+        service_entries.post_apply_main(
+            ("--repo-root", str(root)), report=shown, stage="post-apply"
+        )
+        == 0
+    )
+    captured_out = capsys.readouterr()
+    assert captured_out.out.count("post-apply: post-apply-child") == 2
+    assert "post-apply: running " in captured_out.err
+    assert shown_log.read_text(encoding="utf-8") == ""
+
+
+def test_misc_hub_entry_threads_report_and_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hub entry forwards the caller's report and stage to ``create_hub``."""
+    seen: list[tuple[Path, bool, stream.Report | None, str]] = []
+
+    def fake(
+        home: Path,
+        *,
+        dry_run: bool = False,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
+    ) -> None:
+        """Record the hub request without creating junctions."""
+        seen.append((home, dry_run, report, stage))
+
+    monkeypatch.setattr(misc, "create_hub", fake)
+    report = stream.Report(frozenset(), tmp_path / "apply.log")
+    assert (
+        service_entries.misc_main(
+            ("--name", "hub", "--user-home", str(tmp_path)),
+            report=report,
+            stage="post-apply",
+        )
+        == 0
+    )
+    assert seen == [(tmp_path, False, report, "post-apply")]
+
+
+def test_misc_hub_entry_reports_a_junction_failure_without_a_traceback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed junction child returns 1 with the error line and no traceback."""
+    user_parent = tmp_path / "local"
+    user_parent.mkdir()
+    system_parent = tmp_path / "programdata"
+    system_parent.mkdir()
+    for parent in (user_parent, system_parent):
+        (parent / "nucleus").mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(misc.sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(user_parent))
+    monkeypatch.setenv("ProgramData", str(system_parent))
+
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Fail the junction PowerShell child the way ``stream.run`` does."""
+        raise process.CommandFailed(
+            process.Completed(
+                argv=tuple(argv), returncode=5, stdout="", stderr="Access denied"
+            )
+        )
+
+    monkeypatch.setattr(stream, "run", run)
+    assert service_entries.misc_main(("--name", "hub", "--user-home", str(home))) == 1
+    captured = capsys.readouterr()
+    assert "New-NucleusHub: failed to create junction" in captured.err
+    assert "Traceback" not in captured.err

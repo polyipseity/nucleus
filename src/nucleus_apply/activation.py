@@ -16,6 +16,7 @@ from typing import cast
 
 from nucleus import Invocation
 from nucleus.core import fs, jsonio, output, roots, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.platform_ import Host
@@ -338,7 +339,12 @@ def provision_log_tree(paths: ActivationPaths) -> int:
     return 0
 
 
-def configure_xcode_select(paths: ActivationPaths) -> int:
+def configure_xcode_select(
+    paths: ActivationPaths,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Select the enhanced apple-sdk as the active developer directory.
 
     WHY before nix-darwin homebrew: brew bundle validates the selected
@@ -351,6 +357,8 @@ def configure_xcode_select(paths: ActivationPaths) -> int:
         display=stream.Display.LIVE,
         label="activation",
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.returncode
 
@@ -371,10 +379,12 @@ def converge_toolchain_links(paths: ActivationPaths) -> int:
     link_dir = _required(paths.toolchain_link_dir, "toolchainLinkDir")
     targets_json = _required(paths.toolchain_targets_json, "toolchainTargetsJson")
     return configs.run(
-        (
-            "converge-toolchain-links",
-            str(link_dir),
-            targets_json,
+        Parsed(
+            command=("converge-toolchain-links",),
+            values={
+                "link-dir": str(link_dir),
+                "targets-json": targets_json,
+            },
         )
     )
 
@@ -455,7 +465,12 @@ def configure_menu_bar(_paths: ActivationPaths) -> int:
     return _run_macos(configure_menu_bar_module.run)
 
 
-def configure_ssh_access(_paths: ActivationPaths) -> int:
+def configure_ssh_access(
+    _paths: ActivationPaths,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Delete the SSH access group so sshd allows every user.
 
     WHY the narrow absent check: only the verified absent-group result counts
@@ -467,6 +482,8 @@ def configure_ssh_access(_paths: ActivationPaths) -> int:
         display=stream.Display.LIVE,
         label="activation",
         check=False,
+        report=report,
+        stage=stage,
     )
     if completed.returncode == 0:
         print(_SSH_REMOVED, flush=True)
@@ -511,7 +528,12 @@ def configure_caps_lock(_paths: ActivationPaths) -> int:
     return _run_macos(configure_caps_lock_module.run, ("0",))
 
 
-def configure_monitor_color_profile(_paths: ActivationPaths) -> int:
+def configure_monitor_color_profile(
+    _paths: ActivationPaths,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Delete the ColorSync device cache when its plist exists.
 
     WHY the guard: ``defaults delete`` on a missing domain prints a noisy
@@ -524,6 +546,8 @@ def configure_monitor_color_profile(_paths: ActivationPaths) -> int:
         display=stream.Display.LIVE,
         label="activation",
         check=False,
+        report=report,
+        stage=stage,
     )
     return completed.returncode
 
@@ -544,7 +568,7 @@ def launch_editors(_paths: ActivationPaths) -> int:
     WHY the empty string: it triggers runtime resolution of the console user's
     profile inside the editors verb.
     """
-    return editors.run(("launch-nvim", ""))
+    return editors.run(Parsed(command=("launch-nvim",), values={"path": ""}))
 
 
 def ensure_camilladsp_log_dir(_paths: ActivationPaths) -> int:
@@ -582,7 +606,12 @@ def launch_nixos_nvim(paths: ActivationPaths) -> int:
     hardcoded (matching useUserPackages = true).
     """
     profile = _required(paths.nvim_profile_dir, "nvimProfileDir")
-    return editors.run(("launch-nvim", str(profile / "bin" / "nvim")))
+    return editors.run(
+        Parsed(
+            command=("launch-nvim",),
+            values={"path": str(profile / "bin" / "nvim")},
+        )
+    )
 
 
 def configure_nixos_root_symlinks(paths: ActivationPaths) -> int:

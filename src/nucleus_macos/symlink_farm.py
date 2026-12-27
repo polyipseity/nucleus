@@ -54,9 +54,6 @@ DEFAULT_LOG_DIR = Path("/Library/Application Support/nucleus/logs")
 """The environment variable that relocates the default log directory."""
 LOG_DIR_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
 
-"""The environment variable that echoes each write to stdout."""
-VERBOSE_ENV = "NUCLEUS_VERBOSE"
-
 """The store prefix the GC sweep is allowed to reap."""
 _STORE_PREFIX = "/nix/store/"
 
@@ -172,9 +169,7 @@ def _default_log() -> Path:
 
 
 def _log(log_file: Path, message: str) -> None:
-    """Append one timestamped line, echoing it when verbose."""
+    """Append one timestamped line to the farm log."""
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with log_file.open("a", encoding="utf-8") as handle:
         handle.write(f"[{stamp}] {_LABEL}: {message}\n")
-    if bool(os.environ.get(VERBOSE_ENV)):
-        _support.say(_LABEL, message)

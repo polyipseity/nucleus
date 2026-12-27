@@ -6,11 +6,12 @@ the same labels so an operator's log reads the same.
 
 import os
 import platform
+import sys
 from pathlib import Path
 
 from nucleus.core import stream
 from nucleus_apply import console, env, nix
-from nucleus_apply.nix import _expired
+from nucleus_apply.nix import expired
 
 """Public API of this module."""
 __all__ = (
@@ -46,7 +47,14 @@ _SYSTEM_ROOT = {
 
 
 def run_health_check(
-    root: Path, *, enabled: bool, store_audit: bool, min_free_bytes: str
+    root: Path,
+    *,
+    enabled: bool,
+    store_audit: bool,
+    min_free_bytes: str,
+    sudo_prefix: tuple[str, ...] = (),
+    report: stream.Report | None = None,
+    stage: str = "preflight",
 ) -> None:
     """Run the pre-build health check through the app this command provides."""
     if not enabled:
@@ -56,16 +64,27 @@ def run_health_check(
         arguments.append("--store-audit")
     if min_free_bytes:
         arguments.extend(("--min-free-bytes", min_free_bytes))
+    if sudo_prefix:
+        arguments.extend(("--sudo-prefix", " ".join(sudo_prefix)))
     _require(
         nix.run(
             root,
             ("run", f"{root}/src#nucleus", "--", "apply", *arguments),
             as_root=False,
+            report=report,
+            stage=stage,
         )
     )
 
 
-def pre_build(root: Path, host: str, target_user: str) -> None:
+def pre_build(
+    root: Path,
+    host: str,
+    target_user: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "preflight",
+) -> None:
     """Build the closure the activation will build, and stop when it cannot.
 
     WHY the hard error: the activation builds the same derivation and would
@@ -82,6 +101,8 @@ def pre_build(root: Path, host: str, target_user: str) -> None:
                     f"{root}/src#darwinConfigurations.MacBook.system",
                 ),
                 as_root=False,
+                report=report,
+                stage=stage,
             )
         case "NixOS":
             console.say("pre-building system derivation closure...", label="pre-build")
@@ -89,9 +110,15 @@ def pre_build(root: Path, host: str, target_user: str) -> None:
                 root,
                 ("build", "--no-link", f"{root}/src#nixosConfigurations.NixOS.system"),
                 as_root=True,
+                report=report,
+                stage=stage,
             )
         case _:
-            user = target_user or os.environ.get("NUCLEUS_USERNAME") or _login()
+            user = (
+                target_user
+                or os.environ.get("NUCLEUS_USERNAME")
+                or _login(report=report, stage=stage)
+            )
             console.say(
                 f"pre-building home-manager derivation closure for {user}...",
                 label="pre-build",
@@ -104,12 +131,19 @@ def pre_build(root: Path, host: str, target_user: str) -> None:
                     f"{root}/src#homeConfigurations.{user}.activationPackage",
                 ),
                 as_root=False,
+                report=report,
+                stage=stage,
             )
     if status != 0:
         console.die("pre-build failed — aborting apply", label="pre-build")
 
 
-def pin_flake_inputs(root: Path) -> None:
+def pin_flake_inputs(
+    root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "preflight",
+) -> None:
     """Pin the flake-input sources into a profile so daily GC keeps them alive."""
     console.say(
         f"pinning flake inputs to {_FLAKE_INPUTS_PROFILE}...", label="flake-inputs"
@@ -118,6 +152,8 @@ def pin_flake_inputs(root: Path) -> None:
         root,
         ("build", "--profile", str(_FLAKE_INPUTS_PROFILE), f"{root}/src#flakeInputs"),
         as_root=True,
+        report=report,
+        stage=stage,
     )
     if status != 0:
         # WHY a warning: the inputs re-fetch next apply, so the pin really is a
@@ -132,7 +168,12 @@ def pin_flake_inputs(root: Path) -> None:
         os.environ[env.PIN_ENV] = str(locked)
 
 
-def pin_devshell(root: Path) -> None:
+def pin_devshell(
+    root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "preflight",
+) -> None:
     """Pin the devShell closure into a profile so daily GC keeps the toolchain alive."""
     name = f"{platform.system()}-{platform.machine()}"
     match name:
@@ -156,12 +197,20 @@ def pin_devshell(root: Path) -> None:
             f"{root}/src#devShells.{system}.default",
         ),
         as_root=True,
+        report=report,
+        stage=stage,
     )
     if status != 0:
         console.die("devShell build failed — aborting apply", label="devshell")
 
 
-def install_repo_root(root: Path, host: str) -> None:
+def install_repo_root(
+    root: Path,
+    host: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "preflight",
+) -> None:
     """Record the live checkout where activation's ``derive_repo_root`` finds it.
 
     Activation scripts run under ``env -i`` and cannot read ``NUCLEUS_REPO_ROOT``,
@@ -176,6 +225,8 @@ def install_repo_root(root: Path, host: str) -> None:
             display=stream.Display.LIVE,
             label="apply",
             check=False,
+            report=report,
+            stage=stage,
         ).returncode
     )
     _require(
@@ -186,11 +237,21 @@ def install_repo_root(root: Path, host: str) -> None:
             input=f"{root}\n",
             shown_input=f"{root}\n",
             check=False,
+            report=report,
+            stage=stage,
         ).returncode
     )
 
 
-def switch(root: Path, *, as_root: bool, app: str, flake: str) -> None:
+def switch(
+    root: Path,
+    *,
+    as_root: bool,
+    app: str,
+    flake: str,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Switch the host to ``flake`` through ``app``, without the store-lock bound."""
     _require(
         nix.run(
@@ -204,11 +265,21 @@ def switch(root: Path, *, as_root: bool, app: str, flake: str) -> None:
                 f"{root}/src#{flake}",
             ),
             as_root=as_root,
+            report=report,
+            stage=stage,
         )
     )
 
 
-def rebuild(root: Path, *, as_root: bool, app: str, flake: str) -> None:
+def rebuild(
+    root: Path,
+    *,
+    as_root: bool,
+    app: str,
+    flake: str,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Switch the host to ``flake`` through ``app`` under the marker-watched store lock wait.
 
     ``app`` is the flake output activation runs (``darwin-rebuild``,
@@ -238,7 +309,7 @@ def rebuild(root: Path, *, as_root: bool, app: str, flake: str) -> None:
         deadline=deadline,
         interval=interval,
         on_wait=waiting,
-        on_expire=_expired,
+        on_expire=expired,
         on_end=acquired,
     )
     status = nix.run(
@@ -253,6 +324,8 @@ def rebuild(root: Path, *, as_root: bool, app: str, flake: str) -> None:
         ),
         as_root=as_root,
         watch=watch,
+        report=report,
+        stage=stage,
     )
     _require(status)
 
@@ -268,13 +341,17 @@ def _whole_seconds(name: str, default: int) -> int:
     return int(raw)
 
 
-def _login() -> str:
+def _login(*, report: stream.Report | None = None, stage: str = "preflight") -> str:
     """Return the invoking user's login name, as ``id -un`` reports it."""
     return stream.run(
         ("id", "-un"),
         display=stream.Display.LIVE,
         label="apply",
         check=True,
+        out=sys.stderr,
+        err=sys.stderr,
+        report=report,
+        stage=stage,
     ).stdout.strip()
 
 

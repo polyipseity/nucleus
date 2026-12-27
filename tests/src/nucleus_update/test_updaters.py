@@ -548,7 +548,7 @@ def test_updater_install_commands_are_live_and_redact_secrets(
     def fake_run(argv, **options):
         """Answer the token probe and run the manifest probe through a child."""
         observed.append((tuple(argv), dict(options)))
-        if "-s" in argv:
+        if options["reason"] is stream.HiddenReason.SECRET:
             return process.Completed(
                 argv=tuple(argv),
                 returncode=0,

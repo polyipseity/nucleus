@@ -29,7 +29,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, cast
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, output, repo, stream
+from nucleus.core.cli import Parsed, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.symlinks import (
@@ -38,8 +40,8 @@ from nucleus.core.symlinks import (
     ensure_symlink,
     unprotect_symlink,
 )
-from nucleus_utils import usage
 from nucleus_utils.console import error
+from nucleus_utils.spec import COMMAND_SPEC
 
 """Public API of this module."""
 __all__ = ("WallpaperError", "run")
@@ -117,18 +119,26 @@ class _Request:
     plain: tuple[_Plain, ...]
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Dispatch one wallpaper verb and return its exit code."""
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.WALLPAPER)
-        return 0
-    if args[0] != "provision":
-        error(f"unknown verb: {args[0]}")
-        sys.stderr.write(usage.WALLPAPER)
-        return 1
-    request = _parse(args[1:])
-    if request is None:
-        return 1
+def run(parsed: Parsed) -> int:
+    """Provision the wallpaper gallery from the parsed invocation."""
+    for option in _OPTIONS:
+        dest = option.removeprefix("--").replace("-", "_")
+        if dest not in parsed.values:
+            raise UsageError(
+                f"missing required option: {option}",
+                core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+            )
+    desktoppr = (
+        core_cli.value(parsed, "desktoppr") if "desktoppr" in parsed.values else ""
+    )
+    request = _Request(
+        pictures=Path(core_cli.value(parsed, "pictures")),
+        sops_dir=Path(core_cli.value(parsed, "sops_dir")),
+        desktoppr=Path(desktoppr) if desktoppr else None,
+        converge=core_cli.value(parsed, "converge"),
+        items=_items(core_cli.value(parsed, "items")),
+        plain=_plain(core_cli.value(parsed, "plain")),
+    )
     try:
         return 0 if _provision(request) else 1
     except WallpaperError as cause:
@@ -599,86 +609,49 @@ def _warn(message: str) -> None:
     )
 
 
-def _parse(args: Sequence[str]) -> _Request | None:
-    """Return the request ``args`` name, or ``None`` after reporting a bad one."""
-    values: dict[str, str] = {}
-    index = 0
-    while index < len(args):
-        token = args[index]
-        if token not in _OPTIONS or index + 1 >= len(args):
-            error(f"unknown option: {token}")
-            sys.stderr.write(usage.WALLPAPER)
-            return None
-        values[token] = args[index + 1]
-        index += 2
-    for option in _OPTIONS:
-        if option not in values:
-            error(f"missing option: {option}")
-            sys.stderr.write(usage.WALLPAPER)
-            return None
-    items = _items(values["--items"])
-    if items is None:
-        return None
-    plain = _plain(values["--plain"])
-    if plain is None:
-        return None
-    desktoppr = values["--desktoppr"]
-    return _Request(
-        pictures=Path(values["--pictures"]),
-        sops_dir=Path(values["--sops-dir"]),
-        desktoppr=Path(desktoppr) if desktoppr else None,
-        converge=values["--converge"],
-        items=items,
-        plain=plain,
+def _usage(message: str) -> UsageError:
+    """Return a usage error carrying the wallpaper provision usage text."""
+    return UsageError(
+        message,
+        core_cli.render_usage(COMMAND_SPEC, command=("wallpaper", "provision")),
     )
 
 
-def _items(document: str) -> tuple[_Item, ...] | None:
+def _items(document: str) -> tuple[_Item, ...]:
     """Narrow the JSON item list to secret-to-gallery pairs."""
     parsed = _document(document, "--items")
-    if parsed is None:
-        return None
     items: list[_Item] = []
     for entry in parsed:
         row = _row(entry, ("secretName", "wallpaperName"), "--items")
-        if row is None:
-            return None
         items.append(_Item(secret=row[0], wallpaper=row[1]))
     return tuple(items)
 
 
-def _plain(document: str) -> tuple[_Plain, ...] | None:
+def _plain(document: str) -> tuple[_Plain, ...]:
     """Narrow the JSON plain list to name-to-source pairs."""
     parsed = _document(document, "--plain")
-    if parsed is None:
-        return None
     entries: list[_Plain] = []
     for entry in parsed:
         row = _row(entry, ("fileName", "sourcePath"), "--plain")
-        if row is None:
-            return None
         entries.append(_Plain(name=row[0], source=row[1]))
     return tuple(entries)
 
 
-def _document(document: str, source: str) -> tuple[JSON, ...] | None:
-    """Parse ``document`` as a JSON array, reporting anything else."""
+def _document(document: str, source: str) -> tuple[JSON, ...]:
+    """Parse ``document`` as a JSON array, rejecting anything else."""
     try:
         parsed = jsonio.loads(document, source=source)
     except ValueError as cause:
-        error(str(cause))
-        return None
+        raise _usage(str(cause)) from cause
     if not isinstance(parsed, list):
-        error(f"{source}: expected a JSON array of objects")
-        return None
+        raise _usage(f"{source}: expected a JSON array of objects")
     return tuple(parsed)
 
 
-def _row(entry: JSON, keys: tuple[str, ...], source: str) -> tuple[str, ...] | None:
-    """Return ``entry``'s non-empty string fields ``keys``, reporting anything else."""
+def _row(entry: JSON, keys: tuple[str, ...], source: str) -> tuple[str, ...]:
+    """Return ``entry``'s non-empty string fields ``keys``, rejecting anything else."""
     if not isinstance(entry, dict):
-        error(f"{source}: expected a JSON array of objects")
-        return None
+        raise _usage(f"{source}: expected a JSON array of objects")
     # WHY the cast: the recursive `JSON` alias loses its key and value types
     # through the other union members, which `isinstance` has just excluded.
     row = cast("Mapping[str, JSON]", entry)
@@ -686,7 +659,6 @@ def _row(entry: JSON, keys: tuple[str, ...], source: str) -> tuple[str, ...] | N
     for key in keys:
         value = row.get(key)
         if not isinstance(value, str) or not value:
-            error(f"{source}: each entry needs a non-empty string '{key}'")
-            return None
+            raise _usage(f"{source}: each entry needs a non-empty string '{key}'")
         values.append(value)
     return tuple(values)

@@ -8,9 +8,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import output, repo
-from nucleus.core.flags import COMMAND_FLAGS
-from nucleus.core.output import Level, Palette
+from nucleus.core.cli import CommandSpec, Option, Parsed, Positional, Subcommand
+from nucleus.core.cli import UsageError as CliUsageError
+from nucleus.core.output import Level
 from nucleus.core.steps import (
     Step,
     UsageError,
@@ -28,36 +30,145 @@ __all__ = ("main",)
 """The label every line this command writes carries."""
 _COMMAND = "check"
 
-"""The usage line and description printed for ``--help`` and a usage error.
+"""The ``--help`` option: Show help."""
+_HELP = Option(
+    long="--help", short="-h", dest="help", takes_value=False, help="Show help."
+)
 
-The shape is ``nucleus test``'s: one usage line, then one indented paragraph that
-names every flag and the default each pair resolves to.
-"""
-_USAGE = """usage: nucleus check [-h|--help] [packer|sh|pwsh] [--fail-fast|--no-fail-fast] [--scoped|--full] [--online] [--only-steps=<ids>] [--list-steps] [<path>...]
-  Run repository validation checks. Without a subcommand, run every step: packer validates Packer templates (--validate-only skips the fmt phase), sh lints shell scripts, and pwsh runs the PowerShell step. --scoped limits the run to the given paths, and --full forces a whole-tree run even when paths are given (default: scoped when paths are given, full otherwise). --fail-fast exits on the first failure; --no-fail-fast accumulates every failure (default: accumulate). --online asks for the network-gated checks, and a step that cannot reach the network says so. --only-steps=<ids> runs only the given comma-separated step numbers. --list-steps prints the registered step numbers and names.
-"""
+"""The ``--fail-fast`` option stopping on the first failure."""
+_FAIL_FAST = (
+    Option(
+        long="--fail-fast",
+        short=None,
+        dest="fail_fast",
+        takes_value=False,
+        help="Exit on the first failure.",
+    ),
+    Option(
+        long="--no-fail-fast",
+        short=None,
+        dest="fail_fast",
+        takes_value=False,
+        negates="fail_fast",
+        help="Accumulate every failure.",
+    ),
+)
 
-"""The usage line and description printed for ``nucleus check packer --help``."""
-_PACKER_USAGE = """usage: nucleus check packer [-h|--help] [--validate-only] [<path>...]
-  Validate Packer template formatting and configuration. With no paths, check every template under src/nucleus_vm/; with paths, check only those. --validate-only skips the packer fmt -check phase.
-"""
+"""The ``--scoped`` option restricting checks to supplied paths."""
+_SCOPE = (
+    Option(
+        long="--scoped",
+        short=None,
+        dest="scoped",
+        takes_value=False,
+        help="Limit the run to the given paths.",
+    ),
+    Option(
+        long="--full",
+        short=None,
+        dest="full",
+        takes_value=False,
+        help="Force a whole-tree run even when paths are given.",
+    ),
+)
 
-"""The usage line and description printed for ``nucleus check sh --help``."""
-_SHELL_USAGE = """usage: nucleus check sh [-h|--help] [--scoped] [<path>...]
-  Validate shell script syntax and lint quality through treefmt on POSIX and shfmt on Windows. With no paths, check every tracked *.sh file; with paths, check only those. --scoped with no paths checks nothing instead of the whole tree.
-"""
+"""The ``--only-steps`` option selecting explicit step numbers."""
+_ONLY_STEPS = Option(
+    long="--only-steps",
+    short=None,
+    dest="only_steps",
+    takes_value=True,
+    value_source="steps",
+    help="Run only the comma-separated step numbers.",
+    metavar="IDS",
+)
 
-"""The usage line and description printed for ``nucleus check pwsh --help``."""
-_PWSH_USAGE = """usage: nucleus check pwsh [-h|--help] [<path>...]
-  Run the PowerShell syntax and naming lint step. With no paths, check every tracked *.ps1 file; with paths, check only those.
-"""
+"""The ``--list-steps`` option printing the step table."""
+_LIST_STEPS = Option(
+    long="--list-steps",
+    short=None,
+    dest="list_steps",
+    takes_value=False,
+    help="Print the registered step numbers and names.",
+)
 
-"""The usage text each subcommand prints, keyed by its name."""
-_USAGES = {
-    "packer": _PACKER_USAGE,
-    "sh": _SHELL_USAGE,
-    "pwsh": _PWSH_USAGE,
-}
+"""The variadic positional paths scoping a run."""
+_PATHS = (
+    Positional(
+        name="path", required=False, variadic=True, help="Path to scope the run."
+    ),
+)
+
+"""The declarative grammar of ``nucleus check``."""
+COMMAND_SPEC = CommandSpec(
+    name="check",
+    summary="Run repository validation checks.",
+    description=(
+        "Run repository validation checks. Without a subcommand, run every step. "
+        "packer validates Packer templates, sh lints shell scripts, and pwsh runs "
+        "the PowerShell step. --scoped limits the run to the given paths, and "
+        "--full forces a whole-tree run even when paths are given (default: scoped "
+        "when paths are given, full otherwise). --fail-fast exits on the first "
+        "failure; --no-fail-fast accumulates every failure (default: accumulate). "
+        "--online asks for the network-gated checks. --only-steps <ids> runs only "
+        "the given comma-separated step numbers. --list-steps prints the "
+        "registered step numbers and names."
+    ),
+    options=(
+        _HELP,
+        *_FAIL_FAST,
+        *_SCOPE,
+        Option(
+            long="--online",
+            short=None,
+            dest="online",
+            takes_value=False,
+            help="Ask for the network-gated checks.",
+        ),
+        _ONLY_STEPS,
+        _LIST_STEPS,
+    ),
+    positionals=_PATHS,
+    default_action="pipeline",
+    subcommands=(
+        Subcommand(
+            name="packer",
+            summary="Validate Packer template formatting and configuration.",
+            handler="packer",
+            options=(
+                Option(
+                    long="--validate-only",
+                    short=None,
+                    dest="validate_only",
+                    takes_value=False,
+                    help="Skip the packer fmt -check phase.",
+                ),
+            ),
+            positionals=_PATHS,
+        ),
+        Subcommand(
+            name="sh",
+            summary="Validate shell script syntax and lint quality.",
+            handler="sh",
+            options=(
+                Option(
+                    long="--scoped",
+                    short=None,
+                    dest="scoped",
+                    takes_value=False,
+                    help="Check nothing when no paths are given.",
+                ),
+            ),
+            positionals=_PATHS,
+        ),
+        Subcommand(
+            name="pwsh",
+            summary="Run the PowerShell syntax and naming lint step.",
+            handler="pwsh",
+            positionals=_PATHS,
+        ),
+    ),
+)
 
 """The step the ``pwsh`` subcommand runs, named by the surface's number key."""
 _PWSH_STEP = "02"
@@ -81,7 +192,6 @@ class _Options:
     false, which accumulates every failure rather than stopping at the first.
     """
 
-    help: bool
     only: tuple[str, ...] | None
     list_steps: bool
     fail_fast: bool
@@ -93,22 +203,16 @@ class _Options:
 
 
 def main(invocation: Invocation) -> int:
-    """Run ``nucleus check`` and return its exit code, never raising for a caller mistake.
-
-    A bare invocation runs the pipeline and ``-h``/``--help`` prints the usage and
-    exits 0. An unknown argument, an unknown step number, both scope flags, or a
-    malformed ``NUCLEUS_STEP_TIMEOUT`` exits 2; a tree that cannot be discovered
-    or a step child that cannot be started exits 1.
-    """
+    """Run ``nucleus check`` and return its exit code."""
     paint = output.palette()
     try:
-        options = _parse(invocation)
-        if options.help:
-            if options.subcommand is None:
-                sys.stdout.write(_USAGE)
-            else:
-                sys.stdout.write(_USAGES[options.subcommand])
-            return 0
+        try:
+            parsed = core_cli.parse_invocation(COMMAND_SPEC, invocation)
+            if parsed.help:
+                return core_cli.write_help(COMMAND_SPEC, parsed.command)
+            options = _options_from_parsed(parsed)
+        except CliUsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
         if options.list_steps:
             _print_steps()
             return 0
@@ -116,8 +220,10 @@ def main(invocation: Invocation) -> int:
             return _run_subcommand(options)
         return _run(options)
     except UsageError as error:
-        _usage_error(error, paint)
-        return _USAGE_EXIT
+        return core_cli.fail_usage(
+            COMMAND_SPEC,
+            CliUsageError(str(error), core_cli.render_usage(COMMAND_SPEC)),
+        )
     except (DiscoveryError, RunnerError) as error:
         output.emit(
             _COMMAND,
@@ -130,116 +236,51 @@ def main(invocation: Invocation) -> int:
         return _FAILURE_EXIT
 
 
-def _parse(invocation: Invocation) -> _Options:
-    """Return the options ``invocation`` carries, or raise ``UsageError``.
+def _positionals(parsed: Parsed) -> tuple[str, ...]:
+    """Return the variadic path positional values from ``parsed``."""
+    raw = parsed.values.get("path")
+    if raw is None:
+        return ()
+    if isinstance(raw, tuple):
+        return raw
+    raise TypeError("positional 'path' is not variadic")
 
-    The pre-command flags arrive as a set, so a set-only conflict resolves to the
-    positive spelling; a token after the command overrides it in the order the
-    caller wrote. The deadline is not read here: ``--help`` and ``--list-steps``
-    must answer even when ``NUCLEUS_STEP_TIMEOUT`` is malformed, so only a run
-    reads it.
-    """
-    unsupported = invocation.flags - COMMAND_FLAGS[_COMMAND]
-    if unsupported:
-        name = min(unsupported)
-        raise UsageError(f"--{name} is not supported by nucleus check")
-    if invocation.args[:1] in (("packer",), ("sh",), ("pwsh",)):
-        return _parse_subcommand(invocation)
+
+def _options_from_parsed(parsed: Parsed) -> _Options:
+    """Translate a parsed invocation into check options."""
+    paths = _positionals(parsed)
+    if parsed.command:
+        name = parsed.command[0]
+        scoped = bool(paths) or (name == "sh" and core_cli.flag(parsed, "scoped"))
+        return _Options(
+            only=None,
+            list_steps=False,
+            fail_fast=False,
+            online=False,
+            scoped=scoped,
+            paths=paths,
+            subcommand=name,
+            validate_only=core_cli.flag(parsed, "validate_only"),
+        )
+    scoped_flag = core_cli.flag(parsed, "scoped")
+    full_flag = core_cli.flag(parsed, "full")
+    if scoped_flag and full_flag:
+        raise CliUsageError(
+            "cannot specify both --scoped and --full",
+            core_cli.render_usage(COMMAND_SPEC),
+        )
     only = (
-        _numbers(invocation.values["only-steps"])
-        if "only-steps" in invocation.values
+        _numbers(core_cli.value(parsed, "only_steps"))
+        if "only_steps" in parsed.values
         else None
     )
-    help_requested = False
-    list_steps = "list-steps" in invocation.flags
-    fail_fast = "fail-fast" in invocation.flags
-    online = "online" in invocation.flags
-    scoped_flag = "scoped" in invocation.flags
-    full_flag = "full" in invocation.flags
-    paths: list[str] = []
-    index = 0
-    while index < len(invocation.args):
-        token = invocation.args[index]
-        if token in ("-h", "--help"):
-            help_requested = True
-        elif token == "--fail-fast":
-            fail_fast = True
-        elif token == "--no-fail-fast":
-            fail_fast = False
-        elif token == "--scoped":
-            scoped_flag = True
-        elif token == "--full":
-            full_flag = True
-        elif token == "--online":
-            online = True
-        elif token == "--list-steps":
-            list_steps = True
-        elif token == "--only-steps":
-            if index + 1 >= len(invocation.args):
-                raise UsageError("--only-steps needs a value")
-            index += 1
-            only = _numbers(invocation.args[index])
-        elif token.startswith("--only-steps="):
-            only = _numbers(token.removeprefix("--only-steps="))
-        elif token.startswith("-"):
-            raise UsageError(f"unsupported argument '{token}'")
-        else:
-            # WHY a path rather than a usage error: the pre-commit hook appends
-            # the changed files, and dispatch passes its positional arguments to
-            # every step in order. A step that ignores them is
-            # unaffected; step 01 narrows its formatting to the files given.
-            paths.append(token)
-        index += 1
-    if scoped_flag and full_flag:
-        raise UsageError("cannot specify both --scoped and --full")
     return _Options(
-        help=help_requested,
         only=only,
-        list_steps=list_steps,
-        fail_fast=fail_fast,
-        online=online,
+        list_steps=core_cli.flag(parsed, "list_steps"),
+        fail_fast=core_cli.flag(parsed, "fail_fast"),
+        online=core_cli.flag(parsed, "online"),
         scoped=scoped_flag or (bool(paths) and not full_flag),
-        paths=tuple(paths),
-    )
-
-
-def _parse_subcommand(invocation: Invocation) -> _Options:
-    """Return the options a subcommand's own arguments name.
-
-    The subcommand word is the first token, so a flag written before the word
-    belongs to the pipeline's own surface. Each loop stops at the first non-flag
-    token, and the rest are paths.
-    """
-    name = invocation.args[0]
-    rest = invocation.args[1:]
-    help_requested = False
-    validate_only = False
-    scoped = False
-    index = 0
-    while index < len(rest):
-        token = rest[index]
-        if token in ("-h", "--help"):
-            help_requested = True
-        elif token == "--validate-only" and name == "packer":
-            validate_only = True
-        elif token == "--scoped" and name == "sh":
-            scoped = True
-        elif token.startswith("-"):
-            raise UsageError(f"unsupported argument '{token}' for '{name}'")
-        else:
-            break
-        index += 1
-    paths = tuple(rest[index:])
-    return _Options(
-        help=help_requested,
-        only=None,
-        list_steps=False,
-        fail_fast=False,
-        online=False,
-        scoped=bool(paths) or scoped,
         paths=paths,
-        subcommand=name,
-        validate_only=validate_only,
     )
 
 
@@ -359,16 +400,3 @@ def _repository_root() -> Path:
         return repo.repository_root()
     except repo.RepositoryError as error:
         raise RunnerError(str(error)) from error
-
-
-def _usage_error(error: UsageError, paint: Palette) -> None:
-    """Write one F1 error line and the usage to stderr."""
-    output.emit(
-        _COMMAND,
-        str(error),
-        level=Level.ERROR,
-        palette=paint,
-        stdout=sys.stdout,
-        stderr=sys.stderr,
-    )
-    sys.stderr.write(_USAGE)

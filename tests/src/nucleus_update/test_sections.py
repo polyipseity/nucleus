@@ -6,7 +6,8 @@ from typing import cast
 
 import pytest
 
-from nucleus_update import sections
+from nucleus import Invocation
+from nucleus_update import cli, sections
 
 """Public API of this conftest module (empty)."""
 __all__ = ()
@@ -96,3 +97,18 @@ def test_every_pinned_lockfile_section_is_updatable() -> None:
 
     assert {"bun", "pi"} <= set(pinned)
     assert [key for key in pinned if key not in sections.VALID_SECTIONS] == []
+
+
+def test_explicit_update_subcommand_accepts_list_sections(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The explicit default subcommand advertises and handles --list-sections."""
+    assert (
+        cli.main(Invocation("update", ("update", "--list-sections"), frozenset(), {}))
+        == 0
+    )
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.splitlines() == list(sections.VALID_SECTIONS)
+    assert cli.main(Invocation("update", ("update", "--help"), frozenset(), {})) == 0
+    assert "--list-sections" in capsys.readouterr().out

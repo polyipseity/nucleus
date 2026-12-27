@@ -88,6 +88,9 @@ def instance_host_entry(
 def prefix_instance_list(
     host_entry: Mapping[str, JSON],
     tasks: Sequence[tuple[str, str]] | None = None,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> tuple[str, ...]:
     """Return the live instance ids of a prefix-match entry, sorted.
 
@@ -107,7 +110,7 @@ def prefix_instance_list(
             "for a prefix-match entry"
         )
     prefix = instance_id_prefix(host_entry)
-    live = scheduled_tasks() if tasks is None else tasks
+    live = scheduled_tasks(report=report, stage=stage) if tasks is None else tasks
     return tuple(
         sorted(
             {
@@ -181,7 +184,9 @@ def configured_instance_list(
     return tuple(sorted(set(ids)))
 
 
-def scheduled_tasks() -> tuple[tuple[str, str], ...]:
+def scheduled_tasks(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> tuple[tuple[str, str], ...]:
     """Return every registered scheduled task as its folder path and task name."""
     # WHY a PowerShell child: Get-ScheduledTask is the only live enumeration of
     # the task scheduler, and keeping it behind this function leaves the rules
@@ -201,6 +206,8 @@ def scheduled_tasks() -> tuple[tuple[str, str], ...]:
         out=sys.stderr,
         err=sys.stderr,
         check=True,
+        report=report,
+        stage=stage,
     )
     text = completed.stdout.strip()
     if not text:

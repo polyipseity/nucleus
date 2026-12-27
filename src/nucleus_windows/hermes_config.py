@@ -18,7 +18,7 @@ import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import cast
+from typing import TypeVar, cast
 
 from nucleus.core import jsonio, output, process, stream, user_overlay
 from nucleus.core.jsonio import JSON
@@ -231,6 +231,8 @@ def converge(
     allow_builtin_skills: bool = True,
     effects: _Effects | None = None,
     decrypt: Callable[[Path, str], Mapping[str, str]] | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Converge one user's Hermes profile.
 
@@ -242,7 +244,9 @@ def converge(
         HermesError: When a managed path holds a real directory or file, because
             replacing it would destroy operator state.
     """
-    applied = _default_effects() if effects is None else effects
+    applied = (
+        _default_effects(report=report, stage=stage) if effects is None else effects
+    )
     if decrypt is not None:
         applied = replace(applied, decrypt_user_secrets=decrypt)
     root = home / ".hermes"
@@ -560,48 +564,75 @@ class _Effects:
     """Write one secret file with its access restricted to the user."""
 
 
-def _default_effects() -> _Effects:
+def _default_effects(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> _Effects:
     """Return the effects bound to the real Windows boundaries."""
+
+    result = TypeVar("result")
+
+    def bind(callback: Callable[..., result]) -> Callable[..., result]:
+        """Bind the run's report and stage to one default effect callback."""
+
+        def bound(*args: object, **kwargs: object) -> result:
+            """Bind the report and stage into the callback call."""
+            return callback(*args, **kwargs, report=report, stage=stage)
+
+        return bound
+
     return _Effects(
-        decrypt_user_secrets=_decrypt_user_secrets,
-        directory_link=_directory_link,
+        decrypt_user_secrets=bind(_decrypt_user_secrets),
+        directory_link=bind(_directory_link),
         find_application=lambda name: (
             Path(found) if (found := shutil.which(name)) is not None else None
         ),
-        remove_blacklisted=_remove_blacklisted,
-        remove_protected=_remove_protected,
-        remove_run_value=_remove_run_value,
-        remove_service=_remove_service,
-        remove_startup_items=_remove_startup_items,
-        remove_task=_remove_task,
-        run=_run,
-        set_env=_set_env,
-        set_protection=small.set_delete_protection,
-        set_run_value=_set_run_value,
-        symlinks_allowed=_symlinks_allowed,
-        write_secret=_write_secret,
+        remove_blacklisted=bind(_remove_blacklisted),
+        remove_protected=bind(_remove_protected),
+        remove_run_value=bind(_remove_run_value),
+        remove_service=bind(_remove_service),
+        remove_startup_items=bind(_remove_startup_items),
+        remove_task=bind(_remove_task),
+        run=bind(_run),
+        set_env=bind(_set_env),
+        set_protection=bind(small.set_delete_protection),
+        set_run_value=bind(_set_run_value),
+        symlinks_allowed=bind(_symlinks_allowed),
+        write_secret=bind(_write_secret),
     )
 
 
-def _directory_link(name: str, source: Path, link: Path) -> None:
+def _directory_link(
+    name: str,
+    source: Path,
+    link: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Link ``source`` at ``link``, protecting it.
 
     Raises:
         HermesError: When a real directory holds the link path.
     """
     if link.is_symlink():
-        small.remove_delete_protection(name, link)
+        small.remove_delete_protection(name, link, report=report, stage=stage)
         link.unlink()
     elif link.exists():
         raise HermesError(f"refusing to replace the real directory {link}")
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(source, target_is_directory=True)
-    small.set_delete_protection(name, link)
+    small.set_delete_protection(name, link, report=report, stage=stage)
 
 
-def _remove_protected(name: str, path: Path) -> None:
+def _remove_protected(
+    name: str,
+    path: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Clear the delete protection and remove one managed link."""
-    small.remove_delete_protection(name, path)
+    small.remove_delete_protection(name, path, report=report, stage=stage)
     if path.is_symlink() or path.exists():
         path.unlink()
 
@@ -613,13 +644,20 @@ def _remove_blacklisted(path: Path) -> None:
     shutil.rmtree(path)
 
 
-def _run(arguments: Sequence[str]) -> _Result:
+def _run(
+    arguments: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> _Result:
     """Run one program, keeping both streams so a diagnostic is never hidden."""
     completed = stream.run(
         tuple(arguments),
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     combined = "\n".join(part for part in (completed.stdout, completed.stderr) if part)
     return _Result(
@@ -627,7 +665,9 @@ def _run(arguments: Sequence[str]) -> _Result:
     )
 
 
-def _powershell(script: str) -> None:
+def _powershell(
+    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Run one PowerShell program.
 
     Raises:
@@ -638,6 +678,8 @@ def _powershell(script: str) -> None:
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         raise HermesError(
@@ -645,58 +687,94 @@ def _powershell(script: str) -> None:
         )
 
 
-def _set_env(name: str, value: str) -> None:
+def _set_env(
+    name: str,
+    value: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Set one per-user environment variable."""
-    _powershell(f"[Environment]::SetEnvironmentVariable('{name}', '{value}', 'User')")
+    _powershell(
+        f"[Environment]::SetEnvironmentVariable('{name}', '{value}', 'User')",
+        report=report,
+        stage=stage,
+    )
 
 
-def _set_run_value(name: str, command: str) -> None:
+def _set_run_value(
+    name: str,
+    command: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Set one per-user Run value."""
     _powershell(
         "$key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'; "
         "if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force > $null }; "
         f"New-ItemProperty -Path $key -Name '{name}' -Value '{command}' "
-        "-PropertyType String -Force > $null"
+        "-PropertyType String -Force > $null",
+        report=report,
+        stage=stage,
     )
 
 
-def _remove_run_value(name: str) -> None:
+def _remove_run_value(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Remove one per-user Run value, treating absence as converged."""
     _powershell(
         "$key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'; "
         "if (Test-Path -LiteralPath $key) { "
-        f"Remove-ItemProperty -Path $key -Name '{name}' -ErrorAction SilentlyContinue }}"
+        f"Remove-ItemProperty -Path $key -Name '{name}' -ErrorAction SilentlyContinue }}",
+        report=report,
+        stage=stage,
     )
 
 
-def _remove_service(name: str) -> None:
+def _remove_service(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Remove an SCM service this step no longer uses, treating absence as converged."""
     _powershell(
         f"$s = Get-Service -Name '{name}' -ErrorAction SilentlyContinue; "
         f"if ($s) {{ if ($s.Status -ne 'Stopped') {{ Stop-Service -Name '{name}' -Force }}; "
-        f"& sc.exe delete '{name}' > $null }}"
+        f"& sc.exe delete '{name}' > $null }}",
+        report=report,
+        stage=stage,
     )
 
 
-def _remove_task(name: str) -> None:
+def _remove_task(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Remove a scheduled task an earlier install left behind."""
     _powershell(
         f"$t = Get-ScheduledTask -TaskName '{name}' -ErrorAction SilentlyContinue; "
-        f"if ($t) {{ Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false }}"
+        f"if ($t) {{ Unregister-ScheduledTask -TaskName '{name}' -Confirm:$false }}",
+        report=report,
+        stage=stage,
     )
 
 
-def _remove_startup_items(pattern: str) -> None:
+def _remove_startup_items(
+    pattern: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Remove startup-folder items matching ``pattern``."""
     _powershell(
         "$dir = Join-Path -Path $env:APPDATA -ChildPath "
         "'Microsoft\\Windows\\Start Menu\\Programs\\Startup'; "
         f"Get-ChildItem -Path $dir -Filter '{pattern}' -ErrorAction SilentlyContinue | "
-        "Remove-Item -Force"
+        "Remove-Item -Force",
+        report=report,
+        stage=stage,
     )
 
 
-def _symlinks_allowed() -> bool:
+def _symlinks_allowed(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Answer whether this session can create a symlink."""
     return _run(
         (
@@ -712,11 +790,19 @@ def _symlinks_allowed() -> bool:
                 "-Name AllowDevelopmentWithoutDevLicense -ErrorAction SilentlyContinue; "
                 "if ($p -and $p.AllowDevelopmentWithoutDevLicense -eq 1) { exit 0 }; exit 1"
             ),
-        )
+        ),
+        report=report,
+        stage=stage,
     ).ok
 
 
-def _write_secret(target: Path, text: str) -> None:
+def _write_secret(
+    target: Path,
+    text: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Write one secret file, restricted to the current user.
 
     Raises:
@@ -731,11 +817,13 @@ def _write_secret(target: Path, text: str) -> None:
             str(target),
             "/inheritance:r",
             "/grant:r",
-            f"{_identity()}:(F)",
+            f"{_identity(report=report, stage=stage)}:(F)",
         ),
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         raise HermesError(
@@ -743,7 +831,7 @@ def _write_secret(target: Path, text: str) -> None:
         )
 
 
-def _identity() -> str:
+def _identity(*, report: stream.Report | None = None, stage: str = "rebuild") -> str:
     """Return the current Windows identity, as ``icacls`` names it."""
     return _run(
         (
@@ -751,7 +839,9 @@ def _identity() -> str:
             "-NoProfile",
             "-Command",
             "[Security.Principal.WindowsIdentity]::GetCurrent().Name",
-        )
+        ),
+        report=report,
+        stage=stage,
     ).output
 
 

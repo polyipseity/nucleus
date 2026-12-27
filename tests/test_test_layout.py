@@ -2,7 +2,7 @@
 
 Every test outside ``tests/fixtures/`` and the allowlisted root helpers must
 live under ``tests/src`` or ``tests/scripts`` at the path mirroring its source
-directory, so ``tests/src/nucleus/core/test_flags.py`` mirrors
+directory, so ``tests/src/nucleus/core/test_cli.py`` mirrors
 ``src/nucleus/core/`` and ``tests/scripts/test_apply.py`` mirrors
 ``scripts/apply.py``. The root holds only shared helpers, fixtures, and named
 cross-repo meta-tests; legacy top-level test directories are rejected if they

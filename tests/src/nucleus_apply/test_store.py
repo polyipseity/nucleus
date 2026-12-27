@@ -34,7 +34,8 @@ def test_store_audit_streams_gc_and_restart_operations(
             return _completed(0)
         return _completed(1)
 
-    monkeypatch.setattr(store.env, "is_root", lambda: False)
+    monkeypatch.setattr(store.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(store.env, "is_root", lambda **kwargs: False)
     monkeypatch.setattr(store.stream, "run", fake)
     store._gc_roots()
     store._builder_ready(tmp_path, ("sudo", "-n"))
@@ -64,14 +65,14 @@ def test_store_privileged_calls_receive_the_session_prefix(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The privileged helper uses the prefix it is given unless already root."""
-    monkeypatch.setattr(store.env, "is_root", lambda: False)
+    monkeypatch.setattr(store.env, "is_root", lambda **kwargs: False)
     assert store._privileged(("echo", "x"), ("priv", "-n")) == (
         "priv",
         "-n",
         "echo",
         "x",
     )
-    monkeypatch.setattr(store.env, "is_root", lambda: True)
+    monkeypatch.setattr(store.env, "is_root", lambda **kwargs: True)
     assert store._privileged(("echo", "x"), ("priv", "-n")) == ("echo", "x")
 
 
@@ -80,7 +81,7 @@ def test_generations_listing_uses_the_session_prefix(
 ) -> None:
     """The privileged generation listing builds its command from the given prefix."""
     monkeypatch.setattr(store.shutil, "which", lambda name: "/bin/darwin-rebuild")
-    monkeypatch.setattr(store.env, "is_root", lambda: False)
+    monkeypatch.setattr(store.env, "is_root", lambda **kwargs: False)
     seen: list[tuple[str, ...]] = []
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
@@ -109,18 +110,20 @@ def test_audit_requires_an_explicit_prefix_and_forwards_it(
         is inspect.Parameter.empty
     )
     calls: list[tuple[str, object]] = []
-    monkeypatch.setattr(store, "_closures", lambda: calls.append(("closures", None)))
+    monkeypatch.setattr(
+        store, "_closures", lambda **k: calls.append(("closures", None))
+    )
     monkeypatch.setattr(
         store,
         "_generations",
-        lambda prefix: calls.append(("generations", tuple(prefix))),
+        lambda prefix, **k: calls.append(("generations", tuple(prefix))),
     )
     monkeypatch.setattr(
         store,
         "_reclaim_hint",
-        lambda prefix: calls.append(("reclaim", tuple(prefix))),
+        lambda prefix, **k: calls.append(("reclaim", tuple(prefix))),
     )
-    monkeypatch.setattr(store, "_gc_roots", lambda: calls.append(("roots", None)))
+    monkeypatch.setattr(store, "_gc_roots", lambda **k: calls.append(("roots", None)))
     monkeypatch.setattr(
         store,
         "_stale_results",
@@ -129,7 +132,7 @@ def test_audit_requires_an_explicit_prefix_and_forwards_it(
     monkeypatch.setattr(
         store,
         "_builder_store",
-        lambda root, prefix: calls.append(("builder", tuple(prefix))),
+        lambda root, prefix, **k: calls.append(("builder", tuple(prefix))),
     )
     store.audit(Path("/repo"), sudo_prefix=("priv", "-n"))
     assert calls == [
@@ -140,3 +143,41 @@ def test_audit_requires_an_explicit_prefix_and_forwards_it(
         ("stale", Path("/repo")),
         ("builder", ("priv", "-n")),
     ]
+
+
+def test_fail_with_output_reports_once_without_a_replay_parameter(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The failure helper takes only a message because the child already streamed."""
+    with pytest.raises(store.ApplyError):
+        store._fail_with_output("store: failed")
+    captured = capsys.readouterr()
+    assert captured.err == "apply: error: store: failed\n"
+    assert captured.out == ""
+
+
+def test_failed_store_probes_name_the_streamed_output(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every failed store probe points to the streamed output, not below."""
+    monkeypatch.setattr(store.shutil, "which", lambda _name: "/bin/nix")
+    monkeypatch.setattr(store.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        store.stream,
+        "run",
+        lambda argv, **_options: _completed(1),
+    )
+    for probe, message in (
+        (lambda: store._closures(), "nix path-info --json --all --closure-size"),
+        (lambda: store._gc_roots(), "nix-store --gc --print-roots"),
+        (
+            lambda: store._ssh_store(),
+            "linux-builder store audit failed after 3 attempts",
+        ),
+    ):
+        with pytest.raises(store.ApplyError):
+            probe()
+        err = capsys.readouterr().err
+        assert "output was streamed above" in err
+        assert message in err
+        assert "see output below" not in err

@@ -21,7 +21,6 @@ from typing import BinaryIO, TextIO, cast
 
 from nucleus.core import stream
 from nucleus_macos import icloud_hooks
-from nucleus_utils import usage
 
 """Public API of this module."""
 __all__ = (
@@ -491,10 +490,8 @@ def _write_stream(stream: TextIO, text: str) -> None:
     cast("BinaryIO", buffer).write(text.encode("utf-8", errors="surrogateescape"))
 
 
-def run_zsh_scrub_env(args: tuple[str, ...]) -> int:
+def run_zsh_scrub_env() -> int:
     """Handle ``zsh-scrub-env``: emit repairs and print the report on stderr."""
-    if args:
-        return _refuse()
     result = scrub_environment(os.environ)
     _write_stream(sys.stdout, encode_actions(result.actions))
     for line in result.messages:
@@ -530,7 +527,7 @@ def _spawn(
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> int:
-    """Run argv with inherited streams and return its shell exit status."""
+    """Run argv with live labelled streams and return its shell exit status."""
     try:
         completed = stream.run(
             argv,
@@ -544,7 +541,6 @@ def _spawn(
                 else tuple(name for name in os.environ if name not in env)
             ),
             check=False,
-            stdio=stream.Stdio.INHERIT,
         )
     except FileNotFoundError:
         _write_stream(sys.stderr, f"{argv[0]}: command not found\n")
@@ -662,11 +658,11 @@ def _run_wrapper_command(name: str, default_dev_tools: str, args: Sequence[str])
     return 1
 
 
-def run_zsh_run_command(args: tuple[str, ...]) -> int:
+def run_zsh_run_command(name: str, default_dev_tools: str, args: Sequence[str]) -> int:
     """Handle ``zsh-run-command <name> <default-dev-tools> [args...]``."""
-    if len(args) < 2 or not args[0] or not args[1]:
-        return _refuse()
-    return _run_wrapper_command(args[0], args[1], args[2:])
+    if not name or not default_dev_tools:
+        return 1
+    return _run_wrapper_command(name, default_dev_tools, args)
 
 
 def _prek_hook(event: str, pwd: Path, session: str) -> None:
@@ -711,7 +707,6 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
             label=_LABEL,
             cwd=Path(repo_root),
             check=False,
-            stdio=stream.Stdio.INHERIT,
         )
         if completed.returncode == 0:
             checked.touch()
@@ -743,34 +738,25 @@ def zsh_hook(event: str, pwd: Path, session: str) -> int:
     return 0
 
 
-def run_zsh_hook(args: tuple[str, ...]) -> int:
+def run_zsh_hook(event: str, pwd: str) -> int:
     """Handle ``zsh-hook <event> <pwd>``."""
-    if len(args) != 2 or args[0] not in _HOOK_EVENTS or not args[1]:
-        return _refuse()
-    return zsh_hook(args[0], Path(args[1]), session=_shell_session_id())
+    if event not in _HOOK_EVENTS or not pwd:
+        return 1
+    return zsh_hook(event, Path(pwd), session=_shell_session_id())
 
 
-def run_zsh_mkdir(args: tuple[str, ...]) -> int:
+def run_zsh_mkdir(cwd: str, args: Sequence[str]) -> int:
     """Handle ``zsh-mkdir <cwd> [args...]``."""
-    if not args or not args[0]:
-        return _refuse()
-    return icloud_hooks.run_mkdir(Path(args[0]), args[1:], _spawn)
+    if not cwd:
+        return 1
+    return icloud_hooks.run_mkdir(Path(cwd), args, _spawn)
 
 
-def run_zsh_agent_session(args: tuple[str, ...]) -> int:
+def run_zsh_agent_session(names: str, devin_path: str) -> int:
     """Handle ``zsh-agent-session <env-var-names> <devin-path>``."""
-    if len(args) != 2:
-        return _refuse()
-    names, devin_path = args
     for name in names.split():
         if os.environ.get(name, "") != "":
             return 0
     if devin_path and Path(devin_path).exists():
         return 0
-    return 1
-
-
-def _refuse() -> int:
-    """Print the shell-verb usage on stderr and return a usage error."""
-    _write_stream(sys.stderr, usage.SHELL)
     return 1

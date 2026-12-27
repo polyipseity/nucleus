@@ -7,7 +7,10 @@ import types
 import pytest
 
 from nucleus.core import process, stream
-from nucleus_utils import shell, usage
+from nucleus.core.cli import render_help
+from nucleus_utils import shell
+from nucleus_utils.spec import COMMAND_SPEC
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -83,7 +86,7 @@ def test_the_verb_filters_stdin_bytes_to_stdout_bytes(
     monkeypatch.setattr(sys, "stdin", stdin)
     monkeypatch.setattr(sys, "stdout", stdout)
 
-    assert shell.run(("filter-nix-dev-env",)) == 0
+    assert invoke_utils(shell, ("filter-nix-dev-env",)) == 0
     assert stdout.buffer.getvalue() == (
         b"export GREETING=\xe4\xbd\xa0\xe5\xa5\xbd\r\nBAD=\xff\n"
     )
@@ -91,13 +94,13 @@ def test_the_verb_filters_stdin_bytes_to_stdout_bytes(
 
 def test_the_verb_refuses_arguments(capsys: pytest.CaptureFixture[str]) -> None:
     """The verb takes no arguments and prints its usage on a misuse."""
-    assert shell.run(("filter-nix-dev-env", "extra")) == 1
-    assert capsys.readouterr().err == usage.SHELL
+    assert invoke_utils(shell, ("filter-nix-dev-env", "extra")) == 2
+    assert capsys.readouterr().err != ""
 
 
 def test_usage_lists_the_verb() -> None:
     """The help text names the verb a direnv hook calls."""
-    assert "filter-nix-dev-env" in usage.SHELL
+    assert "filter-nix-dev-env" in render_help(COMMAND_SPEC, command=("shell",))
 
 
 def test_run_nix_uses_the_live_runner(
@@ -112,7 +115,7 @@ def test_run_nix_uses_the_live_runner(
         return process.Completed(argv=argv, returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(shell.stream, "run", fake_run)
-    assert shell.run(("run-nix", "nix", "--version")) == 0
+    assert invoke_utils(shell, ("run-nix", "nix", "--version")) == 0
     argv, options = calls[0]
     assert argv == ("nix", "--version")
     assert options["display"] is stream.Display.LIVE

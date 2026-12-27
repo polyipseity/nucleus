@@ -28,8 +28,10 @@ __all__ = (
     "emit",
     "format_done",
     "format_message",
+    "format_stream_line",
     "format_usage",
     "palette",
+    "palette_for",
     "write_json",
 )
 
@@ -147,6 +149,15 @@ def palette() -> Palette:
     non-zero ``FORCE_COLOR`` enables both, then each stream is enabled only when
     it is a terminal and ``TERM`` is not ``dumb``.
     """
+    return palette_for(sys.stdout, sys.stderr)
+
+
+def palette_for(stdout: object, stderr: object) -> Palette:
+    """Detect colour for explicit ``stdout`` and ``stderr`` destination sinks.
+
+    The environment rules are the same as :func:`palette`; terminal detection
+    reads the passed sinks instead of this process's streams.
+    """
     if bool(os.environ.get("NO_COLOR")):
         return Palette(stdout_enabled=False, stderr_enabled=False)
     force_color = os.environ.get("FORCE_COLOR")
@@ -157,9 +168,18 @@ def palette() -> Palette:
     if os.environ.get("TERM") == "dumb":
         return Palette(stdout_enabled=False, stderr_enabled=False)
     return Palette(
-        stdout_enabled=sys.stdout.isatty(),
-        stderr_enabled=sys.stderr.isatty(),
+        stdout_enabled=_is_terminal(stdout),
+        stderr_enabled=_is_terminal(stderr),
     )
+
+
+def _is_terminal(stream: object) -> bool:
+    """Return whether ``stream`` reports itself as a terminal.
+
+    A sink without ``isatty`` is not a terminal, so it stays plain.
+    """
+    checker = getattr(stream, "isatty", None)
+    return bool(checker()) if callable(checker) else False
 
 
 def format_message(
@@ -207,6 +227,20 @@ def emit(
     stream = stderr if level in _STDERR_LEVELS else stdout
     stream.write(format_message(command, message, level=level, paint=palette) + "\n")
     stream.flush()
+
+
+def format_stream_line(label: str, text: str, palette: Palette) -> str:
+    """Return one streamed child line: a bold label and the child's text.
+
+    A line whose text opens with ``error: `` or ``warning: `` takes that level's
+    marker style while keeping the exact plain wording, and every other line
+    takes the semantic pass of :func:`format_message`. An empty child line ends
+    with the label and its colon only.
+    """
+    if not text:
+        return f"{_paint(palette.stdout_enabled, Style.BOLD, label)}:"
+    level, message = _stream_level(text)
+    return format_message(label, message, level=level, paint=palette)
 
 
 def format_done(command: str, *, paint: Palette | None = None) -> str:
@@ -351,6 +385,17 @@ def write_json(stdout: TextIO, value: JSON, *, version: int = 1) -> None:
     else:
         payload = {"result": value, "version": version}
     stdout.write(jsonio.dumps(payload))
+
+
+def _stream_level(text: str) -> tuple[Level | None, str]:
+    """Return the level a streamed line's opening word names and its message."""
+    for prefix, level in (
+        ("error: ", Level.ERROR),
+        ("warning: ", Level.WARNING),
+    ):
+        if text.startswith(prefix):
+            return level, text.removeprefix(prefix)
+    return None, text
 
 
 def _paint(enabled: bool, style: Style, text: str) -> str:

@@ -8,9 +8,13 @@ applyTo: "src/nucleus/posix/base.nix, src/nucleus/config/nix/**, src/flake.nix, 
 
 ## Store settings
 
-Settings live in [`posix/base.nix`](../../../../src/nucleus/posix/base.nix) (NixOS `nix.settings`) and [`nix.custom.MacBook.conf`](../../../../src/nucleus/config/nix/nix.custom.MacBook.conf) on MacBook (`nix.enable = false` under Determinate Nix, deployed as `/etc/nix/nix.custom.conf`). Read them there instead of trusting a copy. Under Determinate the macOS daemon's CPU and I/O priority are not configurable at all, so `max-jobs`/`cores` are the lever there, which is why the scheduling options exist only in the NixOS branch. `min-free`/`max-free` are GC pressure thresholds; the `nucleus apply health-check` `--min-free-bytes` (16 GB) is a separate system-wide check and not the same number.
+Thresholds come from [`space-policy.json`](../../../../src/nucleus/space-policy.json): `minFreeBytes` is 16,000,000,000 (16 GB) and `maxFreeBytes` is 64,000,000,000 (64 GB). It feeds `min-free`/`max-free` in [`posix/base.nix`](../../../../src/nucleus/posix/base.nix) (NixOS `nix.settings`) and [`nix.custom.MacBook.conf`](../../../../src/nucleus/config/nix/nix.custom.MacBook.conf) on MacBook (`nix.enable = false` under Determinate Nix, deployed as `/etc/nix/nix.custom.conf`), plus the `nucleus apply health-check` `--min-free-bytes` check, whose default is `minFreeBytes` and whose help renders that policy value. Read the JSON there instead of trusting a copy. Under Determinate the macOS daemon's CPU and I/O priority are not configurable at all, so `max-jobs`/`cores` are the lever there, which is why the scheduling options exist only in the NixOS branch.
 
-Two invariants are invisible in those files. `keep-derivations`/`keep-outputs` stay `true` because `nix-shell` and rollback need them. GC is age-based (`nix-collect-garbage --delete-older-than` in `posix/base.nix`, [`nixgc.py`](../../../../src/nucleus_gc/nixgc.py), [`cli.py`](../../../../src/nucleus_gc/cli.py)), never `-d`.
+Apply's POSIX health check measures free space with `shutil.disk_usage` on the filesystem holding the Nix store: it fails with an F1 error when free space is below the floor and names the path plus MiB/GiB text. `--min-free-bytes 0` disables only that disk check with the F1 notice `health: disk space check disabled (--min-free-bytes 0)`, and connectivity, secrets, log, and store checks still run. Windows apply preflight runs the system-drive check against the same `minFreeBytes`.
+
+Windows Storage Sense is configured in [`storage-sense.dsc.yml`](../../../../src/nucleus_windows/host/system/storage-sense.dsc.yml) from the Microsoft Policy CSP Storage contract: `AllowStorageSenseGlobal = 1`, `AllowStorageSenseTemporaryFilesCleanup = 1` (temporary files enabled), `ConfigStorageSenseGlobalCadence = 1` (daily at 12:00 local time), `ConfigStorageSenseDownloadsCleanupThreshold = 0` (Downloads cleanup explicitly excluded, so Storage Sense never deletes files there), and `ConfigStorageSenseRecycleBinCleanupThreshold = 30` days. No scheduled task or script cleans Downloads.
+
+Two invariants are invisible in those configs and `space-policy.json`. `keep-derivations`/`keep-outputs` stay `true` because `nix-shell` and rollback need them. GC is age-based (`nix-collect-garbage --delete-older-than` in `posix/base.nix`, [`nixgc.py`](../../../../src/nucleus_gc/nixgc.py), [`cli.py`](../../../../src/nucleus_gc/cli.py)), never `-d`.
 
 Generation retention keeps the newest `generationsKeep` (default 7) and anything newer than `expiry` (default 7d), configured in [`gc-options.nix`](../../../../src/nucleus_gc/gc-options.nix) and overridable through `NUCLEUS_GC_GENERATIONS_KEEP` / `NUCLEUS_GC_EXPIRY` or the `nucleus gc` flags.
 
@@ -48,4 +52,4 @@ Copies out of the store are plain `shutil` copies: `nucleus_macos.deploy_app_bun
 
 ## Store audit
 
-Opt in with `--store-audit` or `NUCLEUS_HEALTH_CHECK_STORE_AUDIT=1`. Duplicate checkouts each pin a `.direnv/flake-inputs` GC root, so a store that will not shrink usually means stale repos: consolidate them or run `nucleus gc`.
+Opt in with `--store-audit`. Duplicate checkouts each pin a `.direnv/flake-inputs` GC root, so a store that will not shrink usually means stale repos: consolidate them or run `nucleus gc`.

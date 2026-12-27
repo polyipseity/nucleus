@@ -42,14 +42,29 @@ def _missing_error(path: Path) -> str:
     raise AssertionError(f"'{path}' exists")
 
 
-@pytest.fixture
-def gzip_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
-    """Record every gzip child and move the archive to its compressed name."""
-    recorded: list[tuple[str, ...]] = []
+"""One recorded gzip call: argv, report, and stage."""
+_GzipCall = tuple[tuple[str, ...], stream.Report | None, str]
 
-    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+
+@pytest.fixture
+def gzip_calls(monkeypatch: pytest.MonkeyPatch) -> list[_GzipCall]:
+    """Record every gzip child and its report/stage, and compress its archive."""
+    recorded: list[_GzipCall] = []
+
+    def run(
+        argv: tuple[str, ...],
+        *,
+        display: stream.Display,
+        label: str,
+        check: bool,
+        report: stream.Report | None,
+        stage: str,
+    ) -> process.Completed:
         """Stand in for the real child, renaming as ``gzip -f`` would."""
-        recorded.append(tuple(argv))
+        assert display == stream.Display.LIVE
+        assert label == "logs"
+        assert check is False
+        recorded.append((tuple(argv), report, stage))
         archive = Path(argv[-1])
         archive.replace(Path(f"{archive}.gz"))
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
@@ -66,7 +81,7 @@ def _write(directory: Path, name: str, size: int) -> Path:
 
 
 def test_rotate_archives_compresses_and_truncates(
-    logs_dir: Path, gzip_calls: list[tuple[str, ...]]
+    logs_dir: Path, gzip_calls: list[_GzipCall]
 ) -> None:
     """A live log over the limit becomes one compressed archive, and is emptied."""
     live = _write(logs_dir, "app.log", 2048)
@@ -76,13 +91,15 @@ def test_rotate_archives_compresses_and_truncates(
         )
         == 0
     )
-    assert gzip_calls == [("gzip", "-f", str(logs_dir / "app.1.log"))]
+    assert gzip_calls == [
+        (("gzip", "-f", str(logs_dir / "app.1.log")), None, "post-apply")
+    ]
     assert (logs_dir / "app.1.log.gz").is_file()
     assert live.read_bytes() == b""
 
 
 def test_rotate_without_compression_keeps_a_plain_archive(
-    logs_dir: Path, gzip_calls: list[tuple[str, ...]]
+    logs_dir: Path, gzip_calls: list[_GzipCall]
 ) -> None:
     """``--compress false`` leaves the archive readable without a gzip child."""
     _write(logs_dir, "app.log", 2048)
@@ -92,7 +109,7 @@ def test_rotate_without_compression_keeps_a_plain_archive(
 
 
 def test_rotate_keeps_the_archive_window(
-    logs_dir: Path, removal: Recorder, gzip_calls: list[tuple[str, ...]]
+    logs_dir: Path, removal: Recorder, gzip_calls: list[_GzipCall]
 ) -> None:
     """The oldest archive is dropped and the rest renumber before the copy."""
     _write(logs_dir, "app.log", 2048)
@@ -106,6 +123,7 @@ def test_rotate_keeps_the_archive_window(
         == 0
     )
     assert removal.paths == [logs_dir / "app.4.log"]
+    assert removal.arguments == [(None, "post-apply")]
     assert (logs_dir / "app.3.log").read_text(encoding="utf-8") == "two"
     assert (logs_dir / "app.2.log").read_text(encoding="utf-8") == "one"
     assert (logs_dir / "app.1.log").read_bytes() == b"x" * 2048
@@ -139,12 +157,14 @@ def test_rotate_dry_run_reports_the_settings(
 
 
 def test_rotate_reads_the_schema_defaults(
-    repo: Path, logs_dir: Path, gzip_calls: list[tuple[str, ...]]
+    repo: Path, logs_dir: Path, gzip_calls: list[_GzipCall]
 ) -> None:
     """With no flags, the threshold and compression come from the logging schema."""
     _write(logs_dir, "app.log", 2048)
     assert _invoke(["rotate"]) == 0
-    assert gzip_calls == [("gzip", "-f", str(logs_dir / "app.1.log"))]
+    assert gzip_calls == [
+        (("gzip", "-f", str(logs_dir / "app.1.log")), None, "post-apply")
+    ]
 
 
 def test_rotate_falls_back_with_a_warning(
@@ -170,7 +190,7 @@ def test_rotate_falls_back_with_a_warning(
 
 
 def test_rotate_honours_the_scope_flag(
-    system_logs: Path, gzip_calls: list[tuple[str, ...]]
+    system_logs: Path, gzip_calls: list[_GzipCall]
 ) -> None:
     """``--scope system`` rotates the SYSTEM root."""
     _write(system_logs, "svc.log", 2048)
@@ -197,6 +217,7 @@ def test_expire_removes_only_archives_past_the_window(
         os.utime(path, (_OLD, _OLD))
     assert _invoke(["expire", "--expiry", "7d"]) == 0
     assert removal.paths == [old_gz, old_plain]
+    assert removal.arguments == [(None, "post-apply"), (None, "post-apply")]
     assert fresh.exists()
     assert live.exists()
 
@@ -260,7 +281,7 @@ def test_expire_honours_the_scope_flag(system_logs: Path, removal: Recorder) -> 
 
 
 def test_gc_rotates_then_expires(
-    logs_dir: Path, removal: Recorder, gzip_calls: list[tuple[str, ...]]
+    logs_dir: Path, removal: Recorder, gzip_calls: list[_GzipCall]
 ) -> None:
     """``gc`` rotates first and then expires."""
     live = _write(logs_dir, "app.log", 2048)
@@ -426,8 +447,10 @@ def test_log_rotation_announces_work(
         display: stream.Display,
         label: str,
         check: bool,
+        **options: object,
     ) -> process.Completed:
         """Record the gzip argv and run a portable stand-in with its options."""
+        del options
         calls.append(
             (tuple(argv), {"display": display, "label": label, "check": check})
         )

@@ -61,7 +61,9 @@ def test_clear_enables_each_live_target(
     monkeypatch.setattr(
         gates.registry_module.supervisor,
         "live_instances",
-        lambda entry: ("cloud-mount@home",) if entry.get("prefixMatch") is True else (),
+        lambda entry, **kwargs: (
+            ("cloud-mount@home",) if entry.get("prefixMatch") is True else ()
+        ),
     )
     enabled: list[tuple[str, ...]] = []
 
@@ -84,7 +86,7 @@ def test_clear_skips_a_prefix_row_with_no_live_instance(
     """A configured-only prefix row names no unit, so there is no gate to clear."""
     _write_registry(tmp_path)
     monkeypatch.setattr(
-        gates.registry_module.supervisor, "live_instances", lambda entry: ()
+        gates.registry_module.supervisor, "live_instances", lambda entry, **kwargs: ()
     )
     monkeypatch.setattr(gates.stream, "run", lambda *a, **k: _completed())
     assert gates.clear(tmp_path, "MacBook") == ("caddy",)
@@ -109,7 +111,7 @@ def test_clear_reports_a_failed_enable_pass(
     """A failing enable pass reports its hard error."""
     _write_registry(tmp_path)
     monkeypatch.setattr(
-        gates.registry_module.supervisor, "live_instances", lambda entry: ()
+        gates.registry_module.supervisor, "live_instances", lambda entry, **kwargs: ()
     )
     monkeypatch.setattr(gates.stream, "run", lambda *a, **k: _completed(1))
     with pytest.raises(ApplyError):
@@ -152,7 +154,7 @@ def test_target_resolution_matches_the_supervisor_helper(
     scope: str, domain: str, expected: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The launchd target carries the session uid only for per-user domains."""
-    monkeypatch.setattr(gates, "_session_uid", lambda: "501")
+    monkeypatch.setattr(gates, "_session_uid", lambda *a, **k: "501")
     assert gates._resolve_target(scope, domain, "label") == expected
 
 
@@ -179,7 +181,7 @@ def test_launchd_absence_is_a_failed_probe_not_a_crash(
 ) -> None:
     """Exit 113 means the job is not loaded, not that the probe broke."""
     monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
-    monkeypatch.setattr(gates, "_session_uid", lambda: "501")
+    monkeypatch.setattr(gates, "_session_uid", lambda *a, **k: "501")
     monkeypatch.setattr(gates.stream, "run", lambda *a, **k: _completed(113))
     entry = {"type": "macos-launchctl", "service": "label"}
     assert gates._launchd_loaded(entry, "label", "user") is False
@@ -190,7 +192,7 @@ def test_launchd_message_it_could_not_find_the_service(
 ) -> None:
     """A non-113 probe that says the service is missing is still an absence."""
     monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
-    monkeypatch.setattr(gates, "_session_uid", lambda: "501")
+    monkeypatch.setattr(gates, "_session_uid", lambda *a, **k: "501")
     monkeypatch.setattr(
         gates.stream,
         "run",
@@ -207,7 +209,7 @@ def test_launchd_reports_an_unexpected_probe_failure(
 ) -> None:
     """A probe that fails for another reason is a hard error naming its status."""
     monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
-    monkeypatch.setattr(gates, "_session_uid", lambda: "501")
+    monkeypatch.setattr(gates, "_session_uid", lambda *a, **k: "501")
     monkeypatch.setattr(
         gates.stream,
         "run",
@@ -226,7 +228,7 @@ def test_launchd_system_probe_uses_noninteractive_sudo(
 ) -> None:
     """A system-scope launchd probe carries the noninteractive sudo prefix."""
     monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
-    monkeypatch.setattr(gates, "_session_uid", lambda: "501")
+    monkeypatch.setattr(gates, "_session_uid", lambda *a, **k: "501")
     seen: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         gates.stream,
@@ -246,7 +248,7 @@ def test_repair_starts_only_the_unloaded_targets(
     monkeypatch.setattr(
         gates,
         "_loaded",
-        lambda entry, target: target == "caddy",
+        lambda entry, target, **k: target == "caddy",
     )
     started: list[tuple[str, ...]] = []
     monkeypatch.setattr(
@@ -275,7 +277,7 @@ def test_repair_reports_a_failed_start(
 ) -> None:
     """A start that fails after the rebuild is a hard error naming the target."""
     monkeypatch.setattr(gates, "_registry", lambda root: _registry())
-    monkeypatch.setattr(gates, "_loaded", lambda entry, target: False)
+    monkeypatch.setattr(gates, "_loaded", lambda entry, target, **k: False)
     monkeypatch.setattr(gates.stream, "run", lambda argv, **options: _completed(1))
     with pytest.raises(ApplyError):
         gates.repair(tmp_path, "MacBook", ("caddy",))
@@ -288,7 +290,7 @@ def test_gates_announce_enable_and_start_actions(
     """Gate clear and repair stream their actions live under the enable label."""
     _write_registry(tmp_path)
     monkeypatch.setattr(
-        gates.registry_module.supervisor, "live_instances", lambda entry: ()
+        gates.registry_module.supervisor, "live_instances", lambda entry, **kwargs: ()
     )
     calls: list[dict[str, object]] = []
 
@@ -304,7 +306,7 @@ def test_gates_announce_enable_and_start_actions(
     assert calls[0]["label"] == "enable"
     assert calls[0]["check"] is False
     monkeypatch.setattr(gates, "_registry", lambda root: _registry())
-    monkeypatch.setattr(gates, "_loaded", lambda entry, target: False)
+    monkeypatch.setattr(gates, "_loaded", lambda entry, target, **k: False)
     calls.clear()
     gates.repair(tmp_path, "MacBook", ("caddy",))
     assert calls[0]["display"] is stream.Display.LIVE

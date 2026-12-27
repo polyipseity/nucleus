@@ -124,6 +124,8 @@ def sync_inventory(
     repo_root: Path,
     users: Sequence[str],
     decrypt: Callable[[Path], bytes],
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> Path | None:
     """Deploy every overlay wallpaper of ``users`` and return the first one.
 
@@ -172,7 +174,7 @@ def sync_inventory(
             )
             _link(_resolve_file(repo_root, user, f"{_PLAIN}/{name}"), output_path)
             if output_path.exists():
-                _protect_symlink(output_path)
+                _protect_symlink(output_path, report=report, stage=stage)
                 if active is None:
                     active = output_path
     if active is None:
@@ -294,7 +296,9 @@ def _make_read_only(path: Path) -> None:
     path.chmod(_READ_ONLY)
 
 
-def _protect_symlink(path: Path) -> None:
+def _protect_symlink(
+    path: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Deny the invoking user the delete permission on the symlink ``path``.
 
     WHY: ``icacls`` with ``/L /deny`` is an ACL operation on a link's own
@@ -314,6 +318,8 @@ def _protect_symlink(path: Path) -> None:
         display=stream.Display.LIVE,
         label=_WALLPAPER_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         # WHY both streams: the message reports the full failure text, so

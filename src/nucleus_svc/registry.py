@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import jsonio, services, users
+from nucleus.core import jsonio, services, stream, users
 from nucleus_svc import console, context, entries, supervisor
 
 """Public API of this module."""
@@ -174,7 +174,13 @@ def live_targets(host: str, *, sudo_prefix: Sequence[str]) -> tuple[str, ...]:
     return tuple(targets)
 
 
-def gate_targets(root: Path, host: str) -> tuple[str, ...]:
+def gate_targets(
+    root: Path,
+    host: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> tuple[str, ...]:
     """Return the ids a pre-rebuild enable pass clears for ``host``.
 
     A prefix-match row contributes one id per live instance and nothing when none
@@ -194,7 +200,7 @@ def gate_targets(root: Path, host: str) -> tuple[str, ...]:
         if entry.get("prefixMatch") is not True:
             targets.append(key)
             continue
-        targets.extend(supervisor.live_instances(entry))
+        targets.extend(supervisor.live_instances(entry, report=report, stage=stage))
     return tuple(targets)
 
 

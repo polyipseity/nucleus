@@ -16,13 +16,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, platform_, roots
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
-from nucleus_utils import usage
-from nucleus_utils.console import error, warn
+from nucleus_utils.console import warn
 
 """Public API of this module."""
-__all__ = ("run",)
+__all__ = ("report", "run")
 
 """The block a sandboxed session receives."""
 _SANDBOXED_CONTEXT = (
@@ -63,48 +64,19 @@ _SESSION_LIMIT = 50
 _RETENTION_DAYS = 30
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Parse ``args``, compare and record sandbox state, and return the exit code."""
-    if args and args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.COMMAND)
-        return 0
-    if not args:
-        error("report-sandbox requires a harness name")
-        return 1
+def run(parsed: Parsed) -> int:
+    """Compare and record sandbox state from the parsed invocation."""
+    return report(
+        core_cli.value(parsed, "harness"),
+        core_cli.value(parsed, "format") if "format" in parsed.values else "text",
+        core_cli.value(parsed, "session_id") if "session_id" in parsed.values else "",
+    )
 
-    harness = args[0]
-    output_format = "text"
-    explicit_session = ""
-    index = 1
-    while index < len(args):
-        token = args[index]
-        if token in ("-h", "--help"):
-            sys.stdout.write(usage.COMMAND)
-            return 0
-        if token == "--format":
-            if index + 1 >= len(args):
-                error("--format needs a value")
-                return 1
-            index += 1
-            output_format = args[index]
-        elif token.startswith("--format="):
-            output_format = token.removeprefix("--format=")
-        elif token == "--session-id":
-            if index + 1 >= len(args):
-                error("--session-id needs a value")
-                return 1
-            index += 1
-            explicit_session = args[index]
-        elif token.startswith("--session-id="):
-            explicit_session = token.removeprefix("--session-id=")
-        else:
-            error(f"unknown report-sandbox option: {token}")
-            return 1
-        index += 1
 
-    if output_format not in _FORMATS:
-        error(f"unknown report-sandbox format: {output_format}")
-        return 1
+def report(
+    harness: str, output_format: str = "text", explicit_session: str = ""
+) -> int:
+    """Compare and record sandbox state for one harness invocation."""
 
     # WHY: a hook pipe may be empty, closed, or absent; no payload means the
     # default session identifier, never a failure.

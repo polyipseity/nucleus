@@ -146,7 +146,9 @@ def load(root: Path) -> list[dict[str, jsonio.JSON]]:
     return _entries(document, _host())
 
 
-def _launchagents_dir() -> Path:
+def _launchagents_dir(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> Path:
     """Return the LaunchAgents directory of the console user.
 
     WHY the console user: this runs as root under a system activation, where the
@@ -161,6 +163,8 @@ def _launchagents_dir() -> Path:
             check=False,
             out=sys.stderr,
             err=sys.stderr,
+            report=report,
+            stage=stage,
         )
     except OSError:
         return _home() / "Library/LaunchAgents"
@@ -175,6 +179,8 @@ def _launchagents_dir() -> Path:
             check=False,
             out=sys.stderr,
             err=sys.stderr,
+            report=report,
+            stage=stage,
         )
     except OSError:
         return _home() / "Library/LaunchAgents"
@@ -189,9 +195,11 @@ def _label(bundle_id: str) -> str:
     return f"{LABEL_PREFIX}{bundle_id}"
 
 
-def _plist_path(bundle_id: str) -> Path:
+def _plist_path(
+    bundle_id: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> Path:
     """Return the LaunchAgent plist path this module owns."""
-    return _launchagents_dir() / f"{_label(bundle_id)}.plist"
+    return _launchagents_dir(report=report, stage=stage) / f"{_label(bundle_id)}.plist"
 
 
 def _agent_plist(bundle_id: str) -> bytes:
@@ -257,7 +265,9 @@ def _owning_program(plist_path: Path) -> str:
     return ""
 
 
-def _fskit_registered(bundle_id: str) -> bool:
+def _fskit_registered(
+    bundle_id: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Report whether an FSKit module appears in the enabled extension list.
 
     WHY the enabled list: FSKit extensions live in Apple's plugin point, which
@@ -272,13 +282,17 @@ def _fskit_registered(bundle_id: str) -> bool:
             check=False,
             out=sys.stderr,
             err=sys.stderr,
+            report=report,
+            stage=stage,
         )
     except OSError:
         return False
     return "com.apple.FSKIT" in completed.stdout and "+" in completed.stdout
 
 
-def _extension_present(bundle_id: str) -> bool:
+def _extension_present(
+    bundle_id: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Report whether a system extension is approved."""
     try:
         completed = stream.run(
@@ -288,6 +302,8 @@ def _extension_present(bundle_id: str) -> bool:
             check=False,
             out=sys.stderr,
             err=sys.stderr,
+            report=report,
+            stage=stage,
         )
     except OSError:
         return False
@@ -299,11 +315,17 @@ def _extension_present(bundle_id: str) -> bool:
     )
 
 
-def _remove_app_agent(bundle_id: str, app_path: str) -> None:
+def _remove_app_agent(
+    bundle_id: str,
+    app_path: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Remove an app-owned plist only when its program points at ``app_path``."""
     if not app_path:
         return
-    candidate = _launchagents_dir() / f"{bundle_id}.plist"
+    candidate = _launchagents_dir(report=report, stage=stage) / f"{bundle_id}.plist"
     if not candidate.is_file():
         return
     program = _owning_program(candidate)
@@ -330,15 +352,21 @@ def _remove_native_desktop(exec_path: str) -> None:
             candidate.unlink(missing_ok=True)
 
 
-def _converge_launchagent(entry: Mapping[str, jsonio.JSON], enabled: bool) -> None:
+def _converge_launchagent(
+    entry: Mapping[str, jsonio.JSON],
+    enabled: bool,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Write or remove this module's LaunchAgent for one app."""
     host_entry = _host_entry(entry)
     bundle_id = _text(host_entry, "bundleId")
     if not bundle_id:
         raise RegistryError("missing bundleId")
     app_path = _text(host_entry, "path")
-    _remove_app_agent(bundle_id, app_path)
-    destination = _plist_path(bundle_id)
+    _remove_app_agent(bundle_id, app_path, report=report, stage=stage)
+    destination = _plist_path(bundle_id, report=report, stage=stage)
     if not enabled:
         destination.unlink(missing_ok=True)
         return
@@ -354,7 +382,9 @@ def _expand(value: str) -> str:
     return expanded
 
 
-def _run_value_present(key: str) -> bool:
+def _run_value_present(
+    key: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Report whether our Run-key value exists for one app."""
     completed = stream.run(
         ("/usr/bin/env", "reg", "query", _RUN_KEY, "/v", f"{_RUN_PREFIX}{key}"),
@@ -363,11 +393,19 @@ def _run_value_present(key: str) -> bool:
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
     return completed.returncode == 0
 
 
-def _converge_run_key(entry: Mapping[str, jsonio.JSON], enabled: bool) -> None:
+def _converge_run_key(
+    entry: Mapping[str, jsonio.JSON],
+    enabled: bool,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Write or remove this module's Run-key value for one app.
 
     WHY ``reg.exe`` rather than a registry API: it is the one interface present on
@@ -383,6 +421,8 @@ def _converge_run_key(entry: Mapping[str, jsonio.JSON], enabled: bool) -> None:
             check=False,
             out=sys.stderr,
             err=sys.stderr,
+            report=report,
+            stage=stage,
         )
         return
     app_path = _expand(_text(_host_entry(entry), "path"))
@@ -407,6 +447,8 @@ def _converge_run_key(entry: Mapping[str, jsonio.JSON], enabled: bool) -> None:
         check=False,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     )
     if completed.returncode != 0:
         raise RegistryError(
@@ -437,31 +479,50 @@ def _host_entry(entry: Mapping[str, jsonio.JSON]) -> Mapping[str, jsonio.JSON]:
     return host_entry
 
 
-def _observed(entry: Mapping[str, jsonio.JSON]) -> str:
+def _observed(
+    entry: Mapping[str, jsonio.JSON],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> str:
     """Return the observed auto-start state of one app."""
     host_entry = _host_entry(entry)
     kind = _text(host_entry, "kind")
     match kind:
         case "macos-launchagent":
             bundle_id = _text(host_entry, "bundleId")
-            present = bundle_id and _plist_path(bundle_id).is_file()
+            present = (
+                bundle_id
+                and _plist_path(bundle_id, report=report, stage=stage).is_file()
+            )
             return "enabled" if present else "disabled"
         case "macos-system-extension":
             bundle_id = _text(host_entry, "bundleId")
             if not bundle_id:
                 return "disabled"
-            present = _fskit_registered(bundle_id) or _extension_present(bundle_id)
+            present = _fskit_registered(
+                bundle_id, report=report, stage=stage
+            ) or _extension_present(bundle_id, report=report, stage=stage)
             return "enabled" if present else "disabled"
         case "nixos-xdg-desktop":
             name = _desktop_name(_text(entry, "key"))
             return "enabled" if (_autostart_dir() / name).is_file() else "disabled"
         case "windows-run-key":
-            return "enabled" if _run_value_present(_text(entry, "key")) else "disabled"
+            return (
+                "enabled"
+                if _run_value_present(_text(entry, "key"), report=report, stage=stage)
+                else "disabled"
+            )
         case _:
             return "manual" if kind == _MANUAL else "unknown"
 
 
-def state(entry: Mapping[str, jsonio.JSON]) -> State:
+def state(
+    entry: Mapping[str, jsonio.JSON],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> State:
     """Return the declared and observed state of one registry entry."""
     host_entry = _host_entry(entry)
     kind = _text(host_entry, "kind")
@@ -471,7 +532,7 @@ def state(entry: Mapping[str, jsonio.JSON]) -> State:
         display_name=_text(entry, "displayName", _text(entry, "key")),
         kind=kind,
         declared=declared,
-        actual=_observed(entry),
+        actual=_observed(entry, report=report, stage=stage),
         bundle_id=_text(host_entry, "bundleId"),
         path=_text(host_entry, "path"),
         approval=_text(host_entry, "approvalInstructions"),
@@ -497,19 +558,24 @@ def _report_manual(current: State, enabled: bool) -> None:
     console.warn(f"{key}: {message}", label="autostart")
 
 
-def converge(entry: Mapping[str, jsonio.JSON]) -> None:
+def converge(
+    entry: Mapping[str, jsonio.JSON],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Bring one app to its declared auto-start state."""
-    current = state(entry)
+    current = state(entry, report=report, stage=stage)
     if current.kind in (_MANUAL, "macos-system-extension"):
         _report_manual(current, current.declared)
         return
     match current.kind:
         case "macos-launchagent":
-            _converge_launchagent(entry, current.declared)
+            _converge_launchagent(entry, current.declared, report=report, stage=stage)
         case "nixos-xdg-desktop":
             _converge_xdg(entry, current.declared)
         case "windows-run-key":
-            _converge_run_key(entry, current.declared)
+            _converge_run_key(entry, current.declared, report=report, stage=stage)
         case _:
             raise RegistryError(
                 f"{current.key}: unsupported kind {current.kind!r} on this host"
@@ -527,25 +593,27 @@ def _entry_for(
 
 
 def resolve(
-    entries: Sequence[Mapping[str, jsonio.JSON]], names: Sequence[str]
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> list[State]:
     """Return the states of ``names``, failing on a name the registry lacks."""
     by_key = {_text(entry, "key"): entry for entry in entries}
     if not names:
-        return [state(entry) for entry in entries]
+        return [state(entry, report=report, stage=stage) for entry in entries]
     resolved: list[State] = []
     for name in names:
         entry = by_key.get(name)
         if entry is None:
             raise RegistryError(f"{name}: app not found in registry")
-        resolved.append(state(entry))
+        resolved.append(state(entry, report=report, stage=stage))
     return resolved
 
 
 """The actions ``run`` accepts, each mapped to the work it does."""
-_ACTIONS: dict[
-    str, Callable[[Sequence[Mapping[str, jsonio.JSON]], Sequence[str]], int]
-] = {}
+_ACTIONS: dict[str, Callable[..., int]] = {}
 
 
 def _emit(state_value: State, json_output: bool) -> None:
@@ -573,22 +641,30 @@ def _emit(state_value: State, json_output: bool) -> None:
 
 
 def _action_list(
-    entries: Sequence[Mapping[str, jsonio.JSON]], names: Sequence[str]
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """List every app and its auto-start state."""
     json_output = "--json" in names
     for entry in entries:
-        _emit(state(entry), json_output)
+        _emit(state(entry, report=report, stage=stage), json_output)
     return 0
 
 
 def _action_status(
-    entries: Sequence[Mapping[str, jsonio.JSON]], names: Sequence[str]
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Show the auto-start state of the named apps, or of every app."""
     json_output = "--json" in names
     wanted = [name for name in names if not name.startswith("--")]
-    for current in resolve(entries, wanted):
+    for current in resolve(entries, wanted, report=report, stage=stage):
         _emit(current, json_output)
     return 0
 
@@ -609,7 +685,12 @@ def _with_declaration(
 
 
 def _action_set(
-    entries: Sequence[Mapping[str, jsonio.JSON]], names: Sequence[str], *, enabled: bool
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Enable or disable auto-start for the named apps for this run."""
     if not [name for name in names if not name.startswith("--")]:
@@ -625,7 +706,7 @@ def _action_set(
             status = 1
             continue
         try:
-            converge(_with_declaration(entry, enabled))
+            converge(_with_declaration(entry, enabled), report=report, stage=stage)
         except RegistryError as cause:
             console.warn(f"{cause}", label="autostart")
             status = 1
@@ -633,14 +714,18 @@ def _action_set(
 
 
 def _action_apply(
-    entries: Sequence[Mapping[str, jsonio.JSON]], names: Sequence[str]
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Converge every app to its declared state."""
     del names
     status = 0
     for entry in entries:
         try:
-            converge(entry)
+            converge(entry, report=report, stage=stage)
         except RegistryError as cause:
             console.warn(str(cause), label="autostart")
             status = 1
@@ -648,7 +733,11 @@ def _action_apply(
 
 
 def _action_disable_all(
-    entries: Sequence[Mapping[str, object]], names: Sequence[str]
+    entries: Sequence[Mapping[str, object]],
+    names: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Remove this module's auto-start entry for every converged app.
 
@@ -659,7 +748,11 @@ def _action_disable_all(
     status = 0
     for entry in entries:
         try:
-            converge(_with_declaration(cast("Mapping[str, jsonio.JSON]", entry), False))
+            converge(
+                _with_declaration(cast("Mapping[str, jsonio.JSON]", entry), False),
+                report=report,
+                stage=stage,
+            )
         except RegistryError as cause:
             console.warn(str(cause), label="autostart")
             status = 1
@@ -667,11 +760,19 @@ def _action_disable_all(
 
 
 def _action_verify(
-    entries: Sequence[Mapping[str, jsonio.JSON]], names: Sequence[str]
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    names: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> int:
     """Fail when any app's observed state contradicts its declaration."""
     wanted = [name for name in names if not name.startswith("--")]
-    drifted = [current for current in resolve(entries, wanted) if current.drifted]
+    drifted = [
+        current
+        for current in resolve(entries, wanted, report=report, stage=stage)
+        if current.drifted
+    ]
     for current in drifted:
         console.warn(
             f"{current.key} — drift: declared enabled="
@@ -688,8 +789,12 @@ _ACTIONS.update(
     {
         "list": _action_list,
         "status": _action_status,
-        "enable": lambda entries, names: _action_set(entries, names, enabled=True),
-        "disable": lambda entries, names: _action_set(entries, names, enabled=False),
+        "enable": lambda entries, names, **options: _action_set(
+            entries, names, enabled=True, **options
+        ),
+        "disable": lambda entries, names, **options: _action_set(
+            entries, names, enabled=False, **options
+        ),
         "apply": _action_apply,
         "disable-all": _action_disable_all,
         "verify": _action_verify,
@@ -700,7 +805,13 @@ _ACTIONS.update(
 _ACTIONS_HELP = tuple(sorted(_ACTIONS))
 
 
-def run(argv: Sequence[str], *, root: Path) -> int:
+def run(
+    argv: Sequence[str],
+    *,
+    root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> int:
     """Run one auto-start action over the registry at ``root``."""
     if not argv:
         print(
@@ -717,19 +828,29 @@ def run(argv: Sequence[str], *, root: Path) -> int:
     except (OSError, ValueError, RegistryError) as cause:
         console.error(str(cause), label="autostart")
         return 1
-    return action(entries, argv[1:])
+    return action(entries, argv[1:], report=report, stage=stage)
 
 
-def main(argv: Sequence[str]) -> int:
+def main(
+    argv: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> int:
     """Run one action against this checkout's registry.
 
     The repo root comes from this module's location, so a caller never has to
     pass it and cannot pass the wrong one.
     """
     root = Path(__file__).resolve().parents[2]
-    return run(argv, root=root)
+    return run(argv, root=root, report=report, stage=stage)
 
 
-def verify(entries: Sequence[Mapping[str, jsonio.JSON]]) -> int:
+def verify(
+    entries: Sequence[Mapping[str, jsonio.JSON]],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> int:
     """Fail when any entry drifted, for callers that hold their own registry."""
-    return _action_verify(entries, ())
+    return _action_verify(entries, (), report=report, stage=stage)

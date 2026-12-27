@@ -15,11 +15,13 @@ import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import nixconf, process, stream
 from nucleus_bootstrap import console, handoff, status, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
 from nucleus_packages import pwsh_module
+from nucleus_packages.spec import COMMAND_SPEC as PACKAGES_SPEC
 
 """Public API of this module."""
 __all__ = (
@@ -95,9 +97,7 @@ def merge_nix_config() -> str:
 
 def run_nix(arguments: Sequence[str], *, check: bool = True) -> process.Completed:
     """Run ``nix`` with the quiet flags and the merged configuration."""
-    argv: list[str] = ["nix"]
-    if os.environ.get("NUCLEUS_VERBOSE", "false") == "false":
-        argv.append("--quiet")
+    argv: list[str] = ["nix", "--quiet"]
     argv.extend(("--option", "warn-dirty", "false"))
     argv.extend(arguments)
     environment = {
@@ -262,7 +262,16 @@ def provision_pwsh_modules(root: Path) -> None:
         ) -> Path:
             """Install one pinned module and return its placeholder location."""
             code = pwsh_module.run(
-                (pwsh, module.name, module.minimum or "0", privilege_command())
+                core_cli.parse(
+                    PACKAGES_SPEC,
+                    (
+                        "install-pwsh-module",
+                        pwsh,
+                        module.name,
+                        module.minimum or "0",
+                        privilege_command(),
+                    ),
+                )
             )
             if code != 0:
                 raise BootstrapError("", code, reported=True)

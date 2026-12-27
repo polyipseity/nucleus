@@ -93,7 +93,12 @@ class _Declaration:
     """The resolved flake revision per tool the registry pins to one."""
 
 
-def setup_uv(*, repo_root: Path | None = None) -> None:
+def setup_uv(
+    *,
+    repo_root: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Converge the declared uv tool set declaratively, installing and pruning.
 
     ``repo_root`` locates ``src/nucleus_packages/desired.json``,
@@ -146,11 +151,13 @@ def setup_uv(*, repo_root: Path | None = None) -> None:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
 
     _prime_session(uv_bin_dir)
 
-    installed = _installed_tools(uv)
+    installed = _installed_tools(uv, report=report, stage=stage)
     to_remove = _tools_to_remove(installed, declaration.packages)
     to_install = _tools_to_install(declaration, installed, versions)
 
@@ -164,6 +171,8 @@ def setup_uv(*, repo_root: Path | None = None) -> None:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _emit(
@@ -176,7 +185,9 @@ def setup_uv(*, repo_root: Path | None = None) -> None:
 
     for package in to_install:
         entry = _pin(declaration.pins, versions, package)
-        if not _install(uv, package, entry, declaration, installed):
+        if not _install(
+            uv, package, entry, declaration, installed, report=report, stage=stage
+        ):
             return
 
     if not to_remove and not to_install:
@@ -313,7 +324,9 @@ def _prime_session(uv_bin_dir: str) -> None:
     os.environ[_PATH] = f"{current}{os.pathsep}{uv_bin_dir}"
 
 
-def _installed_tools(uv: str) -> tuple[tuple[str, str], ...]:
+def _installed_tools(
+    uv: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> tuple[tuple[str, str], ...]:
     """Return every tool ``uv tool list`` reports, with its version.
 
     Both streams contribute and the exit status is ignored. Only ``name vX.Y.Z``
@@ -327,6 +340,8 @@ def _installed_tools(uv: str) -> tuple[tuple[str, str], ...]:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     installed: list[tuple[str, str]] = []
     for line in (completed.stdout + completed.stderr).splitlines():
@@ -392,6 +407,9 @@ def _install(
     entry: PinEntry,
     declaration: _Declaration,
     installed: Sequence[tuple[str, str]],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> bool:
     """Install ``package`` the way its pin asks, returning whether the child succeeded.
 
@@ -424,6 +442,8 @@ def _install(
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         _emit(

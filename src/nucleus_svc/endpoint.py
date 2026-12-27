@@ -5,8 +5,9 @@ because endpoint documentation is useful for a service this host omits.
 """
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio
 from nucleus_svc import console, context
 
@@ -14,22 +15,11 @@ from nucleus_svc import console, context
 __all__ = ("run",)
 
 
-def run(document: Mapping[str, jsonio.JSON], names: Sequence[str]) -> int:
+def run(document: Mapping[str, jsonio.JSON], parsed: core_cli.Parsed) -> int:
     """Print one endpoint, every endpoint, or their names."""
-    listing = False
-    if names and names[0] == "--list-endpoints":
-        listing = True
-        service_name = names[1] if len(names) > 1 else ""
-        endpoint_name = ""
-    elif len(names) > 1 and names[1] == "--list-endpoints":
-        listing = True
-        service_name = names[0]
-        endpoint_name = ""
-    else:
-        service_name = names[0] if names else ""
-        endpoint_name = names[1] if len(names) > 1 else ""
-    if not service_name:
-        raise console.SvcError("missing service name for endpoint")
+    service_name = core_cli.value(parsed, "service")
+    endpoint_name = core_cli.value(parsed, "name") if "name" in parsed.values else ""
+    listing = core_cli.flag(parsed, "list_endpoints")
     service = context.object_of(document.get(service_name))
     if service is None:
         raise console.SvcError(f"unknown service: {service_name}")

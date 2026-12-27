@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus_utils import dev_repos
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
@@ -18,22 +19,22 @@ def _document(value: object) -> str:
 
 def test_help_prints_the_verb_surface(capsys: pytest.CaptureFixture[str]) -> None:
     """A bare invocation and ``--help`` are discoverable and harmless."""
-    assert dev_repos.run(()) == 0
-    assert dev_repos.run(("--help",)) == 0
-    assert "dev-repos provision" in capsys.readouterr().out
+    assert invoke_utils(dev_repos, ()) == 0
+    assert invoke_utils(dev_repos, ("--help",)) == 0
+    assert "provision" in capsys.readouterr().out
 
 
 def test_an_unknown_verb_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     """An unknown verb names itself and exits non-zero."""
-    assert dev_repos.run(("nope",)) == 1
-    assert "unknown verb: nope" in capsys.readouterr().err
+    assert invoke_utils(dev_repos, ("nope",)) == 2
+    assert "unknown command 'nope'" in capsys.readouterr().err
 
 
 def test_an_argument_count_mismatch_prints_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The verb takes exactly four arguments and says so."""
-    assert dev_repos.run(("provision", "home")) == 1
+    assert invoke_utils(dev_repos, ("provision", "home")) == 2
     assert "usage: nucleus utils dev-repos provision" in capsys.readouterr().err
 
 
@@ -41,7 +42,8 @@ def test_a_document_that_is_not_an_object_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A JSON array is not a devRepos document."""
-    outcome = dev_repos.run(
+    outcome = invoke_utils(
+        dev_repos,
         ("provision", str(tmp_path), "/usr/bin/git", "", "[]"),
     )
 
@@ -53,7 +55,9 @@ def test_a_disabled_document_provisions_nothing(tmp_path: Path) -> None:
     """``enable: false`` returns before the dev directory is created."""
     document = _document({"enable": False, "repositories": [{"target": "dev/x"}]})
 
-    outcome = dev_repos.run(("provision", str(tmp_path), "/usr/bin/git", "", document))
+    outcome = invoke_utils(
+        dev_repos, ("provision", str(tmp_path), "/usr/bin/git", "", document)
+    )
 
     assert outcome == 0
     assert not (tmp_path / "dev").exists()
@@ -71,7 +75,9 @@ def test_every_reported_failure_reaches_the_closing_warning(
         }
     )
 
-    outcome = dev_repos.run(("provision", str(tmp_path), "/usr/bin/git", "", document))
+    outcome = invoke_utils(
+        dev_repos, ("provision", str(tmp_path), "/usr/bin/git", "", document)
+    )
 
     captured = capsys.readouterr()
     assert outcome == 0
@@ -87,7 +93,9 @@ def test_a_row_that_is_not_an_object_is_refused(
     """A repository row must be an object rather than a string."""
     document = _document({"enable": True, "repositories": ["dev/x"]})
 
-    outcome = dev_repos.run(("provision", str(tmp_path), "/usr/bin/git", "", document))
+    outcome = invoke_utils(
+        dev_repos, ("provision", str(tmp_path), "/usr/bin/git", "", document)
+    )
 
     assert outcome == 1
     assert "'repositories' entry must be a JSON object" in capsys.readouterr().err
@@ -99,7 +107,9 @@ def test_a_repository_list_that_is_not_a_list_is_refused(
     """``repositories`` must be an array rather than an object."""
     document = _document({"enable": True, "repositories": {"a": 1}})
 
-    outcome = dev_repos.run(("provision", str(tmp_path), "/usr/bin/git", "", document))
+    outcome = invoke_utils(
+        dev_repos, ("provision", str(tmp_path), "/usr/bin/git", "", document)
+    )
 
     assert outcome == 1
     assert "'repositories' must be a JSON array" in capsys.readouterr().err

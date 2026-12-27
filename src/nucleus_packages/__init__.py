@@ -1,15 +1,17 @@
 """Managed developer-toolchain convergence.
 
-Each verb takes the positional arguments Nix activation passes it, because a
-reordered argv would converge the wrong tools. A verb returns the step's exit
-status and reports its own failures through :mod:`nucleus_packages.console`.
+Each verb reads its positional arguments from the shared ``CommandSpec`` parser
+and returns the step's exit status. Failures are reported through
+:mod:`nucleus_packages.console`, while caller mistakes use the shared usage error
+path and exit status 2.
 """
 
-import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
+from nucleus.core.cli import Parsed
 from nucleus_packages import (
     archiving,
     bun,
@@ -23,12 +25,13 @@ from nucleus_packages import (
     uv_tools,
     vagrant_plugins,
 )
+from nucleus_packages.spec import COMMAND_SPEC, usage_error
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main")
 
-"""How one verb receives the arguments that follow its name."""
-type Verb = Callable[[Sequence[str]], int]
+"""How one verb receives the parsed arguments after its name."""
+type Verb = Callable[[Parsed], int]
 
 """The verbs, keyed by the token a caller writes."""
 _VERBS: Mapping[str, Verb] = MappingProxyType(
@@ -46,27 +49,33 @@ _VERBS: Mapping[str, Verb] = MappingProxyType(
     }
 )
 
-"""The single usage line, its verb list taken from :data:`_VERBS` order."""
-_USAGE = f"usage: nucleus packages [-h|--help] {{{'|'.join(_VERBS)}}}"
-
 
 def main(invocation: Invocation) -> int:
     """Dispatch one managed-package verb and return its exit code.
 
-    ``-h`` and ``--help`` print the usage line on stdout and exit 0. An unknown
-    or missing verb is a usage error and exits 2, so a mistyped store path fails
-    loudly instead of converging nothing.
+    ``-h`` and ``--help`` print help on stdout and exit 0. An unknown verb or
+    malformed arguments are usage errors and exit 2, so a mistyped store path
+    fails loudly instead of converging nothing.
     """
     try:
-        arguments = invocation.args
-        if arguments and arguments[0] in ("-h", "--help"):
-            sys.stdout.write(f"{_USAGE}\n")
-            return 0
-        if not arguments or arguments[0] not in _VERBS:
-            console.error_line(_USAGE)
-            return 2
-        return _VERBS[arguments[0]](arguments[1:])
+        try:
+            parsed = core_cli.parse_invocation(COMMAND_SPEC, invocation)
+        except core_cli.UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
+        if parsed.help:
+            return core_cli.write_help(COMMAND_SPEC, parsed.command)
+        try:
+            return _run(parsed)
+        except core_cli.UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
     except console.PackagesError as failure:
         if not failure.reported:
             console.error_line(str(failure))
         return failure.code
+
+
+def _run(parsed: Parsed) -> int:
+    """Run the selected verb with its parsed values."""
+    if len(parsed.command) != 1:
+        raise usage_error(parsed, "missing action (managed-package verb)")
+    return _VERBS[parsed.command[0]](parsed)

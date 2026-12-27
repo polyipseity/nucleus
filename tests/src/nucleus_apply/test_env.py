@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, space, stream
 from nucleus_apply import env
 
 """Public API of this test module (empty)."""
@@ -81,3 +81,19 @@ def test_the_system_log_dir_expands_percent_variables(
         },
     )
     assert str(env.system_log_dir(root)) == f"{programdata}\\nucleus\\log"
+
+
+def test_nix_store_path_reads_the_override_and_defaults_to_nix_store(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The store filesystem comes from NIX_STORE_DIR, else /nix/store."""
+    monkeypatch.delenv("NIX_STORE_DIR", raising=False)
+    assert env.nix_store_path() == Path("/nix/store")
+    store = tmp_path / "store"
+    monkeypatch.setenv("NIX_STORE_DIR", str(store))
+    assert env.nix_store_path() == store
+
+
+def test_the_default_health_floor_comes_from_the_shared_policy() -> None:
+    """The env default is read from the policy rather than duplicated."""
+    assert env.DEFAULT_HEALTH_MIN_FREE_BYTES == space.load().min_free_bytes

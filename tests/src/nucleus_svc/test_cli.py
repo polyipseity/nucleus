@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus_svc import cli, liveness
+from nucleus.core.cli import render_help
+from nucleus_svc import cli, liveness, registry
 
 from .conftest import Runner
 
@@ -45,25 +46,24 @@ def _running_agent(runner: Runner) -> None:
 def test_help_prints_the_usage_contract_and_exits_zero(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``--help`` prints the 43-line contract with no registry read."""
+    """``--help`` prints the shared contract with no registry read."""
     assert _run("--help") == 0
     captured = capsys.readouterr()
-    assert captured.out.startswith("usage: nucleus svc list|status|")
-    assert len(captured.out.splitlines()) == 43
+    assert captured.out == render_help(cli.COMMAND_SPEC)
     assert "--list-services" in captured.out
     assert "--list-endpoints" in captured.out
     assert captured.err == ""
     assert _run("-h") == 0
-    assert capsys.readouterr().out.startswith("usage: nucleus svc ")
+    assert capsys.readouterr().out == render_help(cli.COMMAND_SPEC)
 
 
 def test_unsupported_argument_reports_it_and_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An unknown leading token is a caller mistake, not a service name."""
-    assert _run("--nope") == 1
+    assert _run("--nope") == 2
     captured = capsys.readouterr()
-    assert captured.err.startswith("svc: error: unsupported argument '--nope'\n")
+    assert captured.err.startswith("svc: error: unknown option '--nope'\n")
     assert "usage: nucleus svc " in captured.err
 
 
@@ -76,7 +76,7 @@ def test_missing_action_reports_it_and_the_usage(
     does not serve is refused before the usage is chosen, so the fixture pins a
     served host and the sudo binary the run looks for.
     """
-    assert _run("--json") == 1
+    assert _run("--json") == 2
     captured = capsys.readouterr()
     assert "missing action (list, status, start, stop" in captured.err
     assert "usage: nucleus svc " in captured.err
@@ -100,8 +100,8 @@ def test_a_remedy_flag_is_refused_on_the_wrong_action(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Each remedy flag names the action it belongs to."""
-    assert _run(action, "demo-agent", *flags) == 1
-    assert message in capsys.readouterr().err
+    assert _run(action, "demo-agent", *flags) == 2
+    assert f"unknown option '{flags[0]}'" in capsys.readouterr().err
 
 
 def test_svc_domain_filter_is_validated(
@@ -513,3 +513,126 @@ def test_start_unblock_clears_the_record_first(
     assert _run("start", "demo-agent", "--unblock") == 0
     assert json.loads(record.read_text())["state"] == "stopped"
     assert capsys.readouterr().err == ""
+
+
+def test_verbose_is_declared_only_on_start_and_restart(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--verbose`` is scoped to the actions that emit its summaries."""
+    assert _run("list", "--verbose") == 2
+    assert "unknown option '--verbose'" in capsys.readouterr().err
+    assert _run("start", "demo-agent", "--help") == 0
+    out = capsys.readouterr().out
+    assert "--verbose" in out
+    assert _run("restart", "demo-agent", "--help") == 0
+    assert "--verbose" in capsys.readouterr().out
+    assert _run("list", "--help") == 0
+    assert "--verbose" not in capsys.readouterr().out
+
+
+"""Every concrete svc action that reaches the privileged dispatch path."""
+_ACTIONS = (
+    "list",
+    "status",
+    "start",
+    "stop",
+    "restart",
+    "enable",
+    "disable",
+    "unblock",
+    "verify",
+    "endpoint",
+    "logs",
+    "log-paths",
+    "log-config",
+    "reset-health",
+)
+
+
+def test_needs_session_table_covers_every_privileged_action() -> None:
+    """The table matches every subcommand except health and daemon handlers."""
+    expected = tuple(
+        sub.handler
+        for sub in cli.COMMAND_SPEC.subcommands
+        if isinstance(sub.handler, str) and sub.handler not in ("health", "daemon")
+    )
+    assert tuple(sorted(expected)) == tuple(sorted(_ACTIONS))
+
+
+@pytest.mark.parametrize("action", _ACTIONS)
+def test_needs_session_covers_every_action_and_nonprivileged_variant(
+    action: str, macos: None, repo: Path
+) -> None:
+    """System names need one session; user-only, elevated, and no-sudo do not."""
+    loaded = registry.Registry.load("MacBook", sudo_prefix=())
+    system = cli._Options(action=action, names=("demo-daemon",))
+    assert cli._needs_session(system, loaded, elevated=False, sudo_available=True)
+    user = cli._Options(action=action, names=("demo-agent",))
+    assert not cli._needs_session(user, loaded, elevated=False, sudo_available=True)
+    all_rows = cli._Options(action=action)
+    assert cli._needs_session(all_rows, loaded, elevated=False, sudo_available=True)
+    user_only = cli._Options(
+        action=action, names=("demo-daemon",), domain_filter="user"
+    )
+    assert not cli._needs_session(
+        user_only, loaded, elevated=False, sudo_available=True
+    )
+    assert not cli._needs_session(system, loaded, elevated=True, sudo_available=True)
+    assert not cli._needs_session(system, loaded, elevated=False, sudo_available=False)
+
+
+@pytest.mark.parametrize(
+    ("action", "flags"),
+    [
+        ("list", {"list_services": True}),
+        ("status", {"list_services": True}),
+        ("list", {"as_json": True}),
+        ("start", {"start_enable": True}),
+        ("start", {"action_unblock": True}),
+        ("start", {"verbose": True}),
+        ("stop", {"stop_disable": True}),
+        ("restart", {"verbose": True}),
+        ("restart", {"action_unblock": True}),
+        ("endpoint", {"listing": True}),
+    ],
+)
+def test_needs_session_covers_every_flag_variant(
+    action: str, flags: dict[str, bool], macos: None, repo: Path
+) -> None:
+    """Flag variants keep system rows privileged and user rows unprivileged."""
+    loaded = registry.Registry.load("MacBook", sudo_prefix=())
+    system = cli._Options(
+        action=action,
+        names=("demo-daemon",),
+        list_services=flags.get("list_services", False),
+        as_json=flags.get("as_json", False),
+        verbose=flags.get("verbose", False),
+        stop_disable=flags.get("stop_disable", False),
+        start_enable=flags.get("start_enable", False),
+        action_unblock=flags.get("action_unblock", False),
+        listing=flags.get("listing", False),
+    )
+    assert cli._needs_session(system, loaded, elevated=False, sudo_available=True)
+    user = cli._Options(
+        action=action,
+        names=("demo-agent",),
+        list_services=flags.get("list_services", False),
+        as_json=flags.get("as_json", False),
+        verbose=flags.get("verbose", False),
+        stop_disable=flags.get("stop_disable", False),
+        start_enable=flags.get("start_enable", False),
+        action_unblock=flags.get("action_unblock", False),
+        listing=flags.get("listing", False),
+    )
+    assert not cli._needs_session(user, loaded, elevated=False, sudo_available=True)
+
+
+def test_needs_session_covers_the_bare_listing_flag(macos: None, repo: Path) -> None:
+    """A bare listing invocation has no action but still resolves all rows."""
+    loaded = registry.Registry.load("MacBook", sudo_prefix=())
+    listing = cli._Options(list_services=True)
+    assert cli._needs_session(listing, loaded, elevated=False, sudo_available=True)
+    user_listing = cli._Options(list_services=True, domain_filter="user")
+    assert not cli._needs_session(
+        user_listing, loaded, elevated=False, sudo_available=True
+    )

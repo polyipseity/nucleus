@@ -18,10 +18,12 @@ import shutil
 import sys
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import nix, output, process, repo, roots, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.platform_ import current_host
-from nucleus_utils import shell_startup, usage
-from nucleus_utils.console import error
+from nucleus_utils import shell_startup
+from nucleus_utils.spec import require_action
 
 """Public API of this module."""
 __all__ = ("filter_nix_dev_env", "run")
@@ -61,54 +63,85 @@ def filter_nix_dev_env(text: str) -> str:
     )
 
 
-def run(args: tuple[str, ...]) -> int:
-    """Dispatch one ``nucleus utils shell`` call and return its exit code."""
-    if not args or args[0] in ("-h", "--help"):
-        sys.stdout.write(usage.SHELL)
-        return 0
-    verb, rest = args[0], args[1:]
+def run(parsed: Parsed) -> int:
+    """Dispatch one ``nucleus utils shell`` invocation from its parsed form."""
+    verb = require_action(
+        parsed,
+        (
+            "command-label",
+            "filter-nix-dev-env",
+            "print-usage",
+            "repo-root",
+            "require-command",
+            "run-nix",
+            "user-root",
+            "zsh-agent-session",
+            "zsh-hook",
+            "zsh-mkdir",
+            "zsh-run-command",
+            "zsh-scrub-env",
+        ),
+    )
     match verb:
         case "command-label":
-            return _command_label(rest)
+            sys.stdout.write(
+                f"{output.command_label(core_cli.value(parsed, 'script-path'))}\n"
+            )
+            return 0
         case "filter-nix-dev-env":
-            return _filter_nix_dev_env(rest)
+            return _filter_nix_dev_env()
         case "print-usage":
-            return _print_usage(rest)
+            name = core_cli.value(parsed, "name")
+            options = (
+                core_cli.value(parsed, "options") if "options" in parsed.values else ""
+            )
+            detail = (
+                core_cli.value(parsed, "detail") if "detail" in parsed.values else None
+            )
+            sys.stdout.write(output.format_usage(name, options, detail))
+            return 0
         case "repo-root":
-            return _repo_root(rest)
+            script_dir = (
+                Path(core_cli.value(parsed, "script-dir"))
+                if "script-dir" in parsed.values
+                else None
+            )
+            return _repo_root(script_dir)
         case "require-command":
-            return _require_command(rest)
+            return _require_command(core_cli.values(parsed, "name"))
         case "run-nix":
-            return _run_nix(rest)
+            command = core_cli.value(parsed, "command")
+            args = core_cli.values(parsed, "args") if "args" in parsed.values else ()
+            return _run_nix((command, *args))
         case "user-root":
-            return _user_root(rest)
+            sys.stdout.write(f"{roots.user_root(current_host())}\n")
+            return 0
         case "zsh-agent-session":
-            return shell_startup.run_zsh_agent_session(rest)
+            return shell_startup.run_zsh_agent_session(
+                core_cli.value(parsed, "env-var-names"),
+                core_cli.value(parsed, "devin-path"),
+            )
         case "zsh-hook":
-            return shell_startup.run_zsh_hook(rest)
+            return shell_startup.run_zsh_hook(
+                core_cli.value(parsed, "event"), core_cli.value(parsed, "pwd")
+            )
         case "zsh-mkdir":
-            return shell_startup.run_zsh_mkdir(rest)
+            args = core_cli.values(parsed, "args") if "args" in parsed.values else ()
+            return shell_startup.run_zsh_mkdir(core_cli.value(parsed, "cwd"), args)
         case "zsh-run-command":
-            return shell_startup.run_zsh_run_command(rest)
+            args = core_cli.values(parsed, "args") if "args" in parsed.values else ()
+            return shell_startup.run_zsh_run_command(
+                core_cli.value(parsed, "name"),
+                core_cli.value(parsed, "default-dev-tools"),
+                args,
+            )
         case "zsh-scrub-env":
-            return shell_startup.run_zsh_scrub_env(rest)
-    error(f"unknown verb: {verb}")
-    sys.stderr.write(usage.SHELL)
-    return 1
+            return shell_startup.run_zsh_scrub_env()
+    raise RuntimeError(f"unexpected shell command {verb}")
 
 
-def _command_label(args: tuple[str, ...]) -> int:
-    """Print the F1 label a script path implies."""
-    if len(args) != 1:
-        return _refuse()
-    sys.stdout.write(f"{output.command_label(args[0])}\n")
-    return 0
-
-
-def _filter_nix_dev_env(args: tuple[str, ...]) -> int:
+def _filter_nix_dev_env() -> int:
     """Filter ``nix print-dev-env`` output on stdin and write it to stdout."""
-    if args:
-        return _refuse()
     # WHY bytes and surrogateescape: the pipeline is byte-oriented and runs in
     # locales that may not decode every byte; text streams would also translate
     # newlines on Windows and in universal-newline mode.
@@ -119,22 +152,8 @@ def _filter_nix_dev_env(args: tuple[str, ...]) -> int:
     return 0
 
 
-def _print_usage(args: tuple[str, ...]) -> int:
-    """Print the usage block :func:`nucleus.core.output.format_usage` renders."""
-    if not 1 <= len(args) <= 3:
-        return _refuse()
-    name = args[0]
-    options = args[1] if len(args) > 1 else ""
-    detail = args[2] if len(args) > 2 else None
-    sys.stdout.write(output.format_usage(name, options, detail))
-    return 0
-
-
-def _repo_root(args: tuple[str, ...]) -> int:
-    """Print the live checkout the script running from ``args[0]`` belongs to."""
-    if len(args) > 1:
-        return _refuse()
-    script_dir = Path(args[0]) if args else None
+def _repo_root(script_dir: Path | None) -> int:
+    """Print the live checkout the script running from ``script_dir`` belongs to."""
     try:
         root = repo.script_repository_root(script_dir, warn=_printer().warn)
     except repo.RepositoryError as failure:
@@ -143,21 +162,16 @@ def _repo_root(args: tuple[str, ...]) -> int:
     return 0
 
 
-def _require_command(args: tuple[str, ...]) -> int:
+def _require_command(names: tuple[str, ...]) -> int:
     """Fail with status 1, naming the first command ``PATH`` cannot resolve."""
-    if not args:
-        return _refuse()
-    for name in args:
+    for name in names:
         if shutil.which(name) is None:
             _printer().die(f"{name} is required but was not found in PATH")
     return 0
 
 
-def _run_nix(args: tuple[str, ...]) -> int:
+def _run_nix(command: tuple[str, ...]) -> int:
     """Run one command, repairing the eval cache once for the named defect."""
-    if not args:
-        return _refuse()
-    command = args
 
     def attempt(repair: bool) -> process.Completed:
         """Run ``command`` once, extending ``NIX_CONFIG`` for the retry."""
@@ -176,14 +190,6 @@ def _run_nix(args: tuple[str, ...]) -> int:
     return nix.run_repairing_eval_cache(attempt, warn=_printer().warn)
 
 
-def _user_root(args: tuple[str, ...]) -> int:
-    """Print the USER data root, honouring ``NUCLEUS_USER_ROOT``."""
-    if args:
-        return _refuse()
-    sys.stdout.write(f"{roots.user_root(current_host())}\n")
-    return 0
-
-
 def _printer() -> output.Printer:
     """Return this process's printers under the name of the script that ran it."""
     label = os.environ.get(_LABEL_VARIABLE)
@@ -193,9 +199,3 @@ def _printer() -> output.Printer:
         stdout=sys.stdout,
         stderr=sys.stderr,
     )
-
-
-def _refuse() -> int:
-    """Print the verb usage and return the status a refused call exits with."""
-    sys.stderr.write(usage.SHELL)
-    return 1

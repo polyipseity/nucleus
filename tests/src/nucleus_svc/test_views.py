@@ -114,8 +114,10 @@ def test_logs_refuses_an_unknown_option_and_name(
     macos: None, repo: Path, home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Both mistakes name what the parser refused."""
-    assert _run("logs", "--bogus") == 1
-    assert capsys.readouterr().err == "svc: error: logs: unknown option '--bogus'\n"
+    assert _run("logs", "--bogus") == 2
+    captured = capsys.readouterr()
+    assert captured.err.startswith("svc: error: unknown option '--bogus'\n")
+    assert "usage: nucleus svc logs" in captured.err
     assert _run("logs", "nope") == 1
     assert (
         capsys.readouterr().err
@@ -148,6 +150,60 @@ def test_logs_reads_the_journal_on_nixos(
     )
     assert _run("logs", "-n", "5", "--since", "2026-01-01", "demo-agent") == 0
     assert capsys.readouterr().out == "line\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "unit", "prefix"),
+    (
+        ("demo-agent", "demo-agent.service", ()),
+        ("demo-daemon", "demo-daemon.service", ("sudo", "-n")),
+    ),
+)
+def test_logs_threads_session_prefix_only_for_system_journal(
+    nixos: None,
+    repo: Path,
+    home: Path,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    unit: str,
+    prefix: tuple[str, ...],
+) -> None:
+    """System-scope journal reads carry the svc session prefix; user reads stay bare."""
+    monkeypatch.setattr(cli, "_needs_session", lambda *_args, **_kwargs: True)
+    expected = (
+        *prefix,
+        "journalctl",
+        "-u",
+        unit,
+        "-n",
+        "10",
+        "--no-pager",
+        "-o",
+        "cat",
+    )
+    runner.rule(expected, out="journal-line\n")
+    assert _run("logs", name) == 0
+    assert capsys.readouterr().out == "journal-line\n"
+    assert expected in runner.calls
+    opposite = (
+        ("journalctl", "-u", unit, "-n", "10", "--no-pager", "-o", "cat")
+        if prefix
+        else (
+            "sudo",
+            "-n",
+            "journalctl",
+            "-u",
+            unit,
+            "-n",
+            "10",
+            "--no-pager",
+            "-o",
+            "cat",
+        )
+    )
+    assert opposite not in runner.calls
 
 
 def test_log_paths_prints_each_file(

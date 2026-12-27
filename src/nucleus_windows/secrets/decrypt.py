@@ -63,6 +63,8 @@ def secret(
     sops_exe: Path,
     run: Runner,
     primary_ssh_key_path: Path | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> JSON:
     """Decrypt the SOPS-encrypted file ``file_path`` and return its data.
 
@@ -79,6 +81,8 @@ def secret(
         primary_ssh_key_path=primary_ssh_key_path,
         repo_root=repo_root,
         run=run,
+        report=report,
+        stage=stage,
     )
     if decrypted is None:
         raise DecryptError(
@@ -134,6 +138,8 @@ def _decrypt(
     primary_ssh_key_path: Path | None,
     repo_root: Path,
     run: Runner,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> str | None:
     """Return the stdout of the first identity that decrypts ``argv``, else ``None``.
 
@@ -158,7 +164,7 @@ def _decrypt(
             return decrypted
         _emit("Machine-age decryption failed. Trying user SSH keys...")
 
-    for user_key_path in _user_ssh_key_paths(repo_root):
+    for user_key_path in _user_ssh_key_paths(repo_root, report=report, stage=stage):
         if not user_key_path.is_file():
             continue
         _emit(f"Trying user SSH key: {user_key_path}")
@@ -220,7 +226,9 @@ def _has_gpg_secret_key(gpg_exe: Path, run: Runner) -> bool:
     return any(line.startswith(_GPG_SECRET) for line in completed.stdout.splitlines())
 
 
-def _user_ssh_key_paths(repo_root: Path) -> tuple[Path, ...]:
+def _user_ssh_key_paths(
+    repo_root: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> tuple[Path, ...]:
     """Return every manifest entry of every user, users in sorted name order."""
     users_secrets = repo_root.joinpath(*_USER_SECRETS)
     if not users_secrets.is_dir():
@@ -229,7 +237,7 @@ def _user_ssh_key_paths(repo_root: Path) -> tuple[Path, ...]:
     for entry in sorted(users_secrets.glob(f"*{_SECRET_SUFFIX}")):
         if not entry.is_file():
             continue
-        home = _home(entry.stem)
+        home = _home(entry.stem, report=report, stage=stage)
         if home is None:
             continue
         manifest = home.joinpath(*_MANIFEST)
@@ -244,7 +252,9 @@ def _user_ssh_key_paths(repo_root: Path) -> tuple[Path, ...]:
     return tuple(paths)
 
 
-def _home(username: str) -> Path | None:
+def _home(
+    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> Path | None:
     """Return ``username``'s profile directory, or ``None`` when there is none.
 
     The invoking user answers first, then the conventional profile directory, and
@@ -274,6 +284,8 @@ def _home(username: str) -> Path | None:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
     local_path = completed.stdout.strip()
     return Path(local_path) if local_path else None

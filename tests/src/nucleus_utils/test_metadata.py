@@ -251,9 +251,9 @@ def test_an_unknown_option_is_refused(
     """An unrecognized flag exits non-zero and is named in the warning."""
     _prepare(tmp_path, monkeypatch)
 
-    assert _invoke("strip-metadata", "--bogus") == 1
+    assert _invoke("strip-metadata", "--bogus") == 2
 
-    assert "unknown option: --bogus" in capsys.readouterr().err
+    assert "unknown option '--bogus'" in capsys.readouterr().err
 
 
 def test_the_usage_line_names_the_command(capsys: pytest.CaptureFixture[str]) -> None:

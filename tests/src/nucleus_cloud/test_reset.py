@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus_cloud import cli, usage
+from nucleus_cloud import cli
 
 from .conftest import Runner, set_registry
 
@@ -36,32 +36,27 @@ def test_reset_rejects_an_unknown_argument(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """An unknown token aborts before any path is removed."""
-    assert _run("reset", "--force") == 1
+    assert _run("reset", "--force") == 2
     captured = capsys.readouterr()
-    assert captured.err == (
-        "cloud: error: unsupported argument '--force'\n" + usage.TEXT
-    )
+    assert captured.err.startswith("cloud: error: unknown option '--force'\n")
 
 
 def test_reset_requires_a_replica_id_value(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """A value flag at the end of the line is a caller mistake."""
-    assert _run("reset", "--replica-id") == 1
-    assert capsys.readouterr().err == "cloud: error: --replica-id requires a value\n"
+    assert _run("reset", "--replica-id") == 2
+    assert "--replica-id needs a value" in capsys.readouterr().err
 
 
 def test_reset_requires_a_repo_root_value(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """Both spellings of the value flag refuse an empty value."""
-    assert _run("reset", "--repo-root") == 1
-    assert capsys.readouterr().err == "cloud: error: --repo-root requires a value\n"
-    assert _run("reset", "--repo-root=") == 1
-    assert (
-        capsys.readouterr().err
-        == "cloud: error: --repo-root requires a non-empty value\n"
-    )
+    assert _run("reset", "--repo-root") == 2
+    assert "--repo-root needs a value" in capsys.readouterr().err
+    assert _run("reset", "--repo-root=") == 2
+    assert "--repo-root requires a non-empty value" in capsys.readouterr().err
 
 
 def test_reset_reports_a_missing_users_root(

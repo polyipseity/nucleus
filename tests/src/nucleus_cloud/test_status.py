@@ -10,7 +10,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import process, stream
-from nucleus_cloud import cli, status, usage
+from nucleus_cloud import cli, status
 
 from .conftest import _REAL_RUN, Runner, set_registry
 
@@ -53,11 +53,9 @@ def test_status_rejects_an_unknown_argument(
     capsys: pytest.CaptureFixture[str], repo: Path, host: None
 ) -> None:
     """``--jsonn`` is a caller mistake, not a mount name."""
-    assert _run("status", "--jsonn") == 1
+    assert _run("status", "--jsonn") == 2
     captured = capsys.readouterr()
-    assert captured.err == (
-        "cloud: error: unsupported argument '--jsonn'\n" + usage.TEXT
-    )
+    assert captured.err.startswith("cloud: error: unknown option '--jsonn'\n")
     assert captured.out == ""
 
 
@@ -429,10 +427,10 @@ def test_restart_ignores_extra_arguments(
     host: None,
     runner: Runner,
 ) -> None:
-    """``restart`` takes no arguments, so a stray token is inert."""
+    """``restart`` takes no options, so a stray token is refused."""
     set_registry(repo, _mounts())
-    assert _run("restart", "--nope") == 0
-    assert "cloud: no enabled cloud mounts" in capsys.readouterr().out
+    assert _run("restart", "--nope") == 2
+    assert "unknown option '--nope'" in capsys.readouterr().err
 
 
 def test_the_module_exposes_both_actions() -> None:

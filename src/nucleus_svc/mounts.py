@@ -36,10 +36,10 @@ def state(
     WHY the bound: a hung mount blocks the mount table inside the kernel, and
     these scripts have no ``timeout`` binary to lean on, so a probe that can
     touch a mount carries its own.
-    WHY the silence: this prints an answer and nothing else. The waits poll it
-    every 0.5 s or 5 s, so a warning here would write one line per tick for a
-    whole timeout. Callers that report use the token; callers that act use
-    :func:`contains`.
+    WHY the announcements follow ``announce``: the first read of a wait streams
+    live, while every later poll is hidden with a background reason so a whole
+    timeout does not repeat the mount-table child's output on each tick. Callers
+    that report use the token; callers that act use :func:`contains`.
     """
     try:
         if announce:

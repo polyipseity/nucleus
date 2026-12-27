@@ -13,6 +13,7 @@ import shutil
 import sys
 
 from nucleus.core import stream
+from nucleus.core.cli import Parsed
 
 """Public API of this module."""
 __all__ = ("ClipboardError", "backend", "copy", "run")
@@ -77,9 +78,9 @@ def copy(text: str, *, environ: dict[str, str]) -> None:
         raise ClipboardError(msg)
 
 
-def run(args: tuple[str, ...]) -> int:
+def run(parsed: Parsed) -> int:
     """Copy stdin to the clipboard and return 0, or report the failure and return 1."""
-    del args
+    del parsed
     text = sys.stdin.read() if sys.stdin is not None else ""
     try:
         copy(text, environ=dict(os.environ))

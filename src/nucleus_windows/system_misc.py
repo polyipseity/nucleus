@@ -57,7 +57,9 @@ def agent_host_shell(program_data: Path) -> Path:
     return wrapper
 
 
-def terminal_activations(local_app_data: Path) -> tuple[str, ...]:
+def terminal_activations(
+    local_app_data: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> tuple[str, ...]:
     """Run every command a terminal-activation manifest lists, then remove it.
 
     The manifest is written by a host that needs a real terminal, so on Windows
@@ -83,6 +85,8 @@ def terminal_activations(local_app_data: Path) -> tuple[str, ...]:
             display=stream.Display.LIVE,
             label=_COMMAND,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             _emit(
@@ -114,7 +118,13 @@ def ensure_log_dir(services_json: Path, repo_root: Path) -> tuple[Path, ...]:
     return tuple(created)
 
 
-def replica_sync_scheduled_task(repo_root: Path, *, enabled: bool) -> bool:
+def replica_sync_scheduled_task(
+    repo_root: Path,
+    *,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Converge the replica sync task, answering whether it should exist.
 
     Registration belongs to ``scheduler-user.dsc.yml``, so an enabled sync only
@@ -123,8 +133,8 @@ def replica_sync_scheduled_task(repo_root: Path, *, enabled: bool) -> bool:
     registers the task either way and the apply continues.
     """
     if not enabled:
-        if scheduled_tasks.exists(_REPLICA_TASK):
-            scheduled_tasks.unregister(_REPLICA_TASK)
+        if scheduled_tasks.exists(_REPLICA_TASK, report=report, stage=stage):
+            scheduled_tasks.unregister(_REPLICA_TASK, report=report, stage=stage)
             _emit(_COMMAND, f"removed scheduled task '{_REPLICA_TASK}' (disabled)")
         return False
     handover = repo_root / "src" / "nucleus_utils" / "shell" / "python-handover.ps1"

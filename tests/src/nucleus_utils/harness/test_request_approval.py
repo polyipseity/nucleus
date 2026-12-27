@@ -35,9 +35,18 @@ def _config(home: Path, section: dict[str, object]) -> None:
     path.write_text(json.dumps({"harness-approval": section}), encoding="utf-8")
 
 
+def _approval(argv: tuple[str, ...], payload: str) -> int:
+    """Run ``request-approval`` from its positional test argv."""
+    harness = argv[0] if len(argv) > 0 else ""
+    tool = argv[1] if len(argv) > 1 else ""
+    summary = argv[2] if len(argv) > 2 else ""
+    timeout = argv[3] if len(argv) > 3 else ""
+    return request_approval.run(harness, tool, summary, timeout, payload)
+
+
 def _run(capsys: pytest.CaptureFixture[str], *argv: str) -> dict[str, JSON]:
     """Run the verb and return the document it printed."""
-    assert request_approval.run(argv, "") == 0
+    assert _approval(argv, "") == 0
     return dict(cast("dict[str, JSON]", json.loads(capsys.readouterr().out)))
 
 
@@ -61,7 +70,7 @@ def test_stdin_payload_supplies_missing_tool_and_summary(
     )
 
     payload = json.dumps({"tool": tool, "summary": summary})
-    assert request_approval.run(("opencode",), payload) == 0
+    assert _approval(("opencode",), payload) == 0
     assert seen == [("opencode", tool, summary, "")]
     captured = capsys.readouterr()
     assert captured.err == ""
@@ -87,7 +96,7 @@ def test_positional_tool_and_summary_win_over_stdin_payload(
     )
 
     payload = json.dumps({"tool": "python", "summary": "ignored"})
-    assert request_approval.run(("opencode", "bash", "rm x", "5"), payload) == 0
+    assert _approval(("opencode", "bash", "rm x", "5"), payload) == 0
     assert seen == [("opencode", "bash", "rm x", "5")]
     capsys.readouterr()
 
@@ -110,10 +119,10 @@ def test_stdin_payload_non_string_fields_are_ignored(
     )
 
     payload = json.dumps({"tool": 7, "summary": ["x"]})
-    assert request_approval.run(("opencode",), payload) == 0
+    assert _approval(("opencode",), payload) == 0
     assert seen == [("opencode", "", "", "")]
     captured = capsys.readouterr()
-    assert "usage:" in captured.err
+    assert "usage:" not in captured.err
 
 
 def test_no_sources_answers_ask(home: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -394,7 +403,7 @@ def test_request_approval_prompt_streams_without_child_leak(
         lambda _self: request_approval._Reply("allow", "approved"),
     )
 
-    assert request_approval.run(("pi", "bash", "rm x", "5"), "") == 0
+    assert _approval(("pi", "bash", "rm x", "5"), "") == 0
 
     captured = capsys.readouterr()
     document = cast("dict[str, JSON]", json.loads(captured.out))

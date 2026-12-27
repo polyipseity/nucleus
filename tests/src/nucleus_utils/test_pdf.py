@@ -170,13 +170,13 @@ def test_an_unknown_preset_fails_before_ghostscript_runs(
     _ghostscript_stub(bin_dir / "gs", log, 0, "optimized-by-stub")
     pdf = _fixture(tmp_path)
 
-    assert _invoke("optimize-pdf", "--preset", "bogus", str(pdf)) == 1
+    assert _invoke("optimize-pdf", "--preset", "bogus", str(pdf)) == 2
 
     captured = capsys.readouterr()
     assert _recorded(log) == []
     assert not Path(f"{pdf}.bak").exists()
     assert pdf.read_text(encoding="utf-8") == "original-bytes\n"
-    assert "unknown preset: bogus" in captured.err
+    assert "must be one of: default, ebook, prepress, printer, screen" in captured.err
 
 
 def test_a_failing_ghostscript_restores_the_original_and_leaves_no_backup(
@@ -227,10 +227,10 @@ def test_an_empty_file_list_is_refused_before_ghostscript_runs(
     bin_dir, log = _prepare(monkeypatch, tmp_path)
     _ghostscript_stub(bin_dir / "gs", log, 0, "optimized-by-stub")
 
-    assert _invoke("optimize-pdf") == 1
+    assert _invoke("optimize-pdf") == 2
 
     assert _recorded(log) == []
-    assert "usage:" in capsys.readouterr().err
+    assert "missing required argument 'file'" in capsys.readouterr().err
 
 
 def test_a_non_file_is_skipped_with_a_warning(

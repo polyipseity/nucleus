@@ -56,13 +56,20 @@ _INITDB = (
 )
 
 
-def sync_redis_service(repo_root: Path, program_data: Path, *, enabled: bool) -> bool:
+def sync_redis_service(
+    repo_root: Path,
+    program_data: Path,
+    *,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Converge the Redis service, answering whether it should exist."""
     if not repo_root.is_dir():
         raise FileNotFoundError(f"RepoRoot does not exist: {repo_root}")
     if not enabled:
-        if misc.service_exists(_REDIS_SERVICE):
-            misc.remove_nucleus_service(_REDIS_SERVICE)
+        if misc.service_exists(_REDIS_SERVICE, report=report, stage=stage):
+            misc.remove_nucleus_service(_REDIS_SERVICE, report=report, stage=stage)
             _report("redis", f"removed SCM service '{_REDIS_SERVICE}' (disabled)")
         return False
     binary = _binary("redis-server", program_data.parent / "Program Files")
@@ -70,7 +77,7 @@ def sync_redis_service(repo_root: Path, program_data: Path, *, enabled: bool) ->
         _report(
             "redis", f"redis-server not found; installing via WinGet ({_REDIS_PACKAGE})"
         )
-        _install(_REDIS_PACKAGE)
+        _install(_REDIS_PACKAGE, report=report, stage=stage)
         binary = _binary("redis-server", program_data.parent / "Program Files")
         if binary is None:
             raise FileNotFoundError(
@@ -114,13 +121,15 @@ def sync_redis_service(repo_root: Path, program_data: Path, *, enabled: bool) ->
         "appendonly no\n"
         f'logfile "{logs / "redis.log"}"\n'
     )
-    existed = misc.service_exists(_REDIS_SERVICE)
+    existed = misc.service_exists(_REDIS_SERVICE, report=report, stage=stage)
     misc.set_nucleus_service(
         _REDIS_SERVICE,
         f'"{binary}" "{configuration}"',
         "nucleus Redis in-memory data store",
         "Managed Redis for LiteLLM coordination and response cache "
         f"(http://{host}:{port})",
+        report=report,
+        stage=stage,
     )
     _report(
         "redis", f"{'updated' if existed else 'created'} SCM service '{_REDIS_SERVICE}'"
@@ -130,14 +139,19 @@ def sync_redis_service(repo_root: Path, program_data: Path, *, enabled: bool) ->
 
 
 def sync_postgres_service(
-    repo_root: Path, program_data: Path, *, enabled: bool
+    repo_root: Path,
+    program_data: Path,
+    *,
+    enabled: bool,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> bool:
     """Converge the PostgreSQL service and its role, answering whether it should exist."""
     if not repo_root.is_dir():
         raise FileNotFoundError(f"RepoRoot does not exist: {repo_root}")
     if not enabled:
-        if misc.service_exists(_POSTGRES_SERVICE):
-            misc.remove_nucleus_service(_POSTGRES_SERVICE)
+        if misc.service_exists(_POSTGRES_SERVICE, report=report, stage=stage):
+            misc.remove_nucleus_service(_POSTGRES_SERVICE, report=report, stage=stage)
             _report("postgres", f"removed SCM service '{_POSTGRES_SERVICE}' (disabled)")
         return False
     programs = _postgres_programs(program_data.parent / "Program Files")
@@ -146,7 +160,7 @@ def sync_postgres_service(
             "postgres",
             f"postgres binaries not found; installing via WinGet ({_POSTGRES_PACKAGE})",
         )
-        _install(_POSTGRES_PACKAGE)
+        _install(_POSTGRES_PACKAGE, report=report, stage=stage)
         programs = _postgres_programs(program_data.parent / "Program Files")
         if programs is None:
             raise FileNotFoundError(
@@ -168,7 +182,14 @@ def sync_postgres_service(
         "can converge.",
     )
     if not (data / "PG_VERSION").is_file():
-        _initialise(programs["initdb.exe"], data, root / "initdb.pwfile", password)
+        _initialise(
+            programs["initdb.exe"],
+            data,
+            root / "initdb.pwfile",
+            password,
+            report=report,
+            stage=stage,
+        )
     (data / "postgresql.conf").write_text(
         "# Managed by nucleus vm/service sync. Do not edit by hand.\n"
         f"listen_addresses = '{host}'\n"
@@ -184,19 +205,28 @@ def sync_postgres_service(
         "host    all             all             127.0.0.1/32            scram-sha-256\n"
         "host    all             all             ::1/128                 scram-sha-256\n"
     )
-    existed = misc.service_exists(_POSTGRES_SERVICE)
+    existed = misc.service_exists(_POSTGRES_SERVICE, report=report, stage=stage)
     misc.set_nucleus_service(
         _POSTGRES_SERVICE,
         f'"{programs["postgres.exe"]}" -D "{data}"',
         "nucleus PostgreSQL database",
         f"Managed PostgreSQL for cross-service persistence ({host}:{port})",
+        report=report,
+        stage=stage,
     )
     _report(
         "postgres",
         f"{'updated' if existed else 'created'} SCM service '{_POSTGRES_SERVICE}'",
     )
     _bootstrap(
-        programs["pg_isready.exe"], programs["psql.exe"], host, port, root, password
+        programs["pg_isready.exe"],
+        programs["psql.exe"],
+        host,
+        port,
+        root,
+        password,
+        report=report,
+        stage=stage,
     )
     _report("postgres", f"ensured SCM service on {host}:{port}")
     return True
@@ -210,6 +240,8 @@ def sync_litellm_service(
     secrets_dir: Path,
     secrets_file: Path,
     decrypt: Callable[[Path], Mapping[str, object]],
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> bool:
     """Converge the LiteLLM service, answering whether it should exist.
 
@@ -220,8 +252,8 @@ def sync_litellm_service(
     if not repo_root.is_dir():
         raise FileNotFoundError(f"RepoRoot does not exist: {repo_root}")
     if not enabled:
-        if misc.service_exists(_LITELLM_SERVICE):
-            misc.remove_nucleus_service(_LITELLM_SERVICE)
+        if misc.service_exists(_LITELLM_SERVICE, report=report, stage=stage):
+            misc.remove_nucleus_service(_LITELLM_SERVICE, report=report, stage=stage)
             _report("litellm", f"removed SCM service '{_LITELLM_SERVICE}' (disabled)")
         return False
     system = program_data / "nucleus" / "secrets"
@@ -242,11 +274,15 @@ def sync_litellm_service(
         root / "litellm-config.yml",
         repo_root / "src" / "nucleus_ai" / "configs" / "litellm" / "config.yml",
         "nucleus service sync",
+        report=report,
+        stage=stage,
     )
     _link(
         root / "cline_handler.py",
         repo_root / "src" / "nucleus_ai" / "configs" / "litellm" / "cline_handler.py",
         "nucleus service sync",
+        report=report,
+        stage=stage,
     )
     host, port = _endpoint(repo_root, "litellm", "127.0.0.1", 4000)
     keys = [
@@ -266,12 +302,14 @@ def sync_litellm_service(
         key_specs=jsonio.dumps(keys),
         redis=_endpoint(repo_root, "redis", "127.0.0.1", 6379),
     )
-    existed = misc.service_exists(_LITELLM_SERVICE)
+    existed = misc.service_exists(_LITELLM_SERVICE, report=report, stage=stage)
     misc.set_nucleus_service(
         _LITELLM_SERVICE,
         f"pwsh.exe {command}",
         "nucleus LiteLLM AI gateway proxy",
         f"Managed LiteLLM proxy for unified AI model access (http://{host}:{port})",
+        report=report,
+        stage=stage,
     )
     _report(
         "litellm",
@@ -312,7 +350,14 @@ def _materialise(
     return tuple(written)
 
 
-def _link(link: Path, source: Path, context: str) -> Path:
+def _link(
+    link: Path,
+    source: Path,
+    context: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> Path:
     """Replace ``link`` with a protected symlink to ``source``.
 
     A source edit therefore takes effect on the next service restart, which is
@@ -322,17 +367,27 @@ def _link(link: Path, source: Path, context: str) -> Path:
         raise FileNotFoundError(f"config source not found: {source}")
     link.unlink(missing_ok=True)
     link.symlink_to(source)
-    small.set_delete_protection(context, link)
+    small.set_delete_protection(context, link, report=report, stage=stage)
     return link
 
 
-def _initialise(initdb: str, data: Path, password_file: Path, password: str) -> None:
+def _initialise(
+    initdb: str,
+    data: Path,
+    password_file: Path,
+    password: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Create the data directory, removing the password file even on failure."""
     password_file.parent.mkdir(parents=True, exist_ok=True)
     password_file.write_text(password)
     try:
         completed = _run(
-            (initdb, "-D", str(data), *_INITDB, f"--pwfile={password_file}")
+            (initdb, "-D", str(data), *_INITDB, f"--pwfile={password_file}"),
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             raise RuntimeError(f"initdb failed with exit code {completed.returncode}")
@@ -342,23 +397,40 @@ def _initialise(initdb: str, data: Path, password_file: Path, password: str) -> 
         password_file.unlink(missing_ok=True)
 
 
-def _run(argv: tuple[str, ...]) -> process.Completed:
+def _run(
+    argv: tuple[str, ...],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> process.Completed:
     """Run one child and return its status."""
     return stream.run(
         argv,
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 
 def _bootstrap(
-    ready: str, psql: str, host: str, port: int, root: Path, password: str
+    ready: str,
+    psql: str,
+    host: str,
+    port: int,
+    root: Path,
+    password: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Create the role and database, then hand their ownership to the role."""
     deadline = 60
     for _ in range(deadline):
-        if _run((ready, "-h", host, "-p", str(port), "-q")).ok:
+        if _run(
+            (ready, "-h", host, "-p", str(port), "-q"), report=report, stage=stage
+        ).ok:
             break
         time.sleep(1)
     else:
@@ -401,6 +473,8 @@ def _bootstrap(
             reason=stream.HiddenReason.SECRET,
             label=_LABEL,
             check=False,
+            report=report,
+            stage=stage,
         )
         if not completed.ok:
             raise RuntimeError(
@@ -442,7 +516,9 @@ def _binary(name: str, program_files: Path) -> str | None:
     return None
 
 
-def _install(package: str) -> None:
+def _install(
+    package: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Install ``package`` from WinGet, which is the only authorised source."""
     if shutil.which("winget") is None:
         raise FileNotFoundError(
@@ -460,7 +536,9 @@ def _install(package: str) -> None:
             "winget",
             "--accept-package-agreements",
             "--accept-source-agreements",
-        )
+        ),
+        report=report,
+        stage=stage,
     )
     if not completed.ok:
         raise RuntimeError(

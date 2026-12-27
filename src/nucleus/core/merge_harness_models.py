@@ -1595,6 +1595,66 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def merge_options(
+    *,
+    check: bool,
+    registry: Path | None,
+    home: Path | None,
+    repo_root: Path | None,
+    harness: Sequence[str],
+    host: str | None,
+    litellm_master_key_file: Path | None,
+) -> int:
+    """Run the harness model merge from already-parsed option values."""
+    resolved_repo_root = repo_root.resolve() if repo_root else _repo_root()
+    registry_path = registry.resolve() if registry else _default_registry()
+    resolved_home = home.resolve() if home else Path.home().resolve()
+
+    try:
+        entries = _load_registry(registry_path)
+    except MergeError as exc:
+        _eprint(str(exc))
+        return 1
+
+    selected = set(harness)
+    if selected:
+        known = {e.harness for e in entries}
+        unknown = sorted(selected - known)
+        if unknown:
+            _eprint(f"unknown harness ids: {', '.join(unknown)}")
+            return 1
+        entries = [e for e in entries if e.harness in selected]
+
+    master_key: str | None = None
+    if litellm_master_key_file is not None:
+        try:
+            master_key = _read_master_key(litellm_master_key_file.resolve())
+        except MergeError as exc:
+            _eprint(str(exc))
+            return 1
+
+    all_changed: list[str] = []
+    all_errors: list[str] = []
+    for entry in entries:
+        changed, errors = _process_entry(
+            entry, resolved_repo_root, resolved_home, check, host, master_key
+        )
+        all_changed.extend(changed)
+        all_errors.extend(errors)
+
+    for line in all_changed:
+        print(line)
+
+    if all_errors:
+        for err in all_errors:
+            _eprint(err)
+        return 1
+
+    if check and all_changed:
+        return 1
+    return 0
+
+
 def merge(argv: Sequence[str]) -> int:
     """Run the harness model merge or check for ``argv`` and return the exit code."""
     args = parse_args(argv)

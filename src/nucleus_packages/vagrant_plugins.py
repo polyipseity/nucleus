@@ -4,11 +4,13 @@ import json
 import os
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
+from nucleus.core import cli as core_cli
 from nucleus.core import fs, jsonio, stream
+from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_packages import console, locks, tools
 
@@ -28,7 +30,7 @@ _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 _VERSION_NOISE = str.maketrans("", "", "(),")
 
 
-def run(argv: Sequence[str]) -> int:
+def run(parsed: Parsed) -> int:
     """Write the managed provider registry and verify every provider loads.
 
     Positional contract: ``<vagrant> <jq> <gawk> <tr> <VAGRANT_HOME>
@@ -44,13 +46,9 @@ def run(argv: Sequence[str]) -> int:
     reported here rather than surfacing later as an unusable provider during
     ``vagrant up``.
     """
-    if len(argv) != 6:
-        console.error(
-            "usage: install-vagrant-plugins <vagrant> <jq> <gawk> <tr> "
-            "<VAGRANT_HOME> <registry-json>",
-            label=_LABEL,
-        )
-    vagrant, home, registry_document = argv[0], argv[4], argv[5]
+    vagrant = core_cli.value(parsed, "vagrant")
+    home = core_cli.value(parsed, "vagrant-home")
+    registry_document = core_cli.value(parsed, "registry-json")
     if not tools.executable(vagrant):
         console.error(f"vagrant is not executable at {vagrant}", label=_LABEL)
     registry, declared = _registry(registry_document)

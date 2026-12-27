@@ -107,5 +107,5 @@ def test_a_complete_stack_reports_nothing(
 
 def test_a_bare_call_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
     """The 7z store path is the whole contract."""
-    assert _invoke(("verify-archiving-stack",)) == 1
-    assert "usage: verify-archiving-stack" in capsys.readouterr().err
+    assert _invoke(("verify-archiving-stack",)) == 2
+    assert "usage: nucleus packages verify-archiving-stack" in capsys.readouterr().err

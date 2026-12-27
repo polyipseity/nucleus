@@ -1,0 +1,27 @@
+{
+  "$id": "https://nucleus.local/space-policy.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "Shared disk-space policy: the free-space floor for health checks and Nix min-free, and the Nix max-free ceiling. maxFreeBytes must be greater than or equal to minFreeBytes; the loader enforces that relation.",
+  "properties": {
+    "$schema": {
+      "description": "Reference to the JSON Schema file that validates this data file.",
+      "type": "string"
+    },
+    "maxFreeBytes": {
+      "description": "Nix max-free ceiling in bytes.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "minFreeBytes": {
+      "description": "Minimum free bytes required by health checks and Nix min-free.",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "maxFreeBytes",
+    "minFreeBytes"
+  ],
+  "type": "object"
+}

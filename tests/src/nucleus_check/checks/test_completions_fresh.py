@@ -2,13 +2,14 @@
 
 import json
 import shutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
 from nucleus.core.command import command_argv, command_driver
 from nucleus.core.jsonio import JSON
+from nucleus.core.process import Completed
 from nucleus_check.checks import completions_fresh
 from nucleus_check.registration import StepContext
 from tests.src.nucleus_check.checks._steps import completed, make_context, stub_run
@@ -941,6 +942,271 @@ def test_a_platform_scoped_spec_flag_is_required_in_the_python_help(
     _, err = _lines(capsys)
     assert (
         "check[10 Completions freshness (generated files match)]: error: demo: spec flag --windows-only missing from help"
+        in err
+    )
+
+
+def test_platform_apply_help_checks_each_platform_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Apply flags are checked against POSIX and Windows help separately."""
+    root = tmp_path / "repo"
+    (root / "src/nucleus_apply").mkdir(parents=True)
+    context = _context(root)
+    calls: list[tuple[str, str, tuple[str, ...]]] = []
+
+    def fake_help(
+        context: StepContext,
+        name: str,
+        platform: str,
+        path: tuple[str, ...],
+    ) -> Completed:
+        """Return the fixture help text for each platform."""
+        del context
+        calls.append((name, platform, path))
+        flags = "--windows-only" if platform == "windows" else "--posix-only"
+        return completed(0, stdout=f"usage: nucleus apply [--shared] [{flags}]\n")
+
+    monkeypatch.setattr(completions_fresh, "_help_result", fake_help)
+    app = completions_fresh._object(
+        {
+            "name": "apply",
+            "globalFlags": [
+                {"long": "--shared"},
+                {"long": "--posix-only", "platforms": ["posix"]},
+                {"long": "--windows-only", "platforms": ["windows"]},
+            ],
+            "subcommands": [],
+        }
+    )
+    assert app is not None
+    assert completions_fresh._app_drift(context, "apply", app) == []
+    assert calls == [("apply", "posix", ()), ("apply", "windows", ())]
+
+
+def test_windows_apply_help_missing_flag_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Windows-only flag absent from Windows help is a drift error."""
+    root = tmp_path / "repo"
+    (root / "src/nucleus_apply").mkdir(parents=True)
+    context = _context(root)
+
+    def fake_help(
+        context: StepContext,
+        name: str,
+        platform: str,
+        path: tuple[str, ...],
+    ) -> Completed:
+        """Return POSIX help or Windows help missing its exclusive flag."""
+        del context, name, path
+        if platform == "windows":
+            return completed(0, stdout="usage: nucleus apply [--shared]\n")
+        return completed(0, stdout="usage: nucleus apply [--shared] [--posix-only]\n")
+
+    monkeypatch.setattr(completions_fresh, "_help_result", fake_help)
+    app = completions_fresh._object(
+        {
+            "name": "apply",
+            "globalFlags": [
+                {"long": "--shared"},
+                {"long": "--posix-only", "platforms": ["posix"]},
+                {"long": "--windows-only", "platforms": ["windows"]},
+            ],
+            "subcommands": [],
+        }
+    )
+    assert app is not None
+    assert completions_fresh._app_drift(context, "apply", app) == [
+        "apply: spec flag --windows-only missing from help"
+    ]
+
+
+def test_posix_apply_help_advertising_windows_only_flag_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Windows-only flag advertised by POSIX apply help is a drift error."""
+    root = tmp_path / "repo"
+    (root / "src/nucleus_apply").mkdir(parents=True)
+    context = _context(root)
+
+    def fake_help(
+        context: StepContext,
+        name: str,
+        platform: str,
+        path: tuple[str, ...],
+    ) -> Completed:
+        """Return POSIX help leaking a Windows flag and normal Windows help."""
+        del context, name, path
+        if platform == "windows":
+            return completed(
+                0, stdout="usage: nucleus apply [--shared] [--windows-only]\n"
+            )
+        return completed(
+            0,
+            stdout=(
+                "usage: nucleus apply [--shared] [--posix-only] [--windows-only]\n"
+            ),
+        )
+
+    monkeypatch.setattr(completions_fresh, "_help_result", fake_help)
+    app = completions_fresh._object(
+        {
+            "name": "apply",
+            "globalFlags": [
+                {"long": "--shared"},
+                {"long": "--posix-only", "platforms": ["posix"]},
+                {"long": "--windows-only", "platforms": ["windows"]},
+            ],
+            "subcommands": [],
+        }
+    )
+    assert app is not None
+    assert completions_fresh._app_drift(context, "apply", app) == [
+        "apply: help flag --windows-only missing from spec"
+    ]
+
+
+def test_windows_apply_help_uses_the_windows_entry_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Windows apply help probe imports ``nucleus_windows.entry``."""
+    observed: list[tuple[str, ...]] = []
+
+    def fake_hidden(context: StepContext, argv: Sequence[str]) -> Completed:
+        """Record the argv and answer with an empty completed child."""
+        del context
+        observed.append(tuple(argv))
+        return completed(0)
+
+    monkeypatch.setattr(completions_fresh, "_hidden", fake_hidden)
+    completions_fresh._help_result(_context(tmp_path), "apply", "windows", ())
+    assert observed
+    assert "nucleus_windows.entry" in observed[0]
+    assert observed[0][5:] == ("apply", "--help")
+
+
+def _write_nested_spec(root: Path, subcommands: list[dict[str, object]]) -> None:
+    """Replace the fixture spec with one carrying nested subcommand flags."""
+    document = {
+        "apps": [
+            {
+                "name": "demo",
+                "globalFlags": [{"long": "--help"}, {"long": "--flag"}],
+                "subcommands": subcommands,
+            }
+        ]
+    }
+    _write(
+        root / "src/nucleus_check/completions/nucleus-cli-spec.json",
+        json.dumps(document),
+    )
+
+
+def test_nested_subcommand_flags_are_checked_against_their_own_help(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Subcommand-only apply flags are checked against each nested help."""
+    root = _tree(tmp_path)
+    _write_nested_spec(
+        root,
+        [
+            {
+                "name": "status",
+                "flags": [{"long": "--history"}, {"long": "--json"}],
+            },
+            {
+                "name": "record",
+                "flags": [{"long": "--phase"}, {"long": "--result"}],
+            },
+            {
+                "name": "health-check",
+                "flags": [
+                    {"long": "--log-health"},
+                    {"long": "--no-secret-health"},
+                    {"long": "--no-store-audit"},
+                    {"long": "--secret-health"},
+                ],
+            },
+        ],
+    )
+    calls = stub_run(
+        monkeypatch,
+        completed(stdout="usage: demo [--help] [--flag]\n"),
+        completed(stdout="usage: demo status [--help] [--history] [--json]\n"),
+        completed(stdout="usage: demo record [--help] [--phase] [--result]\n"),
+        completed(
+            stdout=(
+                "usage: demo health-check [--help] [--log-health] "
+                "[--no-secret-health] [--no-store-audit] [--secret-health]\n"
+            )
+        ),
+    )
+
+    assert completions_fresh._drift(_context(root)) is True
+    assert calls == [
+        command_argv(root / "src", "demo", "--help"),
+        command_argv(root / "src", "demo", "status", "--help"),
+        command_argv(root / "src", "demo", "record", "--help"),
+        command_argv(root / "src", "demo", "health-check", "--help"),
+    ]
+
+
+def test_a_nested_subcommand_flag_missing_from_its_own_help_is_reported(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A nested spec flag omitted by its owning help is drift."""
+    root = _tree(tmp_path)
+    _write_nested_spec(
+        root,
+        [
+            {
+                "name": "status",
+                "flags": [{"long": "--history"}, {"long": "--json"}],
+            }
+        ],
+    )
+    calls = stub_run(
+        monkeypatch,
+        completed(stdout="usage: demo [--help] [--flag]\n"),
+        completed(stdout="usage: demo status [--help] [--history]\n"),
+    )
+
+    assert completions_fresh._drift(_context(root)) is False
+    _, err = _lines(capsys)
+    assert (
+        "check[10 Completions freshness (generated files match)]: error: demo: spec flag --json missing from help"
+        in err
+    )
+    assert calls == [
+        command_argv(root / "src", "demo", "--help"),
+        command_argv(root / "src", "demo", "status", "--help"),
+    ]
+
+
+def test_a_nested_help_failure_names_the_nested_command(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing nested help probe reports its path and own error text."""
+    root = _tree(tmp_path)
+    _write_nested_spec(
+        root,
+        [{"name": "status", "flags": [{"long": "--history"}]}],
+    )
+    stub_run(
+        monkeypatch,
+        completed(stdout="usage: demo [--help] [--flag]\n"),
+        completed(returncode=1, stderr="boom\n"),
+    )
+
+    assert completions_fresh._drift(_context(root)) is False
+    _, err = _lines(capsys)
+    assert (
+        "check[10 Completions freshness (generated files match)]: error: demo status: --help failed through the python entry point: boom"
         in err
     )
 

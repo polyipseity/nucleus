@@ -4,12 +4,14 @@ import io
 import sys
 import threading
 import time
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TextIO, TypedDict, cast
 
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import process, stream
 from nucleus_svc import (
     actions,
@@ -38,6 +40,37 @@ def _completed(
     return process.Completed(argv=argv, returncode=code, stdout=out, stderr=err)
 
 
+class _RunOptions(TypedDict, total=False):
+    """The keyword values one stream.run call passes to the real runner."""
+
+    display: stream.Display
+    label: str
+    reason: stream.HiddenReason | None
+    shown_argv: Sequence[str] | None
+    shown_input: str | None
+    cwd: Path | None
+    env: Mapping[str, str] | None
+    unset_env: Sequence[str]
+    input: str | None
+    timeout: float | None
+    watch: stream.LockWatch | None
+    check: bool
+    stdio: stream.Stdio
+    log: Path | None
+    merge: bool
+    out: TextIO | None
+    err: TextIO | None
+    stage: str
+    report: stream.Report | None
+
+
+def _typed(options: Mapping[str, object]) -> _RunOptions:
+    """Narrow recorded stream.run keywords back to their declared signature."""
+    # WHY the cast: the recorder receives exactly the keys stream.run declares,
+    # while recording them as object erases each parameter's type.
+    return cast("_RunOptions", options)
+
+
 def _child(marker: str, gate: Path, exit_code: int = 0) -> tuple[str, ...]:
     """Build a child command that prints a marker and waits for a gate."""
     script = (
@@ -64,15 +97,15 @@ def _spy(
     gate: Path,
     marker: str,
     exit_code: int = 0,
-) -> tuple[list[tuple[tuple[str, ...], dict[str, Any]]], list[process.Completed]]:
+) -> tuple[list[tuple[tuple[str, ...], dict[str, object]]], list[process.Completed]]:
     """Replace the stream runner with a real gated child and record options."""
-    seen: list[tuple[tuple[str, ...], dict[str, Any]]] = []
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
     completed: list[process.Completed] = []
 
-    def run(argv: tuple[str, ...], **options: Any) -> process.Completed:
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record the original argv, then launch the marker child instead."""
         seen.append((tuple(argv), options))
-        result = _REAL_RUN(_child(marker, gate, exit_code), **options)
+        result = _REAL_RUN(_child(marker, gate, exit_code), **_typed(options))
         completed.append(result)
         return result
 
@@ -81,14 +114,14 @@ def _spy(
 
 
 def _run_gated(
-    call: Any,
+    call: Callable[[], object],
     gate: Path,
     marker: str,
     out_buf: io.StringIO,
     err_buf: io.StringIO,
-) -> Any:
+) -> object:
     """Run ``call`` while asserting the marker appears before the child exits."""
-    outcome: list[Any] = []
+    outcome: list[object] = []
     errors_seen: list[BaseException] = []
 
     def target() -> None:
@@ -127,7 +160,13 @@ def test_daemon_actions_announce_inputs_and_stream(
     seen, completed = _spy(monkeypatch, gate, "caddy-marker", exit_code=0)
     assert (
         _run_gated(
-            lambda: daemons.caddy(("/etc/caddy/Caddyfile",)),
+            lambda: daemons.caddy(
+                core_cli.parse(
+                    cli.COMMAND_SPEC,
+                    ("daemon", "caddy", "/etc/caddy/Caddyfile"),
+                    allow_hidden=True,
+                )
+            ),
             gate,
             "caddy-marker",
             out_buf,
@@ -178,14 +217,19 @@ def test_daemon_background_child_is_hidden_with_reason(
 ) -> None:
     """A heartbeat device probe stays hidden and reports its background reason."""
     marker = "hidden-background-marker"
-    seen: list[tuple[tuple[str, ...], dict[str, Any]]] = []
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    def run(command: list[str], **options: Any) -> process.Completed:
+    def run(command: list[str], **options: object) -> process.Completed:
         """Record the hidden options, then run a real marker child instead."""
         seen.append((tuple(command), options))
+        child = (
+            "import sys\n"
+            "sys.stdout.reconfigure(newline='\\n')\n"
+            f"print({marker!r}, flush=True)\n"
+        )
         return _REAL_RUN(
-            (sys.executable, "-u", "-c", f"print({marker!r}, flush=True)"),
-            **options,
+            (sys.executable, "-u", "-c", child),
+            **_typed(options),
         )
 
     monkeypatch.setattr(camilladsp_heartbeat.stream, "run", run)
@@ -221,16 +265,16 @@ def test_service_start_stop_forward_output_before_exit(
     monkeypatch.setattr(actions, "_ready", lambda *_a, **_k: True)
     monkeypatch.setattr(actions.supervisor, "recover", lambda *_a: False)
     monkeypatch.setattr(actions.supervisor, "job_loaded", lambda *_a: True)
-    start_seen: list[tuple[tuple[str, ...], dict[str, Any]]] = []
+    start_seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
     start_completed: list[process.Completed] = []
     start_gate = tmp_path / "start-gate"
 
-    def start_run(argv: tuple[str, ...], **options: Any) -> process.Completed:
+    def start_run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Let the enable call answer, and gate the start call on a real child."""
         key = tuple(argv)
         start_seen.append((key, options))
         if "start" in key:
-            result = _REAL_RUN(_child("start-marker", start_gate), **options)
+            result = _REAL_RUN(_child("start-marker", start_gate), **_typed(options))
             start_completed.append(result)
             return result
         return _completed(key)
@@ -335,24 +379,21 @@ def test_ports_and_logview_stream_waits(
     """A port wait and a log tail stream live output under the svc label."""
     out_buf, err_buf = _buffers(monkeypatch)
     monkeypatch.setattr(ports.shutil, "which", lambda name: f"/usr/bin/{name}")
-    port_gate = tmp_path / "port-gate"
-    port_seen, port_completed = _spy(monkeypatch, port_gate, "LISTEN port-marker")
-    assert (
-        _run_gated(
-            lambda: ports.wait_for_port("9000", timeout=1.0),
-            port_gate,
-            "LISTEN port-marker",
-            out_buf,
-            err_buf,
-        )
-        is True
-    )
+    port_seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake_port_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Answer the hidden port poll without printing its output."""
+        port_seen.append((tuple(argv), dict(options)))
+        return _completed(tuple(argv), out="LISTEN port-marker\n")
+
+    monkeypatch.setattr(stream, "run", fake_port_run)
+    assert ports.wait_for_port("9000", timeout=1.0) is True
     assert port_seen[0][0] == ("lsof", "-i", ":9000")
-    assert port_seen[0][1]["display"] is stream.Display.LIVE
+    assert port_seen[0][1]["display"] is stream.Display.HIDDEN
+    assert port_seen[0][1]["reason"] is stream.HiddenReason.BACKGROUND
     assert port_seen[0][1]["label"] == "svc"
-    assert port_seen[0][1]["out"] is sys.stderr
-    assert port_seen[0][1]["err"] is sys.stderr
-    assert "LISTEN port-marker" in port_completed[0].stdout
+    assert "LISTEN port-marker" not in out_buf.getvalue() + err_buf.getvalue()
+    monkeypatch.setattr(stream, "run", _REAL_RUN)
 
     log_file = tmp_path / "demo.log"
     log_file.write_text("old\n", encoding="utf-8")
@@ -384,11 +425,11 @@ def test_standalone_svc_interactive_prompts_once_and_shares_session(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """One interactive prompt starts a session whose prefix every call shares."""
-    calls: list[tuple[tuple[str, ...], dict[str, Any]]] = []
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
     monkeypatch.setattr(cli.sudo, "is_interactive", lambda: True)
     monkeypatch.setattr(cli.shutil, "which", lambda name: f"/usr/bin/{name}")
 
-    def run(argv: tuple[str, ...], **options: Any) -> process.Completed:
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Answer sudo prompts and every privileged launchctl probe."""
         key = tuple(argv)
         calls.append((key, options))
@@ -437,11 +478,11 @@ def test_standalone_svc_noninteractive_never_prompts_and_fails_clearly(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Without a terminal the session never prompts and reports auth failure."""
-    calls: list[tuple[tuple[str, ...], dict[str, Any]]] = []
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
     monkeypatch.setattr(cli.sudo, "is_interactive", lambda: False)
     monkeypatch.setattr(cli.shutil, "which", lambda name: f"/usr/bin/{name}")
 
-    def run(argv: tuple[str, ...], **options: Any) -> process.Completed:
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Fail the hidden ticket check with a sudo message."""
         key = tuple(argv)
         calls.append((key, options))
@@ -457,4 +498,76 @@ def test_standalone_svc_noninteractive_never_prompts_and_fails_clearly(
     assert options["check"] is False
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "sudo authentication failed with status 1" in captured.err
+    assert "sudo -n -v failed with status 1" in captured.err
+
+
+def test_standalone_svc_interactive_auth_failure_reports_detail(
+    monkeypatch: pytest.MonkeyPatch,
+    macos: None,
+    repo: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An interactive sudo -v exit 1 reports the command, status, and stderr."""
+    monkeypatch.setattr(cli.sudo, "is_interactive", lambda: True)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Fail the inherited sudo -v with a password error."""
+        assert argv == ("sudo", "-v")
+        assert options["stdio"] is stream.Stdio.INHERIT
+        return _completed(argv, code=1, err="a password is required\n")
+
+    monkeypatch.setattr(stream, "run", run)
+    assert cli.main(Invocation("svc", ("start", "demo-daemon"), frozenset(), {})) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert (
+        captured.err
+        == "svc: error: sudo -v failed with status 1: a password is required\n"
+    )
+
+
+def test_logview_presence_probe_is_hidden_with_background_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Listing services checks journal presence in a hidden labelled probe."""
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the hidden probe and report one journal entry exists."""
+        seen.append((tuple(argv), options))
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(stream, "run", run)
+    monkeypatch.setattr(logview.context, "host_name", lambda: "NixOS")
+    monkeypatch.setattr(logview, "_log_files", lambda *_a: ())
+    monkeypatch.setattr(logview, "_unit", lambda *_a: "demo.service")
+    monkeypatch.setattr(logview.shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert logview._has_logs({}, "demo", "", sudo_prefix=()) is True
+    assert seen[0][0] == (
+        "journalctl",
+        "-u",
+        "demo.service",
+        "-n",
+        "1",
+        "--quiet",
+        "--no-pager",
+    )
+    options = seen[0][1]
+    assert options["display"] is stream.Display.HIDDEN
+    assert options["reason"] is stream.HiddenReason.BACKGROUND
+    assert options["label"] == "svc"
+    assert options["check"] is False
+    seen.clear()
+    assert logview._has_logs({}, "demo", "", sudo_prefix=("sudo", "-n")) is True
+    assert seen[0][0] == (
+        "sudo",
+        "-n",
+        "journalctl",
+        "-u",
+        "demo.service",
+        "-n",
+        "1",
+        "--quiet",
+        "--no-pager",
+    )

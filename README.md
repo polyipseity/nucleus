@@ -29,6 +29,8 @@ Put global flags before the command. Every token after the command belongs to it
 
 `nucleus apply` deploys the current host configuration. In a checkout, run `uv run --locked scripts/apply.py`: it dispatches the host-correct apply through locked `uv`. The installed command is the same flow on every host.
 
+`nucleus apply` is concise by default: stage start and result lines, warnings, errors, and one failure summary. `--verbose` streams every stage, `--verbose=<stage>[,<stage>...]` streams only named stages (`preflight`, `rebuild`, `post-apply`; `health` for `health-check`), and every run writes one log under the USER log root. Space thresholds come from `src/nucleus/space-policy.json` (16 GB apply floor, 64 GB Nix target); `--min-free-bytes 0` disables only the disk-space check.
+
 `nucleus check` runs repository checks and collects every failure unless you pass `--fail-fast`. `nucleus test` is the repository test command (`repo test`). It runs every step, including `pytest`, and stops at the first failure unless you pass `--no-fail-fast`. `nucleus svc` manages services, which are persistent daemons by default. The service firing policy lives in `.agents/skills/nucleus-service/references/service-firing-policy.md`.
 
 `nucleus bootstrap` converges the pinned dependencies only and never depends on apply. `nucleus bootstrap apply` converges them, then hands off to `scripts/apply.py`, and every token after `apply` belongs to it. The checkout entry points `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` ensure the pinned `uv` and hand over to `src/nucleus_bootstrap/` as soon as it is ready. Tool pins live in `src/bootstrap/bootstrap.posix.env`, `bootstrap.windows.env`, and `bootstrap.check.env`, which `scripts/` symlinks.
@@ -58,7 +60,7 @@ Domain packages own their Nix modules and configs: `src/nucleus_ai/`, `src/nucle
 
 MacBook and NixOS keep `.nix` modules, `activation.nix` and `MANUAL.md` in their `host/` directories. `MANUAL.md` covers steps that cannot be automated. Windows keeps DSC YAML in `src/nucleus_windows/host/system/` and `src/nucleus_windows/host/user/`, platform payloads in `src/nucleus_windows/platform/`, and Python code in `src/nucleus_windows/`.
 
-Command logic is Python. `src/flake.nix` builds one package and exposes one `nucleus` flake app, so every command runs the same Python on every host. Commands register through `nucleus.commands` entry points in `pyproject.toml` and `COMMAND_FLAGS` in `src/nucleus/core/flags.py`. `src/nucleus_check/completions/nucleus-apps.json` holds the single command manifest `["nucleus"]`. `packages.nucleus-apps` builds it, and checks compare it byte for byte.
+Command logic is Python. `src/flake.nix` builds one package and exposes one `nucleus` flake app, so every command runs the same Python on every host. Commands register through `nucleus.commands` entry points in `pyproject.toml` and declare `CommandSpec` in `src/nucleus/core/cli.py`. `src/nucleus_check/completions/nucleus-apps.json` holds the single command manifest `["nucleus"]`. `packages.nucleus-apps` builds it, and checks compare it byte for byte.
 
 ### Scripts directory
 

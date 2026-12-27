@@ -1,5 +1,6 @@
 """The Windows apply's command line, preflight, and pinning names."""
 
+import io
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -8,14 +9,26 @@ from typing import cast
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
+from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.dsc import apply as dsc_apply
 from nucleus.dsc import document as dsc_document
+from nucleus_apply import runlog
 from nucleus_windows import apply as apply_module
 from nucleus_windows import user_registry
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
+
+
+@pytest.fixture(autouse=True)
+def _local_log_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep every Windows apply run log inside the test's temporary directory."""
+    monkeypatch.setattr(
+        apply_module.runlog.env, "log_dir", lambda _root: tmp_path / "logs"
+    )
+
 
 """The checkout root, three levels above this test module."""
 _ROOT = Path(__file__).resolve().parents[3]
@@ -187,14 +200,14 @@ def test_an_unset_environment_variable_is_refused(monkeypatch):
 
 def test_a_step_that_fails_stops_the_apply(monkeypatch):
     """A non-zero step is an error naming the step, never a warning."""
-    monkeypatch.setattr(apply_module.service_entries, "run", lambda argv: 3)
+    monkeypatch.setattr(apply_module.service_entries, "run", lambda argv, **kwargs: 3)
     with pytest.raises(apply_module._ApplyError, match="caddy failed with status 3"):
         apply_module._service("caddy", "--enabled", "true")
 
 
 def test_a_returning_step_does_not_stop_the_apply(monkeypatch):
     """A zero status is the only signal the apply needs to continue."""
-    monkeypatch.setattr(apply_module.service_entries, "run", lambda argv: 0)
+    monkeypatch.setattr(apply_module.service_entries, "run", lambda argv, **kwargs: 0)
     apply_module._service("caddy", "--enabled", "true")
 
 
@@ -362,3 +375,399 @@ def test_a_root_token_without_a_root_is_an_error(tmp_path: Path) -> None:
     config.write_text(_ROOT_TOKEN_DOCUMENT)
     with pytest.raises(dsc_apply.ApplyError, match="no repository root"):
         dsc_apply.apply_configuration(config, temp_dir=tmp_path, run=False)
+
+
+def test_preflight_checks_the_windows_system_drive_space(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The preflight reads the policy and checks the Windows system drive."""
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: "admin")
+    seen: list[int] = []
+    monkeypatch.setattr(
+        apply_module.config_deploy,
+        "config_files",
+        lambda records, wanted, options: (),
+    )
+    monkeypatch.setattr(
+        apply_module.windows_space,
+        "check_system_drive",
+        lambda minimum, **kwargs: seen.append(minimum),
+    )
+    options = apply_module._options(())
+    assert options is not None
+    document: Mapping[str, JSON] = {
+        "users": [
+            {
+                "name": "admin",
+                "homeDirectory": "C:/Users/admin",
+            }
+        ],
+        "primaryUser": {"name": "admin", "homeDirectory": "C:/Users/admin"},
+    }
+    apply_module._preflight(document, options)
+    assert seen == [apply_module.space.load().min_free_bytes]
+
+
+def test_preflight_zero_min_free_skips_the_windows_space_probe(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`--min-free-bytes 0` changes nothing and emits the shared health notice."""
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: "admin")
+    monkeypatch.setattr(
+        apply_module.config_deploy,
+        "config_files",
+        lambda records, wanted, options: (),
+    )
+    monkeypatch.setattr(
+        apply_module.windows_space,
+        "system_drive_free_bytes",
+        lambda *args, **kwargs: pytest.fail("zero threshold must not probe"),
+    )
+    monkeypatch.delenv("SystemDrive", raising=False)
+    options = apply_module._options(("--min-free-bytes", "0"))
+    assert options is not None
+    document: Mapping[str, JSON] = {
+        "users": [{"name": "admin", "homeDirectory": "C:/Users/admin"}],
+        "primaryUser": {"name": "admin", "homeDirectory": "C:/Users/admin"},
+    }
+    apply_module._preflight(document, options)
+    assert (
+        "health: disk space check disabled (--min-free-bytes 0)\n"
+        in capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    (apply_module.space.SpaceError, apply_module.windows_space.SpaceCheckError),
+)
+def test_preflight_reports_system_drive_space_errors_as_apply_errors(
+    error_type: type[Exception], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Space policy and system-drive failures stop preflight as apply errors."""
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: "admin")
+    monkeypatch.setattr(
+        apply_module.config_deploy,
+        "config_files",
+        lambda records, wanted, options: (),
+    )
+
+    def fail(_minimum: int, **_kwargs: object) -> None:
+        """Raise the configured space error."""
+        raise error_type("disk space unavailable")
+
+    monkeypatch.setattr(apply_module.windows_space, "check_system_drive", fail)
+    options = apply_module._options(())
+    assert options is not None
+    document: Mapping[str, JSON] = {
+        "users": [
+            {
+                "name": "admin",
+                "homeDirectory": "C:/Users/admin",
+            }
+        ],
+        "primaryUser": {"name": "admin", "homeDirectory": "C:/Users/admin"},
+    }
+    with pytest.raises(apply_module._ApplyError, match="disk space unavailable"):
+        apply_module._preflight(document, options)
+
+
+@pytest.mark.parametrize(
+    ("prefix", "field", "expected"),
+    (
+        ((("user", "alice"),), "users", ("alice",)),
+        ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
+        ((("verbose", True),), "verbose", ("preflight", "rebuild", "post-apply")),
+        (
+            (("verbose", "preflight"), ("verbose", "rebuild")),
+            "verbose",
+            ("preflight", "rebuild"),
+        ),
+    ),
+)
+def test_pre_command_options_reach_the_real_windows_apply_handler(
+    prefix: tuple[tuple[str, core_cli.OptionValue], ...],
+    field: str,
+    expected: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pre-command options reach the real Windows apply handler's parsed options."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    monkeypatch.setattr(apply_module.log_management, "repo_root", lambda: root)
+    seen: list[apply_module._Options] = []
+
+    def capture(
+        options: apply_module._Options,
+        *,
+        log: object = None,
+        state: object = None,
+    ) -> int:
+        """Record the options instead of converging the host."""
+        del log, state
+        seen.append(options)
+        return 0
+
+    monkeypatch.setattr(apply_module, "_apply", capture)
+    invocation = Invocation("apply", (), frozenset(), {}, prefix=prefix)
+    assert apply_module.main(invocation) == 0
+    assert len(seen) == 1
+    assert getattr(seen[0], field) == expected
+
+
+def test_help_prints_the_usage_and_exits_zero(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``-h`` and ``--help`` print the Windows apply usage text without applying."""
+    assert apply_module.main(Invocation("apply", ("--help",), frozenset(), {})) == 0
+    out = capsys.readouterr().out
+    assert out == core_cli.render_help(apply_module.COMMAND_SPEC)
+    assert "--verbose" in out and "[<STAGE[,STAGE...]>]..." in out
+
+
+def test_unknown_argument_reports_a_usage_error_and_usage_text(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An undeclared token exits 2 with one F1 error and the usage text."""
+    assert apply_module.main(Invocation("apply", ("--mystery",), frozenset(), {})) == 2
+    err = capsys.readouterr().err
+    assert "apply: error: unknown option '--mystery'" in err
+    assert "usage: nucleus apply" in err
+
+
+def test_verbose_and_min_free_options_parse() -> None:
+    """The Windows apply accepts --verbose, its stage list, and --min-free-bytes."""
+    options = apply_module._options(("--verbose", "--min-free-bytes", "007"))
+    assert options is not None
+    assert options.verbose == ("preflight", "rebuild", "post-apply")
+    assert options.min_free_bytes == "7"
+    selected = apply_module._options(("--verbose=preflight,rebuild",))
+    assert selected is not None
+    assert selected.verbose == ("preflight", "rebuild")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    (
+        ("--verbose", "--verbose=preflight"),
+        ("--verbose=preflight", "--verbose"),
+    ),
+)
+def test_mixed_bare_and_valued_verbose_keeps_all_stages(
+    arguments: tuple[str, ...],
+) -> None:
+    """A bare --verbose mixed with a stage value still selects every stage."""
+    options = apply_module._options(arguments)
+    assert options is not None
+    assert options.verbose == ("preflight", "rebuild", "post-apply")
+
+
+@pytest.mark.parametrize("value", ("", " ", "preflight,unknown", "unknown,unknown"))
+def test_invalid_verbose_stage_is_refused_with_valid_stages(
+    value: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An invalid --verbose value is a usage error listing the valid stages."""
+    assert (
+        apply_module.main(Invocation("apply", (f"--verbose={value}",), frozenset(), {}))
+        == 2
+    )
+    err = capsys.readouterr().err
+    assert "valid stages: preflight, rebuild, post-apply" in err
+    assert "usage: nucleus apply" in err
+
+
+def test_apply_threads_one_report_and_phase_stage_into_every_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every Windows apply phase receives the same non-None report and its stage."""
+    options = apply_module._options(("--verbose=rebuild",))
+    assert options is not None
+    root = tmp_path / "repo"
+    root.mkdir()
+    paths = _paths_at(root)
+    calls: list[tuple[str, stream.Report | None, str]] = []
+
+    def record(name: str, result: object = None):
+        """Return a step stub that records its report and stage."""
+
+        def step(*_args: object, **kwargs: object) -> object:
+            """Record one report-bearing call and return the fixed result."""
+            report = cast(stream.Report | None, kwargs["report"])
+            stage = cast(str, kwargs["stage"])
+            calls.append((name, report, stage))
+            return result
+
+        return step
+
+    monkeypatch.setattr(apply_module.log_management, "repo_root", lambda: root)
+    monkeypatch.setattr(apply_module.user_registry, "assemble", lambda _root: {})
+    monkeypatch.setattr(apply_module, "_paths", lambda root, document: paths)
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: "admin")
+    monkeypatch.setattr(apply_module.history, "record", lambda *a, **kw: None)
+    monkeypatch.setattr(apply_module, "_preflight", record("preflight", ((), ())))
+    monkeypatch.setattr(apply_module, "_identity", record("identity"))
+    monkeypatch.setattr(apply_module, "_wallpapers", record("wallpapers", "wall.png"))
+    monkeypatch.setattr(apply_module, "_dsc", record("dsc", ()))
+    monkeypatch.setattr(apply_module, "_toolchains", record("toolchains"))
+    monkeypatch.setattr(apply_module, "_user_surfaces", record("user-surfaces"))
+    monkeypatch.setattr(apply_module, "_services", record("services"))
+    monkeypatch.setattr(apply_module, "_post_apply", record("post-apply"))
+    log = runlog.RunLog(tmp_path / "apply.log", io.StringIO(), io.StringIO())
+    apply_module._apply(options, log=log)
+    assert [name for name, _report, _stage in calls] == [
+        "preflight",
+        "identity",
+        "wallpapers",
+        "dsc",
+        "toolchains",
+        "user-surfaces",
+        "services",
+        "post-apply",
+    ]
+    reports = [report for _name, report, _stage in calls]
+    assert all(report is not None for report in reports)
+    assert len({id(report) for report in reports}) == 1
+    assert reports[0] is not None and reports[0].shows("rebuild")
+    assert [(name, stage) for name, _report, stage in calls] == [
+        ("preflight", "preflight"),
+        ("identity", "preflight"),
+        ("wallpapers", "preflight"),
+        ("dsc", "rebuild"),
+        ("toolchains", "rebuild"),
+        ("user-surfaces", "rebuild"),
+        ("services", "rebuild"),
+        ("post-apply", "post-apply"),
+    ]
+
+
+def test_a_service_step_receives_the_report_and_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The service dispatcher keeps the caller's non-None report and stage."""
+    report = stream.Report(frozenset({"rebuild"}), tmp_path / "apply.log")
+    seen: list[tuple[stream.Report | None, str]] = []
+
+    def run(
+        argv: object, *, report: stream.Report | None = None, stage: str = ""
+    ) -> int:
+        """Record the threaded options and answer success."""
+        del argv
+        seen.append((report, stage))
+        return 0
+
+    monkeypatch.setattr(apply_module.service_entries, "run", run)
+    apply_module._service(
+        "caddy", "--enabled", "true", report=report, stage="preflight"
+    )
+    assert seen == [(report, "preflight")]
+
+
+def _failure_phases(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, services: object
+) -> Path:
+    """Install successful phases with only services replaced by the test."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    paths = _paths_at(root)
+    monkeypatch.setattr(apply_module.log_management, "repo_root", lambda: root)
+    monkeypatch.setattr(apply_module.user_registry, "assemble", lambda _root: {})
+    monkeypatch.setattr(apply_module, "_paths", lambda root, document: paths)
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: "admin")
+    monkeypatch.setattr(apply_module.history, "record", lambda *a, **kw: None)
+    monkeypatch.setattr(apply_module, "_preflight", lambda *a, **kw: ((), ()))
+    monkeypatch.setattr(apply_module, "_identity", lambda *a, **kw: None)
+    monkeypatch.setattr(apply_module, "_wallpapers", lambda *a, **kw: "wall.png")
+    monkeypatch.setattr(apply_module, "_dsc", lambda *a, **kw: ())
+    monkeypatch.setattr(apply_module, "_toolchains", lambda *a, **kw: None)
+    monkeypatch.setattr(apply_module, "_user_surfaces", lambda *a, **kw: None)
+    monkeypatch.setattr(apply_module, "_services", services)
+    monkeypatch.setattr(apply_module, "_post_apply", lambda *a, **kw: None)
+    return root
+
+
+def test_a_hidden_service_failure_has_one_summary_and_console_only_tail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A hidden child failure is summarized once in the log; its tail is console-only."""
+    completed = process.Completed(
+        argv=("caddy", "--enabled", "true"),
+        returncode=3,
+        stdout="",
+        stderr="line-one\nline-two\n",
+    )
+
+    def fail(argv: object, *, report: object = None, stage: str = "") -> int:
+        """Raise the child failure a failing service step sees."""
+        del argv, report, stage
+        raise process.CommandFailed(completed)
+
+    def services(
+        *_args: object, report: stream.Report | None = None, stage: str = ""
+    ) -> None:
+        """Run one failing service through the real Windows service wrapper."""
+        assert report is not None
+        apply_module._service("caddy", "--enabled", "true", report=report, stage=stage)
+
+    _failure_phases(monkeypatch, tmp_path, services=services)
+    monkeypatch.setattr(apply_module.service_entries, "run", fail)
+    assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 1
+    captured = capsys.readouterr()
+    log = next((tmp_path / "logs").glob("apply-*.log"))
+    content = log.read_text(encoding="utf-8")
+    summary = (
+        "rebuild: caddy: caddy --enabled true failed with exit status 3: "
+        "caddy exited with status 3"
+    )
+    assert captured.err.count(summary) == 1
+    assert content.count(summary) == 1
+    assert f"log: {log}" in captured.err
+    assert captured.err.count("line-one") == 1
+    assert captured.err.count("line-two") == 1
+    assert content.count("line-one") == 0
+    assert content.count("line-two") == 0
+    assert f"see the full log: {log}" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("verbose", "shown"),
+    (("--verbose=preflight", False), ("--verbose=rebuild", True)),
+)
+def test_traceback_gating_uses_the_current_stage_report(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    verbose: str,
+    shown: bool,
+) -> None:
+    """Only a report that shows the current stage traces an unexpected failure."""
+
+    def services(*_args: object, **_kwargs: object) -> None:
+        """Fail unexpectedly during the rebuild stage."""
+        raise RuntimeError("surprise")
+
+    _failure_phases(monkeypatch, tmp_path, services=services)
+    assert apply_module.main(Invocation("apply", (verbose,), frozenset(), {})) == 1
+    captured = capsys.readouterr()
+    assert "rebuild: services: RuntimeError: surprise" in captured.err
+    assert ("Traceback (most recent call last)" in captured.err) is shown
+
+
+def test_a_usage_error_is_written_to_the_run_log(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The Windows run log is open before option parsing records a usage error."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    monkeypatch.setattr(apply_module.log_management, "repo_root", lambda: root)
+    assert apply_module.main(Invocation("apply", ("--mystery",), frozenset(), {})) == 2
+    captured = capsys.readouterr()
+    assert "apply: error: unknown option '--mystery'" in captured.err
+    log = next((tmp_path / "logs").glob("apply-*.log"))
+    content = log.read_text(encoding="utf-8")
+    assert content.count("apply: error: unknown option '--mystery'") == 1

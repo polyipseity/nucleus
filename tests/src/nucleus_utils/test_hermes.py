@@ -9,7 +9,11 @@ import pytest
 
 from nucleus.core import process
 from nucleus_utils import hermes
-from tests.src.nucleus_utils.support import point_home
+from tests.src.nucleus_utils.support import (
+    invoke_hermes_restore,
+    invoke_utils,
+    point_home,
+)
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -38,7 +42,7 @@ def test_a_full_backup_names_a_timestamped_archive_and_keeps_three(
     monkeypatch.setattr(hermes, "_now", lambda: datetime(2026, 1, 2, 3, 4, 5))
     seen = _record(monkeypatch)
 
-    assert hermes.run(("full",)) == 0
+    assert invoke_utils(hermes, ("full",)) == 0
 
     archive = (
         tmp_path
@@ -58,15 +62,15 @@ def test_a_quick_backup_leaves_retention_to_upstream(
     monkeypatch.setattr(hermes.shutil, "which", lambda _name: "/bin/hermes")
     seen = _record(monkeypatch)
 
-    assert hermes.run(("quick",)) == 0
+    assert invoke_utils(hermes, ("quick",)) == 0
 
     assert seen == [("/bin/hermes", "backup", "--quick")]
 
 
 def test_another_mode_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
     """An unknown mode prints the usage to stderr and exits 2."""
-    assert hermes.run(("partial",)) == 2
-    assert "usage: hermes-backup {full|quick}" in capsys.readouterr().err
+    assert invoke_utils(hermes, ("partial",)) == 2
+    assert "must be one of: full, quick" in capsys.readouterr().err
 
 
 def test_a_missing_cli_is_reported(
@@ -75,7 +79,7 @@ def test_a_missing_cli_is_reported(
     """A PATH without hermes must not traceback."""
     monkeypatch.setattr(hermes.shutil, "which", lambda _name: None)
 
-    assert hermes.run(("full",)) == 1
+    assert invoke_utils(hermes, ("full",)) == 1
     assert "hermes is not on PATH" in capsys.readouterr().err
 
 
@@ -129,7 +133,7 @@ def test_restore_imports_the_newest_archive(
     _archive(tmp_path, "20260101-000000")
     newest = _archive(tmp_path, "20260102-000000")
     seen = _import(monkeypatch)
-    assert hermes.run_restore(()) == 0
+    assert invoke_hermes_restore(()) == 0
     assert seen == [("/bin/hermes", "import", str(newest), "--force")]
 
 
@@ -141,7 +145,7 @@ def test_restore_refuses_to_overwrite_newer_live_state(
     monkeypatch.setattr(hermes.shutil, "which", lambda _name: "/bin/hermes")
     _archive(tmp_path, "20260101-000000", state=datetime(2026, 1, 3))
     seen = _import(monkeypatch)
-    assert hermes.run_restore(()) == 1
+    assert invoke_hermes_restore(()) == 1
     assert "live state.db is newer" in capsys.readouterr().err
     assert seen == []
 
@@ -152,7 +156,7 @@ def test_force_imports_anyway(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     monkeypatch.setattr(hermes.shutil, "which", lambda _name: "/bin/hermes")
     newest = _archive(tmp_path, "20260101-000000", state=datetime(2026, 1, 3))
     seen = _import(monkeypatch)
-    assert hermes.run_restore(("--force",)) == 0
+    assert invoke_hermes_restore(("--force",)) == 0
     assert seen == [("/bin/hermes", "import", str(newest), "--force")]
 
 
@@ -161,7 +165,7 @@ def test_restore_reports_an_empty_backup_directory(
 ) -> None:
     """No archive is a hard error, and the path is named."""
     _profile(monkeypatch, tmp_path)
-    assert hermes.run_restore(()) == 1
+    assert invoke_hermes_restore(()) == 1
     assert "no full archive in" in capsys.readouterr().err
 
 
@@ -172,11 +176,11 @@ def test_restore_reports_a_missing_cli(
     _profile(monkeypatch, tmp_path)
     monkeypatch.setattr(hermes.shutil, "which", lambda _name: None)
     _archive(tmp_path, "20260101-000000")
-    assert hermes.run_restore(()) == 1
+    assert invoke_hermes_restore(()) == 1
     assert "hermes is not on PATH" in capsys.readouterr().err
 
 
 def test_restore_rejects_another_argument(capsys: pytest.CaptureFixture[str]) -> None:
     """An unknown argument prints the usage to stderr and exits 2."""
-    assert hermes.run_restore(("--hard",)) == 2
-    assert "usage: nucleus utils hermes-restore [--force]" in capsys.readouterr().err
+    assert invoke_hermes_restore(("--hard",)) == 2
+    assert "usage: nucleus utils hermes-restore [options]" in capsys.readouterr().err

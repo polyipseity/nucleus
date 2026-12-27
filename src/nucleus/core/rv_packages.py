@@ -54,6 +54,8 @@ def rv_packages(
     enabled: bool,
     rv_exe: str = "",
     run: Callable[[Sequence[str]], int] | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Sync the rv project below ``repo_root`` from its committed lockfile.
 
@@ -80,7 +82,7 @@ def rv_packages(
         _fail(f"rv binary not found: {binary}")
     lockfile = project_dir / _LOCKFILE
     _library_dir()
-    call = _run if run is None else run
+    call = (lambda argv: _run(argv, report=report, stage=stage)) if run is None else run
     # WHY the temporary directory: rv resolves the project from the working
     # directory, so the child must run inside the project directory.
     with chdir(project_dir):
@@ -121,13 +123,17 @@ def _sync(
         _fail(f"{verb} exited {status}")
 
 
-def _run(argv: Sequence[str]) -> int:
+def _run(
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Run one rv command live in the inherited environment and answer its status."""
     return stream.run(
         argv,
         display=stream.Display.LIVE,
         label=_COMMAND,
         check=False,
+        report=report,
+        stage=stage,
     ).returncode
 
 

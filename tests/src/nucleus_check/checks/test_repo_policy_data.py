@@ -464,7 +464,8 @@ def test_the_byte_cap_echoes_the_validator_line(
         instruction_byte_cap,
         "check",
         lambda _root: instruction_byte_cap.CapResult(
-            True, "instruction byte cap: 81523/100000 bytes"
+            instruction_byte_cap.CapLevel.OK,
+            "instruction byte cap: 81523/100000 bytes",
         ),
     )
     context = make_context(tmp_path, number=13)
@@ -480,6 +481,62 @@ def test_the_byte_cap_echoes_the_validator_line(
     assert captured.err == ""
 
 
+def test_the_byte_cap_info_band_prints_its_detail_and_passes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An informational over-95,000 total is a normal step message, not a failure."""
+    _stub_children(monkeypatch)
+    monkeypatch.setattr(
+        instruction_byte_cap,
+        "check",
+        lambda _root: instruction_byte_cap.CapResult(
+            instruction_byte_cap.CapLevel.INFO,
+            "instruction byte cap: 96000/100000 bytes (info: above 95000)",
+        ),
+    )
+    context = make_context(tmp_path, number=13)
+
+    failed = repo_policy_data._instruction_byte_cap(context, _tree(tmp_path), ())
+
+    captured = capsys.readouterr()
+    assert not failed
+    assert captured.out == (
+        "check[13 Repository policy (data-driven)]: instruction byte cap: "
+        "96000/100000 bytes (info: above 95000)\n"
+    )
+    assert captured.err == ""
+
+
+def test_the_byte_cap_warning_band_warns_and_still_passes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An over-99,000 total warns without failing the check step."""
+    _stub_children(monkeypatch)
+    monkeypatch.setattr(
+        instruction_byte_cap,
+        "check",
+        lambda _root: instruction_byte_cap.CapResult(
+            instruction_byte_cap.CapLevel.WARNING,
+            "instruction byte cap: 99500/100000 bytes (warning: above 99000)",
+        ),
+    )
+    context = make_context(tmp_path, number=13)
+
+    failed = repo_policy_data._instruction_byte_cap(context, _tree(tmp_path), ())
+
+    captured = capsys.readouterr()
+    assert not failed
+    assert captured.out == ""
+    assert captured.err == (
+        "check[13 Repository policy (data-driven)]: warning: instruction byte cap: "
+        "99500/100000 bytes (warning: above 99000)\n"
+    )
+
+
 def test_the_byte_cap_reports_each_validator_line_then_its_summary(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -491,7 +548,8 @@ def test_the_byte_cap_reports_each_validator_line_then_its_summary(
         instruction_byte_cap,
         "check",
         lambda _root: instruction_byte_cap.CapResult(
-            False, "instruction byte cap: 100001 bytes exceeds 100000 bytes"
+            instruction_byte_cap.CapLevel.ERROR,
+            "instruction byte cap: 100001 bytes exceeds 100000 bytes",
         ),
     )
     context = make_context(tmp_path, number=13)
@@ -1376,7 +1434,8 @@ def test_the_step_passes_a_clean_tree_in_the_declared_order(
         instruction_byte_cap,
         "check",
         lambda _root: instruction_byte_cap.CapResult(
-            True, "instruction byte cap: 81523/100000 bytes"
+            instruction_byte_cap.CapLevel.OK,
+            "instruction byte cap: 81523/100000 bytes",
         ),
     )
     monkeypatch.setattr(repo_policy_data, "_user_root", lambda: tmp_path / "user-root")

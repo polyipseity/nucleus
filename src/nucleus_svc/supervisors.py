@@ -91,6 +91,8 @@ def adapter(
     entry: Mapping[str, jsonio.JSON],
     *,
     sudo_prefix: Sequence[str],
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> Supervisor:
     """Return the backend that owns ``entry``, chosen by its service type.
 
@@ -108,9 +110,17 @@ def adapter(
                 service,
                 entries.text(entry, "launchdDomain", "gui"),
                 sudo_prefix=sudo_prefix,
+                report=report,
+                stage=stage,
             )
         case "nixos-systemctl":
-            return systemd(scope, service)
+            return systemd(
+                scope,
+                service,
+                sudo_prefix=sudo_prefix,
+                report=report,
+                stage=stage,
+            )
         case _:
             raise SupervisorError(f"no POSIX supervisor for service type {kind!r}")
 
@@ -121,13 +131,17 @@ def launchd(
     domain: str,
     *,
     sudo_prefix: Sequence[str],
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> Supervisor:
     """Return the launchd backend for one declared job."""
-    uid = supervisor.session_uid()
+    uid = supervisor.session_uid(report=report, stage=stage)
     bound = _Target(
         scope=scope,
         unit=label,
-        target=supervisor.resolve_target(scope, domain, label),
+        target=supervisor.resolve_target(
+            scope, domain, label, report=report, stage=stage
+        ),
         prefix=tuple(sudo_prefix) if scope == "system" else (),
         uid=uid,
         domain=supervisor.bootstrap_domain(domain, uid),
@@ -135,41 +149,94 @@ def launchd(
 
     return Supervisor(
         "launchd",
-        enabled=lambda _unit: _launchd_enabled(bound),
-        live=lambda _unit: _launchd_live(bound),
-        generation=lambda _unit: _launchd_generation(bound),
-        last_exit=lambda _unit: _launchd_last_exit(bound),
+        enabled=lambda _unit: _launchd_enabled(bound, report=report, stage=stage),
+        live=lambda _unit: _launchd_live(bound, report=report, stage=stage),
+        generation=lambda _unit: _launchd_generation(bound, report=report, stage=stage),
+        last_exit=lambda _unit: _launchd_last_exit(bound, report=report, stage=stage),
         start=lambda _unit: supervisor.recover(
-            bound.domain, bound.unit, bound.prefix, bound.uid
+            bound.domain,
+            bound.unit,
+            bound.prefix,
+            bound.uid,
+            report=report,
+            stage=stage,
         ),
-        stop=lambda _unit: supervisor.bootout_wait(bound.target, bound.prefix),
-        repair=lambda unit: _launchd_repair(bound, unit),
+        stop=lambda _unit: supervisor.bootout_wait(
+            bound.target, bound.prefix, report=report, stage=stage
+        ),
+        repair=lambda unit: _launchd_repair(bound, unit, report=report, stage=stage),
     )
 
 
-def systemd(scope: str, unit: str) -> Supervisor:
+def systemd(
+    scope: str,
+    unit: str,
+    *,
+    sudo_prefix: Sequence[str],
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> Supervisor:
     """Return the systemd backend for one declared unit."""
     flag = (_SYSTEMD_SCOPE.get(scope, "--user"),)
+    privilege = tuple(sudo_prefix) if scope == "system" else ()
 
     return Supervisor(
         "systemd",
-        enabled=lambda _unit: _systemd_enabled(flag, unit),
+        enabled=lambda _unit: _systemd_enabled(
+            flag, unit, privilege, report=report, stage=stage
+        ),
         live=lambda _unit: (
-            "Active: active" in supervisor.systemd_state(flag, "status", unit)
+            "Active: active"
+            in supervisor.systemd_state(
+                flag, "status", unit, sudo_prefix=privilege, report=report, stage=stage
+            )
         ),
         generation=lambda _unit: _int_or_zero(
-            supervisor.systemd_show(flag, unit, "NRestarts")
+            supervisor.systemd_show(
+                flag,
+                unit,
+                "NRestarts",
+                sudo_prefix=privilege,
+                report=report,
+                stage=stage,
+            )
         ),
         last_exit=lambda _unit: _int_or_zero(
-            supervisor.systemd_show(flag, unit, "ExecMainStatus")
+            supervisor.systemd_show(
+                flag,
+                unit,
+                "ExecMainStatus",
+                sudo_prefix=privilege,
+                report=report,
+                stage=stage,
+            )
         ),
-        start=lambda _unit: supervisor.systemd_run(flag, "start", unit).ok,
-        stop=lambda _unit: supervisor.systemd_run(flag, "stop", unit).ok,
-        repair=lambda _unit: supervisor.systemd_run(flag, "restart", unit).ok,
+        start=lambda _unit: (
+            supervisor.systemd_run(
+                flag, "start", unit, sudo_prefix=privilege, report=report, stage=stage
+            ).ok
+        ),
+        stop=lambda _unit: (
+            supervisor.systemd_run(
+                flag, "stop", unit, sudo_prefix=privilege, report=report, stage=stage
+            ).ok
+        ),
+        repair=lambda _unit: (
+            supervisor.systemd_run(
+                flag,
+                "restart",
+                unit,
+                sudo_prefix=privilege,
+                report=report,
+                stage=stage,
+            ).ok
+        ),
     )
 
 
-def _launchd_enabled(bound: _Target) -> bool:
+def _launchd_enabled(
+    bound: _Target, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether the job is installed and the user has not switched it off.
 
     The plist check comes first: a declared-but-uninstalled job must read as not
@@ -179,39 +246,71 @@ def _launchd_enabled(bound: _Target) -> bool:
     if not _launchd_plist(bound.scope, bound.unit).is_file():
         return False
     return (
-        supervisor.service_enabled(bound.domain, bound.unit, bound.prefix) == "enabled"
+        supervisor.service_enabled(
+            bound.domain, bound.unit, bound.prefix, report=report, stage=stage
+        )
+        == "enabled"
     )
 
 
-def _launchd_live(bound: _Target) -> bool:
+def _launchd_live(
+    bound: _Target, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Return whether launchd reports the job running."""
-    return "state = running" in _launchctl_print(bound)
+    return "state = running" in _launchctl_print(bound, report=report, stage=stage)
 
 
-def _launchd_generation(bound: _Target) -> int:
+def _launchd_generation(
+    bound: _Target, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Return the job's monotonic run count, the token the watchdog diffs."""
-    return _after_marker(_launchctl_print(bound), "runs =")
+    return _after_marker(_launchctl_print(bound, report=report, stage=stage), "runs =")
 
 
-def _launchd_last_exit(bound: _Target) -> int:
+def _launchd_last_exit(
+    bound: _Target, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> int:
     """Return the job's last exit status as an integer, zero when it never exited."""
-    return _after_marker(_launchctl_print(bound), "last exit code =")
+    return _after_marker(
+        _launchctl_print(bound, report=report, stage=stage), "last exit code ="
+    )
 
 
-def _launchd_repair(bound: _Target, unit: str) -> bool:
+def _launchd_repair(
+    bound: _Target,
+    unit: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Stop the job, let launchd settle, and start it again."""
-    if not supervisor.bootout_wait(bound.target, bound.prefix):
+    if not supervisor.bootout_wait(
+        bound.target, bound.prefix, report=report, stage=stage
+    ):
         return False
-    return supervisor.recover(bound.domain, bound.unit, bound.prefix, bound.uid)
+    return supervisor.recover(
+        bound.domain, bound.unit, bound.prefix, bound.uid, report=report, stage=stage
+    )
 
 
-def _systemd_enabled(flag: Sequence[str], unit: str) -> bool:
+def _systemd_enabled(
+    flag: Sequence[str],
+    unit: str,
+    sudo_prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> bool:
     """Return whether systemd considers the unit installed and not switched off."""
-    state = supervisor.systemd_state(flag, "is-enabled", unit)
+    state = supervisor.systemd_state(
+        flag, "is-enabled", unit, sudo_prefix=sudo_prefix, report=report, stage=stage
+    )
     return bool(state) and state not in _SYSTEMD_OFF
 
 
-def _launchctl_print(bound: _Target) -> str:
+def _launchctl_print(
+    bound: _Target, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str:
     """Return ``launchctl print`` output for the bound job."""
     return stream.run(
         (*bound.prefix, "launchctl", "print", bound.target),
@@ -220,6 +319,8 @@ def _launchctl_print(bound: _Target) -> str:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     ).stdout
 
 

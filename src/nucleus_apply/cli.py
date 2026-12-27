@@ -9,15 +9,28 @@ import getpass
 import os
 import platform
 import re
+import shlex
 import signal
 import sys
+import traceback
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import FrameType
+from typing import NoReturn
 
 from nucleus import Invocation
-from nucleus.core import jsonio, output, platform_, sudo
+from nucleus.core import activation as core_activation
+from nucleus.core import cli as core_cli
+from nucleus.core import jsonio, output, platform_, process, space, stream, sudo
+from nucleus.core.cli import (
+    CommandSpec,
+    Option,
+    Parsed,
+    Positional,
+    Subcommand,
+    UsageError,
+)
 from nucleus.core.output import Level
 from nucleus_apply import (
     activation,
@@ -31,6 +44,7 @@ from nucleus_apply import (
     preflight,
     prek,
     rebuild,
+    runlog,
     store,
     terminal,
 )
@@ -40,16 +54,10 @@ from nucleus_macos import cli as macos_cli
 from nucleus_svc import caddy_trust
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "STATUS_SUBCOMMAND", "main", "run_status")
 
 """The label every line this command writes carries."""
 _COMMAND = "apply"
-
-"""The usage text ``nucleus apply --help`` prints."""
-_USAGE = Path(__file__).with_name("usage.txt").read_text(encoding="utf-8")
-
-"""The subcommands that shift their name before their own flag parse."""
-_SUBCOMMANDS = ("health-check", "audit-store", "record", "status")
 
 """The exit code for a caller mistake, which retrying correctly can fix."""
 _USAGE_EXIT = 2
@@ -69,8 +77,274 @@ _SIGINT_STATUS = 130
 """The status a SIGTERM reports."""
 _SIGTERM_STATUS = 143
 
-"""The shape of a valid positive byte count."""
-_POSITIVE = re.compile(r"[1-9][0-9]*")
+"""The shape of a valid nonnegative byte count."""
+_NONNEGATIVE = re.compile(r"[0-9]+")
+
+"""The verbose stages an apply run selects between."""
+_APPLY_STAGES = ("preflight", "rebuild", "post-apply")
+
+"""The verbose stages a standalone health check selects between."""
+_HEALTH_STAGES = ("health",)
+
+"""The maximum child lines the failure tail carries."""
+_TAIL_LINES = 20
+
+"""The maximum UTF-8 bytes the failure tail carries."""
+_TAIL_BYTES = 4096
+
+"""The apply flags shared by the default form and the ``apply`` subcommand."""
+_APPLY_OPTIONS = (
+    Option(
+        long="--no-ai-sync",
+        short=None,
+        dest="no_ai_sync",
+        takes_value=False,
+        help="Skip the post-apply model sync.",
+    ),
+    Option(
+        long="--replica-sync",
+        short=None,
+        dest="replica_sync",
+        takes_value=False,
+        help="Run the post-apply replica sync now.",
+    ),
+    Option(
+        long="--vm-setup",
+        short=None,
+        dest="vm_setup",
+        takes_value=False,
+        help="Provision the VMs fully in the post-apply.",
+    ),
+    Option(
+        long="--no-vm-sync",
+        short=None,
+        dest="no_vm_sync",
+        takes_value=False,
+        help="Skip the post-apply VM config refresh.",
+    ),
+    Option(
+        long="--no-health-check",
+        short=None,
+        dest="no_health_check",
+        takes_value=False,
+        help="Skip pre-rebuild and pre-build health checks.",
+        platforms=("posix",),
+    ),
+    Option(
+        long="--store-audit",
+        short=None,
+        dest="store_audit",
+        takes_value=False,
+        help="Run the Nix store baseline report during health checks.",
+        platforms=("posix",),
+    ),
+    Option(
+        long="--min-free-bytes",
+        short=None,
+        dest="min_free_bytes",
+        takes_value=True,
+        help=(
+            "Forward the minimum free-bytes threshold to apply-time health "
+            f"checks (default: {space.minimum(space.load())})."
+        ),
+        metavar="BYTES",
+        value_type="bytes",
+    ),
+    Option(
+        long="--user",
+        short=None,
+        dest="target_user",
+        takes_value=True,
+        help="Target this user for a standalone Home Manager rebuild.",
+        metavar="NAME",
+    ),
+    Option(
+        long="--verbose",
+        short=None,
+        dest="verbose",
+        takes_value=True,
+        repeatable=True,
+        optional_value=True,
+        help=(
+            "Stream announcements and child lines live; --verbose alone "
+            "selects all stages."
+        ),
+        metavar="STAGE[,STAGE...]",
+    ),
+)
+
+"""The health-check flags, shared by the standalone and apply forms."""
+_HEALTH_OPTIONS = (
+    replace(_APPLY_OPTIONS[6], platforms=("posix",)),
+    replace(_APPLY_OPTIONS[8], platforms=("posix",)),
+    Option(
+        long="--secret-health",
+        short=None,
+        dest="secret_health",
+        takes_value=False,
+        help="Enable secret decryption checks.",
+        platforms=("posix",),
+    ),
+    Option(
+        long="--no-secret-health",
+        short=None,
+        dest="secret_health",
+        takes_value=False,
+        negates="secret_health",
+        help="Disable secret decryption checks.",
+        platforms=("posix",),
+    ),
+    Option(
+        long="--log-health",
+        short=None,
+        dest="log_health",
+        takes_value=False,
+        help="Enable log health checks.",
+        platforms=("posix",),
+    ),
+    Option(
+        long="--store-audit",
+        short=None,
+        dest="store_audit",
+        takes_value=False,
+        help="Enable the Nix store baseline report.",
+        platforms=("posix",),
+    ),
+    Option(
+        long="--no-store-audit",
+        short=None,
+        dest="store_audit",
+        takes_value=False,
+        negates="store_audit",
+        help="Disable the Nix store baseline report.",
+        platforms=("posix",),
+    ),
+    Option(
+        long="--sudo-prefix",
+        short=None,
+        dest="sudo_prefix",
+        takes_value=True,
+        help="Internal: carry the parent apply session prefix.",
+        hidden=True,
+    ),
+)
+
+"""The implicit help option carried in the completion spec."""
+_HELP_OPTION = Option(
+    long="--help",
+    short="-h",
+    dest="help",
+    takes_value=False,
+    help="Show help.",
+)
+
+"""The status subcommand shared by the POSIX and Windows apply grammars."""
+STATUS_SUBCOMMAND = Subcommand(
+    name="status",
+    summary="Show apply history (read-only).",
+    handler="status",
+    options=(
+        Option(
+            long="--history",
+            short=None,
+            dest="history",
+            takes_value=True,
+            help="Show the N newest records, most recent first.",
+            metavar="N",
+            value_type="count",
+            platforms=("posix",),
+        ),
+        Option(
+            long="--json",
+            short=None,
+            dest="json",
+            takes_value=False,
+            help="Emit JSON output.",
+            platforms=("posix",),
+        ),
+    ),
+)
+
+"""The declarative grammar of ``nucleus apply``."""
+COMMAND_SPEC = CommandSpec(
+    name="apply",
+    summary="Apply the Nix configuration for this host.",
+    description=(
+        "Apply the Nix configuration, record the outcome in the apply history, "
+        "or inspect the health and history helpers."
+    ),
+    options=(*_APPLY_OPTIONS, _HELP_OPTION),
+    subcommands=(
+        Subcommand(
+            name="apply",
+            summary="Apply the Nix configuration (default).",
+            handler="apply",
+            options=_APPLY_OPTIONS,
+        ),
+        Subcommand(
+            name="record",
+            summary="Append one history record (used by the Windows apply).",
+            handler="record",
+            options=(
+                Option(
+                    long="--result",
+                    short=None,
+                    dest="result",
+                    takes_value=True,
+                    choices=("success", "failure"),
+                    help="Record this result.",
+                    metavar="RESULT",
+                    platforms=("posix",),
+                ),
+                Option(
+                    long="--phase",
+                    short=None,
+                    dest="phase",
+                    takes_value=True,
+                    help="Record the failing phase.",
+                    metavar="NAME",
+                    platforms=("posix",),
+                ),
+            ),
+        ),
+        STATUS_SUBCOMMAND,
+        Subcommand(
+            name="health-check",
+            summary="Run pre-flight health checks.",
+            handler="health-check",
+            options=_HEALTH_OPTIONS,
+        ),
+        Subcommand(
+            name="audit-store",
+            summary="Report Nix store baseline.",
+            handler="audit-store",
+        ),
+        Subcommand(
+            name="diagnostics",
+            summary="Collect the evidence for a failed apply.",
+            handler="diagnostics",
+            positionals=(
+                Positional(
+                    name="output-file",
+                    help="Collect the evidence for a failed apply into this file.",
+                    required=True,
+                ),
+                Positional(
+                    name="failure-message-file",
+                    help="Read the captured failure message from this file.",
+                ),
+            ),
+        ),
+        Subcommand(
+            name="internal",
+            summary="Run an internal activation hook.",
+            handler="internal",
+            hidden=True,
+            passthrough=True,
+        ),
+    ),
+    default_action="apply",
+)
 
 
 @dataclass(slots=True)
@@ -85,8 +359,18 @@ class _Options:
     health_check: bool = True
     min_free_bytes: str = ""
     target_user: str = ""
-    username: str = ""
+    verbose: tuple[str, ...] = ()
     help: bool = False
+
+
+@dataclass(slots=True)
+class _RunState:
+    """The run log and report shared by the failure boundary."""
+
+    log: runlog.RunLog | None = None
+    report: stream.Report | None = None
+    stage: str = "preflight"
+    history: _HistoryState | None = None
 
 
 @dataclass(slots=True)
@@ -98,11 +382,20 @@ class _HistoryState:
     user: str
     phase: str = "preflight"
     recorded: bool = False
+    report: stream.Report | None = None
 
     def record_success(self) -> None:
         """Record one successful apply, warning when the record cannot be written."""
         try:
-            history.record("success", "", self.root, self.host, self.user)
+            history.record(
+                "success",
+                "",
+                self.root,
+                self.host,
+                self.user,
+                report=self.report,
+                stage="post-apply",
+            )
         except history.HistoryError:
             console.warn("failed to record apply success", label="apply-history")
         self.recorded = True
@@ -113,8 +406,17 @@ class _HistoryState:
         WHY nothing is reported: the run is already ending with the failure that
         matters, and a record that cannot be written must not replace it.
         """
+        stage = self.phase if self.phase in _APPLY_STAGES else "post-apply"
         try:
-            history.record("failure", self.phase, self.root, self.host, self.user)
+            history.record(
+                "failure",
+                self.phase,
+                self.root,
+                self.host,
+                self.user,
+                report=self.report,
+                stage=stage,
+            )
         except history.HistoryError, OSError:
             return
         self.recorded = True
@@ -131,28 +433,139 @@ class _Interrupted(Exception):
 
 def main(invocation: Invocation) -> int:
     """Run ``nucleus apply`` and return its exit code, never raising for a caller mistake."""
+    state = _RunState()
     try:
+        try:
+            parsed = core_cli.parse_invocation(
+                COMMAND_SPEC, invocation, allow_hidden=True
+            )
+        except UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
+        if parsed.help:
+            return core_cli.write_help(COMMAND_SPEC, parsed.command)
         # WHY before the apply pre-flight: the evidence collector exists for a
         # failed apply, so it has to run in whatever context that failure left,
         # root included. It reads and writes one report file and changes nothing,
         # and the pre-flight's git assumptions do not hold there.
-        if invocation.args[:1] == ("diagnostics",):
-            return diagnostics.run(invocation.args[1:])
-        if invocation.args[:1] == ("internal",):
-            return _internal(invocation.args[1:])
-        preflight.ensure_not_root()
+        if parsed.command == ("diagnostics",):
+            if not core_cli.value(parsed, "output-file"):
+                return core_cli.fail_usage(
+                    COMMAND_SPEC,
+                    UsageError(
+                        "missing required argument 'output-file'",
+                        core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+                    ),
+                )
+            return diagnostics.run(parsed)
+        if parsed.command == ("internal",):
+            state.stage = "internal"
+            return _internal(parsed.args)
         root = env.repository_root()
         os.environ["NUCLEUS_REPO_ROOT"] = str(root)
-        preflight.ensure_live_checkout(root, invocation.args)
+        preflight.ensure_live_checkout(
+            root,
+            core_cli.replay_arguments(COMMAND_SPEC, invocation, allow_hidden=True),
+        )
         env.ensure_environment(root)
-        return _dispatch(invocation)
-    except ApplyError as error:
-        _report_unwritten(error)
-        return error.code
-    except IntegrationError:
-        return 1
+        wants_log = parsed.command in ((), ("apply",), ("health-check",))
+        if not wants_log:
+            return _dispatch(parsed)
+        log = runlog.RunLog.create(root)
+        state.log = log
+        with log:
+            try:
+                return _dispatch(parsed, log=log, state=state)
+            except _Interrupted as interruption:
+                return interruption.status
+            except Exception as error:  # noqa: BLE001 - top-level failure boundary
+                return _report_failure(error, state)
     except _Interrupted as interruption:
         return interruption.status
+    except Exception as error:  # noqa: BLE001 - pre-log failure boundary
+        return _report_failure(error, state)
+
+
+def _report_failure(error: Exception, state: _RunState) -> int:
+    """Report one run failure once and return its exit status."""
+    if isinstance(error, _Interrupted):
+        return error.status
+    if isinstance(error, process.CommandFailed):
+        return _report_command_failure(error, state)
+    if isinstance(error, ApplyError):
+        if error.reported:
+            _emit_log_hint(state)
+            return error.code
+        _failure_summary(str(error), state)
+        return error.code
+    if isinstance(error, (IntegrationError, core_activation.ActivationError)):
+        _failure_summary(str(error), state)
+        return 1
+    if isinstance(error, OSError):
+        _failure_summary(f"{type(error).__name__}: {error}", state)
+        return 1
+    if isinstance(error, Exception):
+        if state.report is not None and state.report.shows(state.stage):
+            _write_traceback(error)
+        _failure_summary(f"{type(error).__name__}: {error}", state)
+        return 1
+    raise error
+
+
+def _failure_summary(detail: str, state: _RunState) -> None:
+    """Emit the final F1 error line naming the stage, detail, and run log."""
+    phase = state.history.phase if state.history is not None else state.stage
+    suffix = f"; log: {state.log.path}" if state.log is not None else ""
+    _write_error(f"{phase}: {detail}{suffix}")
+
+
+def _report_command_failure(error: process.CommandFailed, state: _RunState) -> int:
+    """Report a failed child with its operation, status, log, and hidden tail."""
+    completed = error.completed
+    operation = shlex.join(completed.argv)
+    message = str(error)
+    phase = state.history.phase if state.history is not None else state.stage
+    suffix = f"; log: {state.log.path}" if state.log is not None else ""
+    _write_error(
+        f"{phase}: {operation} failed with exit status "
+        f"{completed.returncode}: {message}{suffix}"
+    )
+    hidden = state.report is None or not state.report.shows(state.stage)
+    if hidden and state.log is not None:
+        tail = _bounded_tail(completed.stderr.strip() or completed.stdout.strip())
+        if tail:
+            paint = output.palette_for(sys.stderr, sys.stderr)
+            for line in tail.split("\n"):
+                rendered = output.format_stream_line(_COMMAND, line, paint) + "\n"
+                state.log.console_only(rendered, stderr=True)
+        _emit_log_hint(state)
+    return 1
+
+
+def _emit_log_hint(state: _RunState) -> None:
+    """Write the console-only log hint when this run owns a log."""
+    if state.log is not None:
+        state.log.console_only(
+            f"{_COMMAND}: see the full log: {state.log.path}\n", stderr=True
+        )
+
+
+def _bounded_tail(text: str) -> str:
+    """Return the last bounded lines and bytes of ``text``."""
+    lines = text.splitlines()[-_TAIL_LINES:]
+    encoded = "\n".join(lines).encode("utf-8")
+    if len(encoded) <= _TAIL_BYTES:
+        return "\n".join(lines)
+    return encoded[-_TAIL_BYTES:].decode("utf-8", errors="ignore")
+
+
+def _write_traceback(error: Exception) -> None:
+    """Write a prefixed traceback for an unexpected exception."""
+    paint = output.palette_for(sys.stderr, sys.stderr)
+    for line in traceback.format_exception(error):
+        for part in line.rstrip("\n").splitlines():
+            rendered = output.format_message(_COMMAND, part, paint=paint) + "\n"
+            sys.stderr.write(rendered)
+    sys.stderr.flush()
 
 
 def _internal(arguments: Sequence[str]) -> int:
@@ -165,114 +578,89 @@ def _internal(arguments: Sequence[str]) -> int:
     return activation.run(hook, Path(document), label="activation")
 
 
-def _dispatch(invocation: Invocation) -> int:
-    """Route the first argument to its subcommand, defaulting to the apply flow."""
-    arguments = invocation.args
-    action = arguments[0] if arguments else "apply"
-    if action in _SUBCOMMANDS:
-        rest = arguments[1:]
-        match action:
-            case "health-check":
-                return _health_check(rest)
-            case "audit-store":
-                return _audit_store()
-            case "record":
-                return _record(rest)
-            case _:
-                return _status(rest)
-    return _apply(arguments)
+def _dispatch(
+    parsed: Parsed,
+    *,
+    log: runlog.RunLog | None = None,
+    state: _RunState | None = None,
+) -> int:
+    """Route the parsed command to its handler, defaulting to the apply flow."""
+    match parsed.command:
+        case () | ("apply",):
+            return _apply(parsed, log=log, state=state)
+        case ("health-check",):
+            return _health_check(parsed, log=log, state=state)
+        case ("audit-store",):
+            return _audit_store()
+        case ("record",):
+            return _record(parsed)
+        case ("status",):
+            return _status(parsed)
+        case _:
+            return core_cli.fail_usage(
+                COMMAND_SPEC,
+                UsageError(
+                    f"unknown command {' '.join(parsed.command)}",
+                    core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+                ),
+            )
 
 
-def _health_check(arguments: Sequence[str]) -> int:
+def _health_check(
+    parsed: Parsed,
+    *,
+    log: runlog.RunLog | None = None,
+    state: _RunState | None = None,
+) -> int:
     """Run the standalone health check the apply pre-flight calls."""
     root = env.repository_root()
-    options = _HealthOptions()
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        match token:
-            case "-h" | "--help":
-                _usage()
-                return 0
-            case "--min-free-bytes":
-                if index + 1 >= len(arguments):
-                    console.error("--min-free-bytes requires a value")
-                index += 1
-                options.min_free_bytes = arguments[index]
-                if not _positive(options.min_free_bytes):
-                    console.error(
-                        "--min-free-bytes requires a positive integer value in bytes"
-                    )
-            case "--min-free-bytes=":
-                console.error("--min-free-bytes requires a non-empty value")
-            case _ if token.startswith("--min-free-bytes="):
-                options.min_free_bytes = token.removeprefix("--min-free-bytes=")
-                if not _positive(options.min_free_bytes):
-                    console.error(
-                        "--min-free-bytes requires a positive integer value in bytes"
-                    )
-            case "--secret-health":
-                options.secret_health = True
-            case "--no-secret-health":
-                options.secret_health = False
-            case "--log-health":
-                options.log_health = True
-            case "--store-audit":
-                options.store_audit = True
-            case "--no-store-audit":
-                options.store_audit = False
-            case _:
-                console.error(f"unsupported argument '{token}'")
-        index += 1
+    options = _health_options(parsed)
+    report = _report(_HEALTH_STAGES, options.verbose, log, parsed.command)
+    if state is not None:
+        state.report = report
+        state.stage = "health"
+    preflight.ensure_not_root(report=report, stage="health")
+    default_min_free = space.minimum(space.load())
     health.run(
         root,
-        min_free_bytes=int(options.min_free_bytes or env.DEFAULT_HEALTH_MIN_FREE_BYTES),
+        min_free_bytes=(
+            int(options.min_free_bytes)
+            if options.min_free_bytes != ""
+            else default_min_free
+        ),
         secret_health=options.secret_health,
         log_health=options.log_health,
         store_audit=options.store_audit,
+        report=report,
+        stage="health",
+        sudo_prefix=options.sudo_prefix,
     )
     console.done()
     return 0
 
 
-def _audit_store() -> int:
+def _audit_store(*, report: stream.Report | None = None, stage: str = "health") -> int:
     """Report the Nix store baseline without touching anything."""
     root = env.repository_root()
     if platform.system() == "Darwin":
-        session = _sudo_session()
+        session = _sudo_session(report=report, stage=stage)
         try:
-            store.audit(root, sudo_prefix=session.prefix)
+            store.audit(root, sudo_prefix=session.prefix, report=report, stage=stage)
         finally:
             session.stop()
     else:
-        store.audit(root, sudo_prefix=())
+        store.audit(root, sudo_prefix=(), report=report, stage=stage)
     console.done()
     return 0
 
 
-def _record(arguments: Sequence[str]) -> int:
+def _record(parsed: Parsed) -> int:
     """Append one history record for a caller that ran its own apply flow."""
-    result = ""
-    phase = ""
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        match token:
-            case "--result":
-                if index + 1 >= len(arguments):
-                    console.error("--result requires a value")
-                index += 1
-                result = arguments[index]
-            case "--phase":
-                if index + 1 >= len(arguments):
-                    console.error("--phase requires a value")
-                index += 1
-                phase = arguments[index]
-            case _:
-                console.error(f"unknown record option: {token}")
-        index += 1
-    if result not in {"success", "failure"}:
+    result_raw = parsed.values.get("result")
+    if result_raw is None:
         console.error("--result must be success or failure")
+    result = core_cli.value(parsed, "result")
+    phase = core_cli.value(parsed, "phase") if "phase" in parsed.values else ""
     root = env.repository_root()
     try:
         history.record(result, phase, root, _host_name(), Path.home().name)
@@ -286,34 +674,22 @@ def _host_name() -> str:
     return platform_.host_name()
 
 
-def _status(arguments: Sequence[str]) -> int:
+def run_status(parsed: Parsed) -> int:
+    """Print the apply history for a parsed status invocation."""
+    return _status(parsed)
+
+
+def _status(parsed: Parsed) -> int:
     """Print the apply history, newest record first."""
-    as_json = False
-    requested = ""
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        match token:
-            case "-h" | "--help":
-                _usage()
-                return 0
-            case "--json":
-                as_json = True
-            case "--history":
-                if index + 1 >= len(arguments):
-                    console.error("status: --history requires a value")
-                index += 1
-                requested = arguments[index]
-            case _ if token.startswith("--history="):
-                requested = token.removeprefix("--history=")
-            case _:
-                console.error(f"status: unsupported argument '{token}'")
-        index += 1
+    as_json = core_cli.flag(parsed, "json")
+    requested = core_cli.value(parsed, "history") if "history" in parsed.values else ""
     # WHY emptiness means absent: `--history=` and `--history ''` fall back to
     # the newest record instead of failing the integer check.
     explicit = requested != ""
     if explicit and not requested.isdigit():
-        console.error("status: --history requires a non-negative integer")
+        _usage_error(
+            "status: --history requires a non-negative integer", parsed.command
+        )
     count = int(requested) if explicit else 1
     if as_json:
         sys.stdout.write(history.render_json(_newest(count)))
@@ -339,33 +715,75 @@ class _HealthOptions:
     secret_health: bool = True
     log_health: bool = False
     store_audit: bool = False
+    verbose: tuple[str, ...] = ()
+    sudo_prefix: tuple[str, ...] | None = None
 
 
-def _apply(arguments: Sequence[str]) -> int:
-    """Parse the apply flags, then run the host's phase order."""
-    options = _parse_apply(arguments)
-    if options.help:
-        _usage()
-        return 0
-    if options.username:
-        os.environ["NUCLEUS_USERNAME"] = options.username
+def _apply(
+    parsed: Parsed,
+    *,
+    log: runlog.RunLog | None = None,
+    state: _RunState | None = None,
+) -> int:
+    """Run the host's phase order for the options ``parsed`` carries."""
+    options = _apply_options(parsed)
+    report = _report(_APPLY_STAGES, options.verbose, log, parsed.command)
+    if state is not None:
+        state.report = report
+        state.stage = "preflight"
+    preflight.ensure_not_root(report=report, stage="preflight")
     run = _HistoryState(
         root=env.repository_root(),
         host=env.host_name(),
         user=_login(),
+        report=report,
     )
+    if state is not None:
+        state.history = run
     system = platform.system()
     match system:
         case "Darwin":
-            return _with_signals(run, lambda: _darwin(run, options))
+            return _with_signals(
+                run,
+                lambda: _darwin(
+                    run, options, report=report, stage="preflight", state=state
+                ),
+            )
         case "Linux":
-            return _with_signals(run, lambda: _linux(run, options))
+            return _with_signals(
+                run,
+                lambda: _linux(
+                    run, options, report=report, stage="preflight", state=state
+                ),
+            )
         case _:
             console.error(f"unsupported OS '{system}'")
 
 
-def _with_signals(run: _HistoryState, phases: Callable[[], None]) -> int:
-    """Run ``phases`` with the failure record and signal statuses.
+def _report(
+    stages: Sequence[str],
+    selected: Sequence[str],
+    log: runlog.RunLog | None,
+    command: tuple[str, ...],
+) -> stream.Report:
+    """Build the command's report, turning an invalid stage selection into exit 2."""
+    log_path = log.path if log is not None else None
+    try:
+        return stream.Report.for_command(
+            stages, selected, log_path, stream_failure_tail=False
+        )
+    except ValueError as error:
+        _usage_error(
+            f"invalid --verbose value: {error}; valid stages: {', '.join(stages)}",
+            command,
+        )
+
+
+def _with_signals(
+    run: _HistoryState,
+    phases: Callable[[], None],
+) -> int:
+    """Run ``phases`` with the signal statuses and the failure record.
 
     The record is an exit trap: any run that ends without a success record
     leaves a failure behind, so an exception neither branch below names is
@@ -377,12 +795,6 @@ def _with_signals(run: _HistoryState, phases: Callable[[], None]) -> int:
     }
     try:
         phases()
-    except ApplyError as error:
-        if not error.reported and str(error):
-            _write_error(str(error))
-        return error.code
-    except IntegrationError:
-        return 1
     except _Interrupted as interruption:
         return interruption.status
     finally:
@@ -409,93 +821,197 @@ def _raise_for(number: int) -> Callable[[int, FrameType | None], None]:
     return handler
 
 
-def _darwin(run: _HistoryState, options: _Options) -> None:
+def _set_stage(run: _HistoryState, state: _RunState | None, stage: str) -> None:
+    """Set the history phase and the failure-report stage together."""
+    run.phase = stage
+    if state is not None:
+        state.stage = stage
+
+
+def _darwin(
+    run: _HistoryState,
+    options: _Options,
+    *,
+    report: stream.Report,
+    stage: str,
+    state: _RunState | None,
+) -> None:
     """Run the nix-darwin order: keys, health, pre-build, pins, rebuild, post-apply."""
     if options.target_user:
         console.say(
-            "--target-user is ignored on Darwin system rebuilds (host-level "
+            "--user is ignored on Darwin system rebuilds (host-level "
             "configuration selects the Home Manager user)."
         )
-    session = _sudo_session()
+    session = _sudo_session(report=report, stage="preflight")
     started = False
     try:
+        _set_stage(run, state, "preflight")
         console.say(_PREFLIGHT_MESSAGE, label="preflight")
-        preflight.install_host_keys(run.root)
-        _pre_rebuild(run, options)
-        started = preflight.linux_builder(run.root)
-        rebuild.install_repo_root(run.root, run.host)
-        cleared = gates.clear(run.root, run.host)
-        run.phase = "rebuild"
+        preflight.install_host_keys(run.root, report=report, stage="preflight")
+        _pre_rebuild(
+            run,
+            options,
+            sudo_prefix=session.prefix,
+            report=report,
+            stage="preflight",
+        )
+        started = preflight.linux_builder(run.root, report=report, stage="preflight")
+        rebuild.install_repo_root(run.root, run.host, report=report, stage="preflight")
+        cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
+        _set_stage(run, state, "rebuild")
         console.say(_REBUILD_MESSAGE, label="rebuild")
-        session.verify()
-        rebuild.rebuild(run.root, as_root=True, app="darwin-rebuild", flake="MacBook")
-        gates.repair(run.root, run.host, cleared)
-        run.phase = "post-apply"
+        session.verify(stage="rebuild")
+        rebuild.rebuild(
+            run.root,
+            as_root=True,
+            app="darwin-rebuild",
+            flake="MacBook",
+            report=report,
+            stage="rebuild",
+        )
+        gates.repair(run.root, run.host, cleared, report=report, stage="rebuild")
+        _set_stage(run, state, "post-apply")
         console.say(_POST_APPLY_MESSAGE, label="post-apply")
-        session.verify()
-        _post_rebuild(run, options, "sudo", "MacBook", session.prefix)
+        session.verify(stage="post-apply")
+        _post_rebuild(
+            run,
+            options,
+            "sudo",
+            "MacBook",
+            session.prefix,
+            report=report,
+            stage="post-apply",
+            state=state,
+        )
     finally:
         if started:
-            preflight.stop_linux_builder(run.root)
+            preflight.stop_linux_builder(run.root, report=report, stage="preflight")
         session.stop()
 
 
-def _linux(run: _HistoryState, options: _Options) -> None:
+def _linux(
+    run: _HistoryState,
+    options: _Options,
+    *,
+    report: stream.Report,
+    stage: str,
+    state: _RunState | None,
+) -> None:
     """Run the NixOS order, or the standalone Home Manager order on plain Linux."""
     if _nixos():
         if options.target_user:
             console.say(
-                "--target-user is ignored on NixOS system rebuilds (host-level "
+                "--user is ignored on NixOS system rebuilds (host-level "
                 "configuration selects the Home Manager user)."
             )
-        session = _sudo_session()
+        session = _sudo_session(report=report, stage="preflight")
         try:
+            _set_stage(run, state, "preflight")
             console.say(_PREFLIGHT_MESSAGE, label="preflight")
-            preflight.install_host_keys(run.root)
-            _pre_rebuild(run, options)
-            rebuild.install_repo_root(run.root, run.host)
-            cleared = gates.clear(run.root, run.host)
-            run.phase = "rebuild"
+            preflight.install_host_keys(run.root, report=report, stage="preflight")
+            _pre_rebuild(
+                run,
+                options,
+                sudo_prefix=session.prefix,
+                report=report,
+                stage="preflight",
+            )
+            rebuild.install_repo_root(
+                run.root, run.host, report=report, stage="preflight"
+            )
+            cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
+            _set_stage(run, state, "rebuild")
             console.say(_REBUILD_MESSAGE, label="rebuild")
-            session.verify()
-            rebuild.rebuild(run.root, as_root=True, app="nixos-rebuild", flake="NixOS")
-            gates.repair(run.root, run.host, cleared)
-            run.phase = "post-apply"
+            session.verify(stage="rebuild")
+            rebuild.rebuild(
+                run.root,
+                as_root=True,
+                app="nixos-rebuild",
+                flake="NixOS",
+                report=report,
+                stage="rebuild",
+            )
+            gates.repair(run.root, run.host, cleared, report=report, stage="rebuild")
+            _set_stage(run, state, "post-apply")
             console.say(_POST_APPLY_MESSAGE, label="post-apply")
-            session.verify()
-            _post_rebuild(run, options, "sudo", "NixOS", session.prefix)
+            session.verify(stage="post-apply")
+            _post_rebuild(
+                run,
+                options,
+                "sudo",
+                "NixOS",
+                session.prefix,
+                report=report,
+                stage="post-apply",
+                state=state,
+            )
         finally:
             session.stop()
         return
     user = options.target_user or os.environ.get("NUCLEUS_USERNAME") or run.user
-    session = _sudo_session()
+    session = _sudo_session(report=report, stage="preflight")
     try:
+        _set_stage(run, state, "preflight")
         console.say(_PREFLIGHT_MESSAGE, label="preflight")
-        _pre_rebuild(run, options)
-        cleared = gates.clear(run.root, run.host)
-        run.phase = "rebuild"
+        _pre_rebuild(
+            run,
+            options,
+            sudo_prefix=session.prefix,
+            report=report,
+            stage="preflight",
+        )
+        cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
+        _set_stage(run, state, "rebuild")
         console.say(_REBUILD_MESSAGE, label="rebuild")
-        rebuild.switch(run.root, as_root=False, app="home-manager", flake=user)
-        gates.repair(run.root, run.host, cleared)
-        run.phase = "post-apply"
+        rebuild.switch(
+            run.root,
+            as_root=False,
+            app="home-manager",
+            flake=user,
+            report=report,
+            stage="rebuild",
+        )
+        gates.repair(run.root, run.host, cleared, report=report, stage="rebuild")
+        _set_stage(run, state, "post-apply")
         console.say(_POST_APPLY_MESSAGE, label="post-apply")
-        session.verify()
-        _post_rebuild(run, options, "user", "NixOS", session.prefix)
+        session.verify(stage="post-apply")
+        _post_rebuild(
+            run,
+            options,
+            "user",
+            "NixOS",
+            session.prefix,
+            report=report,
+            stage="post-apply",
+            state=state,
+        )
     finally:
         session.stop()
 
 
-def _pre_rebuild(run: _HistoryState, options: _Options) -> None:
+def _pre_rebuild(
+    run: _HistoryState,
+    options: _Options,
+    *,
+    sudo_prefix: tuple[str, ...],
+    report: stream.Report,
+    stage: str,
+) -> None:
     """Run the phases that precede the rebuild, in order."""
     rebuild.run_health_check(
         run.root,
         enabled=options.health_check,
         store_audit=options.store_audit,
         min_free_bytes=options.min_free_bytes,
+        sudo_prefix=sudo_prefix,
+        report=report,
+        stage=stage,
     )
-    rebuild.pre_build(run.root, run.host, options.target_user)
-    rebuild.pin_flake_inputs(run.root)
-    rebuild.pin_devshell(run.root)
+    rebuild.pre_build(
+        run.root, run.host, options.target_user, report=report, stage=stage
+    )
+    rebuild.pin_flake_inputs(run.root, report=report, stage=stage)
+    rebuild.pin_devshell(run.root, report=report, stage=stage)
 
 
 def _post_rebuild(
@@ -504,12 +1020,16 @@ def _post_rebuild(
     trust: str,
     manual_host: str,
     sudo_prefix: tuple[str, ...],
+    *,
+    report: stream.Report,
+    stage: str,
+    state: _RunState | None,
 ) -> None:
     """Run the phases that follow the rebuild, ending with the success record."""
-    rebuild.install_repo_root(run.root, run.host)
-    terminal.run(env.user_root())
-    _prek_hooks(run.root)
-    _caddy_trust(trust, sudo_prefix)
+    rebuild.install_repo_root(run.root, run.host, report=report, stage=stage)
+    terminal.run(env.user_root(), report=report, stage=stage)
+    _prek_hooks(run.root, report=report, stage=stage)
+    _caddy_trust(trust, sudo_prefix, report=report, stage=stage)
     outcome = post_apply.run(
         run.root,
         ai_sync=options.ai_sync,
@@ -517,21 +1037,32 @@ def _post_rebuild(
         vm_sync=options.vm_sync,
         vm_setup=options.vm_setup,
         manual_host=manual_host,
+        report=report,
+        stage=stage,
     )
     if not outcome.ok:
         run.phase = f"post-apply:{','.join(outcome.failed)}"
-        raise ApplyError("", 1)
+        raise ApplyError(f"post-apply steps failed: {', '.join(outcome.failed)}", 1)
     run.record_success()
 
 
-def _prek_hooks(root: Path) -> None:
+def _prek_hooks(root: Path, *, report: stream.Report, stage: str) -> None:
     """Install the prek hooks the rebuild's activation expects."""
-    prek.install_hooks(root)
+    prek.install_hooks(root, report=report, stage=stage)
 
 
-def _caddy_trust(mode: str, sudo_prefix: tuple[str, ...]) -> None:
+def _caddy_trust(
+    mode: str,
+    sudo_prefix: tuple[str, ...],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> None:
     """Trust the local CA, warning rather than failing when it does not take."""
-    if caddy_trust.run((mode,), sudo_prefix=sudo_prefix) != 0:
+    if (
+        caddy_trust.run((mode,), sudo_prefix=sudo_prefix, report=report, stage=stage)
+        != 0
+    ):
         # WHY a warning: apply succeeds without local CA trust.
         console.warn(
             "local CA trust did not take (continuing without failing apply)",
@@ -539,10 +1070,16 @@ def _caddy_trust(mode: str, sudo_prefix: tuple[str, ...]) -> None:
         )
 
 
-def _sudo_session() -> sudo.SudoSession:
+def _sudo_session(
+    *,
+    report: stream.Report | None = None,
+    stage: str = "preflight",
+) -> sudo.SudoSession:
     """Start the apply's one sudo session, reporting authentication failure."""
     try:
-        return sudo.SudoSession(interactive=sudo.is_interactive()).start()
+        return sudo.SudoSession(interactive=sudo.is_interactive()).start(
+            report=report, stage=stage
+        )
     except sudo.SudoAuthError as cause:
         console.error(str(cause))
 
@@ -557,99 +1094,109 @@ def _login() -> str:
     return getpass.getuser()
 
 
-def _positive(value: str) -> bool:
-    """Return whether ``value`` is a positive integer."""
-    return _POSITIVE.fullmatch(value) is not None
+def _min_free_error(command: tuple[str, ...]) -> NoReturn:
+    """Report an invalid ``--min-free-bytes`` value as a usage error."""
+    _usage_error(
+        "--min-free-bytes requires a nonnegative integer value in bytes",
+        command,
+    )
+
+
+def _parse_min_free_bytes(value: str, command: tuple[str, ...]) -> str:
+    """Validate a nonnegative byte count that fits the host integer range."""
+    if _NONNEGATIVE.fullmatch(value) is None:
+        _min_free_error(command)
+    digits = value.lstrip("0") or "0"
+    limit = str(sys.maxsize)
+    if len(digits) > len(limit) or (len(digits) == len(limit) and digits > limit):
+        _min_free_error(command)
+    return digits
+
+
+def _verbose_values(parsed: Parsed, stages: Sequence[str]) -> tuple[str, ...]:
+    """Return the selected verbose stages from the parsed option value."""
+    raw = parsed.values.get("verbose")
+    if raw is None:
+        return ()
+    if raw is True:
+        return tuple(stages)
+    if isinstance(raw, str):
+        return tuple(raw.split(","))
+    if isinstance(raw, tuple):
+        tokens: list[str] = []
+        for item in raw:
+            tokens.extend(item.split(","))
+        return tuple(tokens)
+    raise TypeError("verbose is not a repeatable string option")
+
+
+def _apply_options(parsed: Parsed) -> _Options:
+    """Return the apply options ``parsed`` carries."""
+    min_free = (
+        _parse_min_free_bytes(core_cli.value(parsed, "min_free_bytes"), parsed.command)
+        if "min_free_bytes" in parsed.values
+        else ""
+    )
+    target_user = (
+        core_cli.value(parsed, "target_user") if "target_user" in parsed.values else ""
+    )
+    if "target_user" in parsed.values and not target_user:
+        _usage_error("--user requires a non-empty value", parsed.command)
+    store_audit = core_cli.flag(parsed, "store_audit")
+    return _Options(
+        ai_sync=not core_cli.flag(parsed, "no_ai_sync"),
+        replica_sync=core_cli.flag(parsed, "replica_sync"),
+        vm_sync=not core_cli.flag(parsed, "no_vm_sync"),
+        vm_setup=core_cli.flag(parsed, "vm_setup"),
+        store_audit=store_audit,
+        health_check=not core_cli.flag(parsed, "no_health_check"),
+        min_free_bytes=min_free,
+        target_user=target_user,
+        verbose=_verbose_values(parsed, _APPLY_STAGES),
+    )
+
+
+def _health_options(parsed: Parsed) -> _HealthOptions:
+    """Return the health-check options ``parsed`` carries."""
+    min_free = (
+        _parse_min_free_bytes(core_cli.value(parsed, "min_free_bytes"), parsed.command)
+        if "min_free_bytes" in parsed.values
+        else ""
+    )
+    secret_health = parsed.values.get("secret_health")
+    if secret_health is None:
+        secret_health = True
+    elif not isinstance(secret_health, bool):
+        raise TypeError("secret_health is not a boolean flag")
+    raw_prefix = parsed.values.get("sudo_prefix")
+    sudo_prefix: tuple[str, ...] | None = None
+    if raw_prefix is not None:
+        text = core_cli.value(parsed, "sudo_prefix")
+        sudo_prefix = tuple(shlex.split(text))
+    return _HealthOptions(
+        min_free_bytes=min_free,
+        secret_health=secret_health,
+        log_health=core_cli.flag(parsed, "log_health"),
+        store_audit=core_cli.flag(parsed, "store_audit"),
+        verbose=_verbose_values(parsed, _HEALTH_STAGES),
+        sudo_prefix=sudo_prefix,
+    )
 
 
 def _parse_apply(arguments: Sequence[str]) -> _Options:
-    """Return the apply flags ``arguments`` carries, reporting an unknown one."""
-    options = _Options()
-    if os.environ.get("NUCLEUS_HEALTH_CHECK_STORE_AUDIT") == "1":
-        options.store_audit = True
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        match token:
-            case "-h" | "--help":
-                options.help = True
-            case "--ai-sync":
-                options.ai_sync = True
-            case "--no-ai-sync":
-                options.ai_sync = False
-            case "--replica-sync":
-                options.replica_sync = True
-            case "--no-replica-sync":
-                options.replica_sync = False
-            case "--vm-sync":
-                options.vm_sync = True
-            case "--no-vm-sync":
-                options.vm_sync = False
-            case "--vm-setup":
-                options.vm_setup = True
-            case "--no-vm-setup":
-                options.vm_setup = False
-            case "--store-audit":
-                options.store_audit = True
-            case "--no-store-audit":
-                options.store_audit = False
-            case "--health-check":
-                options.health_check = True
-            case "--no-health-check":
-                options.health_check = False
-            case "--min-free-bytes":
-                if index + 1 >= len(arguments):
-                    console.error("--min-free-bytes requires a value")
-                index += 1
-                options.min_free_bytes = arguments[index]
-                if not _positive(options.min_free_bytes):
-                    console.error(
-                        "--min-free-bytes requires a positive integer value in bytes"
-                    )
-            case _ if token.startswith("--min-free-bytes="):
-                options.min_free_bytes = token.removeprefix("--min-free-bytes=")
-                if not options.min_free_bytes:
-                    console.error("--min-free-bytes requires a non-empty value")
-                if not _positive(options.min_free_bytes):
-                    console.error(
-                        "--min-free-bytes requires a positive integer value in bytes"
-                    )
-            case "--target-user" | "--username":
-                name = token.removeprefix("--")
-                value = _next(arguments, index, token)
-                index += 1
-                if token == "--target-user":
-                    options.target_user = value
-                else:
-                    options.username = value
-                if not value:
-                    console.error(f"--{name} requires a non-empty value")
-            case _ if token.startswith(("--target-user=", "--username=")):
-                name, _, value = token.partition("=")
-                if not value:
-                    console.error(f"{name} requires a non-empty value")
-                if name == "--target-user":
-                    options.target_user = value
-                else:
-                    options.username = value
-            case _:
-                console.error(f"unsupported argument '{token}'")
-        index += 1
-    return options
+    """Parse apply arguments with the shared grammar and report a caller mistake."""
+    parsed = core_cli.parse(COMMAND_SPEC, arguments, allow_hidden=True)
+    if parsed.help:
+        return _Options(help=True)
+    return _apply_options(parsed)
 
 
-def _next(arguments: Sequence[str], index: int, token: str) -> str:
-    """Return the value after ``token``, or the empty string when it is the last token."""
-    if index + 1 >= len(arguments):
-        # WHY a reported value rather than an index error: a caller mistake
-        # must stay a usage message.
-        console.error(f"{token} requires a non-empty value")
-    return arguments[index + 1]
-
-
-def _usage() -> None:
-    """Print the usage text."""
-    sys.stdout.write(_USAGE)
+def _usage_error(message: str, command: tuple[str, ...] | None = None) -> NoReturn:
+    """Report a caller mistake with exit 2, a usage error line, and the usage text."""
+    _write_error(message)
+    sys.stderr.write(core_cli.render_usage(COMMAND_SPEC, command=command or ()) + "\n")
+    sys.stderr.flush()
+    raise ApplyError(message, _USAGE_EXIT, reported=True)
 
 
 def _write_error(message: str) -> None:

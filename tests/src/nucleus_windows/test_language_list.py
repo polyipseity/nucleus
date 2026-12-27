@@ -110,7 +110,7 @@ def test_language_list_main_reports_a_malformed_entry(
 ) -> None:
     """A non-object language entry fails as exit 1, not a TypeError."""
     monkeypatch.setattr(
-        language_list, "_powershell", lambda _script: _completed(True, "[1]")
+        language_list, "_powershell", lambda _script, **kwargs: _completed(True, "[1]")
     )
     assert service_entries.language_list_main(["--enabled", "true"]) == 1
     assert "language entry is not an object" in capsys.readouterr().err

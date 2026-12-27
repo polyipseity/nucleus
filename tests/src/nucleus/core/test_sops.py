@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, sops
+from nucleus.core import process, sops, stream
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -112,7 +112,7 @@ def _chain(
         manifest.parent.mkdir(parents=True)
         manifest.write_text(f"{tmp_path}/{user}.key\n", encoding="utf-8")
         (tmp_path / f"{user}.key").write_text("user key", encoding="utf-8")
-    monkeypatch.setattr(sops, "_user_home", lambda user: homes.get(user))
+    monkeypatch.setattr(sops, "_user_home", lambda user, **kwargs: homes.get(user))
     return repo, host_key, age_key
 
 
@@ -218,7 +218,7 @@ def test_a_user_without_a_home_is_skipped(
 ) -> None:
     """A secret user whose home does not resolve contributes no key."""
     repo, host_key, age_key = _chain(tmp_path, monkeypatch, ("alpha", "beta"))
-    monkeypatch.setattr(sops, "_user_home", lambda user: None)
+    monkeypatch.setattr(sops, "_user_home", lambda user, **kwargs: None)
     run = _Chain("gpg")
     _decrypt(repo, host_key, age_key, run)
     assert _labels(run) == [str(host_key), str(age_key), "gpg-probe", "gpg"]
@@ -527,3 +527,40 @@ def test_secrets_decryption_is_hidden_and_never_logged(
     assert captured.err == ""
     for path in log_dir.rglob("*"):
         assert "fixture-secret-token" not in path.read_text(encoding="utf-8")
+
+
+def test_decrypt_threads_report_and_stage_to_the_default_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The default runner keeps the caller's report and stage for every identity."""
+    host_key = tmp_path / "host_key"
+    host_key.write_text("host key", encoding="utf-8")
+    seen: list[tuple[stream.Report | None, str]] = []
+    report = stream.Report(frozenset({"post-apply"}), tmp_path / "apply.log")
+
+    def run(
+        argv: Sequence[str],
+        env: Mapping[str, str],
+        *,
+        report: stream.Report | None = None,
+        stage: str = "preflight",
+    ) -> process.Completed:
+        """Record the threaded report and stage, then answer the host key."""
+        del argv, env
+        seen.append((report, stage))
+        return _completed(0, _PLAINTEXT)
+
+    monkeypatch.setattr(sops, "_run", run)
+    assert (
+        sops.decrypt(
+            secret_file=tmp_path / "alpha.yml",
+            repo_root=tmp_path,
+            sops="sops",
+            host_key_path=host_key,
+            machine_age_key_path=tmp_path / "missing-age",
+            report=report,
+            stage="post-apply",
+        )
+        == _PLAINTEXT
+    )
+    assert seen == [(report, "post-apply")]

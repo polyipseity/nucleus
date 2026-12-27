@@ -159,5 +159,5 @@ def test_a_missing_argument_is_a_usage_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The sixth argument is the registry, and nothing else can supply it."""
-    assert _invoke(("install-vagrant-plugins", "/bin/vagrant")) == 1
-    assert "usage: install-vagrant-plugins" in capsys.readouterr().err
+    assert _invoke(("install-vagrant-plugins", "/bin/vagrant")) == 2
+    assert "usage: nucleus packages install-vagrant-plugins" in capsys.readouterr().err

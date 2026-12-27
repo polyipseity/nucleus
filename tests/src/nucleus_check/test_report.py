@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import output
+from nucleus.core.cli import render_help
 from nucleus.core.output import Palette
 from nucleus.core.steps import Outcome, Reporter, Status, Step
 from nucleus.core.steps import report as steps_report
@@ -99,7 +100,8 @@ def test_check_and_test_no_longer_have_sections_or_f2_markers() -> None:
     for module in (check_report, test_report):
         assert not hasattr(module, "print_section")
         assert not hasattr(module, "print_marker")
-    for usage in (check_cli._USAGE, test_cli._USAGE):
+    for spec in (check_cli.COMMAND_SPEC, test_cli.COMMAND_SPEC):
+        usage = render_help(spec)
         assert "--verbose" not in usage
         assert "--no-verbose" not in usage
 

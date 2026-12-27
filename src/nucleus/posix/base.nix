@@ -12,8 +12,10 @@
 }:
 let
   hasLaunchdDaemonsOption = options ? launchd && options.launchd ? daemons;
+  spacePolicy = import ../config/nix/space-policy.nix;
+  nixSpacePolicy = spacePolicy.mkNixSpacePolicy spacePolicy.policy;
 
-  nixStoreSettings = {
+  nixStoreSettings = nixSpacePolicy // {
     auto-optimise-store = true;
     experimental-features = [
       "flakes"
@@ -26,9 +28,7 @@ let
     keep-outputs = true;
     lazy-trees = true;
     eval-cores = 0;
-    # min-free matches DEFAULT_HEALTH_MIN_FREE_BYTES in src/nucleus_apply/env.py
-    # so the daemon starts reclaiming where pre-flight starts blocking.
-    min-free = 16000000000; # 16 GB
+    # max-free and min-free come from src/nucleus/space-policy.json.
   };
 
   gitconfigActivation = ''

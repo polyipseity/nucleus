@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
-from nucleus.core import output
+from nucleus.core import output, stream
 from nucleus_windows import script_entries
 
 """Public API of this module."""
@@ -42,19 +42,33 @@ _DEFAULT_PORT = 1234
 class Tasks(Protocol):
     """The four scheduling operations, injected so no test needs Windows."""
 
-    def existing(self, name: str) -> TaskState | None:
+    def existing(
+        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    ) -> TaskState | None:
         """Return the live task's state, or ``None`` when it is not registered."""
         ...
 
-    def unregister(self, name: str) -> None:
+    def unregister(
+        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    ) -> None:
         """Remove a registered task."""
         ...
 
-    def register(self, name: str, execute: str, argument: str) -> None:
+    def register(
+        self,
+        name: str,
+        execute: str,
+        argument: str,
+        *,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
+    ) -> None:
         """Register a task under a name, with an execute path and its argument."""
         ...
 
-    def restart(self, name: str) -> None:
+    def restart(
+        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    ) -> None:
         """Restart a task that was running before it was re-registered."""
         ...
 
@@ -76,6 +90,8 @@ def camilladsp_service(
     log_file: Path,
     state_file: Path,
     repo_root: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Register or remove the camilladsp supervisor task.
 
@@ -86,7 +102,7 @@ def camilladsp_service(
     """
     name = _TASK_NAMES["camilladsp"]
     if not enabled:
-        _remove(tasks, name, "camilladsp")
+        _remove(tasks, name, "camilladsp", report=report, stage=stage)
         return
     binary = home / ".local" / "bin" / "camilladsp.exe"
     if not binary.is_file():
@@ -100,10 +116,25 @@ def camilladsp_service(
         log_file=log_file,
         state_file=state_file,
     )
-    _register(tasks, name, "camilladsp", execute="pwsh.exe", argument=argument)
+    _register(
+        tasks,
+        name,
+        "camilladsp",
+        execute="pwsh.exe",
+        argument=argument,
+        report=report,
+        stage=stage,
+    )
 
 
-def camilladsp_gui_service(*, enabled: bool, tasks: Tasks, home: Path) -> None:
+def camilladsp_gui_service(
+    *,
+    enabled: bool,
+    tasks: Tasks,
+    home: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Register or remove the CamillaGUI backend task.
 
     Registration belongs to the DSC document, so enabling only confirms the
@@ -111,7 +142,7 @@ def camilladsp_gui_service(*, enabled: bool, tasks: Tasks, home: Path) -> None:
     """
     name = _TASK_NAMES["camilladsp-gui"]
     if not enabled:
-        _remove(tasks, name, "camillagui-backend")
+        _remove(tasks, name, "camillagui-backend", report=report, stage=stage)
         return
     binary = home / ".local" / "bin" / "camillagui_backend" / "camillagui_backend.exe"
     if not binary.is_file():
@@ -132,6 +163,8 @@ def camilladsp_heartbeat_service(
     config_file: Path,
     stdout_log: Path,
     stderr_log: Path,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Register or remove the heartbeat task that splits its two streams.
 
@@ -140,7 +173,7 @@ def camilladsp_heartbeat_service(
     """
     name = _TASK_NAMES["camilladsp-heartbeat"]
     if not enabled:
-        _remove(tasks, name, "camilladsp-heartbeat")
+        _remove(tasks, name, "camilladsp-heartbeat", report=report, stage=stage)
         return
     argument = script_entries.camilladsp_heartbeat_arguments(
         repo_root,
@@ -150,7 +183,13 @@ def camilladsp_heartbeat_service(
         stderr_log=stderr_log,
     )
     _register(
-        tasks, name, "camilladsp-heartbeat", execute="pwsh.exe", argument=argument
+        tasks,
+        name,
+        "camilladsp-heartbeat",
+        execute="pwsh.exe",
+        argument=argument,
+        report=report,
+        stage=stage,
     )
 
 
@@ -160,6 +199,8 @@ def discord_music_rpc(
     tasks: Tasks,
     deploy: Callable[[], None],
     on_path: Callable[[str], bool],
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Register or remove the Discord Music RPC task and link its config.
 
@@ -168,7 +209,7 @@ def discord_music_rpc(
     """
     name = _TASK_NAMES["discord-music-rpc"]
     if not enabled:
-        _remove(tasks, name, "discord-music-rpc")
+        _remove(tasks, name, "discord-music-rpc", report=report, stage=stage)
         return
     deploy()
     if not on_path("discord-music-rpc"):
@@ -180,30 +221,44 @@ def discord_music_rpc(
     _say("discord-music-rpc", "task registration delegated to DSC")
 
 
-def _remove(tasks: Tasks, name: str, command: str) -> None:
+def _remove(
+    tasks: Tasks,
+    name: str,
+    command: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Unregister ``name`` when it exists, reporting under ``command``."""
-    if tasks.existing(name) is None:
+    if tasks.existing(name, report=report, stage=stage) is None:
         return
-    tasks.unregister(name)
+    tasks.unregister(name, report=report, stage=stage)
     _say(command, f"removed scheduled task '{name}' (disabled)")
 
 
 def _register(
-    tasks: Tasks, name: str, command: str, *, execute: str, argument: str
+    tasks: Tasks,
+    name: str,
+    command: str,
+    *,
+    execute: str,
+    argument: str,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Register ``name``, restarting it when it was already running.
 
     The restart closes the gap a re-registration opens: unregistering kills the
     live instance, and the fresh registration waits for the next logon trigger.
     """
-    previous = tasks.existing(name)
+    previous = tasks.existing(name, report=report, stage=stage)
     was_running = previous is not None and previous.running
     if previous is not None:
-        tasks.unregister(name)
-    tasks.register(name, execute, argument)
+        tasks.unregister(name, report=report, stage=stage)
+    tasks.register(name, execute, argument, report=report, stage=stage)
     _say(command, f"registered scheduled task '{name}'")
     if was_running:
-        tasks.restart(name)
+        tasks.restart(name, report=report, stage=stage)
         _say(command, f"restarted running scheduled task '{name}'")
 
 

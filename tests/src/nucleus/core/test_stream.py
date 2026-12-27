@@ -9,12 +9,14 @@ import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, cast, override
 
 import pytest
 
 from nucleus.core import (
+    activation,
     dev_repos,
+    output,
     process,
     repo,
     rv_packages,
@@ -29,8 +31,21 @@ __all__ = ()
 
 
 def _python(code: str, *extra: str) -> tuple[str, ...]:
-    """Return a Python child argv running ``code``."""
-    return (sys.executable, "-c", code, *extra)
+    """Return a Python child argv running ``code`` with LF newline normalization.
+
+    WHY the reconfigure: Windows Python translates ``\\n`` to ``\\r\\n`` on text
+    stdout and stderr, and these tests compare the child's text to literal LF, so
+    the child turns its own newline translation off before running ``code``.
+    WHY exec: the announcement tests split the running line on newlines, so the
+    wrapper stays one line and ``exec`` accepts code that begins with a compound
+    statement such as ``for``.
+    """
+    prefix = (
+        "import sys; sys.stdout.reconfigure(newline='\\n'); "
+        "sys.stderr.reconfigure(newline='\\n'); "
+        f"exec({code!r})"
+    )
+    return (sys.executable, "-c", prefix, *extra)
 
 
 def _never_expire(wait: stream.WaitExpired) -> NoReturn:
@@ -120,17 +135,13 @@ def test_live_line_reaches_console_before_child_exits(tmp_path: Path) -> None:
     """A live child's output is forwarded before the child exits."""
     gate = tmp_path / "release"
     ready = tmp_path / "ready"
-    child = (
-        sys.executable,
-        "-c",
-        (
-            "import pathlib, sys, time; "
-            "sys.stdout.write('token\\n'); sys.stdout.flush(); "
-            f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8'); "
-            "deadline = time.monotonic() + 5\n"
-            f"while not pathlib.Path({str(gate)!r}).exists() "
-            "and time.monotonic() < deadline: time.sleep(0.01)"
-        ),
+    child = _python(
+        "import pathlib, sys, time; "
+        "sys.stdout.write('token\\n'); sys.stdout.flush(); "
+        f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8'); "
+        "deadline = time.monotonic() + 5\n"
+        f"while not pathlib.Path({str(gate)!r}).exists() "
+        "and time.monotonic() < deadline: time.sleep(0.01)"
     )
     out = io.StringIO()
     result: list[process.Completed] = []
@@ -486,7 +497,7 @@ def test_grandchild_holding_pipe_does_not_block_return() -> None:
     """A grandchild holding the pipe open does not block the direct child's return."""
     argv = _python(
         "import subprocess, sys; "
-        "subprocess.Popen((sys.executable, '-c', 'import time; time.sleep(3)')); "
+        "subprocess.Popen((sys.executable, '-c', 'import time; time.sleep(10)')); "
         "sys.stdout.write('bye\\n'); sys.stdout.flush()"
     )
     started = time.monotonic()
@@ -624,21 +635,26 @@ def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age() -> Non
     assert expired[0].last_output_age >= 0.5
 
 
-def test_lock_watch_expiry_does_not_report_acquired_from_term_output() -> None:
-    """Output during termination does not emit an end event before expiry."""
+def test_lock_watch_expiry_drops_termination_output_before_and_after_callback() -> None:
+    """Expiry stops forwarding before termination and never replays later output."""
     argv = _python(
         "import signal, sys, time\n"
         "sys.stdout.write('LOCK\\n'); sys.stdout.flush()\n"
         "def stop(*_args):\n"
-        "    sys.stdout.write('released\\n'); sys.stdout.flush()\n"
+        "    sys.stdout.write('released-out\\n'); sys.stdout.flush()\n"
+        "    sys.stderr.write('released-err\\n'); sys.stderr.flush()\n"
         "    raise SystemExit(0)\n"
         "signal.signal(signal.SIGTERM, stop)\n"
         "time.sleep(30)\n"
     )
     ends: list[int] = []
+    out = io.StringIO()
+    err = io.StringIO()
+    snapshots: list[tuple[str, str]] = []
 
     def expire(_wait: stream.WaitExpired) -> NoReturn:
-        """End the run with the expiry status."""
+        """Snapshot the sinks at the callback and end the run."""
+        snapshots.append((out.getvalue(), err.getvalue()))
         raise SystemExit(124)
 
     watch = stream.LockWatch(
@@ -656,11 +672,19 @@ def test_lock_watch_expiry_does_not_report_acquired_from_term_output() -> None:
             display=stream.Display.LIVE,
             label="test",
             watch=watch,
-            out=io.StringIO(),
-            err=io.StringIO(),
+            out=out,
+            err=err,
         )
     assert raised.value.code == 124
     assert ends == []
+    assert snapshots
+    before_callback = snapshots[0][0] + snapshots[0][1]
+    assert "test: LOCK\n" in snapshots[0][0]
+    assert "test: released-out" not in before_callback
+    assert "test: released-err" not in before_callback
+    after_run = out.getvalue() + err.getvalue()
+    assert "test: released-out" not in after_run
+    assert "test: released-err" not in after_run
 
 
 def test_lock_watch_zero_deadline_never_expires() -> None:
@@ -831,6 +855,22 @@ def test_forward_text_replaces_what_the_console_cannot_encode() -> None:
     assert buffer.getvalue() == b"Pester 5.7.1 ?\n?\n"
 
 
+def test_a_real_invalid_utf8_child_is_replaced_without_crashing() -> None:
+    """A child emitting invalid UTF-8 bytes is replaced and streamed without mocks."""
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        _python("import sys; sys.stdout.buffer.write(b'bad \\xff byte\\n')"),
+        display=stream.Display.LIVE,
+        label="test",
+        out=out,
+        err=err,
+    )
+    assert completed.returncode == 0
+    assert completed.stdout == "bad \ufffd byte\n"
+    assert out.getvalue() == "test: bad \ufffd byte\n"
+    assert err.getvalue().startswith("test: running ")
+
+
 def test_forward_text_leaves_a_sink_without_an_encoding_alone() -> None:
     """An in-memory sink records the text as text, with nothing to narrow."""
     sink = io.StringIO()
@@ -855,6 +895,639 @@ def test_check_enabled_raises_with_the_completed_record() -> None:
     assert completed.stdout == ""
     assert completed.stderr == ""
     assert raised.value.args == (str(raised.value),)
+
+
+def test_report_hides_console_and_still_logs_every_line_immediately(
+    tmp_path: Path,
+) -> None:
+    """A hidden report stage writes no console output while every line reaches the log."""
+    log_path = tmp_path / "run.log"
+    report = stream.Report(frozenset(), log_path)
+    out, err = io.StringIO(), io.StringIO()
+    argv = _python(
+        "import sys; print('out one', flush=True); "
+        "sys.stderr.write('err one\\n'); sys.stderr.flush(); "
+        "print('out two', flush=True)"
+    )
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        report=report,
+        merge=True,
+        out=out,
+        err=err,
+    )
+    assert completed.returncode == 0
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+    log_lines = log_path.read_text(encoding="utf-8").splitlines()
+    assert log_lines == [
+        "test: out one",
+        "test: err one",
+        "test: out two",
+    ]
+
+
+def test_report_shows_only_selected_stage_and_logs_all(tmp_path: Path) -> None:
+    """A verbose stage prints live while an unselected stage only reaches the log."""
+    log_path = tmp_path / "run.log"
+    report = stream.Report.for_command(
+        ("preflight", "rebuild"), ("preflight",), log_path
+    )
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(
+        _python("print('shown', flush=True)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="preflight",
+        report=report,
+        log=log_path,
+        merge=True,
+        out=out,
+        err=err,
+    )
+    stream.run(
+        _python("print('hidden', flush=True)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=report,
+        merge=True,
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == "apply: shown\n"
+    assert "hidden" not in out.getvalue()
+    assert "hidden" not in err.getvalue()
+    assert log_path.read_text(encoding="utf-8") == ("apply: shown\napply: hidden\n")
+
+
+def test_report_rejects_unknown_and_empty_stage_tokens(tmp_path: Path) -> None:
+    """Report construction refuses stage tokens that are empty, blank, or unknown."""
+    log_path = tmp_path / "run.log"
+    assert stream.Report.for_command(
+        ("preflight", "rebuild"), "preflight,rebuild", log_path
+    ).verbose_stages == frozenset({"preflight", "rebuild"})
+    with pytest.raises(ValueError, match="unknown stage"):
+        stream.Report.for_command(("preflight",), ("bogus",), log_path)
+    with pytest.raises(ValueError, match="unknown stage"):
+        stream.Report.for_command(("preflight",), "preflight,bogus", log_path)
+    with pytest.raises(ValueError, match="empty"):
+        stream.Report.for_command(("preflight",), ("",), log_path)
+    with pytest.raises(ValueError, match="empty"):
+        stream.Report.for_command(("preflight",), ("   ",), log_path)
+    with pytest.raises(ValueError, match="empty"):
+        stream.Report.for_command(("preflight",), "preflight,", log_path)
+    with pytest.raises(ValueError, match="empty"):
+        stream.Report.for_command(("preflight", ""), ("preflight",), log_path)
+
+
+def test_hidden_child_failure_tail_is_bounded_and_names_log(
+    tmp_path: Path,
+) -> None:
+    """A hidden failure emits one bounded tail naming the child, status, and log."""
+    log_path = tmp_path / "run.log"
+    report = stream.Report(frozenset(), log_path)
+    argv = _python("import sys; [print(f'line-{i}') for i in range(30)]; sys.exit(1)")
+    err = io.StringIO()
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="apply",
+        report=report,
+        out=io.StringIO(),
+        err=err,
+    )
+    lines = err.getvalue().splitlines()
+    assert len(lines) == 21
+    assert lines[0].startswith("apply: error: ")
+    assert "status 1" in lines[0]
+    assert shlex.join(argv) in lines[0]
+    assert str(log_path) in lines[0]
+    assert lines[1:] == [f"apply: line-{i}" for i in range(10, 30)]
+
+    long_argv = _python("import sys; sys.stdout.write('x' * 5000 + '\\n'); sys.exit(1)")
+    long_err = io.StringIO()
+    stream.run(
+        long_argv,
+        display=stream.Display.LIVE,
+        label="apply",
+        report=stream.Report(frozenset(), tmp_path / "long.log"),
+        out=io.StringIO(),
+        err=long_err,
+    )
+    text = long_err.getvalue()
+    assert "x" * 4096 in text
+    assert "x" * 4097 not in text
+
+
+def test_hidden_display_rejects_log(tmp_path: Path) -> None:
+    """A hidden child may not also write a log file."""
+    log_path = tmp_path / "hidden.log"
+    with pytest.raises(ValueError, match="hidden display cannot write a log"):
+        stream.run(
+            _python("pass"),
+            display=stream.Display.HIDDEN,
+            label="test",
+            reason=stream.HiddenReason.SECRET,
+            log=log_path,
+        )
+    assert not log_path.exists()
+
+
+def test_split_crlf_does_not_emit_a_blank_line() -> None:
+    """A CRLF split across two reads ends one line rather than a blank one."""
+    out, err = io.StringIO(), io.StringIO()
+    argv = _python(
+        "import sys, time; "
+        "sys.stdout.write('split\\r'); sys.stdout.flush(); time.sleep(0.2); "
+        "sys.stdout.write('\\n'); sys.stdout.flush()"
+    )
+    completed = stream.run(
+        argv, display=stream.Display.LIVE, label="test", out=out, err=err
+    )
+    assert out.getvalue() == "test: split\n"
+    assert completed.stdout == "split\r\n"
+
+
+class _BlockingCloseRaw:
+    """A raw read end whose close waits until released."""
+
+    def __init__(self, started: threading.Event, release: threading.Event) -> None:
+        """Record close attempts and wait for release before returning."""
+        self._started = started
+        self._release = release
+        self.close_calls = 0
+
+    def close(self) -> None:
+        """Signal that close began, then block until released."""
+        self.close_calls += 1
+        self._started.set()
+        self._release.wait(timeout=10)
+
+
+class _BlockedReader:
+    """A pipe reader blocked in read1 with a raw end that blocks on close."""
+
+    def __init__(self, read_release: threading.Event, raw: _BlockingCloseRaw) -> None:
+        """Hold the read release event and expose the blocking raw end."""
+        self._read_release = read_release
+        self.raw = raw
+
+    def read1(self, _size: int) -> bytes:
+        """Block until released, then report EOF."""
+        self._read_release.wait(timeout=10)
+        return b""
+
+
+class _ReleasingReader:
+    """A pipe reader that yields a late chunk only after release."""
+
+    def __init__(self, release: threading.Event) -> None:
+        """Hold the release event and start at the first read."""
+        self._release = release
+        self._reads = 0
+
+    def read1(self, _size: int) -> bytes:
+        """Yield an early line, then wait to yield a late one."""
+        self._reads += 1
+        if self._reads == 1:
+            return b"early\n"
+        if self._reads == 2:
+            self._release.wait(timeout=5)
+            return b"late\n"
+        return b""
+
+
+class _StrictLog(io.StringIO):
+    """A log that counts any write attempted after it was closed."""
+
+    def __init__(self) -> None:
+        """Start open with no late writes recorded."""
+        super().__init__()
+        self.closed_for_business = False
+        self.late_writes = 0
+
+    @override
+    def write(self, text: str) -> int:
+        """Record and refuse a write attempted after closing."""
+        if self.closed_for_business:
+            self.late_writes += 1
+            raise ValueError("write to closed log")
+        return super().write(text)
+
+
+def test_late_bytes_after_finish_are_dropped_not_written_to_closed_log() -> None:
+    """A stopped pump drops bytes that arrive after its log has closed."""
+    release = threading.Event()
+    log = _StrictLog()
+    # WHY: the pump only reads through read1, which the test reader provides;
+    # a real pipe would make the release timing nondeterministic.
+    reader = cast(io.BufferedReader, _ReleasingReader(release))
+    pump = stream._Pump(
+        reader,
+        sink=None,
+        log_handle=log,
+        report_handle=None,
+        label="test",
+        watcher=None,
+        activity=stream._Activity(),
+        raw=[],
+        paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
+        tail=None,
+    )
+    thread = threading.Thread(target=pump.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and log.getvalue() != "test: early\n":
+            time.sleep(0.01)
+        assert log.getvalue() == "test: early\n"
+        pump.stop()
+        log.closed_for_business = True
+        log.close()
+        release.set()
+        thread.join(timeout=5)
+    finally:
+        release.set()
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert log.late_writes == 0
+
+
+def test_finish_pumps_does_not_wait_for_blocking_raw_close() -> None:
+    """_finish_pumps returns within the grace bounds while the raw close blocks."""
+    read_release = threading.Event()
+    close_started = threading.Event()
+    close_release = threading.Event()
+    raw = _BlockingCloseRaw(close_started, close_release)
+    reader = cast(io.BufferedReader, _BlockedReader(read_release, raw))
+    pump = stream._Pump(
+        reader,
+        sink=None,
+        log_handle=None,
+        report_handle=None,
+        label="test",
+        watcher=None,
+        activity=stream._Activity(),
+        raw=[],
+        paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
+        tail=None,
+    )
+    thread = threading.Thread(target=pump.run, daemon=True)
+    thread.start()
+    finisher = threading.Thread(
+        target=stream._finish_pumps, args=([(pump, thread, reader)],), daemon=True
+    )
+    started = time.monotonic()
+    finisher.start()
+    try:
+        finisher.join(timeout=2.5)
+        elapsed = time.monotonic() - started
+        assert not finisher.is_alive()
+        assert elapsed < 2.5
+        assert close_started.wait(timeout=1.0)
+        assert not close_release.is_set()
+        assert raw.close_calls == 1
+    finally:
+        read_release.set()
+        close_release.set()
+        thread.join(timeout=5)
+        finisher.join(timeout=5)
+    assert not thread.is_alive()
+
+
+def test_log_open_failure_leaves_no_child_running(tmp_path: Path) -> None:
+    """An unusable log path fails before the child is spawned."""
+    directory = tmp_path / "not-a-file"
+    directory.mkdir()
+    marker = tmp_path / "ran"
+    argv = _python(
+        "import pathlib; "
+        f"pathlib.Path({str(marker)!r}).write_text('ran', encoding='utf-8')"
+    )
+    report = stream.Report(frozenset(), directory)
+    with pytest.raises(OSError):
+        stream.run(argv, display=stream.Display.LIVE, label="test", report=report)
+    assert not marker.exists()
+    with pytest.raises(OSError):
+        stream.run(argv, display=stream.Display.LIVE, label="test", log=directory)
+    assert not marker.exists()
+
+
+def test_empty_shown_argv_is_honored() -> None:
+    """An empty shown argv displays nothing instead of falling back to the real argv."""
+    argv = _python("print('out')", "--secret-token-xyz")
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        shown_argv=(),
+        out=out,
+        err=err,
+    )
+    assert err.getvalue() == "test: running \n"
+    assert "secret-token-xyz" not in err.getvalue()
+    assert out.getvalue() == "test: out\n"
+
+
+def test_report_log_is_flushed_before_child_returns(tmp_path: Path) -> None:
+    """A hidden child's line reaches the report log while the child still waits."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    log_path = tmp_path / "nested" / "run.log"
+    report = stream.Report(frozenset(), log_path)
+    code = (
+        "import pathlib, sys, time\n"
+        "sys.stdout.write('first\\n'); sys.stdout.flush()\n"
+        f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8')\n"
+        "deadline = time.monotonic() + 5\n"
+        f"while not pathlib.Path({str(gate)!r}).exists() "
+        "and time.monotonic() < deadline: time.sleep(0.01)\n"
+    )
+    out, err = io.StringIO(), io.StringIO()
+    results: list[process.Completed] = []
+    runner = threading.Thread(
+        target=lambda: results.append(
+            stream.run(
+                _python(code),
+                display=stream.Display.LIVE,
+                label="test",
+                report=report,
+                out=out,
+                err=err,
+            )
+        )
+    )
+    runner.start()
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if (
+                ready.exists()
+                and log_path.exists()
+                and log_path.read_text(encoding="utf-8") == "test: first\n"
+            ):
+                break
+            time.sleep(0.01)
+        assert log_path.read_text(encoding="utf-8") == "test: first\n"
+        assert runner.is_alive()
+        assert results == []
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if runner.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        runner.join(timeout=5)
+    assert not runner.is_alive()
+    assert results[0].stdout == "first\n"
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+
+
+def test_force_color_bolds_stream_label_and_preserves_plain_when_redirected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FORCE_COLOR bolds stream labels while a redirect without it stays plain."""
+    for name in ("CLICOLOR_FORCE", "FORCE_COLOR", "NO_COLOR", "TERM"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+    argv = _python("import sys; sys.stdout.write('token\\n')")
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(argv, display=stream.Display.LIVE, label="test", out=out, err=err)
+    assert out.getvalue() == "test: token\n"
+    assert err.getvalue() == f"test: running {shlex.join(argv)}\n"
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    colour_out, colour_err = io.StringIO(), io.StringIO()
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="test",
+        out=colour_out,
+        err=colour_err,
+    )
+    assert colour_out.getvalue() == "\x1b[1mtest\x1b[0m: token\n"
+    assert colour_err.getvalue().startswith("\x1b[1mtest\x1b[0m: running ")
+
+
+def test_no_color_strips_all_sgr_from_stream_and_activation_lines(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """NO_COLOR removes every escape from streamed and activation lines."""
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("CLICOLOR_FORCE", "1")
+    monkeypatch.setenv("NO_COLOR", "1")
+    activation.say("step", "say 'a' https://x.test")
+    activation.notice("step", "notice")
+    activation.warn("step", "warn")
+    activation.error("step", "error")
+    out, err = io.StringIO(), io.StringIO()
+    argv = _python("import sys; print(\"see 'a' https://x.test\")")
+    stream.run(argv, display=stream.Display.LIVE, label="test", out=out, err=err)
+    captured = capsys.readouterr()
+    assert captured.out == ("step: say 'a' https://x.test\nstep: [notice] notice\n")
+    assert captured.err == "step: warning: warn\nstep: error: error\n"
+    assert out.getvalue() == "test: see 'a' https://x.test\n"
+    assert "\x1b" not in (out.getvalue() + err.getvalue() + captured.out + captured.err)
+
+
+def test_protocol_forward_text_never_adds_sgr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Forwarding captured protocol text stays byte-exact under forced colour."""
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    sink = io.StringIO()
+    text = "see 'quoted' at https://x.test\n"
+    stream.forward_text(sink, text)
+    assert sink.getvalue() == text
+    assert "\x1b" not in sink.getvalue()
+
+
+class _Terminal(io.StringIO):
+    """A text buffer that reports itself as a terminal."""
+
+    @override
+    def isatty(self) -> bool:
+        """Claim to be a terminal."""
+        return True
+
+
+def _clear_colour_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remove every colour variable the palette rules consult."""
+    for name in ("CLICOLOR_FORCE", "FORCE_COLOR", "NO_COLOR", "TERM"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_redirected_stderr_stays_plain_when_stdout_is_a_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A terminal stdout colours its lines while a redirected stderr gets no SGR."""
+    _clear_colour_environment(monkeypatch)
+    terminal = _Terminal()
+    redirect = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", terminal)
+    monkeypatch.setattr(sys, "stderr", redirect)
+    argv = _python(
+        "import sys; sys.stdout.write('error: boom\\n'); sys.stdout.flush(); "
+        "sys.stderr.write('warning: careful\\nordinary\\n'); sys.stderr.flush()"
+    )
+    stream.run(argv, display=stream.Display.LIVE, label="test")
+    assert "\x1b[" in terminal.getvalue()
+    errors = redirect.getvalue()
+    assert errors.startswith("test: running ")
+    assert "test: warning: careful\n" in errors
+    assert "test: ordinary\n" in errors
+    assert "\x1b[" not in errors
+
+
+def test_redirected_stdout_stays_plain_when_stderr_is_a_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A terminal stderr colours its lines while a redirected stdout gets no SGR."""
+    _clear_colour_environment(monkeypatch)
+    redirect = io.StringIO()
+    terminal = _Terminal()
+    monkeypatch.setattr(sys, "stdout", redirect)
+    monkeypatch.setattr(sys, "stderr", terminal)
+    argv = _python(
+        "import sys; sys.stdout.write('error: boom\\nordinary\\n'); "
+        "sys.stdout.flush(); sys.stderr.write('warning: careful\\n'); "
+        "sys.stderr.flush()"
+    )
+    stream.run(argv, display=stream.Display.LIVE, label="test")
+    out_text = redirect.getvalue()
+    assert out_text == "test: error: boom\ntest: ordinary\n"
+    assert "\x1b[" not in out_text
+    err_text = terminal.getvalue()
+    assert err_text.startswith("\x1b[1mtest\x1b[0m: running ")
+    assert "warning" in err_text
+    assert "\x1b[" in err_text
+
+
+def test_explicit_out_redirected_to_stderr_stays_plain_when_stdout_is_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit redirected out sink gets no SGR even when sys.stdout is a terminal."""
+    _clear_colour_environment(monkeypatch)
+    terminal = _Terminal()
+    redirect = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", terminal)
+    monkeypatch.setattr(sys, "stderr", redirect)
+    argv = _python(
+        "import sys; sys.stdout.write('error: boom\\n'); sys.stdout.flush(); "
+        "sys.stderr.write('warning: careful\\n'); sys.stderr.flush()"
+    )
+    stream.run(
+        argv, display=stream.Display.LIVE, label="test", out=redirect, err=redirect
+    )
+    text = redirect.getvalue()
+    assert "error: boom" in text
+    assert "warning: careful" in text
+    assert "\x1b[" not in text
+    assert terminal.getvalue() == ""
+
+
+def test_explicit_err_redirected_to_stdout_stays_plain_when_stderr_is_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit redirected err sink gets no SGR even when sys.stderr is a terminal."""
+    _clear_colour_environment(monkeypatch)
+    redirect = io.StringIO()
+    terminal = _Terminal()
+    monkeypatch.setattr(sys, "stdout", redirect)
+    monkeypatch.setattr(sys, "stderr", terminal)
+    argv = _python(
+        "import sys; sys.stdout.write('error: boom\\n'); sys.stdout.flush(); "
+        "sys.stderr.write('warning: careful\\n'); sys.stderr.flush()"
+    )
+    stream.run(
+        argv, display=stream.Display.LIVE, label="test", out=redirect, err=redirect
+    )
+    text = redirect.getvalue()
+    assert "error: boom" in text
+    assert "warning: careful" in text
+    assert "\x1b[" not in text
+    assert terminal.getvalue() == ""
+
+
+class _BlockingTail:
+    """A tail recorder that blocks the first recorded line until released."""
+
+    def __init__(self) -> None:
+        """Start with the reached and release gates closed."""
+        self.reached = threading.Event()
+        self.release = threading.Event()
+
+    def add(self, _line: str) -> None:
+        """Signal that the emit passed the stopped check and wait to proceed."""
+        self.reached.set()
+        self.release.wait(timeout=5)
+
+    def text(self) -> str:
+        """Return an empty tail."""
+        return ""
+
+
+def test_stop_after_emit_check_drops_line_before_log_write() -> None:
+    """A pump stopped after its first check still writes nothing to the log."""
+    log = io.StringIO()
+    blocking = _BlockingTail()
+    # WHY: the pump only calls add and text on its tail, and a real deque cannot
+    # pause the emit between its stopped check and the write lock.
+    # WHY: the pump only reads through read1, which the test reader provides;
+    # a real pipe would make the pause timing nondeterministic.
+    reader = cast(io.BufferedReader, _ReleasingReader(threading.Event()))
+    pump = stream._Pump(
+        reader,
+        sink=None,
+        log_handle=log,
+        report_handle=None,
+        label="test",
+        watcher=None,
+        activity=stream._Activity(),
+        raw=[],
+        paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
+        tail=cast(stream._Tail, blocking),
+    )
+    thread = threading.Thread(target=lambda: pump._emit("late"), daemon=True)
+    thread.start()
+    try:
+        assert blocking.reached.wait(timeout=5)
+        pump.stop()
+    finally:
+        blocking.release.set()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert log.getvalue() == ""
+
+
+def test_finish_drains_trailing_lines_before_stopping_pumps(tmp_path: Path) -> None:
+    """A child that exits before a grandchild closes its pipe still flushes trailing output."""
+    grandchild = "import time; time.sleep(0.2); print('trailing', flush=True)"
+    argv = _python(
+        "import subprocess, sys; "
+        f"subprocess.Popen((sys.executable, '-c', {grandchild!r})); sys.exit(1)"
+    )
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        argv, display=stream.Display.LIVE, label="test", out=out, err=err
+    )
+    assert completed.returncode == 1
+    assert "test: trailing\n" in out.getvalue()
+    log_path = tmp_path / "hidden.log"
+    hidden_err = io.StringIO()
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="apply",
+        report=stream.Report(frozenset(), log_path),
+        out=io.StringIO(),
+        err=hidden_err,
+    )
+    assert "apply: trailing" in hidden_err.getvalue()
+    assert "apply: trailing\n" in log_path.read_text(encoding="utf-8")
 
 
 def test_core_git_tree_repo_symlink_skills_and_rv_probes_stream_live(

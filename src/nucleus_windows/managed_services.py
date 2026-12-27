@@ -9,8 +9,10 @@ entry expands into live instances exactly once, here.
 
 Each Windows-only side effect -- the two gate clears, the two loaded-state
 probes, the CIM read, and the create-or-update-and-start repair -- sits behind
-one function, so the registry, row, and idempotence rules stay testable on a
-host where the service and scheduler cmdlets cannot be resolved.
+one function. The substituted-runner tests prove that each pass emits the exact
+PowerShell program and never starts a service from the enable pass; executing
+those programs against SCM and the Task Scheduler happens only on Windows in the
+elevated apply, so no non-Windows run claims the cmdlets succeeded.
 """
 
 import re
@@ -31,7 +33,13 @@ __all__ = (
     "repair_managed_service_set",
 )
 
-"""The host-entry type SCM owns the enable gate for."""
+"""The host-entry type SCM owns the enable gate for.
+
+WHY the separate native arm: a ``windows-native`` service lives in the Windows
+Service Control Manager, so its gate is ``Set-Service`` and its repair reads the
+SCM/CIM registration. Scheduled tasks, HKCU Run values, and omitted services
+have different carriers and no SCM gate, so each keeps its own arm.
+"""
 _NATIVE_TYPE = "windows-native"
 
 """The host-entry type whose carrier has no enable gate and no loaded state."""
@@ -124,7 +132,13 @@ class _Row:
     instance_id: str
 
 
-def enable_managed_service_set(registry_path: Path, host_key: str) -> tuple[str, ...]:
+def enable_managed_service_set(
+    registry_path: Path,
+    host_key: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> tuple[str, ...]:
     """Clear the enable gate of every live registry target on ``host_key``.
 
     A native service gets StartupType Automatic and a scheduled task is enabled.
@@ -133,16 +147,23 @@ def enable_managed_service_set(registry_path: Path, host_key: str) -> tuple[str,
     which is the list :func:`repair_managed_service_set` considers after
     convergence.
     """
-    rows = _rows(registry_path, host_key, "Enable-ManagedServiceSet")
+    rows = _rows(
+        registry_path, host_key, "Enable-ManagedServiceSet", report=report, stage=stage
+    )
     cleared: list[str] = []
     for row in rows:
-        _clear_gate(row)
+        _clear_gate(row, report=report, stage=stage)
         cleared.append(row.instance_id)
     return tuple(sorted(set(cleared)))
 
 
 def repair_managed_service_set(
-    registry_path: Path, host_key: str, targets: Sequence[str]
+    registry_path: Path,
+    host_key: str,
+    targets: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Repair only the ``targets`` that are still not loaded after convergence.
 
@@ -153,7 +174,9 @@ def repair_managed_service_set(
     touched. A target the registry does not expand to a live instance raises
     rather than being skipped.
     """
-    rows = _rows(registry_path, host_key, "Repair-ManagedServiceSet")
+    rows = _rows(
+        registry_path, host_key, "Repair-ManagedServiceSet", report=report, stage=stage
+    )
     rows_by_id = {row.instance_id: row for row in rows}
 
     seen: set[str] = set()
@@ -168,14 +191,25 @@ def repair_managed_service_set(
             raise ManagedServiceError(
                 f"Repair-ManagedServiceSet: no live registry target for '{target}'"
             )
-        _repair_row(row, target)
+        _repair_row(row, target, report=report, stage=stage)
 
 
-def _rows(registry_path: Path, host_key: str, caller: str) -> tuple[_Row, ...]:
+def _rows(
+    registry_path: Path,
+    host_key: str,
+    caller: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> tuple[_Row, ...]:
     """Read the registry at ``registry_path`` and expand ``host_key``'s live targets."""
     if not registry_path.is_file():
         raise ManagedServiceError(f"{caller}: registry not found at '{registry_path}'")
-    return _service_rows(_host_service_entries(_document(registry_path), host_key))
+    return _service_rows(
+        _host_service_entries(_document(registry_path), host_key),
+        report=report,
+        stage=stage,
+    )
 
 
 def _document(registry_path: Path) -> Mapping[str, JSON]:
@@ -222,7 +256,12 @@ def _host_service_entries(
     return entries
 
 
-def _service_rows(registry: Mapping[str, _Entry]) -> tuple[_Row, ...]:
+def _service_rows(
+    registry: Mapping[str, _Entry],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> tuple[_Row, ...]:
     """Expand filtered registry entries into live service rows, ordered by registry key.
 
     A prefix-match entry contributes one row per live supervisor instance, so
@@ -235,7 +274,9 @@ def _service_rows(registry: Mapping[str, _Entry]) -> tuple[_Row, ...]:
         entry = registry[key]
         host_entry = entry.host_entry
         if bool(host_entry.get("prefixMatch")):
-            for instance in service_instance.prefix_instance_list(host_entry):
+            for instance in service_instance.prefix_instance_list(
+                host_entry, report=report, stage=stage
+            ):
                 suffix = services.instance_suffix(host_entry, instance)
                 rows.append(
                     _Row(
@@ -257,15 +298,19 @@ def _service_rows(registry: Mapping[str, _Entry]) -> tuple[_Row, ...]:
     return tuple(rows)
 
 
-def _clear_gate(row: _Row) -> None:
+def _clear_gate(
+    row: _Row, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Clear the enable gate of one live row, refusing a type that has neither gate."""
     svc_type = _text(row.host_entry.get("type"))
     if svc_type == _NATIVE_TYPE:
-        _set_startup_automatic(_text(row.host_entry.get("service")))
+        _set_startup_automatic(
+            _text(row.host_entry.get("service")), report=report, stage=stage
+        )
         return
     if svc_type == entries.SCHEDULED_TASK_TYPE:
         path, name = _split_target(_text(row.host_entry.get("taskPath")))
-        _enable_scheduled_task(path, name)
+        _enable_scheduled_task(path, name, report=report, stage=stage)
         return
     if svc_type == _USER_AUTOSTART_TYPE:
         # WHY: the HKCU Run value has no SCM or scheduler enable gate. The user
@@ -276,32 +321,38 @@ def _clear_gate(row: _Row) -> None:
     )
 
 
-def _repair_row(row: _Row, target: str) -> None:
+def _repair_row(
+    row: _Row,
+    target: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Repair one row that is still not loaded, refusing a type it cannot act on."""
     host_entry = row.host_entry
     svc_type = _text(host_entry.get("type"))
     if svc_type == _NATIVE_TYPE:
         name = _text(host_entry.get("service"))
-        if _scm_loaded(name):
+        if _scm_loaded(name, report=report, stage=stage):
             return
         # WHY: bootstrap falls back to the registered command line so repair can
         # recreate a registration SCM lost, and refuses when there is no line.
         binary_path = _text(host_entry.get("binaryPath"))
         if not binary_path.strip():
-            binary_path = _scm_binary_path(name) or ""
+            binary_path = _scm_binary_path(name, report=report, stage=stage) or ""
         if not binary_path.strip():
             raise ManagedServiceError(
                 f"Repair-ManagedServiceSet: no SCM definition for '{target}'; "
                 "cannot bootstrap without a binary path"
             )
-        _set_service(name, binary_path, row.display_name)
+        _set_service(name, binary_path, row.display_name, report=report, stage=stage)
         return
     if svc_type == entries.SCHEDULED_TASK_TYPE:
         path, name = _split_target(_text(host_entry.get("taskPath")))
-        enabled = _task_enabled(path, name)
+        enabled = _task_enabled(path, name, report=report, stage=stage)
         if bool(enabled):
             return
-        _enable_scheduled_task(path, name)
+        _enable_scheduled_task(path, name, report=report, stage=stage)
         return
     if svc_type == _USER_AUTOSTART_TYPE:
         # WHY: the HKCU Run value is written before logon, so it has no loaded
@@ -326,13 +377,17 @@ def _split_target(target: str) -> tuple[str, str]:
     return path, target[index + 1 :]
 
 
-def _scm_loaded(name: str) -> bool:
+def _scm_loaded(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool:
     """Report whether ``name`` is registered, enabled, and running.
 
     A clear not-found probe reports not loaded so repair can bootstrap the
     service; any other probe failure raises instead.
     """
-    completed = _powershell(_SCM_PROBE_SCRIPT.replace("__NAME__", _quote(name)))
+    completed = _powershell(
+        _SCM_PROBE_SCRIPT.replace("__NAME__", _quote(name)), report=report, stage=stage
+    )
     if not completed.ok:
         message = completed.stderr.strip()
         if _not_loaded(message):
@@ -347,7 +402,9 @@ def _scm_loaded(name: str) -> bool:
     )
 
 
-def _task_enabled(path: str, name: str) -> bool | None:
+def _task_enabled(
+    path: str, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> bool | None:
     """Report whether the task ``name`` in ``path`` is enabled, or ``None`` when unregistered.
 
     An unregistered task is an expected answer, so the probe silences the
@@ -357,7 +414,7 @@ def _task_enabled(path: str, name: str) -> bool | None:
     script = _TASK_PROBE_SCRIPT.replace("__PATH__", _quote(path)).replace(
         "__NAME__", _quote(name)
     )
-    completed = _powershell(script)
+    completed = _powershell(script, report=report, stage=stage)
     if not completed.ok:
         raise ManagedServiceError(
             f"loaded-state probe for {name} failed: {completed.stderr.strip()}"
@@ -368,13 +425,17 @@ def _task_enabled(path: str, name: str) -> bool | None:
     return flag.casefold() == "true"
 
 
-def _scm_binary_path(name: str) -> str | None:
+def _scm_binary_path(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> str | None:
     """Return the registered command line of ``name``, or ``None`` when SCM has no registration.
 
     A failed CIM read raises so repair never creates a service with an empty
     command line.
     """
-    completed = _powershell(_CIM_SCRIPT.replace("__NAME__", _quote(name)))
+    completed = _powershell(
+        _CIM_SCRIPT.replace("__NAME__", _quote(name)), report=report, stage=stage
+    )
     if not completed.ok:
         raise ManagedServiceError(
             f"could not read the SCM definition of {name}: {completed.stderr.strip()}"
@@ -383,16 +444,24 @@ def _scm_binary_path(name: str) -> str | None:
     return reported or None
 
 
-def _set_startup_automatic(name: str) -> None:
+def _set_startup_automatic(
+    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Set a native service's startup type to Automatic without starting it.
 
     WHY one function: ``Set-Service`` exists only inside a PowerShell session,
     which this process does not have, so the spawn is isolated here.
     """
-    _powershell(_SET_STARTUP_SCRIPT.replace("__NAME__", _quote(name)))
+    _powershell(
+        _SET_STARTUP_SCRIPT.replace("__NAME__", _quote(name)),
+        report=report,
+        stage=stage,
+    )
 
 
-def _enable_scheduled_task(path: str, name: str) -> None:
+def _enable_scheduled_task(
+    path: str, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Enable the scheduled task ``name`` in ``path`` without starting it.
 
     WHY one function: ``Enable-ScheduledTask`` exists only inside a PowerShell
@@ -401,10 +470,17 @@ def _enable_scheduled_task(path: str, name: str) -> None:
     script = _ENABLE_TASK_SCRIPT.replace("__PATH__", _quote(path)).replace(
         "__NAME__", _quote(name)
     )
-    _powershell(script)
+    _powershell(script, report=report, stage=stage)
 
 
-def _set_service(name: str, binary_path: str, display_name: str) -> None:
+def _set_service(
+    name: str,
+    binary_path: str,
+    display_name: str,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Create or update the service ``name`` and start it.
 
     WHY one function: the create-or-update-and-start sequence is ``sc.exe`` plus
@@ -416,7 +492,7 @@ def _set_service(name: str, binary_path: str, display_name: str) -> None:
         .replace("__BINARY__", _quote(binary_path))
         .replace("__DISPLAY__", _quote(display_name))
     )
-    _powershell(script)
+    _powershell(script, report=report, stage=stage)
 
 
 def _not_loaded(message: str) -> bool:
@@ -429,7 +505,9 @@ def _not_loaded(message: str) -> bool:
     return _NOT_LOADED.search(message) is not None
 
 
-def _powershell(script: str) -> process.Completed:
+def _powershell(
+    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> process.Completed:
     """Run one PowerShell program and return its captured result.
 
     A non-zero exit is returned rather than raised, because the probes read the
@@ -442,6 +520,8 @@ def _powershell(script: str) -> process.Completed:
         out=sys.stderr,
         err=sys.stderr,
         check=False,
+        report=report,
+        stage=stage,
     )
 
 

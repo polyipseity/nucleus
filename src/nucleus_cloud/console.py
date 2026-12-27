@@ -7,7 +7,6 @@ from typing import NoReturn
 
 from nucleus.core import output
 from nucleus.core.output import Level
-from nucleus_cloud import usage
 
 """Public API of this module."""
 __all__ = (
@@ -53,18 +52,13 @@ def dry_run(message: str) -> None:
     _emit(message, level=Level.DRY_RUN)
 
 
-def error(message: str, *, show_usage: bool = False) -> NoReturn:
+def error(message: str) -> NoReturn:
     """Write one ``error`` line to stderr and abandon the run with status 1.
-
-    ``show_usage`` writes the whole usage contract on stderr after the error
-    line, for a caller mistake.
 
     Raises:
         CloudError: Always, so the caller unwinds to the exit-code boundary.
     """
     error_line(message)
-    if show_usage:
-        usage.write(sys.stderr)
     raise CloudError(message, 1, reported=True)
 
 

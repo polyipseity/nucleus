@@ -37,7 +37,13 @@ PROXY_PLIST = "/Library/LaunchDaemons/org.nixos.httpsProxy.plist"
 _FALLBACK = "127.0.0.1:2019"
 
 
-def run(argv: Sequence[str], *, sudo_prefix: Sequence[str]) -> int:
+def run(
+    argv: Sequence[str],
+    *,
+    sudo_prefix: Sequence[str],
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> int:
     """Trust the CA for ``user`` or ``sudo``, reporting rather than failing."""
     if len(argv) != 1 or argv[0] in ("-h", "--help") or argv[0] not in ("sudo", "user"):
         console.say(
@@ -50,7 +56,14 @@ def run(argv: Sequence[str], *, sudo_prefix: Sequence[str]) -> int:
         console.notice(f"{NAME}: caddy not found in PATH; skipping local CA trust")
         return 1
     address = admin_address()
-    if trust(mode, address, label=NAME, sudo_prefix=sudo_prefix):
+    if trust(
+        mode,
+        address,
+        label=NAME,
+        sudo_prefix=sudo_prefix,
+        report=report,
+        stage=stage,
+    ):
         console.say("local CA trusted successfully", label=NAME)
         return 0
     if mode != "sudo":
@@ -63,10 +76,17 @@ def run(argv: Sequence[str], *, sudo_prefix: Sequence[str]) -> int:
     console.warn(
         "attempting launchd service recovery via bootout/bootstrap...", label=NAME
     )
-    if _recover(sudo_prefix):
+    if _recover(sudo_prefix, report=report, stage=stage):
         console.warn("launchd service re-bootstrapped; retrying trust...", label=NAME)
         time.sleep(SETTLE_SECONDS)
-        if trust(mode, address, label=NAME, sudo_prefix=sudo_prefix):
+        if trust(
+            mode,
+            address,
+            label=NAME,
+            sudo_prefix=sudo_prefix,
+            report=report,
+            stage=stage,
+        ):
             console.say(
                 "local CA trusted successfully (after service recovery)", label=NAME
             )
@@ -110,16 +130,25 @@ def trust(
     *,
     label: str,
     sudo_prefix: Sequence[str],
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
 ) -> bool:
     """Retry ``caddy trust`` until it succeeds or the budget runs out."""
     for _ in range(ATTEMPTS):
-        if _attempt(mode, address, sudo_prefix):
+        if _attempt(mode, address, sudo_prefix, report=report, stage=stage):
             return True
         time.sleep(1)
     return False
 
 
-def _attempt(mode: str, address: str, sudo_prefix: Sequence[str]) -> bool:
+def _attempt(
+    mode: str,
+    address: str,
+    sudo_prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> bool:
     """Run one ``caddy trust``, elevating on the ``sudo`` path."""
     argv: tuple[str, ...] = ("caddy", "trust", "--address", address)
     if mode == "sudo":
@@ -127,16 +156,28 @@ def _attempt(mode: str, address: str, sudo_prefix: Sequence[str]) -> bool:
         argv = (*sudo_prefix, "env", f"PATH={os.environ['PATH']}", *argv)
     try:
         completed = stream.run(
-            argv, display=stream.Display.LIVE, label=NAME, check=False
+            argv,
+            display=stream.Display.LIVE,
+            label=NAME,
+            check=False,
+            report=report,
+            stage=stage,
         )
     except OSError:
         return False
     return completed.ok
 
 
-def _recover(sudo_prefix: Sequence[str]) -> bool:
+def _recover(
+    sudo_prefix: Sequence[str],
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+) -> bool:
     """Boot out and re-bootstrap the HTTPS proxy job."""
-    if not supervisor.bootout_wait(PROXY_TARGET, sudo_prefix):
+    if not supervisor.bootout_wait(
+        PROXY_TARGET, sudo_prefix, report=report, stage=stage
+    ):
         console.warn(
             f"HTTPS proxy service could not be reloaded: launchctl bootout did not "
             f"unload {PROXY_TARGET}",
@@ -144,7 +185,7 @@ def _recover(sudo_prefix: Sequence[str]) -> bool:
         )
         return False
     loaded, output = supervisor.bootstrap_plist(
-        "system", PROXY_PLIST, PROXY_TARGET, sudo_prefix
+        "system", PROXY_PLIST, PROXY_TARGET, sudo_prefix, report=report, stage=stage
     )
     if not loaded:
         console.warn(f"HTTPS proxy service could not be reloaded: {output}", label=NAME)

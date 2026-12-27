@@ -12,13 +12,21 @@ shows up as stale completions.
 """
 
 import difflib
+import importlib
 import json
 import os
 import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from importlib import metadata
 from pathlib import Path
+from types import ModuleType
+from typing import cast
+
+from nucleus.core import cli_schema
+from nucleus.core.cli import CommandSpec
+from nucleus.core.jsonio import JSON
 
 """Public API of this module."""
 __all__ = (
@@ -27,6 +35,7 @@ __all__ = (
     "pascal_case",
     "render_all",
     "render_inventory",
+    "render_spec",
 )
 
 """The banner every generated file carries in place of a hand-written header."""
@@ -58,8 +67,8 @@ _DYNAMIC_SOURCES = (
 """The helper the generated file calls for a live service list."""
 _SVC_GLUE = """_nucleus_svc_services() {
   local -a svc_names
-  svc_names=("${(@f)$(nucleus svc --list-services 2>/dev/null)}")
-  (( ${#svc_names} )) || svc_names=("${(@f)$(nucleus svc logs --json 2>/dev/null | jq -r '.[]?' 2>/dev/null)}")
+  svc_names=("${(@f)$(nucleus svc --list-services)}")
+  (( ${#svc_names} )) || svc_names=("${(@f)$(nucleus svc logs --json | jq -r '.[]?')}")
   (( ${#svc_names} )) && _describe -t services 'service' svc_names
 }
 """
@@ -159,15 +168,9 @@ def provider_action(command: str, source: str) -> str:
             if command == "ai":
                 return (
                     f"_call_program 'profiles' nucleus {command} list --json "
-                    "2>/dev/null | jq -r '.profiles[]?.profile // empty'"
+                    "| jq -r '.profiles[]?.profile // empty'"
                 )
-            # WHY the `|| true`: not every command exposes a profile list, and a
-            # failing probe must leave the completion empty rather than abort the
-            # shell.
-            return (
-                f"_call_program 'profiles' nucleus {command} --list-profiles "
-                "2>/dev/null || true"
-            )
+            return f"_call_program 'profiles' nucleus {command} --list-profiles"
         case "endpoints":
             return (
                 f"_call_program 'endpoints' nucleus {command} endpoint "
@@ -606,43 +609,70 @@ def _render_file(spec: Mapping[str, _Node]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def read_spec(root: Path) -> dict[str, _Node]:
-    """Return each command name mapped to its spec entry, in spec order.
+def _command_module(name: str) -> ModuleType:
+    """Return the registered entry-point module for ``name``."""
+    for point in metadata.entry_points(group="nucleus.commands"):
+        if point.name == name:
+            loaded = point.load()
+            if isinstance(loaded, ModuleType):
+                return loaded
+            raise TypeError(f"command '{name}' entry point did not load a module")
+    raise LookupError(f"command '{name}' has no nucleus.commands entry point")
 
-    A missing, unreadable, or malformed spec, an app without a non-empty string
-    name, and a duplicate app name are all errors rather than silent defaults.
+
+def live_specs(root: Path) -> tuple[CommandSpec, ...]:
+    """Return every command's live CommandSpec from the installed entry points.
+
+    ``apply`` has a POSIX and a Windows declaration; both are included so the
+    platform-scoped flags merge into one completion app.
     """
-    source = root / _SPEC_FILE
-    if not source.is_file():
-        raise ValueError(f"nucleus CLI spec not found: {source}")
-    try:
-        text = source.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as error:
-        raise OSError(f"cannot read nucleus CLI spec {source}: {error}") from error
-    try:
-        document = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise ValueError(f"{source}: invalid JSON: {error}") from error
-    if not isinstance(document, dict):
-        raise TypeError(f"{source}: expected a JSON object")
+    names = sorted(
+        point.name for point in metadata.entry_points(group="nucleus.commands")
+    )
+    specs: list[CommandSpec] = []
+    for name in names:
+        module = _command_module(name)
+        spec = getattr(module, "COMMAND_SPEC", None)
+        if not isinstance(spec, CommandSpec):
+            raise TypeError(f"command '{name}' exposes no CommandSpec")
+        specs.append(spec)
+        if name == "apply":
+            windows = importlib.import_module("nucleus_windows.entry")
+            platform_spec = getattr(windows, "COMMAND_SPEC", None)
+            if not isinstance(platform_spec, CommandSpec):
+                raise TypeError("nucleus_windows.entry exposes no CommandSpec")
+            specs.append(platform_spec)
+    return tuple(specs)
+
+
+def _document(root: Path) -> dict[str, JSON]:
+    """Return the completion document for the live command specs."""
+    return cli_schema.completion_document(live_specs(root))
+
+
+def read_spec(root: Path) -> dict[str, _Node]:
+    """Return each command name mapped to its live spec entry, in spec order."""
+    document = _document(root)
     apps = document.get("apps")
     if not isinstance(apps, list):
-        raise TypeError(f"{source}: 'apps' must be a list")
-    if not apps:
-        raise ValueError(f"{source}: 'apps' must be a non-empty list")
+        raise TypeError(f"{root / _SPEC_FILE}: 'apps' must be a list")
     entries: dict[str, _Node] = {}
     for app in apps:
-        if not isinstance(app, dict):
-            raise TypeError(f"{source}: every app must be an object")
-        name = app.get("name")
+        if not isinstance(app, Mapping):
+            raise TypeError(f"{root / _SPEC_FILE}: every app must be an object")
+        # WHY: the completion document is typed as recursive `JSON`, which does
+        # not carry the narrower `_Node` field types this renderer expects.
+        entry = cast("_Node", app)
+        name = entry.get("name")
         if not isinstance(name, str):
-            raise TypeError(f"{source}: every app needs a string 'name'")
-        if not name:
-            raise ValueError(f"{source}: every app needs a non-empty 'name'")
-        if name in entries:
-            raise ValueError(f"{source}: duplicate app name {name!r}")
-        entries[name] = app
+            raise TypeError(f"{root / _SPEC_FILE}: every app needs a string 'name'")
+        entries[name] = entry
     return entries
+
+
+def render_spec(root: Path) -> str:
+    """Return the deterministic JSON text for the live command specs."""
+    return cli_schema.completion_text(live_specs(root))
 
 
 def render_all(root: Path) -> dict[str, str]:
@@ -770,8 +800,8 @@ def _replace_bytes(path: Path, data: bytes) -> None:
         raise
 
 
-def _write_all(root: Path, rendered: Mapping[str, str]) -> None:
-    """Write the generated completion file and refresh the profile's inventory region.
+def _write_all(root: Path, rendered: Mapping[str, str], spec_text: str) -> None:
+    """Write the generated files, profile inventory, and canonical spec.
 
     The profile is read and validated before any file is written, so a profile
     without its markers cannot leave the tree half regenerated.
@@ -785,12 +815,29 @@ def _write_all(root: Path, rendered: Mapping[str, str]) -> None:
         scratch = target / f".tmp-{name}.{os.getpid()}"
         scratch.write_text(text, encoding="utf-8")
         scratch.replace(destination)
+    spec_path = root / _SPEC_FILE
+    spec_path.parent.mkdir(parents=True, exist_ok=True)
+    _replace_bytes(spec_path, spec_text.encode("utf-8"))
     _replace_bytes(profile, refreshed.encode("utf-8"))
 
 
-def _check(root: Path, rendered: Mapping[str, str]) -> int:
+def _check(root: Path, rendered: Mapping[str, str], spec_text: str) -> int:
     """Report each file or region that differs from the generator, and return the status."""
     stale = False
+    spec_path = root / _SPEC_FILE
+    try:
+        existing_spec = spec_path.read_text(encoding="utf-8")
+    except OSError as error:
+        print(f"check: {error}", file=sys.stderr)
+        stale = True
+    else:
+        if existing_spec != spec_text:
+            print(
+                f"check: {spec_path} differs from generated output: regenerate "
+                "with the nucleus_check.completions.generate module",
+                file=sys.stderr,
+            )
+            stale = True
     target = root / _COMPLETIONS_DIR
     for name, text in rendered.items():
         existing = target / name
@@ -850,8 +897,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = tuple(sys.argv[1:] if argv is None else argv)
     match list(arguments[:1]):
         case [] | ["generate"]:
+            spec_text = render_spec(root)
             rendered = render_all(root)
-            _write_all(root, rendered)
+            _write_all(root, rendered, spec_text)
             print(
                 "gen-completions: generated "
                 f"{len(rendered)} completion file in {_COMPLETIONS_DIR} and the "
@@ -859,7 +907,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0
         case ["--check"]:
-            return _check(root, render_all(root))
+            spec_text = render_spec(root)
+            return _check(root, render_all(root), spec_text)
         case _:
             print(
                 f"gen-completions: error: unknown argument {arguments[0]!r}",

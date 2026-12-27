@@ -233,8 +233,26 @@ def test_the_skills_dir_hangs_below_the_profile(tmp_path: Path) -> None:
     assert skills.skills_dir({"HOME": str(tmp_path)}) == tmp_path / ".agents" / "skills"
 
 
-def test_the_default_effects_bind_the_posix_delete_protection() -> None:
-    """The POSIX default protects a link with the immutable flag, not an ACL."""
+def test_the_default_effects_bind_the_posix_delete_protection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The POSIX default routes protection through the immutable-flag helpers."""
+    seen: list[tuple[str, Path, str]] = []
+
+    def protect(context: str, path: Path, **kwargs: object) -> None:
+        """Record one protection call and the bound report."""
+        del kwargs
+        seen.append(("set", path, context))
+
+    def unprotect(context: str, path: Path, **kwargs: object) -> None:
+        """Record one clearing call and the bound report."""
+        del kwargs
+        seen.append(("clear", path, context))
+
+    monkeypatch.setattr(symlinks, "protect_symlink", protect)
+    monkeypatch.setattr(symlinks, "unprotect_symlink", unprotect)
     effects = skills.default_effects()
-    assert effects.set_protection is symlinks.protect_symlink
-    assert effects.remove_protection is symlinks.unprotect_symlink
+    target = tmp_path / "link"
+    effects.set_protection("skills", target)
+    effects.remove_protection("skills", target)
+    assert seen == [("set", target, "skills"), ("clear", target, "skills")]

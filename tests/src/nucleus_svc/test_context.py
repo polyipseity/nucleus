@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import platform_
+from nucleus.core import platform_, process, stream
 from nucleus_svc import context
 
 """Public API of this test module (empty)."""
@@ -65,3 +65,54 @@ def test_services_json_falls_back_to_the_checkout(
     monkeypatch.setattr(context, "repository_root", lambda: tmp_path)
 
     assert context.services_json() == tmp_path / "src" / "nucleus_svc" / "services.json"
+
+
+def test_boot_probes_are_hidden_with_the_background_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every boot-identity probe stays hidden, labelled svc, with its reason."""
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record each probe and answer a successful boot stamp."""
+        seen.append((argv, options))
+        text = (
+            "sec = 2026, usec = 0\n"
+            if argv[:1] == ("sysctl",)
+            else "boot 2026-01-01\n"
+            if argv[:1] == ("who",)
+            else "2026-01-01\n"
+        )
+        return process.Completed(argv=argv, returncode=0, stdout=text, stderr="")
+
+    monkeypatch.setattr(stream, "run", run)
+    assert context._uptime_boot_time() == "2026-01-01"
+    assert context._sysctl_boot_time() == "2026"
+    assert context._who_boot_time() == "2026-01-01"
+    assert seen[1][0] == ("sysctl", "-n", "kern.boottime")
+    assert [argv for argv, _options in seen] == [
+        ("uptime", "-s"),
+        ("sysctl", "-n", "kern.boottime"),
+        ("who", "-b"),
+    ]
+    for _argv, options in seen:
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["reason"] is stream.HiddenReason.BACKGROUND
+        assert options["label"] == "svc"
+        assert options["check"] is False
+
+
+def test_boot_probe_failure_returns_no_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed probe is an absent source, not a fabricated boot identity."""
+    monkeypatch.setattr(
+        stream,
+        "run",
+        lambda argv, **_options: process.Completed(
+            argv=tuple(argv), returncode=1, stdout="stale output\n", stderr="denied\n"
+        ),
+    )
+    assert context._uptime_boot_time() == ""
+    assert context._sysctl_boot_time() == ""
+    assert context._who_boot_time() == ""

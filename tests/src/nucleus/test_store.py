@@ -1,12 +1,13 @@
 """Behaviour of the static command map in ``nucleus.store``."""
 
 import importlib
+from importlib import metadata
 from types import ModuleType
 
 import pytest
 
 from nucleus import Invocation, store
-from nucleus.core.flags import COMMAND_FLAGS
+from nucleus.core.cli import CommandSpec, Option
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -14,9 +15,10 @@ __all__ = ()
 
 def test_darwin_command_map_names_every_command_package() -> None:
     """Every command on macOS and Linux imports the package named for it."""
+    names = {point.name for point in metadata.entry_points(group="nucleus.commands")}
     modules = store.command_modules("darwin")
-    assert set(modules) == set(COMMAND_FLAGS)
-    assert modules == {name: f"nucleus_{name}" for name in COMMAND_FLAGS}
+    assert set(modules) == names
+    assert modules == {name: f"nucleus_{name}" for name in names}
 
 
 def test_windows_command_map_routes_apply_to_the_windows_entry() -> None:
@@ -35,8 +37,8 @@ def test_store_main_help_prints_the_usage(
     assert store.main(Invocation("nucleus", ("--help",), frozenset(), {})) == 0
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert captured.out.startswith("nucleus: declarative cross-host provisioning\n")
-    assert "Commands:" in captured.out
+    assert captured.out.startswith("usage: nucleus [options] <command>\n")
+    assert "commands:" in captured.out
 
 
 def test_store_main_dispatches_to_the_mapped_module(
@@ -52,10 +54,25 @@ def test_store_main_dispatches_to_the_mapped_module(
         return 0
 
     vars(module)["main"] = handle
+    vars(module)["COMMAND_SPEC"] = CommandSpec(
+        name="logs",
+        summary="Logs.",
+        description="Logs.",
+        options=(
+            Option(
+                long="--scope",
+                short=None,
+                dest="scope",
+                takes_value=True,
+                help="Log root.",
+                choices=("user", "system"),
+            ),
+        ),
+    )
 
     def import_module(name: str) -> ModuleType:
-        """Return the fake module for the command package the map names."""
-        assert name == "nucleus_logs"
+        """Return the fake module for every mapped command package."""
+        assert name.startswith("nucleus_")
         return module
 
     monkeypatch.setattr(importlib, "import_module", import_module)
@@ -67,7 +84,8 @@ def test_store_main_dispatches_to_the_mapped_module(
         Invocation(
             "logs",
             ("detail",),
-            frozenset({"scope"}),
+            frozenset(),
             {"scope": "user"},
+            prefix=(("scope", "user"),),
         )
     ]

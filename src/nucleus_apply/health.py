@@ -1,18 +1,17 @@
 """The ``health-check`` subcommand: disk, connectivity, secrets, logs, and the store.
 
-Each check reports through the F1 lines under the apply label, and a failure
+Each check reports through the F1 lines under the health label, and a failure
 ends the run with status 1.
 """
 
 import os
 import platform
 import shutil
-import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, stream, sudo
+from nucleus.core import jsonio, space, stream, sudo
 from nucleus_apply import console, env
 from nucleus_apply.store import audit
 from nucleus_logs import console as logs_console
@@ -41,93 +40,142 @@ def run(
     secret_health: bool = True,
     log_health: bool = False,
     store_audit: bool = False,
+    report: stream.Report | None = None,
+    stage: str = "health",
+    sudo_prefix: Sequence[str] | None = None,
 ) -> None:
     """Run every requested pre-flight check in order."""
     _check_disk_space(root, min_free_bytes)
-    _check_connectivity()
+    _check_connectivity(report=report, stage=stage)
     if secret_health:
-        _check_secret_health(root)
+        _check_secret_health(root, report=report, stage=stage)
     if log_health:
-        _check_log_health(root)
+        _check_log_health(root, report=report, stage=stage)
     if store_audit and shutil.which("nix") is not None:
-        _run_store_audit(root)
+        _run_store_audit(root, report=report, stage=stage, sudo_prefix=sudo_prefix)
 
 
-def _run_store_audit(root: Path) -> None:
-    """Run the store audit with a sudo session only where its commands elevate."""
+def _run_store_audit(
+    root: Path,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+    sudo_prefix: Sequence[str] | None = None,
+) -> None:
+    """Run the store audit with an immutable prefix, starting a session only standalone."""
+    if sudo_prefix is not None:
+        audit(root, sudo_prefix=sudo_prefix, report=report, stage=stage)
+        return
     if platform.system() != "Darwin":
-        audit(root, sudo_prefix=())
+        audit(root, sudo_prefix=(), report=report, stage=stage)
         return
     try:
-        session = sudo.SudoSession(interactive=sudo.is_interactive()).start()
+        session = sudo.SudoSession(interactive=sudo.is_interactive()).start(
+            report=report, stage=stage
+        )
     except sudo.SudoAuthError as cause:
         console.error(str(cause))
     try:
-        audit(root, sudo_prefix=session.prefix)
+        audit(root, sudo_prefix=session.prefix, report=report, stage=stage)
     finally:
         session.stop()
 
 
 def _check_disk_space(root: Path, min_free_bytes: int) -> None:
-    """Report the repository filesystem free space against the floor, in KiB."""
-    required = min_free_bytes // 1024
-    listing = stream.run(
-        ("df", "-Pk", str(root)),
-        display=stream.Display.LIVE,
-        label=_STREAM_LABEL,
-        check=False,
-        out=sys.stderr,
-        err=sys.stderr,
-    )
-    fields = listing.stdout.splitlines()[1].split() if listing.ok else []
-    available = int(fields[3]) if len(fields) > 3 and fields[3].isdigit() else 0
-    if available < required:
-        console.error(
-            "insufficient disk space at repo filesystem "
-            f"({available or 0} KiB available, requires {required} KiB)."
+    """Require free bytes on the filesystem holding the Nix store."""
+    if min_free_bytes == 0:
+        console.say(
+            "disk space check disabled (--min-free-bytes 0)", label=_STREAM_LABEL
         )
+        return
+    store = env.nix_store_path()
+    selected = space.filesystem_path(root, system=str(store))
+    try:
+        free = shutil.disk_usage(selected).free
+    except OSError as error:
+        console.error(
+            f"cannot determine free disk space for '{selected}': {error}",
+            label=_STREAM_LABEL,
+        )
+    if free < min_free_bytes:
+        console.error(
+            f"insufficient disk space on '{selected}': {space.size_text(free)} free, "
+            f"requires {space.size_text(min_free_bytes)}",
+            label=_STREAM_LABEL,
+        )
+    console.say(
+        f"disk space on '{selected}': {space.size_text(free)} free, "
+        f"requires {space.size_text(min_free_bytes)}",
+        label=_STREAM_LABEL,
+    )
 
 
-def _check_connectivity() -> None:
+def _check_connectivity(
+    *, report: stream.Report | None = None, stage: str = "health"
+) -> None:
     """Require a successful HTTPS HEAD to both endpoints the rebuild fetches from."""
     for target in _CONNECTIVITY_TARGETS:
         reachable = stream.run(
-            ("curl", "-fsSI", "--max-time", "10", target),
-            display=stream.Display.LIVE,
+            (
+                "curl",
+                "-fsSI",
+                "--max-time",
+                "10",
+                "-o",
+                "/dev/null",
+                "-w",
+                "%{http_code}",
+                target,
+            ),
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.BACKGROUND,
             label=_STREAM_LABEL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
+            report=report,
+            stage=stage,
         )
+        code = reachable.stdout.strip()
         if not reachable.ok:
-            console.error(f"connectivity check failed for {target}")
+            suffix = f" (HTTP {code})" if code else ""
+            console.error(
+                f"connectivity check failed for {target}{suffix}",
+                label=_STREAM_LABEL,
+            )
+        console.say(f"{target}: HTTP {code}", label=_STREAM_LABEL)
 
 
-def _check_secret_health(root: Path) -> None:
+def _check_secret_health(
+    root: Path, *, report: stream.Report | None = None, stage: str = "health"
+) -> None:
     """Decrypt every per-user secret file with the identities this host has."""
     machine_key = env.machine_age_key_path(root)
     if machine_key.is_file():
         os.environ["SOPS_AGE_KEY_FILE"] = str(machine_key)
     secrets_dir = root / "src" / "secrets" / "users"
-    if not secrets_dir.is_dir():
-        return
-    for secret in sorted(secrets_dir.glob("*.yml")):
-        if not secret.is_file():
-            continue
-        decrypted = stream.run(
-            ("sops", "-d", str(secret)),
-            display=stream.Display.HIDDEN,
-            reason=stream.HiddenReason.SECRET,
-            label=_STREAM_LABEL,
-            check=False,
-        )
-        if not decrypted.ok:
-            console.error(
-                f"unable to decrypt secret file with current identities: {secret}"
+    if secrets_dir.is_dir():
+        for secret in sorted(secrets_dir.glob("*.yml")):
+            if not secret.is_file():
+                continue
+            decrypted = stream.run(
+                ("sops", "-d", str(secret)),
+                display=stream.Display.HIDDEN,
+                reason=stream.HiddenReason.SECRET,
+                label=_STREAM_LABEL,
+                check=False,
+                report=report,
+                stage=stage,
             )
+            if not decrypted.ok:
+                console.error(
+                    f"unable to decrypt secret file with current identities: {secret}",
+                    label=_STREAM_LABEL,
+                )
+    console.say("secret health ok", label=_STREAM_LABEL)
 
 
-def _check_log_health(root: Path) -> None:
+def _check_log_health(
+    root: Path, *, report: stream.Report | None = None, stage: str = "health"
+) -> None:
     """Warn about unwritable roots and oversized logs, and rotate what exceeds the cap."""
     failures = 0
     user_root = env.log_dir(root)
@@ -158,12 +206,28 @@ def _check_log_health(root: Path) -> None:
             (system_root, "system"),
         ):
             for subdir in _subdirs(settings, field):
-                failures += _scan(directory / subdir, max_size, sanitize is not False)
+                failures += _scan(
+                    directory / subdir,
+                    max_size,
+                    sanitize is not False,
+                    report=report,
+                    stage=stage,
+                )
     if failures:
-        console.error(f"log health checks failed ({failures} issue(s))")
+        console.error(
+            f"log health checks failed ({failures} issue(s))", label=_STREAM_LABEL
+        )
+    console.say("logs ok", label=_STREAM_LABEL)
 
 
-def _scan(directory: Path, max_size: int, sanitize: bool) -> int:
+def _scan(
+    directory: Path,
+    max_size: int,
+    sanitize: bool,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> int:
     """Check every log in ``directory``, rotate the oversized, and count failures."""
     failures = 0
     if not directory.is_dir():
@@ -181,14 +245,20 @@ def _scan(directory: Path, max_size: int, sanitize: bool) -> int:
                 f"'{log}' ({size} bytes) exceeds maxSize ({max_size} bytes); "
                 "rotating now"
             )
-            _rotate(log, max_size)
+            _rotate(log, max_size, report=report, stage=stage)
         if sanitize and _has_control_characters(log):
             console.warn(f"'{log}' contains control characters despite sanitize=true")
             failures += 1
     return failures
 
 
-def _rotate(log: Path, max_size: int) -> None:
+def _rotate(
+    log: Path,
+    max_size: int,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "health",
+) -> None:
     """Rotate ``log`` through the shared rotator, which other commands also use.
 
     WHY the shared rotator: ``nucleus logs`` and the log-gc services rotate the
@@ -203,6 +273,8 @@ def _rotate(log: Path, max_size: int) -> None:
             max_files=_ROTATE_MAX_FILES,
             compress=True,
             warn=console.warn,
+            report=report,
+            stage=stage,
         )
     except logs_console.LogsError as failure:
         console.error(str(failure))

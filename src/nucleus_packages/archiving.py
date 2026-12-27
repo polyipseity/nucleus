@@ -1,11 +1,13 @@
 """Verifying the 7z CLI and the Keka application registration on macOS."""
 
 import sys
-from collections.abc import Sequence
 from pathlib import Path
 
+from nucleus.core import cli as core_cli
 from nucleus.core import stream
+from nucleus.core.cli import Parsed
 from nucleus_packages import console, tools
+from nucleus_packages.spec import usage_error
 
 """Public API of this module."""
 __all__ = ("run",)
@@ -17,7 +19,7 @@ _LABEL = "macos"
 _KEKA = "/Applications/Keka.app"
 
 
-def run(argv: Sequence[str]) -> int:
+def run(parsed: Parsed) -> int:
     """Warn about each part of the archiving stack that is missing.
 
     Positional contract: ``<7z>``.
@@ -29,9 +31,9 @@ def run(argv: Sequence[str]) -> int:
     Nothing here fails the step: archiving is a convenience, so a missing piece is
     reported and the activation continues.
     """
-    if not argv or not argv[0]:
-        console.error("usage: verify-archiving-stack <7z>", label=_LABEL)
-    seven_zip = argv[0]
+    seven_zip = core_cli.value(parsed, "7z")
+    if not seven_zip:
+        raise usage_error(parsed, "7z path must not be empty")
     if not tools.executable(seven_zip):
         console.warn(
             f"7z binary not found at {seven_zip}; archive extraction may fail.",

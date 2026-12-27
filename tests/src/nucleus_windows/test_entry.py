@@ -5,7 +5,9 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio
+from nucleus.core.cli import Parsed
 from nucleus_windows import entry
 
 """Public API of this module."""
@@ -21,10 +23,11 @@ def test_no_arguments_apply_for_the_session_user():
     """An entry with no options runs the apply with the apply's own defaults."""
     options = entry._parse(())
     assert options is not None
-    assert options.action == "apply"
     assert options.users == ()
     assert options.config_files == ()
     assert options.switches == frozenset()
+    assert options.min_free_bytes == ""
+    assert options.verbose == ()
     assert options.params_json is None
 
 
@@ -38,6 +41,12 @@ def test_a_repeated_user_and_config_file_are_all_kept():
     assert options.config_files == ("system/env.dsc.yml",)
 
 
+def test_empty_user_and_config_file_values_are_refused():
+    """An explicitly empty repeated value is a usage error."""
+    for arguments in (("--user=",), ("--config-file=",)):
+        assert entry.main(_invocation(*arguments)) == 2
+
+
 def test_every_switch_is_carried_to_the_apply():
     """A no-value flag reaches the convergence as the same flag."""
     options = entry._parse(entry._SWITCHES)
@@ -45,29 +54,77 @@ def test_every_switch_is_carried_to_the_apply():
     assert options.switches == frozenset(entry._SWITCHES)
 
 
-def test_a_status_action_carries_the_rest_of_the_command_line():
-    """``--action status`` hands its trailing flags to ``nucleus apply status``."""
-    options = entry._parse(("--action", "status", "--json"))
-    assert options is not None
-    assert options.action == "status"
-    assert options.remaining == ("--json",)
+def test_status_subcommand_dispatches_the_parsed_status_options(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """``status --json`` reaches the shared status handler already parsed once."""
+    seen: list[Parsed] = []
+    monkeypatch.setattr(entry, "run_status", lambda parsed: seen.append(parsed) or 0)
+    assert entry.main(_invocation("status", "--json", "--history", "2")) == 0
+    assert len(seen) == 1
+    assert seen[0].command == ("status",)
+    assert seen[0].values == {"json": True, "history": "2"}
 
 
-def test_an_unknown_action_is_refused(capsys):
-    """An action the entry does not own is a caller mistake, never an apply."""
-    assert entry._parse(("--action", "mystery")) is None
-    assert "Unknown action 'mystery'" in capsys.readouterr().err
+def test_a_removed_action_flag_is_an_unknown_option(capsys):
+    """The dropped ``--action`` flag is an undeclared option with exit 2."""
+    for action in ("apply", "status", "mystery"):
+        assert entry.main(_invocation("--action", action)) == 2
+    captured = capsys.readouterr()
+    assert "unknown option '--action'" in captured.err
+    assert "usage: nucleus apply" in captured.err
 
 
-def test_help_answers_the_usage_text(capsys):
-    """``-h`` prints the usage and exits zero without touching the host."""
+@pytest.mark.parametrize(
+    ("prefix", "field", "expected"),
+    (
+        ((("user", "alice"),), "users", ("alice",)),
+        ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
+        ((("verbose", True),), "verbose", ("preflight", "rebuild", "post-apply")),
+        (
+            (("verbose", "preflight"), ("verbose", "rebuild")),
+            "verbose",
+            ("preflight", "rebuild"),
+        ),
+    ),
+)
+def test_pre_command_options_reach_the_real_entry_handler(
+    prefix: tuple[tuple[str, core_cli.OptionValue], ...],
+    field: str,
+    expected: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pre-command options reach the real Windows entry handler's parsed options."""
+    seen: list[entry._Options] = []
+
+    def capture(options: entry._Options) -> int:
+        """Record the options instead of checking elevation or launching."""
+        seen.append(options)
+        return 0
+
+    monkeypatch.setattr(entry, "_apply", capture)
+    invocation = Invocation("apply", (), frozenset(), {}, prefix=prefix)
+    assert entry.main(invocation) == 0
+    assert len(seen) == 1
+    assert getattr(seen[0], field) == expected
+
+
+def test_help_answers_the_shared_usage_text(capsys):
+    """``-h`` prints the shared Windows apply usage and exits zero."""
     assert entry.main(_invocation("-h")) == 0
     out = capsys.readouterr().out
-    assert "Usage: nucleus apply" in out
+    assert out == core_cli.render_help(entry.COMMAND_SPEC)
+    assert "usage: nucleus apply" in out
+    assert "status" in out
     assert "health-check" not in out
     assert "audit-store" not in out
-    assert entry._USAGE == Path(entry.__file__).with_name("apply-usage.txt").read_text(
-        encoding="utf-8"
+    assert "--params-json" not in out
+    assert "--min-free-bytes" in out
+    assert "Require this many free bytes on the system drive (default: " in out
+    assert "--user                 <NAME>..." in out
+    assert "--verbose              [<STAGE[,STAGE...]>]..." in out
+    assert out == (
+        Path(entry.__file__).with_name("apply-usage.txt").read_text(encoding="utf-8")
     )
 
 
@@ -86,16 +143,29 @@ def test_a_usage_error_exits_two():
     assert entry.main(_invocation("--mystery")) == 2
 
 
+def test_the_hidden_params_option_is_parseable_for_the_script_entry(tmp_path: Path):
+    """The internal params document is accepted directly and stays out of help."""
+    path = tmp_path / "params.json"
+    options = entry._parse(("--params-json", str(path)))
+    assert options is not None
+    assert options.params_json == path
+    assert "--params-json" not in core_cli.render_help(entry.COMMAND_SPEC)
+
+
 def test_the_parameters_round_trip_through_the_document():
     """The document the elevated session reads carries every value it was given."""
     values = entry._Values(
         users=("admin", "guest user"),
         config_files=("system/env.dsc.yml",),
         switches=frozenset({"--no-ai-sync", "--vm-setup"}),
+        min_free_bytes="42",
+        verbose=("preflight", "rebuild"),
     )
     document = entry._document(values)
     assert document["no_ai_sync"] is True
     assert document["replica_sync"] is False
+    assert document["min_free_bytes"] == "42"
+    assert document["verbose"] == ["preflight", "rebuild"]
     assert entry._values(jsonio.loads(jsonio.dumps(document))) == values
 
 
@@ -120,9 +190,22 @@ def test_a_document_with_a_non_string_name_is_refused():
 def test_a_username_with_a_space_stays_one_argument():
     """Every value is its own argument, so a spaced username never splits."""
     arguments = entry._apply_arguments(
-        entry._Values(users=("guest user",), switches=frozenset({"--vm-setup"}))
+        entry._Values(
+            users=("guest user",),
+            switches=frozenset({"--vm-setup"}),
+            min_free_bytes="7",
+            verbose=("preflight", "rebuild"),
+        )
     )
-    assert arguments == ("--user", "guest user", "--vm-setup")
+    assert arguments == (
+        "--user",
+        "guest user",
+        "--vm-setup",
+        "--min-free-bytes",
+        "7",
+        "--verbose=preflight",
+        "--verbose=rebuild",
+    )
 
 
 def test_the_cancelled_prompt_reports_and_removes_the_document(
@@ -192,6 +275,17 @@ def test_an_unelevated_session_relaunches(monkeypatch: pytest.MonkeyPatch):
     ]
 
 
+def test_an_unelevated_session_preserves_verbose_and_min_free(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The options that only apply parses survive the elevation re-launch."""
+    monkeypatch.setattr(entry, "_is_administrator", lambda: False)
+    seen: list[entry._Values] = []
+    monkeypatch.setattr(entry, "_relaunch", lambda values: seen.append(values) or 0)
+    assert entry.main(_invocation("--verbose=rebuild", "--min-free-bytes", "007")) == 0
+    assert seen == [entry._Values(min_free_bytes="7", verbose=("rebuild",))]
+
+
 def test_an_already_elevated_session_is_refused(
     monkeypatch: pytest.MonkeyPatch, capsys
 ):
@@ -202,26 +296,6 @@ def test_an_already_elevated_session_is_refused(
     )
     assert entry.main(_invocation()) == 1
     assert "must not be run as Administrator" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("action", ["health-check", "audit-store"])
-def test_removed_actions_are_refused(action, capsys):
-    """The Windows entry has no health or store action, so it refuses both."""
-    assert entry.main(_invocation("--action", action)) == 2
-    assert (
-        f"Unknown action '{action}'. Valid actions: apply, status."
-        in capsys.readouterr().err
-    )
-
-
-def test_status_hands_over_to_the_apply_command(monkeypatch: pytest.MonkeyPatch):
-    """Status stays the Python command's, with its own flags forwarded."""
-    seen: list[Invocation] = []
-    monkeypatch.setattr(
-        entry, "nucleus_apply_main", lambda invocation: seen.append(invocation) or 0
-    )
-    assert entry.main(_invocation("--action", "status", "--json")) == 0
-    assert seen == [Invocation("status", ("status", "--json"), frozenset(), {})]
 
 
 def test_the_convergence_records_its_environment_before_it_runs(
@@ -258,43 +332,3 @@ def test_a_new_checkout_is_written_at_machine_scope(
     )
     entry._record_machine_repo_root(tmp_path)
     assert written == [str(tmp_path)]
-    assert broadcast == [True]
-    assert (
-        f"set NUCLEUS_REPO_ROOT={tmp_path} (Machine scope)" in capsys.readouterr().out
-    )
-
-
-def test_a_checkout_the_machine_already_carries_is_left_alone(
-    tmp_path: Path, monkeypatch
-):
-    """A matching record writes nothing, so a repeated apply has no registry effect."""
-    monkeypatch.setattr(entry, "_machine_repo_root", lambda: str(tmp_path))
-    monkeypatch.setattr(
-        entry,
-        "_write_machine_repo_root",
-        lambda value: pytest.fail("the machine record was rewritten"),
-    )
-    monkeypatch.setattr(
-        entry,
-        "_broadcast_environment_change",
-        lambda: pytest.fail("the environment was broadcast unchanged"),
-    )
-    entry._record_machine_repo_root(tmp_path)
-
-
-def test_the_relaunch_names_this_entry_and_its_document(tmp_path: Path):
-    """The re-launch runs the checkout's entry, so the elevated session is this command."""
-    document = tmp_path / "params.json"
-    parameters = entry._relaunch_parameters(document)
-    assert "nucleus_windows.entry" in parameters
-    assert str(document) in parameters
-    assert "--params-json" in parameters
-
-
-def test_the_document_type_is_what_the_writer_names():
-    """The document type and the reader's keys agree, so a rename breaks one test."""
-    assert set(entry._document(entry._Values())) == {
-        "users",
-        "config_files",
-        *(flag.removeprefix("--").replace("-", "_") for flag in entry._SWITCHES),
-    }

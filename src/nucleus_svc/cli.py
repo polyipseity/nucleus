@@ -1,19 +1,14 @@
-"""The ``nucleus svc`` entry point: dispatch, the usage text, and the exit code.
-
-The parse is two-pass: global flags may precede or follow the action, and the
-flags a later parser owns (``logs``' ``-n``/``--since``/``--raw``) are left in
-place for it to read.
-"""
+"""The ``nucleus svc`` entry point: dispatch, action validation, and the exit code."""
 
 import os
 import shutil
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import NoReturn, TextIO
 
 from nucleus import Invocation
+from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, sudo
+from nucleus.core.cli import CommandSpec, Option, Parsed, Positional, Subcommand
 from nucleus_svc import (
     actions,
     console,
@@ -32,90 +27,306 @@ from nucleus_svc import (
 from nucleus_svc import (
     registry as registry_module,
 )
+from nucleus_svc.daemon_spec import DAEMON_SUBCOMMAND
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main")
 
-"""The usage text the command prints."""
-_USAGE = """usage: nucleus svc list|status|start|stop|restart|enable|disable|unblock|verify|endpoint|logs|log-paths|log-config|reset-health [service...] [options]
-  list [service...]                 List services with status (instance ids included).
-  status [service...]               Show status of specified services (all if omitted).
-  --user                            Show only user-domain services (no sudo needed).
-  --system                          Show only system-domain services (requires sudo).
-  start <service>                   Start a service.
-  stop <service>                    Stop a service.
-  restart <service>                 Restart a service, repairing a blocked cloud mount first if needed.
-  enable <service>                  Enable auto-start.
-  disable <service>                 Disable auto-start.
-  reset-health                      Wipe every health record; the watchdog recreates them. Runs at apply time, before the agents start.
-  unblock <service...>              Clear blocked/restart health state for services.
-  health <verb> ...                 Read or write one health record (verbs:
-                                    clear, field, is-blocked, set-blocked,
-                                    state-file).
-  verify [service...]               Check all (or specified) services, warn if inactive.
-  --list-services                   Print host-filtered service instance IDs, one per line.
-  endpoint <service> [<name>]       Show network endpoint(s) for a service.
-  --list-endpoints <service>        Print endpoint names for a service.
-  logs [service...]                 Show service logs (list available if no service).
-  -n|--lines <count>                logs: number of log lines to show (default: 10).
-  --since <timestamp>               logs: show entries since timestamp (journald).
-  --raw                             logs: show unsanitized log output.
-  log-paths [service...]            Print log file path(s).
-  log-config [service...]           Show effective logging configuration.
-  --json                            Machine-readable JSON output.
-  --verbose                         Show action result summaries (start/restart).
-  --disable                         With stop: disable auto-start after stopping.
-  --enable                          With start: enable auto-start before starting.
-  --unblock                         With start/restart: clear blocked state before the action.
-  -h|--help                         Show usage.
-
-  stop warns when the platform will bring the service back: a persistent
-  launchd job, or an enabled scheduled task. start warns when the service is not
-  enabled. Pass --disable or --enable to apply the remedy in the same run. Pass
-  --unblock with start or restart to clear blocked health state first.
-
-  Services are registry keys from src/nucleus_svc/services.json. Entries flagged
-  prefixMatch stand in for one runtime service per instance: list and status
-  print each instance id, and any action accepts either the registry key (acts
-  on every live instance) or an exact instance id printed by list/status.
-  A prefix-match key with no live instance is reported as n/a, and an action on
-  it fails with "no instances found".
-"""
-
-"""The subcommands the first parse pass dispatches."""
-_ACTIONS = frozenset(
-    {
-        "list",
-        "status",
-        "start",
-        "stop",
-        "restart",
-        "enable",
-        "disable",
-        "health",
-        "unblock",
-        "verify",
-        "endpoint",
-        "logs",
-        "log-paths",
-        "log-config",
-        "reset-health",
-    }
+"""The ``--help`` option: Show help."""
+_HELP_OPTION = Option(
+    long="--help",
+    short="-h",
+    dest="help",
+    takes_value=False,
+    help="Show help.",
 )
 
-"""The subcommand summary the missing-action error carries."""
+"""The ``--json`` option: Machine-readable JSON output."""
+_JSON = Option(
+    long="--json",
+    short=None,
+    dest="json",
+    takes_value=False,
+    help="Machine-readable JSON output.",
+)
+
+"""The ``--verbose`` option: Show action result summaries for start and restart."""
+_VERBOSE = Option(
+    long="--verbose",
+    short=None,
+    dest="verbose",
+    takes_value=False,
+    help="Show action result summaries for start and restart.",
+)
+
+"""The ``--system`` option: Show only system-domain services."""
+_SYSTEM = Option(
+    long="--system",
+    short=None,
+    dest="system",
+    takes_value=False,
+    help="Show only system-domain services.",
+)
+
+"""The ``--user`` option: Show only user-domain services."""
+_USER = Option(
+    long="--user",
+    short=None,
+    dest="user",
+    takes_value=False,
+    help="Show only user-domain services.",
+)
+
+"""The ``--disable`` option: With stop: disable auto-start after stopping."""
+_DISABLE = Option(
+    long="--disable",
+    short=None,
+    dest="disable",
+    takes_value=False,
+    help="With stop: disable auto-start after stopping.",
+)
+
+"""The ``--enable`` option: With start: enable auto-start before starting."""
+_ENABLE = Option(
+    long="--enable",
+    short=None,
+    dest="enable",
+    takes_value=False,
+    help="With start: enable auto-start before starting.",
+)
+
+"""The ``--unblock`` option: With start or restart: clear blocked state before the action."""
+_UNBLOCK = Option(
+    long="--unblock",
+    short=None,
+    dest="unblock",
+    takes_value=False,
+    help="With start or restart: clear blocked state before the action.",
+)
+
+"""The ``--list-services`` option: Print host-filtered service instance IDs, one per line."""
+_LIST_SERVICES = Option(
+    long="--list-services",
+    short=None,
+    dest="list_services",
+    takes_value=False,
+    help="Print host-filtered service instance IDs, one per line.",
+)
+
+"""The ``--list-endpoints`` option: Print endpoint names for <service>, one per line."""
+_LIST_ENDPOINTS = Option(
+    long="--list-endpoints",
+    short=None,
+    dest="list_endpoints",
+    takes_value=False,
+    help="Print endpoint names for <service>, one per line.",
+)
+
+"""Options shared by service commands."""
+_COMMON = (_JSON, _SYSTEM, _USER)
+
+"""Options shared by service action commands."""
+_ACTION_COMMON = (*_COMMON, _VERBOSE)
+
+"""The optional positional service name."""
+_SERVICE_OPTIONAL = (
+    Positional(
+        name="service",
+        required=False,
+        variadic=True,
+        value_source="services",
+        help="Service name or instance id.",
+    ),
+)
+
+"""The required positional service name."""
+_SERVICE_REQUIRED = (
+    Positional(
+        name="service",
+        required=True,
+        variadic=False,
+        value_source="services",
+        help="Service name or instance id.",
+    ),
+)
+
+"""Options for the service log command."""
+_LOGS_OPTIONS = (
+    *_COMMON,
+    Option(
+        long="--lines",
+        short="-n",
+        dest="lines",
+        takes_value=True,
+        help="Number of log lines to show.",
+        metavar="COUNT",
+        value_type="count",
+    ),
+    Option(
+        long="--since",
+        short=None,
+        dest="since",
+        takes_value=True,
+        help="Show entries since timestamp (journald).",
+        metavar="TIMESTAMP",
+    ),
+    Option(
+        long="--raw",
+        short=None,
+        dest="raw",
+        takes_value=False,
+        help="Show unsanitized log output.",
+    ),
+)
+
+"""The service domains the registry can query."""
+_DOMAINS = ("all", "system", "user")
+
+"""The action names available when a bare invocation asks for help."""
 _ACTION_LIST = (
     "list, status, start, stop, restart, enable, disable, unblock, verify, "
-    "endpoint, logs, log-paths, log-config"
+    "endpoint, logs, log-paths, log-config, reset-health, health"
 )
 
-"""The scopes ``SVC_DOMAIN_FILTER`` and the flags accept."""
-_DOMAINS = frozenset({"user", "system", "all"})
+"""The declarative grammar of ``nucleus svc``."""
+COMMAND_SPEC = CommandSpec(
+    name="svc",
+    summary="List and control nucleus services.",
+    description="List, inspect, and control nucleus service instances.",
+    options=(*_COMMON, _LIST_SERVICES, _LIST_ENDPOINTS, _HELP_OPTION),
+    subcommands=(
+        Subcommand(
+            name="list",
+            summary="List services with status (instance ids included).",
+            handler="list",
+            options=(*_COMMON, _LIST_SERVICES),
+            positionals=_SERVICE_OPTIONAL,
+        ),
+        Subcommand(
+            name="status",
+            summary="Show status of specified services (all if omitted).",
+            handler="status",
+            options=(*_COMMON, _LIST_SERVICES),
+            positionals=_SERVICE_OPTIONAL,
+        ),
+        Subcommand(
+            name="start",
+            summary="Start a service.",
+            handler="start",
+            options=(*_ACTION_COMMON, _ENABLE, _UNBLOCK),
+            positionals=_SERVICE_REQUIRED,
+        ),
+        Subcommand(
+            name="stop",
+            summary="Stop a service.",
+            handler="stop",
+            options=(*_COMMON, _DISABLE),
+            positionals=_SERVICE_REQUIRED,
+        ),
+        Subcommand(
+            name="restart",
+            summary="Restart a service, repairing a blocked cloud mount first if needed.",
+            handler="restart",
+            options=(*_ACTION_COMMON, _UNBLOCK),
+            positionals=_SERVICE_REQUIRED,
+        ),
+        Subcommand(
+            name="enable",
+            summary="Enable auto-start.",
+            handler="enable",
+            options=_COMMON,
+            positionals=_SERVICE_REQUIRED,
+        ),
+        Subcommand(
+            name="disable",
+            summary="Disable auto-start.",
+            handler="disable",
+            options=_COMMON,
+            positionals=_SERVICE_REQUIRED,
+        ),
+        Subcommand(
+            name="unblock",
+            summary="Clear blocked/restart health state for services.",
+            handler="unblock",
+            options=_COMMON,
+            positionals=(
+                Positional(
+                    name="service",
+                    required=True,
+                    variadic=True,
+                    value_source="services",
+                    help="Service name or instance id.",
+                ),
+            ),
+        ),
+        Subcommand(
+            name="verify",
+            summary="Check all (or specified) services, warn if inactive.",
+            handler="verify",
+            options=_COMMON,
+            positionals=_SERVICE_OPTIONAL,
+        ),
+        Subcommand(
+            name="endpoint",
+            summary="Show network endpoint(s) for a service.",
+            handler="endpoint",
+            options=(*_COMMON, _LIST_ENDPOINTS),
+            positionals=(
+                Positional(
+                    name="service",
+                    required=True,
+                    value_source="services",
+                    help="Service name",
+                ),
+                Positional(
+                    name="name",
+                    required=False,
+                    value_source="endpoints",
+                    help="Endpoint name",
+                ),
+            ),
+        ),
+        Subcommand(
+            name="logs",
+            summary="Show service logs (list available if no service).",
+            handler="logs",
+            options=_LOGS_OPTIONS,
+            positionals=_SERVICE_OPTIONAL,
+        ),
+        Subcommand(
+            name="log-paths",
+            summary="Print log file path(s).",
+            handler="log-paths",
+            options=_COMMON,
+            positionals=_SERVICE_OPTIONAL,
+        ),
+        Subcommand(
+            name="log-config",
+            summary="Show effective logging configuration.",
+            handler="log-config",
+            options=_COMMON,
+            positionals=_SERVICE_OPTIONAL,
+        ),
+        Subcommand(
+            name="reset-health",
+            summary="Wipe every health record so the watchdog recreates them at apply time.",
+            handler="reset-health",
+            options=_COMMON,
+        ),
+        Subcommand(
+            name="health",
+            summary="Read or write one health record.",
+            handler="health",
+            subcommands=health_cli.HEALTH_SUBCOMMANDS,
+        ),
+        DAEMON_SUBCOMMAND,
+    ),
+)
 
 
 @dataclass(frozen=True, slots=True)
 class _Options:
-    """The parse result: the action, its names, and the flags before or after it."""
+    """The resolved action, names, and flags for one service operation."""
 
     action: str = ""
     names: tuple[str, ...] = ()
@@ -126,12 +337,21 @@ class _Options:
     start_enable: bool = False
     action_unblock: bool = False
     domain_filter: str = ""
+    listing: bool = False
 
 
 def main(invocation: Invocation) -> int:
     """Run ``nucleus svc`` and return its exit code."""
     try:
-        return _run(invocation.args)
+        try:
+            parsed = core_cli.parse_invocation(
+                COMMAND_SPEC, invocation, allow_hidden=True
+            )
+            if parsed.help:
+                return core_cli.write_help(COMMAND_SPEC, parsed.command)
+            return _run(parsed)
+        except core_cli.UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
     except console.SvcError as error:
         if not error.reported:
             console.error_line(str(error))
@@ -141,31 +361,65 @@ def main(invocation: Invocation) -> int:
         return 1
 
 
-def _run(arguments: Sequence[str]) -> int:
-    """Parse ``arguments``, validate the domain, and dispatch the action."""
-    # WHY before parsing: a daemon verb takes its own positional argv, which the
-    # service-option parser would reject.
-    if arguments[:1] == ("daemon",):
-        return daemons.run(arguments[1:])
-    options = _parse(arguments)
-    if options is None:
-        _write_usage(sys.stdout)
-        return 0
-    # WHY before the registry load: a health verb reads one record, so it needs
-    # no registry, no service manager, and no host name to answer.
-    if options.action == "health":
-        return health_cli.run(options.names)
+def _options_from_parsed(parsed: Parsed) -> _Options:
+    """Translate a parsed invocation into the action options."""
+    command = parsed.command
+    action = ""
+    names: tuple[str, ...] = ()
+    listing = False
+    if command:
+        action = command[-1] if command[0] != "health" else ""
+        if "service" in parsed.values:
+            raw = parsed.values["service"]
+            names = raw if isinstance(raw, tuple) else (str(raw),)
+        listing = core_cli.flag(parsed, "list_endpoints")
+    system = core_cli.flag(parsed, "system")
+    user = core_cli.flag(parsed, "user")
+    if system and user:
+        raise core_cli.UsageError(
+            "--system and --user cannot be combined",
+            core_cli.render_usage(COMMAND_SPEC, command=command),
+        )
+    domain = "system" if system else "user" if user else ""
+    return _Options(
+        action=action,
+        names=names,
+        as_json=core_cli.flag(parsed, "json"),
+        verbose=core_cli.flag(parsed, "verbose"),
+        list_services=core_cli.flag(parsed, "list_services"),
+        stop_disable=core_cli.flag(parsed, "disable"),
+        start_enable=core_cli.flag(parsed, "enable"),
+        action_unblock=core_cli.flag(parsed, "unblock"),
+        domain_filter=domain,
+        listing=listing,
+    )
+
+
+def _run(parsed: Parsed) -> int:
+    """Validate the resolved options, then dispatch the action."""
+    if parsed.command[:1] == ("daemon",):
+        return daemons.run(parsed)
+    if parsed.command[:1] == ("health",):
+        if len(parsed.command) < 2:
+            raise core_cli.UsageError(
+                "missing action (clear, field, is-blocked, set-blocked, state-file)",
+                core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+            )
+        return health_cli.run(parsed)
+    options = _options_from_parsed(parsed)
     host = context.host_name()
     if host not in ("MacBook", "NixOS"):
         console.error(f"unsupported host '{host}'")
-    options = _validate(options)
     elevated = context.elevated()
     sudo_available = shutil.which("sudo") is not None
     if options.domain_filter == "system" and not elevated and not sudo_available:
         console.error("--system requires sudo; run as root or with sudo")
     options = _resolve_domain(options, elevated, sudo_available)
     if not options.action and not options.list_services:
-        _usage_failure(f"missing action ({_ACTION_LIST})")
+        raise core_cli.UsageError(
+            f"missing action ({_ACTION_LIST})",
+            core_cli.render_usage(COMMAND_SPEC),
+        )
     registry = registry_module.Registry.load(host, sudo_prefix=())
     session = sudo.SudoSession(interactive=sudo.is_interactive())
     started = False
@@ -178,6 +432,7 @@ def _run(arguments: Sequence[str]) -> int:
             return _list_services(host, options.domain_filter, sudo_prefix)
         registry = replace(registry, sudo_prefix=tuple(sudo_prefix))
         return _dispatch(
+            parsed,
             options,
             registry,
             elevated,
@@ -188,71 +443,6 @@ def _run(arguments: Sequence[str]) -> int:
     finally:
         if started:
             session.stop()
-
-
-def _parse(arguments: Sequence[str]) -> _Options | None:
-    """Return the options ``arguments`` name, or ``None`` when ``--help`` came first."""
-    options = _Options()
-    names: tuple[str, ...] = ()
-    index = 0
-    while index < len(arguments):
-        token = arguments[index]
-        if token in ("-h", "--help"):
-            return None
-        if token == "--list-services":
-            options = replace(options, list_services=True)
-        elif token == "--json":
-            options = replace(options, as_json=True)
-        elif token == "--verbose":
-            options = replace(options, verbose=True)
-        elif token == "--user":
-            options = replace(options, domain_filter="user")
-        elif token == "--system":
-            options = replace(options, domain_filter="system")
-        elif token in _ACTIONS:
-            names = tuple(arguments[index + 1 :])
-            options = replace(options, action=token, names=names)
-            break
-        else:
-            _usage_failure(f"unsupported argument '{token}'")
-        index += 1
-    if not options.action:
-        return options
-    return _post_filter(options)
-
-
-def _post_filter(options: _Options) -> _Options:
-    """Move the flags that follow the action out of its names."""
-    names: list[str] = []
-    for token in options.names:
-        if token == "--json":
-            options = replace(options, as_json=True)
-        elif token == "--verbose":
-            options = replace(options, verbose=True)
-        elif token == "--user":
-            options = replace(options, domain_filter="user")
-        elif token == "--system":
-            options = replace(options, domain_filter="system")
-        elif token == "--disable":
-            options = replace(options, stop_disable=True)
-        elif token == "--enable":
-            options = replace(options, start_enable=True)
-        elif token == "--unblock":
-            options = replace(options, action_unblock=True)
-        else:
-            names.append(token)
-    return replace(options, names=tuple(names))
-
-
-def _validate(options: _Options) -> _Options:
-    """Refuse a remedy flag that does not belong to the action."""
-    if options.stop_disable and options.action != "stop":
-        raise console.SvcError("--disable is only valid with stop")
-    if options.start_enable and options.action != "start":
-        raise console.SvcError("--enable is only valid with start")
-    if options.action_unblock and options.action not in ("start", "restart"):
-        raise console.SvcError("--unblock is only valid with start and restart")
-    return options
 
 
 def _resolve_domain(
@@ -279,21 +469,10 @@ def _needs_session(
     """Return whether this invocation needs a system sudo session."""
     if elevated or not sudo_available or options.domain_filter == "user":
         return False
-    if options.list_services:
-        names: tuple[str, ...] = ()
-    elif options.action in (
-        "list",
-        "status",
-        "verify",
-        "start",
-        "stop",
-        "restart",
-        "enable",
-        "disable",
-    ):
-        names = options.names
-    else:
-        return False
+    # WHY every action and flag variant: any command that resolves, reads, or
+    # changes a system-launchd row needs the shared session prefix, and the
+    # registry answers that from the rows the operation names or all of them.
+    names = options.names
     return registry_module.uses_system_launchd(registry, names)
 
 
@@ -307,6 +486,7 @@ def _domain_warning(domain_filter: str) -> str:
 
 
 def _dispatch(
+    parsed: Parsed,
     options: _Options,
     registry: registry_module.Registry,
     elevated: bool,
@@ -353,13 +533,14 @@ def _dispatch(
                 sudo_prefix=sudo_prefix,
             )
         case "endpoint":
-            return endpoint.run(registry.document, options.names)
+            return endpoint.run(registry.document, parsed)
         case "logs":
             return logview.run(
                 context.services_document(),
                 registry,
-                options.names,
+                parsed,
                 as_json=options.as_json,
+                sudo_prefix=sudo_prefix,
             )
         case "log-paths":
             return logview.paths(context.services_document(), registry, options.names)
@@ -367,7 +548,7 @@ def _dispatch(
             return logview.config(
                 context.services_document(),
                 registry,
-                options.names,
+                parsed,
                 as_json=options.as_json,
             )
         case action:
@@ -518,15 +699,3 @@ def _list_services(host: str, domain_filter: str, sudo_prefix: Sequence[str]) ->
         if registry_module.scope_of(registry, target) == domain_filter:
             print(target)
     return 0
-
-
-def _usage_failure(message: str) -> NoReturn:
-    """Report one caller mistake with the usage text and abandon the run."""
-    console.error_line(message)
-    _write_usage(sys.stderr)
-    raise console.SvcError(message, 1, reported=True)
-
-
-def _write_usage(stream: TextIO) -> None:
-    """Write the usage text to ``stream``."""
-    stream.write(_USAGE)

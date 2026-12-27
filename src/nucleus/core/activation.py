@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import NoReturn
 
-from nucleus.core import process, stream
+from nucleus.core import output, process, stream
 
 """Public API of this module."""
 __all__ = (
@@ -56,7 +56,7 @@ def run(
 
 def say(label: str, message: str) -> None:
     """Write one stdout line in the F1 prefix form."""
-    print(f"{label}: {message}", flush=True)
+    _emit(label, message, None)
 
 
 def notice(label: str, message: str) -> None:
@@ -66,20 +66,32 @@ def notice(label: str, message: str) -> None:
     ``nucleus.core.output`` renders for every other command, so one notice reads
     the same whichever host or command printed it.
     """
-    print(f"{label}: [notice] {message}", flush=True)
+    _emit(label, message, output.Level.NOTICE)
 
 
 def warn(label: str, message: str) -> None:
     """Write one stderr warning line in the F1 prefix form."""
-    print(f"{label}: warning: {message}", file=sys.stderr, flush=True)
+    _emit(label, message, output.Level.WARNING)
 
 
 def error(label: str, message: str) -> None:
     """Write one stderr error line in the F1 prefix form."""
-    print(f"{label}: error: {message}", file=sys.stderr, flush=True)
+    _emit(label, message, output.Level.ERROR)
 
 
 def fail(label: str, message: str) -> NoReturn:
     """Report ``message`` and end the step with a failure."""
     error(label, message)
     raise ActivationError(message)
+
+
+def _emit(label: str, message: str, level: output.Level | None) -> None:
+    """Write one F1 line through the shared renderer and palette."""
+    output.emit(
+        label,
+        message,
+        level=level,
+        palette=output.palette(),
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+    )

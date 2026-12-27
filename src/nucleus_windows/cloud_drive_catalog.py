@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import fs, output
+from nucleus.core import fs, output, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_windows import scheduled_tasks
@@ -279,6 +279,8 @@ def converge(
     logs: Path,
     cloud_drive_dir: Path,
     effects: _Effects | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Create each mount and replica directory, then register each mount task.
 
@@ -288,7 +290,9 @@ def converge(
         CloudDriveError: When a declared path is occupied by a symlink or a file,
             because overwriting it would destroy something this step never made.
     """
-    applied = _default_effects() if effects is None else effects
+    applied = (
+        _default_effects(report=report, stage=stage) if effects is None else effects
+    )
     mounts, replicas = catalog(home, config, logs=logs)
     for mount in mounts:
         _ensure_directory(mount.path)
@@ -339,16 +343,22 @@ class _Effects:
     """Write one file."""
 
 
-def _default_effects() -> _Effects:
+def _default_effects(
+    *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> _Effects:
     """Return the effects bound to the real scheduled-task boundary."""
     return _Effects(
-        run_task=_run_task,
+        run_task=lambda *args, **kwargs: _run_task(
+            *args, **kwargs, report=report, stage=stage
+        ),
         write=fs.write_text,
         instance=_instance_id,
     )
 
 
-def _run_task(script: str) -> None:
+def _run_task(
+    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+) -> None:
     """Register one scheduled task through the shared Task Scheduler adapter.
 
     Raises:
@@ -356,7 +366,7 @@ def _run_task(script: str) -> None:
             never start.
     """
     try:
-        scheduled_tasks.run(script)
+        scheduled_tasks.run(script, report=report, stage=stage)
     except scheduled_tasks.ScheduledTaskError as error:
         raise CloudDriveError(
             f"failed to register the mount task (exit {error.returncode}): "

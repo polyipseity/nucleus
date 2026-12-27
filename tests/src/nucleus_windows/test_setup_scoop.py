@@ -267,7 +267,7 @@ def test_a_bucket_absent_from_a_nonzero_listing_is_added(
     monkeypatch.setattr(
         setup_scoop,
         "_bucket_listing",
-        lambda: (
+        lambda **kwargs: (
             stream.run(
                 ("scoop", "bucket", "list"),
                 display=stream.Display.LIVE,

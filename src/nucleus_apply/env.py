@@ -9,7 +9,16 @@ import shutil
 import sys
 from pathlib import Path
 
-from nucleus.core import jsonio, nixconf, platform_, repo, roots, services, stream
+from nucleus.core import (
+    jsonio,
+    nixconf,
+    platform_,
+    repo,
+    roots,
+    services,
+    space,
+    stream,
+)
 from nucleus.core.platform_ import current_host
 from nucleus_apply.console import ApplyError
 
@@ -26,6 +35,7 @@ __all__ = (
     "machine_age_key_path",
     "merge_nix_config",
     "nix_config",
+    "nix_store_path",
     "repository_root",
     "require_command",
     "services_document",
@@ -33,8 +43,8 @@ __all__ = (
     "user_root",
 )
 
-"""The pre-flight free-space floor, matching ``nix.custom.conf``'s ``min-free``."""
-DEFAULT_HEALTH_MIN_FREE_BYTES = 16000000000
+"""The pre-flight free-space floor, read from the shared space policy."""
+DEFAULT_HEALTH_MIN_FREE_BYTES = space.load().min_free_bytes
 
 """The environment variable that carries the pinned nixpkgs profile to Nix children."""
 PIN_ENV = "NUCLEUS_FLAKE_INPUTS_NIXPKGS"
@@ -105,6 +115,14 @@ def machine_age_key_path(root: Path) -> Path:
     return system_log_dir(root).parent / "sops" / "age" / "machine.txt"
 
 
+def nix_store_path() -> Path:
+    """Return the Nix store path from ``NIX_STORE_DIR``, else ``/nix/store``."""
+    override = os.environ.get("NIX_STORE_DIR")
+    if bool(override):
+        return Path(override)
+    return Path("/nix/store")
+
+
 def config_path() -> Path:
     """Return the runtime config file ``nucleus config`` reads and writes.
 
@@ -159,7 +177,7 @@ def _host_log_root(root: Path, field: str) -> Path:
     return services.expand_template(template)
 
 
-def is_root() -> bool:
+def is_root(*, report: stream.Report | None = None, stage: str = "preflight") -> bool:
     """Return whether the effective uid is 0, as ``id -u`` reports it."""
     return (
         stream.run(
@@ -169,12 +187,14 @@ def is_root() -> bool:
             check=False,
             out=sys.stderr,
             err=sys.stderr,
+            report=report,
+            stage=stage,
         ).stdout.strip()
         == "0"
     )
 
 
-def login_name() -> str:
+def login_name(*, report: stream.Report | None = None, stage: str = "preflight") -> str:
     """Return the invoking user's login name, as ``id -un`` reports it."""
     return stream.run(
         ("id", "-un"),
@@ -183,4 +203,6 @@ def login_name() -> str:
         check=True,
         out=sys.stderr,
         err=sys.stderr,
+        report=report,
+        stage=stage,
     ).stdout.strip()

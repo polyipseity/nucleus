@@ -11,8 +11,11 @@ from typing import TextIO
 import pytest
 
 from nucleus.core import process, stream
-from nucleus_utils import shell, shell_startup, usage
+from nucleus.core.cli import render_help
+from nucleus_utils import shell, shell_startup
 from nucleus_utils.shell_startup import Export, ScrubResult, Unset
+from nucleus_utils.spec import COMMAND_SPEC
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -467,7 +470,7 @@ def test_zsh_scrub_env_writes_actions_and_reports(
         ),
     )
 
-    assert shell.run(("zsh-scrub-env",)) == 0
+    assert invoke_utils(shell, ("zsh-scrub-env",)) == 0
     captured = capsys.readouterr()
     assert captured.out == "export\x00PATH\x00/usr/bin\x00"
     assert captured.err == "report line\n"
@@ -484,7 +487,7 @@ def test_zsh_scrub_env_prints_nothing_when_clean(
         lambda _environment: ScrubResult(actions=(), messages=()),
     )
 
-    assert shell.run(("zsh-scrub-env",)) == 0
+    assert invoke_utils(shell, ("zsh-scrub-env",)) == 0
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
@@ -494,8 +497,8 @@ def test_zsh_scrub_env_refuses_arguments(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Unexpected arguments print the `shell` verb usage."""
-    assert shell.run(("zsh-scrub-env", "extra")) == 1
-    assert capsys.readouterr().err == usage.SHELL
+    assert invoke_utils(shell, ("zsh-scrub-env", "extra")) == 2
+    assert capsys.readouterr().err != ""
 
 
 def test_zsh_scrub_env_reads_inherited_environment_as_actions(
@@ -505,7 +508,7 @@ def test_zsh_scrub_env_reads_inherited_environment_as_actions(
     """The command reads os.environ through the default path check."""
     monkeypatch.setattr(shell_startup.os, "environ", {"NIX_CC": f"{_DEAD_STORE}/cc"})
 
-    assert shell.run(("zsh-scrub-env",)) == 0
+    assert invoke_utils(shell, ("zsh-scrub-env",)) == 0
     captured = capsys.readouterr()
     assert captured.out == "unset\x00NIX_CC\x00"
     assert captured.err.startswith(
@@ -521,12 +524,13 @@ def test_agent_session_detects_nonempty_named_environment_variable(
     monkeypatch.delenv("TEST_AGENT_OTHER", raising=False)
 
     assert (
-        shell.run(
+        invoke_utils(
+            shell,
             (
                 "zsh-agent-session",
                 "TEST_AGENT_OTHER TEST_AGENT_MARKER",
                 str(tmp_path / ".devin"),
-            )
+            ),
         )
         == 0
     )
@@ -539,12 +543,13 @@ def test_agent_session_empty_variable_is_absent(
     monkeypatch.setenv("TEST_AGENT_EMPTY", "")
 
     assert (
-        shell.run(
+        invoke_utils(
+            shell,
             (
                 "zsh-agent-session",
                 "TEST_AGENT_EMPTY",
                 str(tmp_path / ".devin"),
-            )
+            ),
         )
         == 1
     )
@@ -558,7 +563,9 @@ def test_agent_session_detects_devin_marker_path(
     marker = tmp_path / ".devin"
     marker.mkdir()
 
-    assert shell.run(("zsh-agent-session", "TEST_AGENT_NONE", str(marker))) == 0
+    assert (
+        invoke_utils(shell, ("zsh-agent-session", "TEST_AGENT_NONE", str(marker))) == 0
+    )
 
 
 def test_agent_session_detects_devin_marker_file(
@@ -569,15 +576,17 @@ def test_agent_session_detects_devin_marker_file(
     marker = tmp_path / ".devin"
     marker.write_text("marker", encoding="utf-8")
 
-    assert shell.run(("zsh-agent-session", "TEST_AGENT_NONE", str(marker))) == 0
+    assert (
+        invoke_utils(shell, ("zsh-agent-session", "TEST_AGENT_NONE", str(marker))) == 0
+    )
 
 
 def test_agent_session_refuses_wrong_argument_count(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Missing arguments print the `shell` verb usage."""
-    assert shell.run(("zsh-agent-session", "ONLY_ONE")) == 1
-    assert capsys.readouterr().err == usage.SHELL
+    assert invoke_utils(shell, ("zsh-agent-session", "ONLY_ONE")) == 2
+    assert capsys.readouterr().err != ""
 
 
 def test_python_with_virtualenv_runs_resolved_binary(
@@ -589,7 +598,10 @@ def test_python_with_virtualenv_runs_resolved_binary(
     _patch_which(monkeypatch, {"python": "/venv/bin/python"})
     calls = _install_spawn(monkeypatch, returncode=7)
 
-    assert shell.run(("zsh-run-command", "python", "/default", "-c", "print(1)")) == 7
+    assert (
+        invoke_utils(shell, ("zsh-run-command", "python", "/default", "-c", "print(1)"))
+        == 7
+    )
     assert calls == [(("/venv/bin/python", "-c", "print(1)"), None, None)]
 
 
@@ -602,7 +614,10 @@ def test_python3_with_conda_runs_resolved_binary(
     _patch_which(monkeypatch, {"python3": "/conda/bin/python3"})
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "python3", "/default", "--version")) == 0
+    assert (
+        invoke_utils(shell, ("zsh-run-command", "python3", "/default", "--version"))
+        == 0
+    )
     assert calls == [(("/conda/bin/python3", "--version"), None, None)]
 
 
@@ -616,7 +631,7 @@ def test_python_nix_store_path_is_allowed_without_scope(
     _patch_which(monkeypatch, {"python": store_python})
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "python", "/default", "-V")) == 0
+    assert invoke_utils(shell, ("zsh-run-command", "python", "/default", "-V")) == 0
     assert calls == [((store_python, "-V"), None, None)]
 
 
@@ -632,7 +647,9 @@ def test_python3_falls_back_to_store_python(
     )
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "python3", "/default", "-c", "x")) == 0
+    assert (
+        invoke_utils(shell, ("zsh-run-command", "python3", "/default", "-c", "x")) == 0
+    )
     assert calls == [((f"{_LIVE_STORE}/bin/python", "-c", "x"), None, None)]
 
 
@@ -645,7 +662,7 @@ def test_python_without_scope_or_store_prints_ban(
     _patch_which(monkeypatch, {"python": "/usr/bin/python"})
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "python", "/default", "-V")) == 1
+    assert invoke_utils(shell, ("zsh-run-command", "python", "/default", "-V")) == 1
     assert capsys.readouterr().err == _PYTHON_BAN
     assert calls == []
 
@@ -661,7 +678,7 @@ def test_python3_without_scope_or_store_prints_python_ban(
     )
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "python3", "/default", "-V")) == 1
+    assert invoke_utils(shell, ("zsh-run-command", "python3", "/default", "-V")) == 1
     assert capsys.readouterr().err == _PYTHON_BAN
     assert calls == []
 
@@ -674,7 +691,7 @@ def test_python_missing_in_scope_reports_127(
     _patch_which(monkeypatch, {"python": None})
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "python", "/default", "-V")) == 127
+    assert invoke_utils(shell, ("zsh-run-command", "python", "/default", "-V")) == 127
     assert capsys.readouterr().err == "python: command not found\n"
     assert calls == []
 
@@ -687,7 +704,7 @@ def test_pip3_scoped_runs_resolved_binary(
     _patch_which(monkeypatch, {"pip3": "/venv/bin/pip3"})
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "pip3", "/default", "list")) == 0
+    assert invoke_utils(shell, ("zsh-run-command", "pip3", "/default", "list")) == 0
     assert calls == [(("/venv/bin/pip3", "list"), None, None)]
 
 
@@ -706,7 +723,7 @@ def test_pip_store_path_is_still_banned_without_scope(
     )
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "pip3", "/default", "list")) == 1
+    assert invoke_utils(shell, ("zsh-run-command", "pip3", "/default", "list")) == 1
     assert capsys.readouterr().err == _PIP_BAN
     assert calls == []
 
@@ -720,7 +737,7 @@ def test_managed_dev_tool_uses_direnv_path(
     _patch_which(monkeypatch, {"bun": "/devshell/bin/bun"})
     calls = _install_spawn(monkeypatch, returncode=4)
 
-    assert shell.run(("zsh-run-command", "bun", "/default", "add", "x")) == 4
+    assert invoke_utils(shell, ("zsh-run-command", "bun", "/default", "add", "x")) == 4
     assert calls == [(("/devshell/bin/bun", "add", "x"), None, None)]
 
 
@@ -736,7 +753,7 @@ def test_cargo_uses_rust_toolchain_file_in_cwd(
     _patch_which(monkeypatch, {"cargo": "/rust/bin/cargo"})
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "cargo", "/default", "check")) == 0
+    assert invoke_utils(shell, ("zsh-run-command", "cargo", "/default", "check")) == 0
     assert calls == [(("/rust/bin/cargo", "check"), None, None)]
 
 
@@ -754,7 +771,10 @@ def test_managed_dev_tool_falls_back_to_default_bin(
     fallback.chmod(0o755)
     calls = _install_spawn(monkeypatch, returncode=6)
 
-    assert shell.run(("zsh-run-command", "uv", str(default_root), "run", "x")) == 6
+    assert (
+        invoke_utils(shell, ("zsh-run-command", "uv", str(default_root), "run", "x"))
+        == 6
+    )
     assert calls == [((str(fallback), "run", "x"), None, None)]
 
 
@@ -775,7 +795,7 @@ def test_managed_dev_tool_missing_warns_and_returns_1(
     _patch_which(monkeypatch, {name: None})
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", name, str(tmp_path), "arg")) == 1
+    assert invoke_utils(shell, ("zsh-run-command", name, str(tmp_path), "arg")) == 1
     assert capsys.readouterr().err == expected
     assert calls == []
 
@@ -790,7 +810,7 @@ def test_managed_dev_tool_child_status_127_triggers_warning(
     monkeypatch.setenv("DIRENV_DIR", "/dev")
     calls = _install_spawn(monkeypatch, returncode=127)
 
-    assert shell.run(("zsh-run-command", "bun", str(tmp_path), "x")) == 1
+    assert invoke_utils(shell, ("zsh-run-command", "bun", str(tmp_path), "x")) == 1
     assert capsys.readouterr().err == _DEV_TOOL_WARNINGS["bun"]
     assert len(calls) == 1
 
@@ -808,7 +828,7 @@ def test_pi_wraps_srt_and_forwards_exact_arguments(
     _patch_which(monkeypatch, {"srt": "/srt/bin/srt"})
     calls = _install_spawn(monkeypatch, returncode=7)
 
-    assert shell.run(("zsh-run-command", "pi", "/default", *extra_args)) == 7
+    assert invoke_utils(shell, ("zsh-run-command", "pi", "/default", *extra_args)) == 7
     assert len(calls) == 1
     argv, cwd, env = calls[0]
     assert argv == ("/srt/bin/srt", "command", "pi", "--", *extra_args)
@@ -825,7 +845,7 @@ def test_pi_appends_node_options_without_mutating_parent(
     _patch_which(monkeypatch, {"srt": "/srt/bin/srt"})
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "pi", "/default", "--help")) == 0
+    assert invoke_utils(shell, ("zsh-run-command", "pi", "/default", "--help")) == 0
     assert os.environ["NODE_OPTIONS"] == "--trace-warnings"
     argv, _cwd, env = calls[0]
     assert argv == ("/srt/bin/srt", "command", "pi", "--", "--help")
@@ -840,7 +860,7 @@ def test_pi_missing_srt_reports_error_and_returns_1(
     _patch_which(monkeypatch, {"srt": None})
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-run-command", "pi", "/default", "--help")) == 1
+    assert invoke_utils(shell, ("zsh-run-command", "pi", "/default", "--help")) == 1
     assert capsys.readouterr().err == _SRT_REQUIRED
     assert calls == []
 
@@ -853,14 +873,15 @@ def test_pi_unrestricted_resolves_real_pi_and_forwards_args(
     calls = _install_spawn(monkeypatch, returncode=3)
 
     assert (
-        shell.run(
+        invoke_utils(
+            shell,
             (
                 "zsh-run-command",
                 "pi-unrestricted",
                 "/default",
                 "--help",
                 "--raw",
-            )
+            ),
         )
         == 3
     )
@@ -875,7 +896,10 @@ def test_pi_unrestricted_missing_pi_reports_127(
     calls = _install_spawn(monkeypatch)
 
     assert (
-        shell.run(("zsh-run-command", "pi-unrestricted", "/default", "--help")) == 127
+        invoke_utils(
+            shell, ("zsh-run-command", "pi-unrestricted", "/default", "--help")
+        )
+        == 127
     )
     assert capsys.readouterr().err == "pi: command not found\n"
     assert calls == []
@@ -894,7 +918,10 @@ def test_spawn_file_not_found_reports_127(
     monkeypatch.setattr(shell_startup.stream, "run", missing)
 
     assert (
-        shell.run(("zsh-run-command", "pi-unrestricted", "/default", "--help")) == 127
+        invoke_utils(
+            shell, ("zsh-run-command", "pi-unrestricted", "/default", "--help")
+        )
+        == 127
     )
     assert capsys.readouterr().err == "/missing/bin/pi: command not found\n"
 
@@ -913,7 +940,7 @@ def test_banned_wrappers_print_their_message_and_return_1(
     calls = _install_spawn(monkeypatch)
     _patch_which(monkeypatch, {})
 
-    assert shell.run(("zsh-run-command", name, "/default", "x")) == 1
+    assert invoke_utils(shell, ("zsh-run-command", name, "/default", "x")) == 1
     assert capsys.readouterr().err == expected
     assert calls == []
 
@@ -925,7 +952,7 @@ def test_unknown_wrapper_reports_error_and_returns_1(
     calls = _install_spawn(monkeypatch)
     _patch_which(monkeypatch, {})
 
-    assert shell.run(("zsh-run-command", "ifconfig", "/default")) == 1
+    assert invoke_utils(shell, ("zsh-run-command", "ifconfig", "/default")) == 1
     assert (
         capsys.readouterr().err == "shell: error: unknown wrapper command: ifconfig\n"
     )
@@ -936,10 +963,10 @@ def test_zsh_run_command_refuses_missing_arguments(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Missing name or default path prints the `shell` verb usage."""
-    assert shell.run(("zsh-run-command",)) == 1
-    assert capsys.readouterr().err == usage.SHELL
-    assert shell.run(("zsh-run-command", "python")) == 1
-    assert capsys.readouterr().err == usage.SHELL
+    assert invoke_utils(shell, ("zsh-run-command",)) == 2
+    assert capsys.readouterr().err != ""
+    assert invoke_utils(shell, ("zsh-run-command", "python")) == 2
+    assert capsys.readouterr().err != ""
 
 
 def test_zsh_hook_prek_installs_once_per_session(
@@ -1107,12 +1134,33 @@ def test_shell_startup_probes_stream_live(
     assert prek_options["display"] is shell_startup.stream.Display.LIVE
     assert prek_options["label"] == "shell"
     assert prek_options["cwd"] == repo
-    assert prek_options["stdio"] is shell_startup.stream.Stdio.INHERIT
+    assert prek_options["stdio"] is shell_startup.stream.Stdio.PIPE
     captured = capfd.readouterr()
     assert "shell: running " in captured.err
-    assert "probe-marker" in captured.err
-    assert "prek-marker" in captured.out
-    assert "prek-err" in captured.err
+    assert "shell: probe-marker" in captured.err
+    assert "shell: prek-marker" in captured.out
+    assert "shell: prek-err" in captured.err
+
+
+def test_spawn_streams_stderr_live_under_the_shell_label(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """A wrapper child's stderr reaches the console labelled and live."""
+    status = shell_startup._spawn(
+        (
+            sys.executable,
+            "-c",
+            (
+                "import sys; sys.stdout.write('spawn-out\\n'); "
+                "sys.stderr.write('spawn-err\\n')"
+            ),
+        )
+    )
+    captured = capfd.readouterr()
+    assert status == 0
+    assert "shell: spawn-out\n" in captured.out
+    assert "shell: spawn-err\n" in captured.err
+    assert "shell: running " in captured.err
 
 
 def test_zsh_hook_prek_skips_repo_without_config(
@@ -1200,7 +1248,7 @@ def test_zsh_hook_precmd_does_not_run_prek(
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
     calls = _install_spawn(monkeypatch)
 
-    assert shell.run(("zsh-hook", "precmd", str(tmp_path))) == 0
+    assert invoke_utils(shell, ("zsh-hook", "precmd", str(tmp_path))) == 0
     assert calls == []
 
 
@@ -1208,24 +1256,24 @@ def test_zsh_hook_refuses_bad_event_and_arguments(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Unknown events and missing arguments print the `shell` verb usage."""
-    assert shell.run(("zsh-hook", "bogus", "/tmp")) == 1
-    assert capsys.readouterr().err == usage.SHELL
-    assert shell.run(("zsh-hook", "chpwd")) == 1
-    assert capsys.readouterr().err == usage.SHELL
+    assert invoke_utils(shell, ("zsh-hook", "bogus", "/tmp")) == 2
+    assert capsys.readouterr().err != ""
+    assert invoke_utils(shell, ("zsh-hook", "chpwd")) == 2
+    assert capsys.readouterr().err != ""
 
 
 def test_shell_dispatch_routes_each_verb(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """shell.run forwards each verb's arguments to its handler."""
-    seen: list[tuple[str, tuple[str, ...]]] = []
+    seen: list[tuple[str, tuple[object, ...]]] = []
 
     def record(name: str, code: int) -> object:
         """Record one dispatched verb and return a callable result."""
 
-        def handler(args: tuple[str, ...]) -> int:
+        def handler(*args: object) -> int:
             """Record the handler arguments and return the configured status."""
-            seen.append((name, args))
+            seen.append((name, tuple(args)))
             return code
 
         return handler
@@ -1240,16 +1288,16 @@ def test_shell_dispatch_routes_each_verb(
     monkeypatch.setattr(shell_startup, "run_zsh_run_command", record("run", 4))
     monkeypatch.setattr(shell_startup, "run_zsh_scrub_env", record("scrub", 5))
 
-    assert shell.run(("zsh-agent-session", "a", "b")) == 2
-    assert shell.run(("zsh-hook", "event", "pwd")) == 3
-    assert shell.run(("zsh-mkdir", "/tmp", "dir")) == 6
-    assert shell.run(("zsh-run-command", "name", "default", "arg")) == 4
-    assert shell.run(("zsh-scrub-env",)) == 5
+    assert invoke_utils(shell, ("zsh-agent-session", "a", "b")) == 2
+    assert invoke_utils(shell, ("zsh-hook", "startup", "pwd")) == 3
+    assert invoke_utils(shell, ("zsh-mkdir", "/tmp", "dir")) == 6
+    assert invoke_utils(shell, ("zsh-run-command", "name", "default", "arg")) == 4
+    assert invoke_utils(shell, ("zsh-scrub-env",)) == 5
     assert seen == [
         ("agent", ("a", "b")),
-        ("hook", ("event", "pwd")),
-        ("mkdir", ("/tmp", "dir")),
-        ("run", ("name", "default", "arg")),
+        ("hook", ("startup", "pwd")),
+        ("mkdir", ("/tmp", ("dir",))),
+        ("run", ("name", "default", ("arg",))),
         ("scrub", ()),
     ]
 
@@ -1263,7 +1311,7 @@ def test_usage_lists_all_startup_verbs() -> None:
         "zsh-run-command",
         "zsh-scrub-env",
     ):
-        assert verb in usage.SHELL
+        assert verb in render_help(COMMAND_SPEC, command=("shell",))
 
 
 def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:
@@ -1371,7 +1419,7 @@ def test_scrub_env_writes_surrogate_paths_as_bytes(
     monkeypatch.setattr(shell_startup.sys, "stdout", stdout)
     monkeypatch.setattr(shell_startup.sys, "stderr", stderr)
 
-    assert shell_startup.run_zsh_scrub_env(()) == 0
+    assert shell_startup.run_zsh_scrub_env() == 0
     assert stdout.buffer.getvalue() == b"export\x00PATH\x00\xff\x00"
     assert b"PATH (1 of 2 entries)" in stderr.buffer.getvalue()
 

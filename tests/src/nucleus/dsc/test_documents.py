@@ -70,7 +70,7 @@ _EXPECTED_COUNTS = {
     "system/remote-desktop.dsc.yml": 2,
     "system/scheduler-user.dsc.yml": 3,
     "system/scheduler.dsc.yml": 7,
-    "system/storage-sense.dsc.yml": 3,
+    "system/storage-sense.dsc.yml": 5,
     "system/taskbar.dsc.yml": 1,
     "user/context-manual.dsc.yml": 4,
     "user/context-optimize-pdf.dsc.yml": 10,
@@ -183,7 +183,7 @@ def test_every_resource_uses_a_documented_v3_type() -> None:
 
 
 def test_every_resource_keeps_its_metadata_description() -> None:
-    """All 203 converted resources carry a non-empty metadata description."""
+    """All 205 converted resources carry a non-empty metadata description."""
     described = 0
     for path in _documents():
         loaded = document.load(path)
@@ -193,7 +193,7 @@ def test_every_resource_keeps_its_metadata_description() -> None:
                 f"{path}: {resource.name}"
             )
             described += 1
-    assert described == sum(_EXPECTED_COUNTS.values()) == 203
+    assert described == sum(_EXPECTED_COUNTS.values()) == 205
 
 
 def test_no_resource_properties_carry_value_type_or_untagged_registry_values() -> None:
@@ -293,3 +293,28 @@ def test_the_script_suppression_comment_stays_on_the_script_resource() -> None:
     assert "GetScript: |" in chunk
     assert "TestScript: |" in chunk
     assert "SetScript: |" in chunk
+
+
+def test_storage_sense_enables_temporary_cleanup_but_never_downloads() -> None:
+    """Storage Sense cleans temporary files and leaves Downloads untouched."""
+    path = _WINDOWS / "system" / "storage-sense.dsc.yml"
+    loaded = document.load(path)
+    values: dict[str, JSON] = {}
+    for resource in loaded.resources:
+        properties = resource.properties
+        value_name = properties.get("valueName")
+        value_data = properties.get("valueData")
+        assert isinstance(value_name, str), resource.name
+        assert isinstance(value_data, Mapping), resource.name
+        values[value_name] = cast("Mapping[str, JSON]", value_data).get("DWord")
+    assert values["AllowStorageSenseGlobal"] == 1
+    assert values["AllowStorageSenseTemporaryFilesCleanup"] == 1
+    assert values["ConfigStorageSenseGlobalCadence"] == 1
+    assert values["ConfigStorageSenseDownloadsCleanupThreshold"] == 0
+    assert values["ConfigStorageSenseRecycleBinCleanupThreshold"] == 30
+    text = path.read_text(encoding="utf-8")
+    assert (
+        "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-storage"
+        in text
+    )
+    assert "Downloads" in text

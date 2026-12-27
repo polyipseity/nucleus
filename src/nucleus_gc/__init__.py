@@ -1,6 +1,6 @@
-"""The ``nucleus gc`` command: generation expiry, store GC, and cache cleanup."""
+"""The ``nucleus gc`` command: clean caches, generations, logs, and stale artifacts."""
 
-from nucleus_gc.cli import main
+from nucleus_gc.cli import COMMAND_SPEC, main
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main")

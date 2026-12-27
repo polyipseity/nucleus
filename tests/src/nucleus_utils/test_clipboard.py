@@ -3,6 +3,7 @@
 import pytest
 
 from nucleus_utils import clipboard
+from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -92,7 +93,7 @@ def test_run_reports_a_missing_backend_and_returns_one(
         type("Stdin", (), {"read": staticmethod(lambda: "text")})(),
     )
 
-    assert clipboard.run(()) == 1
+    assert invoke_utils(clipboard, ()) == 1
     err = capsys.readouterr().err
     assert err.startswith("nucleus utils copy-to-clipboard: error: ")
     assert "no clipboard backend available" in err

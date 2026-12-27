@@ -6,13 +6,15 @@ scheduled GC runs observe.
 """
 
 import os
-import sys
+import shutil
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
 from nucleus import Invocation
-from nucleus.core import stream
+from nucleus.core import cli as core_cli
+from nucleus.core import stream, sudo
+from nucleus.core.cli import CommandSpec, OptionValue, Parsed
 from nucleus.core.command import command_argv
 from nucleus_gc import (
     artifacts,
@@ -27,58 +29,14 @@ from nucleus_gc import (
     wallpapers,
 )
 from nucleus_gc.options import Options, Schedule
+from nucleus_logs import cli as logs_cli
 from nucleus_macos import purge_preferences, services_menu
 
 """Public API of this module."""
-__all__ = ("main",)
+__all__ = ("COMMAND_SPEC", "main")
 
-"""The usage text this command prints."""
-_USAGE = """usage: nucleus gc [options] | --list-logs [--scope <user|system>]
-  -h|--help                           Show usage.
-  --list-logs                         Print known log names, one per line.
-  --tool-cache-gc|--no-tool-cache-gc  Control bun/cargo/rustc/uv cache gc (default: --tool-cache-gc).
-  --git-cache-gc|--no-git-cache-gc  Control stale .git cache/state cleanup and git gc --auto (default: --git-cache-gc).
-  --hm-gc|--no-hm-gc                        Control home-manager generation expiration (default: --hm-gc).
-  --system-gc|--no-system-gc                Control system profile generation expiration (default: --system-gc).
-  --nix-artifacts-gc|--no-nix-artifacts-gc  Control stale result symlink cleanup (default: --nix-artifacts-gc).
-  --nix-gc|--no-nix-gc                      Control nix-collect-garbage (default: --nix-gc).
-  --duperemove-gc|--no-duperemove-gc        Control btrfs duperemove on /nix/store (default: --duperemove-gc; root weekly GC only).
-  --ollama-gc|--no-ollama-gc          Control stale Ollama model removal (default: --ollama-gc).
-  --sccache-gc|--no-sccache-gc        Control sccache cache clearing (default: --sccache-gc).
-  --wallpaper-gc|--no-wallpaper-gc    Control stale wallpaper gc (default: --wallpaper-gc).
-  --vm-gc|--no-vm-gc                  Control stale VM artifact removal (default: --vm-gc).
-  --vm-data-gc|--no-vm-data-gc        Also GC data/ writable disks during VM gc (default: --no-vm-data-gc).
-  --log-gc|--no-log-gc                Control log rotation (default: --log-gc).
-  cleanup-nix [--dry-run]             Remove stale Nix build result symlinks.
-  ds-store                            Remove every .DS_Store file under ~/dev.
-  nix-store                           Prune system generations, then collect the Nix store.
-  graveyard                           Report the rip2 graveyard path, entry count, total bytes, and oldest entry; deletes nothing.
-  logs [<subcommand>] [options]       Rotate and expire managed logs via nucleus logs; defaults to 'gc'.
-  --compress <true|false>             logs: compress rotated archives (forwarded).
-  --harness <name>                    logs: filter show by harness (forwarded).
-  --json                              logs: emit JSON where supported (forwarded).
-  --kind <kind>                       logs: filter show by kind (forwarded).
-  sccache                             Stop the compiler cache server and clear its directory.
-  --lines <count>                     logs: tail line count (forwarded).
-  --log <name>                        logs: label/stats log name (forwarded).
-  --max-files <count>                 logs: rotated archives to keep (forwarded).
-  --max-size <bytes>                  logs: rotation threshold (forwarded).
-  --note <text>                       logs: label note (forwarded).
-  --scope <user|system>               logs: log root scope (forwarded).
-  --since <iso>                       logs: filter show since timestamp (forwarded).
-  --journald-gc|--no-journald-gc        Control journald log vacuum (default: --journald-gc).
-  --scoop-gc|--no-scoop-gc            Control Scoop cache clearing (default: --scoop-gc; ignored on POSIX, Scoop is Windows-only).
-  --log-max-size <bytes>              Log rotation max file size before rotation (default: 10000000).
-  --log-max-files <count>             Number of rotated archives to keep (default: 4).
-  --log-compress <true|false>         Compress rotated logs (default: true).
-  --expiry <duration>                       Master expiry override (e.g. "14d"). Per-tool flags win (default: "7d").
-  --generations-keep <count>                Master generation-count override (default: 7). Per-scope flags win.
-  --hm-expiry <duration>                    Home Manager generation expiry duration in nix format (e.g. "7d").
-  --hm-generations-keep <count>             Home Manager generations to keep (intersection with --hm-expiry).
-  --nix-expiry <duration>                   Nix store GC --delete-older-than duration (e.g. "7d", "30d").
-  --system-generations-keep <count>         System profile generations to keep (intersection with expiry).
-  --dry-run|--no-dry-run                    Print actions without executing (default: --no-dry-run).
-"""
+"""The declarative grammar of ``nucleus gc``."""
+COMMAND_SPEC: CommandSpec = options.COMMAND_SPEC
 
 """The system profile a NixOS host exposes, in checked order."""
 _SYSTEM_PROFILES = (
@@ -86,75 +44,147 @@ _SYSTEM_PROFILES = (
     Path("/run/current-system"),
 )
 
-"""The subcommand words dispatched before parsing any flag."""
-_SUBCOMMANDS = frozenset(
-    {
-        "cleanup-nix",
-        "ds-store",
-        "graveyard",
-        "logs",
-        "nix-store",
-        "preferences",
-        "sccache",
-    }
-)
-
 
 def main(invocation: Invocation) -> int:
     """Run ``nucleus gc`` and return its exit code, never raising for a caller mistake."""
     try:
-        context.export_environment()
-        return _dispatch(invocation.args)
+        try:
+            parsed = core_cli.parse_invocation(COMMAND_SPEC, invocation)
+            if parsed.help:
+                return core_cli.write_help(COMMAND_SPEC, parsed.command)
+            context.export_environment()
+            if core_cli.flag(parsed, "list_logs") and parsed.command == ():
+                list_values: dict[str, OptionValue] = {"list_logs": True}
+                if "scope" in parsed.values:
+                    list_values["scope"] = core_cli.value(parsed, "scope")
+                return logs_cli.run(Parsed(command=(), values=list_values))
+            if (
+                parsed.command == ()
+                and "scope" in parsed.values
+                and not core_cli.flag(parsed, "list_logs")
+            ):
+                raise core_cli.UsageError(
+                    "--scope is only valid with --list-logs",
+                    core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
+                )
+        except core_cli.UsageError as error:
+            return core_cli.fail_usage(COMMAND_SPEC, error)
+        arguments = core_cli.replay_arguments(COMMAND_SPEC, invocation)
+        session: sudo.SudoSession | None = None
+        privilege = context.DEFAULT_PRIVILEGE
+        try:
+            if _needs_sudo_session(parsed):
+                session = sudo.SudoSession(interactive=True)
+                session.start()
+                privilege = context.Privilege(sudo_prefix=session.prefix)
+            return _dispatch(parsed, arguments, privilege.sudo_prefix)
+        finally:
+            if session is not None:
+                session.stop()
+    except sudo.SudoAuthError as error:
+        console.error_line(str(error))
+        return 1
+    except OSError as error:
+        console.error_line(str(error))
+        return 1
     except console.GcError as error:
         if not error.reported:
             console.error_line(str(error))
         return error.code
 
 
-def _dispatch(arguments: Sequence[str]) -> int:
-    """Route the leading subcommand word, or run the default pipeline."""
-    action = arguments[0] if arguments else ""
-    rest = arguments[1:]
-    match action:
-        case "--list-logs":
-            return _delegate_logs(("--list-logs", *rest))
-        case "graveyard":
-            graveyard.report()
-            return 0
-        case "logs":
-            if not rest or rest[0].startswith("-"):
-                return _delegate_logs(("gc", *rest))
-            return _delegate_logs(rest)
-        case "cleanup-nix":
-            return _cleanup_nix(rest)
-        case "ds-store":
+def _needs_sudo_session(parsed: Parsed) -> bool:
+    """Return whether this interactive invocation actually needs a sudo session.
+
+    Only an interactive, non-root caller on POSIX with a sudo binary starts a
+    prompt, and only for a selected command/option path that can escalate. Dry
+    runs, remote Windows, nonprivileged subcommands, and absent system profiles
+    never prompt.
+    """
+    if context.is_windows():
+        return False
+    if not (sudo.is_interactive() and not context.is_root()):
+        return False
+    if shutil.which("sudo") is None:
+        return False
+    match parsed.command:
+        case ("nix-store",):
+            return context.is_darwin() and _has_system_profile()
+        case ():
+            flags = options.from_parsed(parsed)
+            if os.environ.get("NUCLEUS_GC_USER_ONLY") == "true":
+                flags = replace(
+                    flags,
+                    system_gc=False,
+                    hm_gc=False,
+                    nix_artifacts_gc=False,
+                    nix_gc=False,
+                    duperemove_gc=False,
+                    journald_gc=False,
+                )
+            if flags.dry_run:
+                return False
+            if context.is_darwin() and flags.system_gc and _has_system_profile():
+                return True
+            if not flags.log_gc:
+                return False
+            root = context.repository_root()
+            registry = root / "src" / "nucleus_svc" / "services.json"
+            if not registry.is_file():
+                return False
+            user_dir = context.log_dir(root)
+            system_dir = context.system_log_dir(root)
+            return (
+                bool(system_dir)
+                and system_dir != user_dir
+                and not os.access(system_dir, os.W_OK)
+            )
+        case _:
+            return False
+
+
+def _has_system_profile() -> bool:
+    """Return whether one of the host's system profile paths exists."""
+    return any(candidate.exists() for candidate in _SYSTEM_PROFILES)
+
+
+def _dispatch(
+    parsed: Parsed,
+    arguments: Sequence[str],
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
+) -> int:
+    """Route the parsed subcommand or run the default pipeline."""
+    match parsed.command:
+        case ():
+            return _pipeline(options.from_parsed(parsed), arguments, sudo_prefix)
+        case ("cleanup-nix",):
+            return _cleanup_nix(parsed)
+        case ("ds-store",):
             caches.ds_store()
             console.done()
             return 0
-        case "nix-store":
-            return _nix_store()
-        case "sccache":
+        case ("graveyard",):
+            graveyard.report()
+            return 0
+        case command if command[:1] == ("logs",):
+            target = ("gc",) if len(command) == 1 else command[1:]
+            return logs_cli.run(replace(parsed, command=target))
+        case ("nix-store",):
+            return _nix_store(sudo_prefix)
+        case ("preferences",):
+            domains = (
+                core_cli.value(parsed, "domains") if "domains" in parsed.values else ""
+            )
+            return _preferences(domains)
+        case ("sccache",):
             caches.sccache()
             console.done()
             return 0
-        case "preferences":
-            return _preferences(rest)
         case _:
-            return _pipeline(options.parse(arguments), arguments)
+            raise RuntimeError(f"unexpected gc command {' '.join(parsed.command)}")
 
 
-def _delegate_logs(arguments: Sequence[str]) -> int:
-    """Hand ``arguments`` to the logs command and return its status."""
-    root = context.repository_root()
-    return stream.run(
-        command_argv(root / "src", "logs", *arguments),
-        display=stream.Display.LIVE,
-        label="gc",
-        check=False,
-    ).returncode
-
-
-def _nix_store() -> int:
+def _nix_store(sudo_prefix: Sequence[str] = context.SUDO_PREFIX) -> int:
     """Prune system profile generations, then collect the store with a bound.
 
     ``min-free = 0`` keeps Nix from starting its own collection on a full disk,
@@ -171,37 +201,34 @@ def _nix_store() -> int:
     if profile is None:
         console.say("no system profile found; skipping system generation expiry")
     else:
-        status = nixgc.expire_generations(profile, system_keep, expiry, dry_run=False)
+        expired_prefix = (
+            sudo_prefix if context.is_darwin() and not context.is_root() else ()
+        )
+        status = nixgc.expire_generations(
+            profile,
+            system_keep,
+            expiry,
+            dry_run=False,
+            sudo_prefix=expired_prefix,
+        )
         if status:
             return status
     return nixgc.collect_garbage(store_expiry)
 
 
-def _cleanup_nix(arguments: Sequence[str]) -> int:
+def _cleanup_nix(parsed: Parsed) -> int:
     """Remove stale Nix build result symlinks, honouring ``--dry-run``."""
-    dry_run = False
-    for token in arguments:
-        match token:
-            case "-h" | "--help":
-                sys.stdout.write(_USAGE)
-                return 0
-            case "--dry-run":
-                dry_run = True
-            case _:
-                console.error(f"unsupported argument '{token}'")
     root = context.repository_root()
-    artifacts.nix_build_symlinks(root, dry_run=dry_run)
+    artifacts.nix_build_symlinks(root, dry_run=core_cli.flag(parsed, "dry_run"))
     console.done()
     return 0
 
 
-def _preferences(arguments: Sequence[str]) -> int:
+def _preferences(domains_argument: str) -> int:
     """Purge stale managed preference domains through the macOS-only helper."""
     if not context.is_darwin():
         console.error("preferences subcommand is macOS-only")
-    domains = os.environ.get("MANAGED_PREF_DOMAINS") or (
-        arguments[0] if arguments else ""
-    )
+    domains = os.environ.get("MANAGED_PREF_DOMAINS") or domains_argument
     if not domains:
         console.error("MANAGED_PREF_DOMAINS is required and no argument supplied one")
     os.environ["MANAGED_PREF_DOMAINS"] = domains
@@ -212,15 +239,16 @@ def _preferences(arguments: Sequence[str]) -> int:
     return status
 
 
-def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
+def _pipeline(
+    flags: Options,
+    arguments: Sequence[str],
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
+) -> int:
     """Run the ordered GC steps and report the steps that failed.
 
     ``arguments`` are the flags as typed, forwarded unchanged to the user pass
     a root scheduler dispatches.
     """
-    if flags.help:
-        sys.stdout.write(_USAGE)
-        return 0
     root = context.repository_root()
     schedule = options.schedule(flags)
     user_only = os.environ.get("NUCLEUS_GC_USER_ONLY") == "true"
@@ -239,12 +267,17 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
     )
     failures: list[str] = []
     if flags.system_gc:
-        status = _expire_system(schedule, dry_run=flags.dry_run)
+        status = _expire_system(
+            schedule, dry_run=flags.dry_run, sudo_prefix=sudo_prefix
+        )
         if status:
             return status
     if flags.hm_gc:
         status = _expire_home_manager(
-            schedule, dry_run=flags.dry_run, root_scheduler=root_scheduler
+            schedule,
+            dry_run=flags.dry_run,
+            root_scheduler=root_scheduler,
+            sudo_prefix=sudo_prefix,
         )
         if status:
             return status
@@ -272,7 +305,7 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
             failures.append("duperemove")
     skip_user = root_scheduler
     if root_scheduler:
-        status = _dispatch_user(root, arguments)
+        status = _dispatch_user(root, arguments, sudo_prefix)
         if status:
             return status
     if not skip_user and flags.wallpaper_gc:
@@ -313,7 +346,7 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
         if flags.dry_run:
             console.dry_run("would rotate managed logs")
         else:
-            status = logs.rotate_and_expire(root, flags)
+            status = logs.rotate_and_expire(root, flags, sudo_prefix=sudo_prefix)
             if status:
                 console.warn(f"logs exited {status}")
                 failures.append("logs")
@@ -341,7 +374,12 @@ def _pipeline(flags: Options, arguments: Sequence[str]) -> int:
     return 0
 
 
-def _expire_system(schedule: Schedule, *, dry_run: bool) -> int:
+def _expire_system(
+    schedule: Schedule,
+    *,
+    dry_run: bool,
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
+) -> int:
     """Expire system generations, escalating through sudo on macOS."""
     profile = next(
         (candidate for candidate in _SYSTEM_PROFILES if candidate.exists()), None
@@ -354,12 +392,18 @@ def _expire_system(schedule: Schedule, *, dry_run: bool) -> int:
         schedule.system_generations_keep,
         schedule.system_expiry,
         dry_run=dry_run,
-        sudo=context.is_darwin() and not context.is_root(),
+        sudo_prefix=(
+            sudo_prefix if context.is_darwin() and not context.is_root() else ()
+        ),
     )
 
 
 def _expire_home_manager(
-    schedule: Schedule, *, dry_run: bool, root_scheduler: bool
+    schedule: Schedule,
+    *,
+    dry_run: bool,
+    root_scheduler: bool,
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
 ) -> int:
     """Expire Home Manager generations, as the invoking user unless root schedules."""
     target = os.environ.get("NUCLEUS_USERNAME") if root_scheduler else None
@@ -379,6 +423,9 @@ def _expire_home_manager(
         schedule.hm_generations_keep,
         schedule.hm_expiry,
         dry_run=dry_run,
+        # WHY only the root scheduler target escalates: the invoking user's own
+        # Home Manager profile is user-owned and must run bare nix-env.
+        sudo_prefix=sudo_prefix if target is not None else (),
         as_user=target,
     )
 
@@ -392,12 +439,16 @@ def _hm_profile(home: Path, username: str) -> Path | None:
     return next((candidate for candidate in candidates if candidate.exists()), None)
 
 
-def _dispatch_user(root: Path, arguments: Sequence[str]) -> int:
+def _dispatch_user(
+    root: Path,
+    arguments: Sequence[str],
+    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
+) -> int:
     """Run the user-scope pass as the recorded user after the root-only steps."""
     username = os.environ["NUCLEUS_USERNAME"]
     return stream.run(
         (
-            "sudo",
+            *sudo_prefix,
             "-u",
             username,
             "-H",

@@ -679,14 +679,146 @@ def _drift_errors(context: StepContext, spec: JSON) -> tuple[str, ...]:
 
 
 def _app_drift(context: StepContext, name: str, app: Mapping[str, JSON]) -> list[str]:
-    """Return the mismatches between one command's Python help and its spec flags."""
-    flags = _spec_flags(app, "posix") | _spec_flags(app, "windows")
+    """Return the mismatches between one command's platform help and its spec flags."""
+    all_flags = _spec_flags(app, "posix") | _spec_flags(app, "windows")
     # WHY no bootstrap special case: scripts/bootstrap.sh and bootstrap.ps1 stay
     # approved shell entry points, but the command's help is its Python package's.
     package = f"src/nucleus_{name.replace('-', '_')}"
     if not (context.repo_root / package).is_dir():
         return [f"{name}: help source not found: no {package}"]
-    return _help_flag_errors(context, name, flags)
+    cache: dict[tuple[str | None, tuple[str, ...]], Completed] = {}
+    errors: list[str] = []
+    for platform in ("posix", "windows"):
+        distinct = name in _WINDOWS_HELP_MODULES
+        flags = _spec_flags(app, platform)
+        allowed = flags if distinct else all_flags
+        root = _cached_help(context, cache, name, platform, ())
+        if not root.ok:
+            errors.extend(_help_failure(name, root))
+            continue
+        found = _extract_long_flags(root.stdout)
+        errors.extend(
+            f"{name}: help flag {flag} missing from spec"
+            for flag in sorted(found - allowed)
+        )
+        errors.extend(
+            f"{name}: spec flag {flag} missing from help"
+            for flag in sorted(_root_flags(app, platform))
+            if flag not in root.stdout
+        )
+        for path, nested_flags in _nested_flag_groups(app, platform):
+            missing = {flag for flag in nested_flags if flag not in root.stdout}
+            if not missing:
+                continue
+            nested = _cached_help(context, cache, name, platform, path)
+            label = " ".join((name, *path))
+            if not nested.ok:
+                errors.extend(_help_failure(label, nested))
+                continue
+            nested_found = _extract_long_flags(nested.stdout)
+            errors.extend(
+                f"{name}: help flag {flag} missing from spec"
+                for flag in sorted(nested_found - allowed)
+            )
+            errors.extend(
+                f"{name}: spec flag {flag} missing from help"
+                for flag in sorted(missing)
+                if flag not in nested.stdout
+            )
+    return list(dict.fromkeys(errors))
+
+
+"""Python modules whose Windows help source differs from their POSIX package."""
+_WINDOWS_HELP_MODULES = {"apply": "nucleus_windows.entry"}
+
+"""The checkout driver that runs one module's ``main`` for help."""
+_MODULE_DRIVER = (
+    "import importlib, sys; sys.path.insert(0, sys.argv[1]); "
+    "from nucleus import Invocation; "
+    "module = importlib.import_module(sys.argv[2]); command = sys.argv[3]; "
+    "raise SystemExit(module.main(Invocation(command, tuple(sys.argv[4:]), frozenset(), {})))"
+)
+
+
+def _help_module(name: str, platform: str) -> str | None:
+    """Return the platform-specific module for ``name``, or ``None`` when shared."""
+    if platform == "windows":
+        return _WINDOWS_HELP_MODULES.get(name)
+    return None
+
+
+def _cached_help(
+    context: StepContext,
+    cache: dict[tuple[str | None, tuple[str, ...]], Completed],
+    name: str,
+    platform: str,
+    path: tuple[str, ...],
+) -> Completed:
+    """Return one cached help result for the platform's help source."""
+    key = (_help_module(name, platform), path)
+    completed = cache.get(key)
+    if completed is None:
+        completed = _help_result(context, name, platform, path)
+        cache[key] = completed
+    return completed
+
+
+def _help_result(
+    context: StepContext,
+    name: str,
+    platform: str,
+    path: tuple[str, ...],
+) -> Completed:
+    """Run one command path's ``--help`` through the platform's Python entry."""
+    source = context.repo_root / "src"
+    module = _help_module(name, platform)
+    if module is None:
+        argv = command_argv(source, name, *path, "--help")
+    else:
+        argv = (
+            sys.executable,
+            "-c",
+            _MODULE_DRIVER,
+            str(source),
+            module,
+            name,
+            *path,
+            "--help",
+        )
+    return _hidden(context, argv)
+
+
+def _help_failure(label: str, completed: Completed) -> list[str]:
+    """Return the help failure error line for ``completed``."""
+    detail = _first_line(completed.stderr)
+    message = f"{label}: --help failed through the python entry point"
+    return [f"{message}: {detail}" if detail else message]
+
+
+def _root_flags(app: Mapping[str, JSON], platform: str) -> set[str]:
+    """Return every non-subcommand long flag ``app`` declares for ``platform``."""
+    found: set[str] = set()
+    _flag_longs(app.get("globalFlags"), platform, found)
+    return found
+
+
+def _nested_flag_groups(
+    app: Mapping[str, JSON], platform: str
+) -> list[tuple[tuple[str, ...], set[str]]]:
+    """Return each direct subcommand path and its spec flags for ``platform``."""
+    groups: list[tuple[tuple[str, ...], set[str]]] = []
+    for entry in _array(app.get("subcommands")):
+        node = _object(entry)
+        if node is None:
+            continue
+        sub_name = node.get("name")
+        if not isinstance(sub_name, str) or not sub_name:
+            continue
+        found: set[str] = set()
+        _flag_longs(node.get("flags"), platform, found)
+        if found:
+            groups.append(((sub_name,), found))
+    return groups
 
 
 def _spec_flag_applies(flag: Mapping[str, JSON], platform: str) -> bool:
@@ -719,27 +851,6 @@ def _flag_longs(entries: JSON, platform: str, found: set[str]) -> None:
         long = flag.get("long")
         if isinstance(long, str) and long and _spec_flag_applies(flag, platform):
             found.add(long)
-
-
-def _help_flag_errors(context: StepContext, name: str, flags: set[str]) -> list[str]:
-    """Return the help/spec flag mismatches for one command's Python help."""
-    completed = _hidden(
-        context, command_argv(context.repo_root / "src", name, "--help")
-    )
-    if not completed.ok:
-        detail = _first_line(completed.stderr)
-        message = f"{name}: --help failed through the python entry point"
-        return [f"{message}: {detail}" if detail else message]
-    found = _extract_long_flags(completed.stdout)
-    errors = [
-        f"{name}: help flag {flag} missing from spec" for flag in sorted(found - flags)
-    ]
-    errors += [
-        f"{name}: spec flag {flag} missing from help"
-        for flag in sorted(flags)
-        if flag not in completed.stdout
-    ]
-    return errors
 
 
 def _extract_long_flags(text: str) -> set[str]:
