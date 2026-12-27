@@ -304,6 +304,124 @@ def test_camilladsp_heartbeat_defaults_config_under_the_managed_profile(
     assert captured[0]["tasks"] is sentinel
 
 
+def test_windows_service_health_requires_explicit_scope_and_clears_only_that_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The internal entry requires --scope and resets only the named store."""
+    monkeypatch.setattr(
+        service_entries.health_records.context, "user_root", lambda: tmp_path / "user"
+    )
+    monkeypatch.setattr(
+        service_entries.health_records.context,
+        "system_root",
+        lambda: tmp_path / "system",
+    )
+    monkeypatch.setattr(
+        service_entries.health_records, "boot_id", lambda **_kwargs: "boot-1"
+    )
+    monkeypatch.setattr(service_entries, "_is_elevated", lambda: True)
+    user_store = service_entries.health_records.HealthStore(
+        scope="user", root=tmp_path / "user"
+    )
+    system_store = service_entries.health_records.HealthStore(
+        scope="system", root=tmp_path / "system"
+    )
+    user_store.set_blocked("shared", "crash-loop", "restart-loop")
+    system_store.set_blocked("shared", "crash-loop", "restart-loop")
+
+    assert service_entries.service_health_main(()) == 2
+    assert "missing required argument: --scope" in capsys.readouterr().err
+    assert service_entries.service_health_main(("--scope", "bogus")) == 2
+    assert "--scope must be user or system" in capsys.readouterr().err
+    assert user_store.is_blocked("shared") is True
+    assert system_store.is_blocked("shared") is True
+
+    assert service_entries.service_health_main(("--scope", "user")) == 0
+    assert user_store.is_blocked("shared") is False
+    assert system_store.is_blocked("shared") is True
+
+    user_store.set_blocked("shared", "crash-loop", "restart-loop")
+    assert service_entries.service_health_main(("--scope", "system")) == 0
+    assert user_store.is_blocked("shared") is True
+    assert system_store.is_blocked("shared") is False
+
+
+def test_windows_service_health_instance_read_rejects_contradicting_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An --instance read refuses a --scope that contradicts the registry row."""
+    monkeypatch.setattr(
+        service_entries.health_records.context, "user_root", lambda: tmp_path / "user"
+    )
+    monkeypatch.setattr(
+        service_entries.health_records.context,
+        "system_root",
+        lambda: tmp_path / "system",
+    )
+    monkeypatch.setattr(
+        service_entries.health_records, "boot_id", lambda **_kwargs: "boot-1"
+    )
+    monkeypatch.setattr(service_entries, "_is_elevated", lambda: True)
+    monkeypatch.setattr(
+        service_entries.context,
+        "services_document",
+        lambda: {"shared": {"hostEntry": {"scope": "system"}}},
+    )
+    system_store = service_entries.health_records.HealthStore(
+        scope="system", root=tmp_path / "system"
+    )
+    system_store.set_blocked("shared", "crash-loop", "restart-loop")
+
+    assert (
+        service_entries.service_health_main(
+            ("--scope", "system", "--instance", "shared")
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.strip() == "OK"
+    assert (
+        service_entries.service_health_main(("--scope", "user", "--instance", "shared"))
+        == 2
+    )
+    assert (
+        "--scope user contradicts the registry row scope 'system' for shared"
+        in capsys.readouterr().err
+    )
+    assert system_store.is_blocked("shared") is True
+
+
+def test_windows_service_health_refuses_unprivileged_system_mutation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unprivileged SYSTEM reset is a concrete elevation error and writes nothing."""
+    monkeypatch.setattr(
+        service_entries.health_records.context, "user_root", lambda: tmp_path / "user"
+    )
+    monkeypatch.setattr(
+        service_entries.health_records.context,
+        "system_root",
+        lambda: tmp_path / "system",
+    )
+    monkeypatch.setattr(
+        service_entries.health_records, "boot_id", lambda **_kwargs: "boot-1"
+    )
+    monkeypatch.setattr(service_entries, "_is_elevated", lambda: False)
+    system_store = service_entries.health_records.HealthStore(
+        scope="system", root=tmp_path / "system"
+    )
+    system_store.set_blocked("shared", "crash-loop", "restart-loop")
+
+    assert service_entries.service_health_main(("--scope", "system")) == 1
+    assert "requires elevation" in capsys.readouterr().err
+    assert system_store.is_blocked("shared") is True
+
+
 @pytest.mark.parametrize(
     "entry,attribute",
     (

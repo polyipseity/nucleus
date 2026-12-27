@@ -628,6 +628,33 @@ def test_clear_all_only_clears_bound_scope(tmp_path: Path, boot: list[str]) -> N
     assert system_store.state_file("shared").is_file()
 
 
+def test_reset_scope_clears_only_the_named_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    boot: list[str],
+) -> None:
+    """The shared reset clears one scope's store and leaves the other blocked."""
+    user_root = tmp_path / "user"
+    system_root = tmp_path / "system"
+    monkeypatch.setattr(health_records.context, "user_root", lambda: user_root)
+    monkeypatch.setattr(health_records.context, "system_root", lambda: system_root)
+    user_store = health_records.HealthStore(scope="user", root=user_root)
+    system_store = health_records.HealthStore(scope="system", root=system_root)
+    user_store.set_blocked("shared", "crash-loop", "restart-loop")
+    system_store.set_blocked("shared", "crash-loop", "restart-loop")
+
+    health_records.reset_scope("user")
+
+    assert user_store.is_blocked("shared") is False
+    assert system_store.is_blocked("shared") is True
+
+    user_store.set_blocked("shared", "crash-loop", "restart-loop")
+    health_records.reset_scope("system")
+
+    assert user_store.is_blocked("shared") is True
+    assert system_store.is_blocked("shared") is False
+
+
 class _Process:
     """A :mod:`nucleus.core.process` stand-in driving one boot identity per call."""
 

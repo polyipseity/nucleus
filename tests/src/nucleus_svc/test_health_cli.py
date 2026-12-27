@@ -92,6 +92,7 @@ def test_health_cli_resolves_system_row_to_system_root(
     monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
     monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
     monkeypatch.setattr(health_records, "boot_id", lambda **kwargs: "boot-1")
+    monkeypatch.setattr(context, "elevated", lambda: True)
 
     assert _run("set-blocked", "demo-daemon", "crash-loop", "restart-loop") == 0
     assert _run("is-blocked", "demo-daemon") == 0
@@ -112,8 +113,40 @@ def test_health_cli_rejects_conflicting_scope_flag(
     monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
     monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
     monkeypatch.setattr(health_records, "boot_id", lambda **kwargs: "boot-1")
+    monkeypatch.setattr(context, "elevated", lambda: True)
 
     assert _run("set-blocked", "demo-daemon", "crash-loop", "restart-loop") == 0
     assert _run("clear", "demo-daemon", "--user") == 2
     assert "contradicts" in capsys.readouterr().err
     assert _run("is-blocked", "demo-daemon") == 0
+
+
+def test_health_cli_mutations_and_clears_touch_only_the_row_scope_store(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: Path,
+    macos: None,
+) -> None:
+    """Each command writes only its row's scope root, never the other one."""
+    user_root = tmp_path / "user"
+    system_root = tmp_path / "system"
+    monkeypatch.setattr(context, "user_root", lambda: user_root)
+    monkeypatch.setattr(context, "system_root", lambda: system_root)
+    monkeypatch.setattr(health_records, "boot_id", lambda **kwargs: "boot-1")
+    monkeypatch.setattr(context, "elevated", lambda: True)
+    user_store = health_records.HealthStore(scope="user", root=user_root)
+    system_store = health_records.HealthStore(scope="system", root=system_root)
+
+    assert _run("set-blocked", "demo-agent", "crash-loop", "restart-loop") == 0
+    assert _run("set-blocked", "demo-daemon", "crash-loop", "restart-loop") == 0
+    assert user_store.is_blocked("demo-agent") is True
+    assert system_store.is_blocked("demo-agent") is False
+    assert system_store.is_blocked("demo-daemon") is True
+    assert user_store.is_blocked("demo-daemon") is False
+
+    assert _run("clear", "demo-agent") == 0
+    assert user_store.is_blocked("demo-agent") is False
+    assert system_store.is_blocked("demo-daemon") is True
+
+    assert _run("clear", "demo-daemon") == 0
+    assert system_store.is_blocked("demo-daemon") is False

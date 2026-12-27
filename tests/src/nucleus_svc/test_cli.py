@@ -1,6 +1,7 @@
 """Parse, flag, listing, and action tests for the ``nucleus svc`` entry point."""
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core.cli import render_help
+from nucleus.core.command import command_argv
 from nucleus_svc import (
     cli,
     context,
@@ -554,16 +556,16 @@ _ACTIONS = (
     "logs",
     "log-paths",
     "log-config",
-    "reset-health",
 )
 
 
 def test_needs_session_table_covers_every_privileged_action() -> None:
-    """The table matches every subcommand except health and daemon handlers."""
+    """The table matches every subcommand except health, reset-health, and daemon."""
     expected = tuple(
         sub.handler
         for sub in cli.COMMAND_SPEC.subcommands
-        if isinstance(sub.handler, str) and sub.handler not in ("health", "daemon")
+        if isinstance(sub.handler, str)
+        and sub.handler not in ("health", "reset-health", "daemon")
     )
     assert tuple(sorted(expected)) == tuple(sorted(_ACTIONS))
 
@@ -645,6 +647,218 @@ def test_needs_session_covers_the_bare_listing_flag(macos: None, repo: Path) -> 
     assert not cli._needs_session(
         user_listing, loaded, elevated=False, sudo_available=True
     )
+
+
+def test_needs_session_health_mutation_covers_non_launchd_system_row(
+    repo: Path,
+) -> None:
+    """A health mutation on a system row needs a session without launchd involvement."""
+    loaded = registry.Registry.load("NixOS", sudo_prefix=())
+    system = cli._Options(health_verb="clear", names=("demo-daemon",))
+    assert cli._needs_session(system, loaded, elevated=False, sudo_available=True)
+    user = cli._Options(health_verb="clear", names=("demo-agent",))
+    assert not cli._needs_session(user, loaded, elevated=False, sudo_available=True)
+    read = cli._Options(health_verb="field", names=("demo-daemon",))
+    assert not cli._needs_session(read, loaded, elevated=False, sudo_available=True)
+
+
+def test_reset_health_requires_exactly_one_scope(
+    repo: Path,
+    macos: None,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Neither or both of --user and --system is a usage error."""
+    assert _run("reset-health") == 2
+    assert "exactly one of --user or --system" in capsys.readouterr().err
+    assert _run("reset-health", "--user", "--system") == 2
+    assert "exactly one of --user or --system" in capsys.readouterr().err
+    assert not any(call and call[0] == "sudo" for call in runner.calls)
+
+
+def test_reset_health_user_clears_user_store_without_sudo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    macos: None,
+    repo: Path,
+    runner: Runner,
+) -> None:
+    """--user clears only the USER store and never starts a sudo session."""
+    monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
+    user_store = health_records.HealthStore(scope="user", root=tmp_path / "user")
+    system_store = health_records.HealthStore(scope="system", root=tmp_path / "system")
+    user_store.set_blocked("demo-agent", "crash-loop", "restart-loop")
+    system_store.set_blocked("demo-daemon", "crash-loop", "restart-loop")
+
+    assert _run("reset-health", "--user") == 0
+    assert user_store.is_blocked("demo-agent") is False
+    assert system_store.is_blocked("demo-daemon") is True
+    assert not any(call and call[0] == "sudo" for call in runner.calls)
+
+
+def test_reset_health_system_root_calls_store_without_sudo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    macos: None,
+    repo: Path,
+    runner: Runner,
+) -> None:
+    """An elevated --system reset clears the SYSTEM store directly."""
+    monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
+    monkeypatch.setattr(context, "elevated", lambda: True)
+    user_store = health_records.HealthStore(scope="user", root=tmp_path / "user")
+    system_store = health_records.HealthStore(scope="system", root=tmp_path / "system")
+    user_store.set_blocked("demo-agent", "crash-loop", "restart-loop")
+    system_store.set_blocked("demo-daemon", "crash-loop", "restart-loop")
+
+    assert _run("reset-health", "--system") == 0
+    assert system_store.is_blocked("demo-daemon") is False
+    assert user_store.is_blocked("demo-agent") is True
+    assert not any(call and call[0] == "sudo" for call in runner.calls)
+
+
+def test_reset_health_system_nonroot_reenters_same_command_with_sudo_and_env(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    macos: None,
+    repo: Path,
+    runner: Runner,
+) -> None:
+    """--system non-root re-enters reset-health under one sudo session with its env."""
+    monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
+    forward = (
+        "NUCLEUS_HOST",
+        "NUCLEUS_SERVICES_JSON",
+        "NUCLEUS_REPO_ROOT",
+        "NUCLEUS_USER_ROOT",
+        "NUCLEUS_LOG_DIR",
+        "NUCLEUS_SYSTEM_LOG_DIR",
+    )
+    for name in forward:
+        monkeypatch.setenv(name, f"value-{name}")
+    monkeypatch.setattr(cli.sudo, "is_interactive", lambda: False)
+    system_store = health_records.HealthStore(scope="system", root=tmp_path / "system")
+    system_store.set_blocked("demo-daemon", "crash-loop", "restart-loop")
+    runner.rule(("sudo", "-n", "env"), code=0)
+
+    assert _run("reset-health", "--system") == 0
+    expected = (
+        "sudo",
+        "-n",
+        "env",
+        *(f"{name}={os.environ[name]}" for name in forward),
+        *command_argv(repo / "src", "svc", "reset-health", "--system"),
+    )
+    assert runner.calls == [("sudo", "-n", "-v"), expected]
+    assert system_store.is_blocked("demo-daemon") is True
+
+
+def test_reset_health_system_missing_sudo_is_a_concrete_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    macos: None,
+    repo: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing sudo names the command and leaves the SYSTEM store blocked."""
+    monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
+    monkeypatch.setattr(cli.shutil, "which", lambda _name: None)
+    system_store = health_records.HealthStore(scope="system", root=tmp_path / "system")
+    system_store.set_blocked("demo-daemon", "crash-loop", "restart-loop")
+
+    assert _run("reset-health", "--system") == 1
+    error = capsys.readouterr().err
+    assert "nucleus svc reset-health --system" in error
+    assert "requires elevation" in error
+    assert system_store.is_blocked("demo-daemon") is True
+
+
+def test_system_health_mutation_reenters_same_command_under_sudo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    macos: None,
+    repo: Path,
+    runner: Runner,
+) -> None:
+    """A system health clear re-enters the identical health command under sudo."""
+    monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
+    monkeypatch.setattr(cli.sudo, "is_interactive", lambda: False)
+    for name in (
+        "NUCLEUS_HOST",
+        "NUCLEUS_SERVICES_JSON",
+        "NUCLEUS_REPO_ROOT",
+        "NUCLEUS_USER_ROOT",
+        "NUCLEUS_LOG_DIR",
+        "NUCLEUS_SYSTEM_LOG_DIR",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    system_store = health_records.HealthStore(scope="system", root=tmp_path / "system")
+    system_store.set_blocked("demo-daemon", "crash-loop", "restart-loop")
+    runner.rule(("sudo", "-n", "env"), code=0)
+
+    assert _run("health", "clear", "demo-daemon") == 0
+    expected = (
+        "sudo",
+        "-n",
+        "env",
+        *command_argv(repo / "src", "svc", "health", "clear", "demo-daemon"),
+    )
+    assert runner.calls == [("sudo", "-n", "-v"), expected]
+    assert system_store.is_blocked("demo-daemon") is True
+
+
+def test_health_scope_contradiction_is_refused_before_sudo_session(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    macos: None,
+    repo: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A flag contradicting the row scope is a usage error before any sudo prompt."""
+    monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    monkeypatch.setattr(cli, "_needs_session", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(
+        cli.sudo.SudoSession,
+        "start",
+        lambda _self: pytest.fail("SudoSession started before scope validation"),
+    )
+
+    assert _run("health", "clear", "--user", "demo-daemon") == 2
+    assert "--user contradicts" in capsys.readouterr().err
+    assert _run("health", "clear", "--system", "demo-agent") == 2
+    assert "--system contradicts" in capsys.readouterr().err
+
+
+def test_unprivileged_system_health_read_succeeds(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    macos: None,
+    repo: Path,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unprivileged system health read needs no session and answers the record."""
+    monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
+    system_store = health_records.HealthStore(scope="system", root=tmp_path / "system")
+    system_store.set_blocked("demo-daemon", "crash-loop", "restart-loop")
+
+    assert _run("health", "field", "demo-daemon", "class") == 0
+    assert capsys.readouterr().out.strip() == "crash-loop"
+    assert _run("health", "is-blocked", "demo-daemon") == 0
+    assert not any(call and call[0] == "sudo" for call in runner.calls)
 
 
 def test_listing_and_supervisor_read_row_scope_store(

@@ -37,7 +37,7 @@ from nucleus.core.jsonio import JSON
 from nucleus_svc import console, context
 
 """Public API of this module."""
-__all__ = ("HealthStore", "Scope", "boot_id", "safe_instance_name")
+__all__ = ("HealthStore", "Scope", "boot_id", "reset_scope", "safe_instance_name")
 
 """The scope a health store is bound to."""
 type Scope = Literal["user", "system"]
@@ -459,6 +459,11 @@ class HealthStore:
         # WHY the cast: the recursive `JSON` alias loses its type arguments when
         # narrowed by `isinstance`.
         return dict(cast("Mapping[str, JSON]", document))
+
+
+def reset_scope(scope: Scope) -> None:
+    """Re-arm every health record held by ``scope``'s store."""
+    HealthStore.for_scope(scope).clear_all()
 
 
 def safe_instance_name(instance: str) -> str:

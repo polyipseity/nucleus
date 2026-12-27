@@ -12,14 +12,39 @@ format.
 write one transition.
 """
 
-from collections.abc import Callable, Mapping
+import os
+import shlex
+from collections.abc import Callable, Mapping, Sequence
 
 from nucleus.core import cli as core_cli
+from nucleus.core import stream
 from nucleus.core.cli import Option, Positional, Subcommand
-from nucleus_svc import context, health_records, registry
+from nucleus.core.command import command_argv
+from nucleus_svc import console, context, health_records, registry
 
 """Public API of this module."""
-__all__ = ("HEALTH_SUBCOMMANDS", "run")
+__all__ = (
+    "HEALTH_SUBCOMMANDS",
+    "MUTATING_VERBS",
+    "elevation_required",
+    "mutate",
+    "run",
+    "run_elevated",
+    "scope_for",
+)
+
+"""The environment entries forwarded into an elevated child."""
+_FORWARDED_ENV = (
+    "NUCLEUS_HOST",
+    "NUCLEUS_SERVICES_JSON",
+    "NUCLEUS_REPO_ROOT",
+    "NUCLEUS_USER_ROOT",
+    "NUCLEUS_LOG_DIR",
+    "NUCLEUS_SYSTEM_LOG_DIR",
+)
+
+"""The health verbs that mutate a record and need elevation for the SYSTEM scope."""
+MUTATING_VERBS = frozenset({"clear", "set-blocked"})
 
 """The ``--system`` option: Assert the target runs under the SYSTEM scope."""
 _SYSTEM = Option(
@@ -75,7 +100,15 @@ HEALTH_SUBCOMMANDS = tuple(
 )
 
 
-def run(parsed: core_cli.Parsed) -> int:
+def run(
+    parsed: core_cli.Parsed,
+    *,
+    registry: registry.Registry,
+    elevated: bool,
+    sudo_available: bool,
+    sudo_prefix: Sequence[str],
+    reentry_arguments: Sequence[str],
+) -> int:
     """Execute one parsed health verb and return its status."""
     if not parsed.command or parsed.command[-1] not in _VERBS:
         raise core_cli.UsageError(
@@ -87,13 +120,50 @@ def run(parsed: core_cli.Parsed) -> int:
     arguments = tuple(core_cli.value(parsed, name) for name in _ARITY[verb])
     if len(arguments) != arity:
         raise RuntimeError(f"health {verb} expected {arity} arguments")
-    store = _store_for(parsed, arguments[0])
+    scope = scope_for(parsed, arguments[0], registry)
+    if verb in MUTATING_VERBS:
+        return mutate(
+            scope,
+            lambda store: handler(arguments, store),
+            elevated=elevated,
+            sudo_available=sudo_available,
+            sudo_prefix=sudo_prefix,
+            reentry_arguments=reentry_arguments,
+        )
+    store = health_records.HealthStore.for_scope(scope)
     return handler(arguments, store)
 
 
-def _store_for(parsed: core_cli.Parsed, instance: str) -> health_records.HealthStore:
-    """Return the store of ``instance``'s registry row, refusing a scope conflict."""
-    loaded = registry.Registry.load(context.host_name(), sudo_prefix=())
+def mutate(
+    scope: health_records.Scope,
+    operation: Callable[[health_records.HealthStore], int],
+    *,
+    elevated: bool,
+    sudo_available: bool,
+    sudo_prefix: Sequence[str],
+    reentry_arguments: Sequence[str],
+) -> int:
+    """Run a health mutation in its scope store, replaying SYSTEM through sudo."""
+    if scope == "system" and not elevated:
+        command = ("nucleus", "svc", *reentry_arguments)
+        if not sudo_available:
+            raise console.SvcError(
+                f"{elevation_required(command)}; sudo is not on PATH"
+            )
+        if not sudo_prefix:
+            raise console.SvcError(
+                f"{elevation_required(command)}; no sudo session is active"
+            )
+        return run_elevated(reentry_arguments, sudo_prefix=sudo_prefix)
+    return operation(health_records.HealthStore.for_scope(scope))
+
+
+def scope_for(
+    parsed: core_cli.Parsed,
+    instance: str,
+    loaded: registry.Registry,
+) -> health_records.Scope:
+    """Return the store scope of ``instance``'s registry row, refusing a conflict."""
     scope = registry.scope_of(loaded, instance)
     user = core_cli.flag(parsed, "user")
     system = core_cli.flag(parsed, "system")
@@ -109,7 +179,39 @@ def _store_for(parsed: core_cli.Parsed, instance: str) -> health_records.HealthS
             f"--system contradicts the registry row scope '{scope}' for {instance}",
             _USAGE,
         )
-    return health_records.HealthStore.for_scope(scope)
+    return scope
+
+
+def elevation_required(command: Sequence[str]) -> str:
+    """Return the concrete refusal for a SYSTEM health mutation without elevation."""
+    return f"{shlex.join(command)} requires elevation"
+
+
+def run_elevated(arguments: Sequence[str], *, sudo_prefix: Sequence[str]) -> int:
+    """Re-enter ``nucleus svc`` with ``arguments`` under ``sudo_prefix``."""
+    forwarded = tuple(
+        f"{name}={os.environ[name]}" for name in _FORWARDED_ENV if name in os.environ
+    )
+    source_root = context.repository_root() / "src"
+    argv = (
+        *sudo_prefix,
+        "env",
+        *forwarded,
+        *command_argv(source_root, "svc", *arguments),
+    )
+    shown = shlex.join(("nucleus", "svc", *arguments))
+    try:
+        completed = stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label="svc",
+            check=False,
+        )
+    except OSError as error:
+        raise console.SvcError(f"{shown} failed: {error}") from error
+    if not completed.ok:
+        console.error_line(f"{shown} failed with status {completed.returncode}")
+    return completed.returncode
 
 
 def _clear(rest: tuple[str, ...], store: health_records.HealthStore) -> int:

@@ -1,6 +1,7 @@
 """PTY integration for the interactive sudo prompt and its failure detail."""
 
 import os
+import re
 import select
 import subprocess
 import sys
@@ -26,14 +27,17 @@ _pty_required = pytest.mark.skipif(
 """The fake sudo records every invocation and checks the typed password."""
 _FAKE_SUDO = """#!/bin/sh
 printf '%s\\n' "$*" >> "$SUDO_LOG"
-printf '[sudo] password: ' >&2
-IFS= read -r password
-printf 'password=%s\\n' "$password" >> "$SUDO_LOG"
-if [ "$SUDO_FAIL" = "1" ]; then
-    printf 'a password is required\\n' >&2
-    exit 1
+if [ "$1" = "-v" ]; then
+    printf '[sudo] password: ' >&2
+    IFS= read -r password
+    printf 'password=%s\\n' "$password" >> "$SUDO_LOG"
+    if [ "$SUDO_FAIL" = "1" ]; then
+        printf 'a password is required\\n' >&2
+        exit 1
+    fi
+    exit 0
 fi
-exit 0
+exit "${SUDO_CHILD_STATUS:-0}"
 """
 
 
@@ -45,23 +49,14 @@ def _write_stub(tmp_path: Path) -> Path:
     return tmp_path / "sudo.log"
 
 
-def _run_child(
-    tmp_path: Path, log: Path, result: Path, *, fail: bool
+def _run_pty_script(
+    tmp_path: Path,
+    log: Path,
+    result: Path,
+    script: str,
+    extra_env: dict[str, str],
 ) -> tuple[int, str]:
-    """Run one SudoSession through a real PTY and return status and terminal text."""
-    script = (
-        "from pathlib import Path\n"
-        "from nucleus.core import sudo\n"
-        "session = sudo.SudoSession(interactive=True, interval=3600)\n"
-        "try:\n"
-        "    session.start()\n"
-        "    outcome = 'OK'\n"
-        "except sudo.SudoAuthError as error:\n"
-        "    outcome = str(error)\n"
-        "finally:\n"
-        "    session.stop()\n"
-        f"Path({str(result)!r}).write_text(outcome, encoding='utf-8')\n"
-    )
+    """Run one child script through a real PTY and return status and terminal text."""
     # WHY the cast: ty's pty stub may omit openpty on non-POSIX platforms.
     openpty = cast(
         "Callable[[], tuple[int, int]]",
@@ -71,7 +66,7 @@ def _run_child(
     env = dict(os.environ)
     env["PATH"] = f"{tmp_path}:{env.get('PATH', '')}"
     env["SUDO_LOG"] = str(log)
-    env["SUDO_FAIL"] = "1" if fail else "0"
+    env.update(extra_env)
     repo = Path(__file__).resolve().parents[4]
     env["PYTHONPATH"] = str(repo / "src")
     child = subprocess.Popen(
@@ -114,6 +109,32 @@ def _run_child(
     return code, output.decode("utf-8", errors="replace")
 
 
+def _run_child(
+    tmp_path: Path, log: Path, result: Path, *, fail: bool
+) -> tuple[int, str]:
+    """Run one SudoSession through a real PTY and return status and terminal text."""
+    script = (
+        "from pathlib import Path\n"
+        "from nucleus.core import sudo\n"
+        "session = sudo.SudoSession(interactive=True, interval=3600)\n"
+        "try:\n"
+        "    session.start()\n"
+        "    outcome = 'OK'\n"
+        "except sudo.SudoAuthError as error:\n"
+        "    outcome = str(error)\n"
+        "finally:\n"
+        "    session.stop()\n"
+        f"Path({str(result)!r}).write_text(outcome, encoding='utf-8')\n"
+    )
+    return _run_pty_script(
+        tmp_path,
+        log,
+        result,
+        script,
+        {"SUDO_FAIL": "1" if fail else "0"},
+    )
+
+
 @_pty_required
 def test_interactive_start_prompts_once_over_a_real_pty(tmp_path: Path) -> None:
     """One interactive prompt reads the password and starts one session."""
@@ -136,3 +157,43 @@ def test_interactive_start_failure_reports_command_and_status(tmp_path: Path) ->
     assert terminal.count("[sudo] password:") == 1
     assert result.read_text(encoding="utf-8") == "sudo -v failed with status 1"
     assert log.read_text(encoding="utf-8").splitlines() == ["-v", "password=secret"]
+
+
+@_pty_required
+def test_reset_health_system_prompts_once_and_reports_child_exit_detail(
+    tmp_path: Path,
+) -> None:
+    """reset-health --system prompts once and names the elevated child's status."""
+    log = _write_stub(tmp_path)
+    result = tmp_path / "result.txt"
+    repo = Path(__file__).resolve().parents[4]
+    sudo = tmp_path / "sudo"
+    script = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from nucleus import Invocation\n"
+        "from nucleus_svc import cli, context\n"
+        f"context.user_root = lambda: Path({str(tmp_path / 'user')!r})\n"
+        f"context.system_root = lambda: Path({str(tmp_path / 'system')!r})\n"
+        "context.elevated = lambda: False\n"
+        f"context.repository_root = lambda: Path({str(repo)!r})\n"
+        "context.host_name = lambda: 'MacBook'\n"
+        "cli.sudo.is_interactive = lambda: True\n"
+        f"cli.shutil.which = lambda name: {str(sudo)!r} if name == 'sudo' else None\n"
+        "status = cli.main(Invocation('svc', ('reset-health', '--system'), "
+        "frozenset(), {}))\n"
+        f"Path({str(result)!r}).write_text(str(status), encoding='utf-8')\n"
+    )
+    code, terminal = _run_pty_script(
+        tmp_path, log, result, script, {"SUDO_CHILD_STATUS": "7"}
+    )
+    assert code == 0
+    assert result.read_text(encoding="utf-8") == "7"
+    assert terminal.count("[sudo] password:") == 1
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", terminal)
+    assert "svc: error: nucleus svc reset-health --system failed with status 7" in clean
+    log_text = log.read_text(encoding="utf-8")
+    lines = log_text.splitlines()
+    assert lines[:2] == ["-v", "password=secret"]
+    assert lines[2].startswith("-n env ")
+    assert "reset-health --system" in log_text
