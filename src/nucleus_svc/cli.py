@@ -16,7 +16,6 @@ from nucleus_svc import (
     daemons,
     endpoint,
     entries,
-    health,
     health_cli,
     health_records,
     host_services,
@@ -519,10 +518,10 @@ def _dispatch(
                 sudo_prefix=sudo_prefix,
             )
         case "reset-health":
-            # WHY every record and not one: the apply-time re-arm wipes stale
-            # state so no blocked record survives an apply, and a single-instance
-            # clear is what `unblock` is for.
-            health_records.clear_all()
+            # WHY every scope and not one: the re-arm wipes stale state in both
+            # stores, and a single-instance clear is what `unblock` is for.
+            health_records.HealthStore.for_scope("user").clear_all()
+            health_records.HealthStore.for_scope("system").clear_all()
             return 0
         case "verify":
             return listing.render_verify(
@@ -606,7 +605,10 @@ def _act(
         prefix_entry = _prefix_entry(registry, row)
         if action == "unblock":
             if row.row_class in ("live", "configured"):
-                health.clear(row.instance)
+                store = health_records.HealthStore.for_scope(
+                    registry_module.scope_of(registry, row.instance)
+                )
+                store.clear(row.instance)
                 console.say(f"unblocked {row.instance}")
             continue
         if row.row_class == "configured":
@@ -620,7 +622,10 @@ def _act(
                 console.warn(f"{row.instance} — configured but not loaded")
             continue
         if action in ("start", "restart") and options.action_unblock:
-            health.clear(row.instance)
+            store = health_records.HealthStore.for_scope(
+                registry_module.scope_of(registry, row.instance)
+            )
+            store.clear(row.instance)
         enabled = True
         if (
             action == "start"

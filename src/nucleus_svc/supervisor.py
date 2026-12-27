@@ -12,7 +12,14 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from nucleus.core import jsonio, process, stream
-from nucleus_svc import console, context, entries, health, host_services, timing
+from nucleus_svc import (
+    console,
+    context,
+    entries,
+    health_records,
+    host_services,
+    timing,
+)
 
 """Public API of this module."""
 __all__ = (
@@ -384,15 +391,28 @@ def status(
                 "state": None,
                 "exitCode": None,
             }
-    if health.is_blocked(name):
-        blocked: jsonio.JSON = health.field(name, "class")
-        remedy: jsonio.JSON = health.field(name, "remedy") or None
+    store = health_records.HealthStore.for_scope(_entry_scope(entry))
+    if store.is_blocked(name):
+        blocked: jsonio.JSON = store.field(name, "class")
+        remedy: jsonio.JSON = store.field(name, "remedy") or None
     else:
         blocked = None
         remedy = None
     platform["blocked"] = blocked
     platform["blockedRemedy"] = remedy
     return platform
+
+
+def _entry_scope(entry: Mapping[str, jsonio.JSON]) -> health_records.Scope:
+    """Return the scope a registry host entry declares."""
+    value = entry.get("scope")
+    if value == "user":
+        return "user"
+    if value == "system":
+        return "system"
+    raise console.SvcError(
+        f"service row declares scope {value!r}; expected 'user' or 'system'"
+    )
 
 
 def diagnostic(

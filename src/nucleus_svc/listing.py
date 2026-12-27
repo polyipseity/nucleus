@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from nucleus.core import jsonio
 from nucleus_svc import (
     console,
-    health,
+    health_records,
     liveness,
     supervisor,
 )
@@ -67,7 +67,10 @@ def status_json(
 ) -> dict[str, jsonio.JSON]:
     """Return one live row's supervisor status with the health and liveness cells."""
     status = supervisor.status(row.instance, row.entry, sudo_prefix)
-    status["crashLoop"] = health.status(row.instance, quiet=True)
+    store = health_records.HealthStore.for_scope(
+        registry_module.scope_of(registry, row.instance)
+    )
+    status["crashLoop"] = store.status(row.instance, quiet=True)
     status["liveness"] = liveness.column(registry.document, row.key, row.row_class)
     return status
 

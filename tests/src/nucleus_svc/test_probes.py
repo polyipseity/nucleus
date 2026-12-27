@@ -12,7 +12,7 @@ from nucleus.core import jsonio, process, services, stream
 from nucleus_svc import (
     context,
     entries,
-    health,
+    health_records,
     liveness,
     mounts,
     ports,
@@ -181,19 +181,20 @@ def test_terminate_escalates_and_reports_the_port_clear(
 
 def test_health_status_reads_the_restart_window(home: Path) -> None:
     """The crash-loop column is computed from the recorded restart stamps."""
+    store = health_records.HealthStore.for_scope("user")
     record = home / "nucleus" / "state" / "service-stats" / "demo-agent.json"
     record.parent.mkdir(parents=True)
     record.write_text(
         json.dumps({"restarts": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}), encoding="utf-8"
     )
-    assert health.status("demo-agent") == "OK"
+    assert store.status("demo-agent") == "OK"
     record.write_text(json.dumps({"restarts": "bad"}), encoding="utf-8")
-    assert health.status("demo-agent", quiet=True) == "OK"
+    assert store.status("demo-agent", quiet=True) == "OK"
 
 
 def test_clear_absent_record_is_not_an_error(home: Path) -> None:
     """Clearing a service that never recorded anything succeeds without writing."""
-    assert health.clear("demo-agent") is True
+    assert health_records.HealthStore.for_scope("user").clear("demo-agent") is True
     assert not (
         home / "nucleus" / "state" / "service-stats" / "demo-agent.json"
     ).exists()

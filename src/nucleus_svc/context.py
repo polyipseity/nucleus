@@ -22,8 +22,8 @@ __all__ = (
     "repository_root",
     "services_document",
     "services_json",
-    "state_dir",
     "system_log_dir",
+    "system_root",
     "uid",
     "user_root",
 )
@@ -96,9 +96,9 @@ def user_root() -> Path:
     return roots.user_root(platform_.current_host())
 
 
-def state_dir() -> Path:
-    """Return the per-instance service health directory under the USER root."""
-    return user_root() / "state" / "service-stats"
+def system_root() -> Path:
+    """Return the SYSTEM native root of the current host."""
+    return roots.system_root(platform_.current_host())
 
 
 def log_dir() -> Path:

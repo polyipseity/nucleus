@@ -1,13 +1,22 @@
 """Parse, flag, listing, and action tests for the ``nucleus svc`` entry point."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
 
 from nucleus import Invocation
 from nucleus.core.cli import render_help
-from nucleus_svc import cli, liveness, registry
+from nucleus_svc import (
+    cli,
+    context,
+    health_records,
+    listing,
+    liveness,
+    registry,
+    supervisor,
+)
 
 from .conftest import Runner
 
@@ -636,3 +645,36 @@ def test_needs_session_covers_the_bare_listing_flag(macos: None, repo: Path) -> 
     assert not cli._needs_session(
         user_listing, loaded, elevated=False, sudo_available=True
     )
+
+
+def test_listing_and_supervisor_read_row_scope_store(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    macos: None,
+    repo: Path,
+    runner: Runner,
+) -> None:
+    """Listing and supervisor read a system row's health from the SYSTEM store."""
+    monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    system_store = health_records.HealthStore(scope="system", root=tmp_path / "system")
+    system_store.set_blocked("demo-daemon", "crash-loop", "restart-loop")
+    system_store.set_field("demo-daemon", "restarts", [int(time.time())] * 10)
+    status = supervisor.status(
+        "demo-daemon",
+        {
+            "type": "macos-launchctl",
+            "service": "local.demo-daemon",
+            "scope": "system",
+            "launchdDomain": "system",
+        },
+        (),
+    )
+    loaded = registry.Registry.load("MacBook", sudo_prefix=())
+    row = loaded.resolve(("demo-daemon",))[0]
+
+    listed = listing.status_json(loaded, row, sudo_prefix=())
+
+    assert status["blocked"] == "crash-loop"
+    assert listed["blocked"] == "crash-loop"
+    assert listed["crashLoop"] == "LOOP"

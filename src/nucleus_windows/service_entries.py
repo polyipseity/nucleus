@@ -31,7 +31,7 @@ from nucleus.dsc import apply as dsc_apply
 from nucleus.dsc import convert as dsc_convert
 from nucleus_apply import jellyfin_accounts, jellyfin_libraries, setup_misc
 from nucleus_integrations import autostart, menu_bar
-from nucleus_svc import health_records, log_management, watchdog_cli
+from nucleus_svc import context, health_records, log_management, registry, watchdog_cli
 from nucleus_windows import (
     app_configs,
     app_shim,
@@ -1949,9 +1949,13 @@ def service_health_main(
         return 2
     instance = parsed.get("--instance")
     if instance is None:
-        health_records.clear_all()
+        health_records.HealthStore.for_scope("user").clear_all()
+        health_records.HealthStore.for_scope("system").clear_all()
         return 0
-    print(health_records.status(instance))
+    store = health_records.HealthStore.for_scope(
+        registry.scope_of_document(context.services_document(), instance)
+    )
+    print(store.status(instance))
     return 0
 
 

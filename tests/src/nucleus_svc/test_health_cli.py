@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus_svc import cli, health, health_records
+from nucleus_svc import cli, context, health_records
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -17,37 +17,45 @@ def _run(*args: str) -> int:
 
 
 @pytest.fixture
-def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the shared USER root at ``tmp_path`` and return the record directory."""
+def root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: Path,
+    macos: None,
+) -> Path:
+    """Point both scope roots under ``tmp_path`` and return the USER record directory."""
     monkeypatch.setattr(health_records.context, "user_root", lambda: tmp_path)
-    monkeypatch.setattr(health.context, "user_root", lambda: tmp_path)
-    monkeypatch.setattr(health.context, "boot_id", lambda **kwargs: "boot-1")
+    monkeypatch.setattr(
+        health_records.context, "system_root", lambda: tmp_path / "system"
+    )
     monkeypatch.setattr(health_records, "boot_id", lambda **kwargs: "boot-1")
     return tmp_path / "state" / "service-stats"
 
 
 def test_set_blocked_then_is_blocked_answers_by_status(root: Path) -> None:
     """A blocked instance answers 0, and a cleared one answers 1."""
-    assert _run("set-blocked", "demo", "crash-loop", "restart storm") == 0
-    assert _run("is-blocked", "demo") == 0
-    assert _run("clear", "demo") == 0
-    assert _run("is-blocked", "demo") == 1
+    assert _run("set-blocked", "demo-agent", "crash-loop", "restart storm") == 0
+    assert _run("is-blocked", "demo-agent") == 0
+    assert _run("clear", "demo-agent") == 0
+    assert _run("is-blocked", "demo-agent") == 1
 
 
 def test_state_file_prints_the_record_path(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``state-file`` prints the file the record lives in."""
-    assert _run("state-file", "demo") == 0
-    assert capsys.readouterr().out.strip() == str(root / "demo.json")
+    assert _run("state-file", "demo-agent") == 0
+    assert capsys.readouterr().out.strip() == str(root / "demo-agent.json")
 
 
 def test_field_prints_the_stored_class(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The class a block recorded is what an operator is shown."""
-    health_records.set_blocked("demo", "fskit-provider", "stale marker")
-    assert _run("field", "demo", "class") == 0
+    health_records.HealthStore.for_scope("user").set_blocked(
+        "demo-agent", "fskit-provider", "stale marker"
+    )
+    assert _run("field", "demo-agent", "class") == 0
     assert capsys.readouterr().out.strip() == "fskit-provider"
 
 
@@ -55,7 +63,7 @@ def test_an_unknown_verb_is_a_usage_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An unknown verb exits 2 and names the error."""
-    assert _run("nonsense", "demo") == 2
+    assert _run("nonsense", "demo-agent") == 2
     message = capsys.readouterr().err
     assert "unknown command 'nonsense'" in message
 
@@ -70,5 +78,42 @@ def test_a_wrong_argument_count_is_a_usage_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``field`` needs both an instance and a field name."""
-    assert _run("field", "demo") == 2
+    assert _run("field", "demo-agent") == 2
     assert "missing required argument 'field'" in capsys.readouterr().err
+
+
+def test_health_cli_resolves_system_row_to_system_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: Path,
+    macos: None,
+) -> None:
+    """A system-scoped row writes only the SYSTEM store."""
+    monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    monkeypatch.setattr(health_records, "boot_id", lambda **kwargs: "boot-1")
+
+    assert _run("set-blocked", "demo-daemon", "crash-loop", "restart-loop") == 0
+    assert _run("is-blocked", "demo-daemon") == 0
+    assert not (tmp_path / "user" / "state" / "service-stats").exists()
+    assert (
+        tmp_path / "system" / "state" / "service-stats" / "demo-daemon.json"
+    ).is_file()
+
+
+def test_health_cli_rejects_conflicting_scope_flag(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    repo: Path,
+    macos: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A scope flag that contradicts the registry row is refused without writing."""
+    monkeypatch.setattr(context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(context, "system_root", lambda: tmp_path / "system")
+    monkeypatch.setattr(health_records, "boot_id", lambda **kwargs: "boot-1")
+
+    assert _run("set-blocked", "demo-daemon", "crash-loop", "restart-loop") == 0
+    assert _run("clear", "demo-daemon", "--user") == 2
+    assert "contradicts" in capsys.readouterr().err
+    assert _run("is-blocked", "demo-daemon") == 0

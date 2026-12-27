@@ -59,7 +59,7 @@ def _clean_tree(root: Path) -> None:
     _write(root, "src/nucleus_svc/daemons.py", '"""The mount daemons."""\n')
     _write(root, "src/nucleus_utils/shell/daemon.sh", "#!/usr/bin/env bash\n:\n")
     _write(root, "src/nucleus_macos/host/homebrew.nix", 'casks = [ "fuse-t" ];\n')
-    _write(root, "src/nucleus_svc/health.py", _CLEAN_HEALTH_LIBRARY)
+    _write(root, "src/nucleus_svc/health_records.py", _CLEAN_HEALTH_LIBRARY)
 
 
 def _stub_git(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
@@ -636,7 +636,7 @@ def test_supervision_reports_a_second_threshold_definition(tmp_path: Path) -> No
     """A threshold defined twice is a policy that can drift from the watchdog's."""
     _write(
         tmp_path,
-        "src/nucleus_svc/health.py",
+        "src/nucleus_svc/health_records.py",
         _CLEAN_HEALTH_LIBRARY + "_LOOP_RESTARTS = 1\n",
     )
     context, paths = _full(tmp_path)
@@ -645,7 +645,7 @@ def test_supervision_reports_a_second_threshold_definition(tmp_path: Path) -> No
 
     assert _messages(scanned) == (
         (
-            "src/nucleus_svc/health.py defines _LOOP_RESTARTS 2 "
+            "src/nucleus_svc/health_records.py defines _LOOP_RESTARTS 2 "
             "times; loop thresholds must have exactly one source"
         ),
     )
@@ -653,7 +653,7 @@ def test_supervision_reports_a_second_threshold_definition(tmp_path: Path) -> No
 
 def test_supervision_reports_an_outside_threshold_reference(tmp_path: Path) -> None:
     """A second reader of a threshold breaks the single owner."""
-    _write(tmp_path, "src/nucleus_svc/health.py", _CLEAN_HEALTH_LIBRARY)
+    _write(tmp_path, "src/nucleus_svc/health_records.py", _CLEAN_HEALTH_LIBRARY)
     _write(
         tmp_path,
         "src/nucleus_utils/shell/other.sh",
@@ -666,7 +666,7 @@ def test_supervision_reports_an_outside_threshold_reference(tmp_path: Path) -> N
     assert _messages(scanned) == (
         (
             "the loop thresholds are referenced outside "
-            "src/nucleus_svc/health.py; they have one definition and one owner"
+            "src/nucleus_svc/health_records.py; they have one definition and one owner"
         ),
     )
 

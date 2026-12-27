@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nucleus.core import jsonio, services, stream, users
-from nucleus_svc import console, context, entries, supervisor
+from nucleus_svc import console, context, entries, health_records, supervisor
 
 """Public API of this module."""
 __all__ = (
@@ -23,6 +23,7 @@ __all__ = (
     "gate_targets",
     "live_targets",
     "scope_of",
+    "scope_of_document",
     "uses_system_launchd",
 )
 
@@ -230,18 +231,74 @@ def _is_system_launchd(value: jsonio.JSON) -> bool:
     )
 
 
-def scope_of(registry: Registry, target: str) -> str:
-    """Return the scope ``target`` runs under, defaulting to the system domain."""
-    if target in registry.document:
-        return entries.text(_host_entry(registry.document[target]), "scope", "system")
-    for value in registry.document.values():
-        platform = _host_entry(value)
-        if platform.get("prefixMatch") is not True:
+def scope_of_document(
+    document: Mapping[str, jsonio.JSON], target: str
+) -> health_records.Scope:
+    """Return the scope ``target`` runs under in a services document.
+
+    ``target`` resolves as an exact registry key or as an instance of a
+    prefix-match entry. A document may be the host-filtered registry shape or
+    the raw services document, whose host entry is read for the current host.
+    The declared scope must be ``user`` or ``system``; an unresolved row or an
+    unknown scope is an error rather than a silent default.
+
+    Raises:
+        SvcError: When no row declares ``target`` or its scope is unknown.
+    """
+    host_entry = _scope_entry(document, target)
+    scope = host_entry.get("scope")
+    if scope == "user":
+        return "user"
+    if scope == "system":
+        return "system"
+    raise console.SvcError(
+        f"service {target!r} declares scope {scope!r}; expected 'user' or 'system'"
+    )
+
+
+def scope_of(registry: Registry, target: str) -> health_records.Scope:
+    """Return the scope ``target`` runs under in ``registry``'s document."""
+    return scope_of_document(registry.document, target)
+
+
+def _scope_entry(
+    document: Mapping[str, jsonio.JSON], target: str
+) -> Mapping[str, jsonio.JSON]:
+    """Return the host entry of ``target`` from an exact or prefix-match row."""
+    if target in document:
+        host_entry = _scope_host_entry(document[target])
+        if host_entry is None:
+            raise console.SvcError(
+                f"service {target!r} has no host entry for {context.host_name()}"
+            )
+        return host_entry
+    for value in document.values():
+        host_entry = _scope_host_entry(value)
+        if host_entry is None or host_entry.get("prefixMatch") is not True:
             continue
-        prefix = entries.text(platform, "service")
-        if prefix and target.startswith(prefix):
-            return entries.text(platform, "scope", "system")
-    return "system"
+        service_prefix = entries.text(host_entry, "service")
+        task_prefix = entries.text(host_entry, "taskPath")
+        if (service_prefix and target.startswith(service_prefix)) or (
+            task_prefix and target.startswith(task_prefix)
+        ):
+            return host_entry
+    raise console.SvcError(f"cannot resolve the scope of {target!r}: no registry row")
+
+
+def _scope_host_entry(
+    value: jsonio.JSON,
+) -> Mapping[str, jsonio.JSON] | None:
+    """Return one row's host entry from a filtered or raw services document."""
+    service = context.object_of(value)
+    if service is None:
+        return None
+    filtered = context.object_of(service.get("hostEntry"))
+    if filtered is not None:
+        return filtered
+    hosts = context.object_of(service.get("hosts"))
+    if hosts is None:
+        return None
+    return context.object_of(hosts.get(context.host_name()))
 
 
 def _for_host(
