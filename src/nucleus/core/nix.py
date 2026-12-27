@@ -12,6 +12,7 @@ so the retry's ``NIX_CONFIG`` stays local to that attempt.
 """
 
 from collections.abc import Callable
+from pathlib import Path
 
 from nucleus.core.process import Completed
 
@@ -19,6 +20,7 @@ from nucleus.core.process import Completed
 __all__ = (
     "EVAL_CACHE_REPAIR",
     "EVAL_CACHE_SIGNATURE",
+    "flake_input_nixpkgs_installable",
     "repair_config",
     "run_repairing_eval_cache",
 )
@@ -28,6 +30,11 @@ EVAL_CACHE_SIGNATURE = "don't know how to recreate store derivation"
 
 """The configuration line the single retry adds."""
 EVAL_CACHE_REPAIR = "eval-cache = false"
+
+
+def flake_input_nixpkgs_installable(root: Path) -> str:
+    """Return the checkout flake's lock-pinned nixpkgs installable for ``root``."""
+    return f"{root / 'src'}#flakeInputs.nixpkgs.outPath"
 
 
 def repair_config(current: str) -> str:

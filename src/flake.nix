@@ -1143,6 +1143,10 @@
           };
       };
 
+      # WHY: apply and update resolve the lock-pinned nixpkgs path from this attrset
+      # without building the flakeInputs package output.
+      flakeInputs = flakeInputsMac;
+
       # Committed as src/nucleus_windows/host/system/winget-packages.json and read by
       # the Windows apply, since Windows does not evaluate Nix.
       winget-packages = pkgsMac.writeText "winget-packages.json" (

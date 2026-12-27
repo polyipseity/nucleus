@@ -99,6 +99,45 @@ def test_health_check_can_be_skipped(
     assert calls.entries == []
 
 
+def test_health_check_before_pin_evaluates_explicit_checkout_flake(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pre-pin health check resolves the checkout flake from root, spaces included."""
+    root = tmp_path / "checkout with spaces"
+    monkeypatch.delenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", raising=False)
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record each child and answer the pin eval with a store path."""
+        calls.append((tuple(argv), options))
+        if tuple(argv[:2]) == ("nix", "eval"):
+            return _completed(0, stdout="/nix/store/evaluated-nixpkgs\n")
+        return _completed()
+
+    monkeypatch.setattr(rebuild.stream, "run", fake)
+    rebuild.run_health_check(root, enabled=True, store_audit=False, min_free_bytes="")
+    eval_argv, eval_options = calls[0]
+    assert eval_argv == (
+        "nix",
+        "eval",
+        "--raw",
+        "--impure",
+        f"{root / 'src'}#flakeInputs.nixpkgs.outPath",
+    )
+    assert "cwd" not in eval_options
+    assert calls[1][0] == (
+        "nix",
+        "--option",
+        "warn-dirty",
+        "false",
+        "run",
+        f"{root}/src#nucleus",
+        "--",
+        "apply",
+        "health-check",
+    )
+
+
 @pytest.mark.parametrize(
     ("host", "as_root", "attribute"),
     (

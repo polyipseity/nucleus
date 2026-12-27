@@ -93,7 +93,8 @@ def _update_flake_inputs(root: Path, *, force: bool) -> bool:
                 "--output-lock-file",
                 str(produced),
                 str(root / "src"),
-            )
+            ),
+            root,
         )
         output = (completed.stdout + completed.stderr).rstrip("\n")
         if not completed.ok:
@@ -236,11 +237,11 @@ def _first_revision(text: str) -> str | None:
     return sha
 
 
-def _run_nix(arguments: Sequence[str]) -> process.Completed:
+def _run_nix(arguments: Sequence[str], root: Path) -> process.Completed:
     """Run ``nix`` with ``NIX_CONFIG`` and the pinned ``<nixpkgs>``."""
     environment = context.environment(
         NIX_CONFIG=context.merge_nix_config(),
-        NIX_PATH=f"nixpkgs={context.nixpkgs_pin()}",
+        NIX_PATH=f"nixpkgs={context.nixpkgs_pin(root)}",
     )
     return stream.run(
         ("nix", "--option", "warn-dirty", "false", *arguments),

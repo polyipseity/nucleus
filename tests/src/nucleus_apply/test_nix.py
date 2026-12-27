@@ -190,14 +190,17 @@ def test_the_pin_environment_wins_over_the_eval(
         "run",
         lambda argv, **options: calls.append(tuple(argv)) or _completed(0),
     )
-    assert nix._nixpkgs(as_root=False) == "/nix/store/pinned-nixpkgs"
+    assert nix._nixpkgs(tmp_path, as_root=False) == "/nix/store/pinned-nixpkgs"
     assert calls == []
 
 
+@pytest.mark.parametrize("as_root", (False, True))
 def test_a_missing_pin_evaluates_live_and_keeps_parsed_output_on_stderr(
+    as_root: bool,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The eval streams live under apply while its parsed path stays off stdout."""
+    """The eval streams live from the checkout flake while its parsed path stays off stdout."""
     monkeypatch.delenv(env.PIN_ENV, raising=False)
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
@@ -207,15 +210,16 @@ def test_a_missing_pin_evaluates_live_and_keeps_parsed_output_on_stderr(
         return _completed(0, stdout="/nix/store/evaluated-nixpkgs\n")
 
     monkeypatch.setattr(nix.stream, "run", fake)
-    assert nix._nixpkgs(as_root=False) == "/nix/store/evaluated-nixpkgs"
+    assert nix._nixpkgs(tmp_path, as_root=as_root) == "/nix/store/evaluated-nixpkgs"
     argv, options = calls[0]
     assert argv == (
         "nix",
         "eval",
         "--raw",
         "--impure",
-        nix._PIN_INSTALLABLE,
+        f"{tmp_path / 'src'}#flakeInputs.nixpkgs.outPath",
     )
+    assert "cwd" not in options
     assert options["display"] is stream.Display.LIVE
     assert options["label"] == "apply"
     assert options["check"] is True
@@ -226,6 +230,7 @@ def test_a_missing_pin_evaluates_live_and_keeps_parsed_output_on_stderr(
 
 
 def test_a_missing_pin_eval_failure_reports_the_concrete_error(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An eval that cannot answer fails with its concrete error and no placeholder."""
@@ -238,7 +243,7 @@ def test_a_missing_pin_eval_failure_reports_the_concrete_error(
 
     monkeypatch.setattr(nix.stream, "run", fail)
     with pytest.raises(nix.ApplyError, match="path does not contain a flake"):
-        nix._nixpkgs(as_root=True)
+        nix._nixpkgs(tmp_path, as_root=True)
 
 
 def test_expired_is_the_public_store_lock_expiry_callback() -> None:

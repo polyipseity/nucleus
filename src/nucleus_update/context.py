@@ -16,6 +16,7 @@ from pathlib import Path
 
 from nucleus.core import jsonio, nixconf, platform_, repo, roots, stream
 from nucleus.core.jsonio import JSON
+from nucleus.core.nix import flake_input_nixpkgs_installable
 from nucleus.core.platform_ import current_host
 from nucleus_update import console, document
 
@@ -55,12 +56,6 @@ _RELEASE_AGES_ENV = "NUCLEUS_RELEASE_AGES_FILE"
 # check-suppress:config-method: read at runtime to bound how new an input may
 # be; the file is never deployed to a host path, so no deployment method applies.
 _RELEASE_AGES_FILE = Path("src") / "nucleus_check" / "release-ages.json"
-
-"""The ``<nixpkgs>`` path used when the flake-input eval yields nothing."""
-_PLACEHOLDER_NIXPKGS = "/nix/store/placeholder-nixpkgs"
-
-"""The installable this command evaluates for the flake-locked nixpkgs path."""
-_PIN_INSTALLABLE = "#{self.flakeInputs.nixpkgs.outPath}"
 
 """The threshold a missing or malformed release-age entry falls back to."""
 _DEFAULT_RELEASE_AGE = 432000
@@ -182,28 +177,34 @@ def cutoff_stamp(threshold: int) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now() - threshold))
 
 
-def nixpkgs_pin() -> str:
-    """Return the flake-locked nixpkgs path, or the placeholder.
-
-    WHY the fallback: a flake-ref build never reads ``<nixpkgs>``; the eval is a
-    hint, so a failed eval returns the placeholder instead of failing the update.
-    """
+def nixpkgs_pin(root: Path) -> str:
+    """Return the flake-locked nixpkgs path, failing when it cannot be resolved."""
     pinned = os.environ.get(_PIN_ENV)
     if bool(pinned):
         return pinned
     if not available("nix"):
-        return _PLACEHOLDER_NIXPKGS
+        raise console.UpdateError(
+            "cannot resolve the flake-locked nixpkgs path: nix was not found in PATH"
+        )
+    installable = flake_input_nixpkgs_installable(root)
     completed = stream.run(
-        ("nix", "eval", "--raw", "--impure", _PIN_INSTALLABLE),
+        ("nix", "eval", "--raw", "--impure", installable),
         display=stream.Display.LIVE,
         label="update",
         check=False,
         out=sys.stderr,
         err=sys.stderr,
     )
-    if completed.ok and completed.stdout:
-        return completed.stdout.rstrip("\n")
-    return _PLACEHOLDER_NIXPKGS
+    if not completed.ok:
+        detail = completed.stderr.strip() or str(completed.returncode)
+        raise console.UpdateError(
+            f"cannot resolve the flake-locked nixpkgs path from {installable}: {detail}"
+        )
+    if not completed.stdout.strip():
+        raise console.UpdateError(
+            f"cannot resolve the flake-locked nixpkgs path from {installable}: empty output"
+        )
+    return completed.stdout.rstrip("\n")
 
 
 def ollama_host(root: Path) -> str:
