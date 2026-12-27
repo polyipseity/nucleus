@@ -348,6 +348,34 @@ def test_windows_service_health_requires_explicit_scope_and_clears_only_that_sco
     assert system_store.is_blocked("shared") is False
 
 
+def test_windows_service_health_threads_report_and_stage_to_reset_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The service entry forwards its report and stage into the shared reset."""
+    seen: list[tuple[str, stream.Report | None, str]] = []
+
+    def reset(
+        scope: str,
+        *,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
+    ) -> None:
+        """Record the scope and threaded arguments."""
+        seen.append((scope, report, stage))
+
+    monkeypatch.setattr(service_entries.health_records, "reset_scope", reset)
+    monkeypatch.setattr(service_entries, "_is_elevated", lambda: True)
+    report = stream.Report(frozenset(), tmp_path / "apply.log")
+
+    assert (
+        service_entries.service_health_main(
+            ("--scope", "user"), report=report, stage="health"
+        )
+        == 0
+    )
+    assert seen == [("user", report, "health")]
+
+
 def test_windows_service_health_instance_read_rejects_contradicting_scope(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -420,6 +448,46 @@ def test_windows_service_health_refuses_unprivileged_system_mutation(
     assert service_entries.service_health_main(("--scope", "system")) == 1
     assert "requires elevation" in capsys.readouterr().err
     assert system_store.is_blocked("shared") is True
+
+
+def test_winget_configuration_passes_the_user_root_to_the_dsc_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The DSC apply receives the --user-root value the Windows apply supplies."""
+    captured: dict[str, object] = {}
+
+    def apply(config_path: Path, **options: object) -> Path:
+        """Record the DSC apply arguments and answer the config path."""
+        captured["config_path"] = config_path
+        captured.update(options)
+        return config_path
+
+    monkeypatch.setattr(service_entries.dsc_apply, "apply_configuration", apply)
+    user_root = r"C:\Users\Admin\AppData\Local\nucleus"
+    assert (
+        service_entries.winget_configuration_main(
+            (
+                "--config-path",
+                str(tmp_path / "task.dsc.yml"),
+                "--wallpaper-path",
+                "",
+                "--existing-wallpaper",
+                "",
+                "--repo-root",
+                r"C:\repo",
+                "--user-root",
+                user_root,
+                "--temp-dir",
+                str(tmp_path),
+                "--fallback-wallpaper",
+                "",
+            )
+        )
+        == 0
+    )
+    assert captured["config_path"] == tmp_path / "task.dsc.yml"
+    assert captured["repo_root"] == r"C:\repo"
+    assert captured["user_root"] == user_root
 
 
 @pytest.mark.parametrize(

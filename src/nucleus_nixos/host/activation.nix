@@ -92,6 +92,13 @@ in
     "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosNucleusRootSymlinks "${pathsJsonFile}"
   '';
 
+  # nixosResetServiceHealth
+  # Clear the SYSTEM health store as root after the root symlinks resolve.  The
+  # command runs as root and calls the shared reset operation with no sudo.
+  system.activationScripts.nixosResetServiceHealth = lib.mkAfter ''
+    "${nucleusApps.nucleus}/bin/nucleus" svc reset-health --system
+  '';
+
   # nixosEnsureLogDirs
   # Create the system and user log directories for every nucleus systemd service
   # before it starts, chowning user dirs to the service user.

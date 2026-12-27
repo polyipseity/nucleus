@@ -52,6 +52,43 @@ resources:
         String: __NUCLEUS_ACTIVE_WALLPAPER__
 """
 
+"""A minimal DSC document whose task action carries the user root token."""
+_USER_ROOT_TOKEN_DOCUMENT = """\
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: testTask
+    type: Microsoft.Windows/WindowsPowerShell
+    properties:
+      resources:
+        - name: testTaskResource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \\nucleus\\
+            TaskName: test
+            Action: |
+              $env:NUCLEUS_USER_ROOT = '__NUCLEUS_USER_ROOT__'
+            Trigger: Daily
+"""
+
+"""A minimal DSC document whose task action carries an unknown token after a known one."""
+_UNKNOWN_TOKEN_DOCUMENT = """\
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: testTask
+    type: Microsoft.Windows/WindowsPowerShell
+    properties:
+      resources:
+        - name: testTaskResource
+          type: Microsoft.Windows.Settings/TaskScheduler
+          properties:
+            TaskPath: \\nucleus\\
+            TaskName: test
+            Action: |
+              $RepoRoot = '__NUCLEUS_REPO_ROOT__'
+              $Mystery = '__NUCLEUS_MYSTERY__'
+            Trigger: Daily
+"""
+
 
 def test_a_config_without_the_token_is_used_as_is(tmp_path: pathlib.Path) -> None:
     """The tracked file is never replaced when nothing needs substituting."""
@@ -196,3 +233,49 @@ def test_the_engine_runs_dsc_config_set_with_the_substituted_document(
     assert "D:\\bg.png" in resolved.read_text()
     assert config.read_text() == _DSC
     assert launched == [("dsc", "config", "set", "--file", str(resolved))]
+
+
+def test_dsc_substitutes_user_root_token_with_quote_doubling(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A user root path containing an apostrophe stays a valid single-quoted literal."""
+    config = tmp_path / "task.dsc.yml"
+    config.write_text(_USER_ROOT_TOKEN_DOCUMENT)
+    resolved = apply.apply_configuration(
+        config,
+        user_root=r"C:\Users\O'Brien\AppData\Local\nucleus",
+        temp_dir=tmp_path,
+        run=False,
+    )
+    text = resolved.read_text()
+    assert apply.USER_ROOT_TOKEN not in text
+    assert (
+        "$env:NUCLEUS_USER_ROOT = 'C:\\Users\\O''Brien\\AppData\\Local\\nucleus'"
+        in text
+    )
+    assert config.read_text() == _USER_ROOT_TOKEN_DOCUMENT
+
+
+def test_dsc_rejects_missing_user_root_token_value(tmp_path: pathlib.Path) -> None:
+    """A document carrying the user root token without a value raises ApplyError."""
+    config = tmp_path / "task.dsc.yml"
+    config.write_text(_USER_ROOT_TOKEN_DOCUMENT)
+    with pytest.raises(apply.ApplyError) as caught:
+        apply.apply_configuration(config, temp_dir=tmp_path, run=False)
+    message = str(caught.value)
+    assert str(config) in message
+    assert apply.USER_ROOT_TOKEN in message
+    assert "no user root" in message
+
+
+def test_dsc_rejects_unknown_nucleus_placeholder(tmp_path: pathlib.Path) -> None:
+    """An unknown token left after known substitutions raises a concrete ApplyError."""
+    config = tmp_path / "task.dsc.yml"
+    config.write_text(_UNKNOWN_TOKEN_DOCUMENT)
+    with pytest.raises(apply.ApplyError) as caught:
+        apply.apply_configuration(
+            config, repo_root=r"C:\repo", temp_dir=tmp_path, run=False
+        )
+    message = str(caught.value)
+    assert str(config) in message
+    assert "__NUCLEUS_MYSTERY__" in message

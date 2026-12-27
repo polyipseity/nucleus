@@ -952,6 +952,8 @@ def _dsc(
             "",
             "--repo-root",
             str(paths.repo_root),
+            "--user-root",
+            managed_paths.user_root(os.environ),
             "--temp-dir",
             tempfile.gettempdir(),
             "--fallback-wallpaper",
@@ -1573,9 +1575,11 @@ def _services(
             report=report,
             stage=stage,
         )
-    # The health re-arm clears every instance record so no blocked state or loop
-    # history survives an apply, matching the POSIX resetServiceHealth step.
-    _service("service-health", report=report, stage=stage)
+    # The health re-arm clears each scope's instance records so no blocked state
+    # or loop history survives an apply, matching the POSIX resetServiceHealth
+    # steps.  Windows elevated deployment resets both scopes explicitly.
+    _service("service-health", "--scope", "user", report=report, stage=stage)
+    _service("service-health", "--scope", "system", report=report, stage=stage)
     _service(
         "ensure-log-dir",
         "--services-json",

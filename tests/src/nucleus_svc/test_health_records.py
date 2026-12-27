@@ -655,6 +655,33 @@ def test_reset_scope_clears_only_the_named_scope(
     assert system_store.is_blocked("shared") is False
 
 
+def test_reset_scope_threads_report_and_stage_to_clear_all(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The shared reset forwards the caller's report and stage to the store sweep."""
+    monkeypatch.setattr(health_records.context, "user_root", lambda: tmp_path / "user")
+    seen: list[tuple[stream.Report | None, str]] = []
+    original = health_records.HealthStore.clear_all
+
+    def recording_clear_all(
+        self: health_records.HealthStore,
+        *,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
+    ) -> None:
+        """Record the threaded report and stage and run the real sweep."""
+        seen.append((report, stage))
+        original(self, report=report, stage=stage)
+
+    monkeypatch.setattr(health_records.HealthStore, "clear_all", recording_clear_all)
+    report = stream.Report(frozenset(), tmp_path / "apply.log")
+
+    health_records.reset_scope("user", report=report, stage="health")
+
+    assert seen == [(report, "health")]
+
+
 class _Process:
     """A :mod:`nucleus.core.process` stand-in driving one boot identity per call."""
 

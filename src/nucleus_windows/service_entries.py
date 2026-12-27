@@ -657,7 +657,7 @@ def _repeated(argv: Sequence[str], name: str) -> tuple[str, ...]:
 def winget_configuration_main(
     argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> int:
-    """Render the DSC configuration from ``--config-path``, wallpaper, and root."""
+    """Render the DSC configuration from ``--config-path``, wallpaper, and roots."""
     parsed = _parse(
         argv,
         (
@@ -665,6 +665,7 @@ def winget_configuration_main(
             "--wallpaper-path",
             "--existing-wallpaper",
             "--repo-root",
+            "--user-root",
             "--temp-dir",
             "--fallback-wallpaper",
         ),
@@ -676,6 +677,7 @@ def winget_configuration_main(
         wallpaper_path=parsed["--wallpaper-path"],
         existing_wallpaper=parsed["--existing-wallpaper"],
         repo_root=parsed["--repo-root"],
+        user_root=parsed["--user-root"],
         temp_dir=Path(parsed["--temp-dir"]),
         fallback_wallpaper=Path(parsed["--fallback-wallpaper"]),
         report=report,
@@ -2002,7 +2004,7 @@ def service_health_main(
                 )
             )
             return 1
-        health_records.reset_scope(scope)
+        health_records.reset_scope(scope, report=report, stage=stage)
         return 0
     try:
         row_scope = registry.scope_of_document(context.services_document(), instance)

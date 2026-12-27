@@ -260,7 +260,13 @@ class HealthStore:
             return
         self.set_field(instance, "reportedState", state, report=report, stage=stage)
 
-    def clear(self, instance: str) -> bool:
+    def clear(
+        self,
+        instance: str,
+        *,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
+    ) -> bool:
         """Re-arm ``instance``: drop the block, the reported state, and the history.
 
         The restart history goes because the loop test reads it, so a clear that
@@ -274,6 +280,9 @@ class HealthStore:
         Returns ``True`` when the record is absent or the write succeeded, and
         ``False`` when the write failed.
         """
+        # WHY report/stage: the apply-reachable call chain threads the entry
+        # report and stage through every store method; clearing emits no stream
+        # line, only the failure warning, so they are accepted and unread here.
         path = self.state_file(instance)
         record = self._read(instance)
         if record is None:
@@ -291,13 +300,15 @@ class HealthStore:
             return False
         return True
 
-    def clear_all(self) -> None:
+    def clear_all(
+        self, *, report: stream.Report | None = None, stage: str = "rebuild"
+    ) -> None:
         """Re-arm every instance this store holds, folder-qualified ids included."""
         directory = self.state_dir
         if not directory.is_dir():
             return
         for path in sorted(directory.glob("*.json")):
-            self.clear(path.stem)
+            self.clear(path.stem, report=report, stage=stage)
 
     def add_restart(
         self,
@@ -461,9 +472,14 @@ class HealthStore:
         return dict(cast("Mapping[str, JSON]", document))
 
 
-def reset_scope(scope: Scope) -> None:
+def reset_scope(
+    scope: Scope,
+    *,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
     """Re-arm every health record held by ``scope``'s store."""
-    HealthStore.for_scope(scope).clear_all()
+    HealthStore.for_scope(scope).clear_all(report=report, stage=stage)
 
 
 def safe_instance_name(instance: str) -> str:

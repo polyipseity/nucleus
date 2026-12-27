@@ -359,22 +359,6 @@ in
         '';
       }
 
-      # WHY: nucleus apply provisions the system.  A blocked marker from a
-      #   previous failed mount attempt is stale after apply re-registers the
-      #   extension and restarts agents.  Clearing it is normal provisioning.
-      #   entryBetween lists the runs-before names first: the wipe runs before
-      #   setupLaunchAgents, so the records the agent runs started there write
-      #   survive it.  A named entry that does not exist forms no edge, so
-      #   macOS-only names are safe on NixOS.
-
-      {
-        home.activation.resetServiceHealth =
-          lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "linkGeneration" ]
-            ''
-              "${nucleusApps.nucleus}/bin/nucleus" svc reset-health
-            '';
-      }
-
       # This module is imported into the Home Manager config, so use HM-native
       # launchd.agents with domain = "gui" (installs to ~/Library/LaunchAgents);
       # environment.userLaunchAgents is a nix-darwin top-level option and does not

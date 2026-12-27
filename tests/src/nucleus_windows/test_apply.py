@@ -57,6 +57,15 @@ resources:
             Trigger: Daily
 """
 
+# A checkout root carrying an apostrophe and a space.
+_APOSTROPHE_ROOT = r"C:\Users\O'Brien\My Repo"
+
+# A primary-user root carrying an apostrophe.
+_APOSTROPHE_USER_ROOT = r"C:\Users\O'Brien\AppData\Local\nucleus"
+
+# A concrete primary-user root for scheduler assertions.
+_PRIMARY_USER_ROOT = r"C:\Users\Primary\AppData\Local\nucleus"
+
 
 def test_no_arguments_select_every_default():
     """An apply with no options converges the default DSC set for the session user."""
@@ -309,11 +318,16 @@ def test_every_scheduled_task_embeds_the_checkout_root(tmp_path: Path) -> None:
     for name in _SCHEDULER_DOCUMENTS:
         source = host / name
         resolved = dsc_apply.apply_configuration(
-            source, repo_root=repo_root, temp_dir=tmp_path, run=False
+            source,
+            repo_root=repo_root,
+            user_root=_PRIMARY_USER_ROOT,
+            temp_dir=tmp_path,
+            run=False,
         )
         assert resolved != source, name
         text = resolved.read_text()
         assert dsc_apply.REPO_ROOT_TOKEN not in text, name
+        assert dsc_apply.USER_ROOT_TOKEN not in text, name
         actions = _scheduler_actions(dsc_document.load(resolved))
         assert actions, name
         for action in actions:
@@ -323,17 +337,42 @@ def test_every_scheduled_task_embeds_the_checkout_root(tmp_path: Path) -> None:
                 assert f"$RepoRoot = '{repo_root}'" in action, name
 
 
-"""A checkout root carrying an apostrophe and a space."""
-_APOSTROPHE_ROOT = r"C:\Users\O'Brien\My Repo"
+def test_scheduler_watchdog_sets_primary_user_root_before_handover(
+    tmp_path: Path,
+) -> None:
+    """The SYSTEM watchdog exports the primary-user root before Python handover."""
+    source = _ROOT / "src" / "nucleus_windows" / "host" / "system" / "scheduler.dsc.yml"
+    resolved = dsc_apply.apply_configuration(
+        source,
+        repo_root=r"C:\repo",
+        user_root=_PRIMARY_USER_ROOT,
+        temp_dir=tmp_path,
+        run=False,
+    )
+    actions = _scheduler_actions(dsc_document.load(resolved))
+    watchdog = next(
+        action
+        for action in actions
+        if "nucleus_windows.service_entries" in action and "'watchdog'" in action
+    )
+    env_line = f"$env:NUCLEUS_USER_ROOT = '{_PRIMARY_USER_ROOT}'"
+    assert env_line in watchdog
+    assert dsc_apply.USER_ROOT_TOKEN not in watchdog
+    assert watchdog.index(env_line) < watchdog.index("Invoke-NucleusPythonHandover")
 
 
 def test_nested_powershell_commands_escape_their_literals(tmp_path: Path) -> None:
     """Nested pwsh -Command strings wrap only escaped values in single quotes."""
     host = _ROOT / "src" / "nucleus_windows" / "host"
     escaped_root = _APOSTROPHE_ROOT.replace("'", "''")
+    escaped_user_root = _APOSTROPHE_USER_ROOT.replace("'", "''")
     for name in _SCHEDULER_DOCUMENTS:
         resolved = dsc_apply.apply_configuration(
-            host / name, repo_root=_APOSTROPHE_ROOT, temp_dir=tmp_path, run=False
+            host / name,
+            repo_root=_APOSTROPHE_ROOT,
+            user_root=_APOSTROPHE_USER_ROOT,
+            temp_dir=tmp_path,
+            run=False,
         )
         actions = _scheduler_actions(dsc_document.load(resolved))
         assert actions, name
@@ -341,6 +380,8 @@ def test_nested_powershell_commands_escape_their_literals(tmp_path: Path) -> Non
             assert _APOSTROPHE_ROOT not in action, name
             if "python-handover.ps1" in action:
                 assert f"$RepoRoot = '{escaped_root}'" in action, name
+            if "$env:NUCLEUS_USER_ROOT" in action:
+                assert f"$env:NUCLEUS_USER_ROOT = '{escaped_user_root}'" in action, name
             escaped = set(
                 re.findall('\\$(\\w+) = \\$[\\w.]+ -replace "\'", "\'\'"', action)
             )
@@ -375,6 +416,34 @@ def test_a_root_token_without_a_root_is_an_error(tmp_path: Path) -> None:
     config.write_text(_ROOT_TOKEN_DOCUMENT)
     with pytest.raises(dsc_apply.ApplyError, match="no repository root"):
         dsc_apply.apply_configuration(config, temp_dir=tmp_path, run=False)
+
+
+def test_windows_apply_resets_user_then_system_health_explicitly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Elevated deployment clears the USER store then the SYSTEM store, once each."""
+    monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "ProgramData"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setattr(apply_module.getpass, "getuser", lambda: "admin")
+    calls: list[tuple[str, ...]] = []
+
+    def record(service: str, *arguments: str, **_options: object) -> None:
+        """Record one service step invocation."""
+        calls.append((service, *arguments))
+
+    monkeypatch.setattr(apply_module, "_service", record)
+    options = apply_module._options(("--no-optional-parity",))
+    assert options is not None
+    record_user = user_registry.UserRecord(name="admin", home=tmp_path)
+    apply_module._services(
+        _paths_at(_ROOT), options, (record_user,), (), report=None, stage="rebuild"
+    )
+    health = [call for call in calls if call[0] == "service-health"]
+    assert health == [
+        ("service-health", "--scope", "user"),
+        ("service-health", "--scope", "system"),
+    ]
 
 
 def test_preflight_checks_the_windows_system_drive_space(

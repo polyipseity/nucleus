@@ -209,6 +209,7 @@ in
     ../nucleus_utils/agents.nix
     ../nucleus_ai/ai.nix
     ../nucleus_cloud/cloud-drives.nix
+    ../nucleus_svc/service-activation.nix
     ./core/default.nix
     ../nucleus_utils/cursor.nix
     ./config/symlinks.nix
