@@ -17,9 +17,10 @@ from pathlib import Path
 
 from nucleus.core import cli as core_cli
 from nucleus.core import nixconf, process, stream
-from nucleus_bootstrap import console, handoff, status, versions
+from nucleus_bootstrap import console, handoff, runner, status, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
+from nucleus_bootstrap.runner import Runner
 from nucleus_packages import pwsh_module
 from nucleus_packages.spec import COMMAND_SPEC as PACKAGES_SPEC
 
@@ -57,20 +58,25 @@ def run(
     pinned: versions.Versions,
 ) -> int:
     """Run the POSIX bootstrap flow and return its exit status."""
+    report = runner.report(options.verbose)
+    child = runner.runner(report)
     load_environment(pinned)
-    ensure_macos_nix_mount()
+    ensure_macos_nix_mount(run=child)
     _add_profile_to_path()
     dependencies = selected_dependencies(pinned, options.with_check_deps)
-    problems = status.Problems().with_results(status.probe_dependencies(dependencies))
+    problems = status.Problems().with_results(
+        status.probe_dependencies(dependencies, run=child)
+    )
     problems.report()
     for dependency in dependencies:
         status.converge(
             dependency,
-            status.probe(dependency),
-            _installer(root, pinned, dependency),
+            status.probe(dependency, run=child),
+            _installer(root, pinned, dependency, child),
+            run=child,
         )
     if options.with_check_deps:
-        provision_pwsh_modules(root)
+        provision_pwsh_modules(root, run=child)
     if options.apply_arguments is not None:
         return handoff.run(root, options.apply_arguments)
     console.say(
@@ -95,7 +101,9 @@ def merge_nix_config() -> str:
     return nixconf.nix_config(os.environ.get("NIX_CONFIG"))
 
 
-def run_nix(arguments: Sequence[str], *, check: bool = True) -> process.Completed:
+def run_nix(
+    arguments: Sequence[str], *, run: Runner, check: bool = True
+) -> process.Completed:
     """Run ``nix`` with the quiet flags and the merged configuration."""
     argv: list[str] = ["nix", "--quiet"]
     argv.extend(("--option", "warn-dirty", "false"))
@@ -105,7 +113,7 @@ def run_nix(arguments: Sequence[str], *, check: bool = True) -> process.Complete
         "NIX_CONFIG": merge_nix_config(),
         "NIX_PATH": _NIX_PATH,
     }
-    completed = stream.run(
+    completed = run(
         argv,
         display=stream.Display.LIVE,
         label=_LABEL,
@@ -148,7 +156,7 @@ def selected_dependencies(
     return tuple(dependencies)
 
 
-def install_nix(pinned: versions.Versions) -> Path:
+def install_nix(pinned: versions.Versions, *, run: Runner) -> Path:
     """Run the pinned official installer and return the installed ``nix``.
 
     The digest is verified unless the file still carries its development
@@ -160,7 +168,7 @@ def install_nix(pinned: versions.Versions) -> Path:
     expected = pinned.required("NUCLEUS_NIX_INSTALLER_SHA256")
     with tempfile.TemporaryDirectory(prefix="nucleus-nix-installer-") as directory:
         installer = Path(directory) / "install"
-        downloaded = stream.run(
+        downloaded = run(
             ("curl", "-fsSL", url, "-o", str(installer)),
             display=stream.Display.LIVE,
             label=_LABEL,
@@ -180,7 +188,7 @@ def install_nix(pinned: versions.Versions) -> Path:
                     f"Nix installer checksum mismatch (expected: {expected}, "
                     f"actual: {actual})"
                 )
-        installed = stream.run(
+        installed = run(
             ("sh", str(installer), "--yes", "--no-daemon"),
             display=stream.Display.LIVE,
             label=_LABEL,
@@ -195,7 +203,7 @@ def install_nix(pinned: versions.Versions) -> Path:
     return Path(found)
 
 
-def ensure_macos_nix_mount() -> None:
+def ensure_macos_nix_mount(*, run: Runner) -> None:
     """Declare ``/nix`` in ``/etc/synthetic.conf`` and stop until the reboot.
 
     macOS seals the root volume, so a top-level ``/nix`` cannot be created. It
@@ -208,7 +216,7 @@ def ensure_macos_nix_mount() -> None:
     if not _synthetic_conf_declares_nix():
         privilege = _privilege_command("write /etc/synthetic.conf on macOS")
         console.say("Adding 'nix' to /etc/synthetic.conf (sudo may prompt).")
-        completed = stream.run(
+        completed = run(
             (privilege, "tee", "-a", "/etc/synthetic.conf"),
             display=stream.Display.LIVE,
             label=_LABEL,
@@ -221,7 +229,7 @@ def ensure_macos_nix_mount() -> None:
     console.error(status.NIX_REBOOT_MESSAGE)
 
 
-def provision_pwsh_modules(root: Path) -> None:
+def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
     """Converge every lockfile-pinned PowerShell module, one status line each.
 
     A pin is either a version string or a ``{version, hash}`` object; only the
@@ -234,7 +242,7 @@ def provision_pwsh_modules(root: Path) -> None:
     if pwsh is None:
         console.error("pwsh is required to converge the pinned PowerShell modules")
     lockfile = root / "src" / "lockfiles" / "lockfile.json"
-    results = status.probe_lockfile_modules(lockfile, _module_listing(pwsh))
+    results = status.probe_lockfile_modules(lockfile, _module_listing(pwsh, run))
     status.Problems().with_results(results).report()
     privilege: list[str] = []
 
@@ -250,7 +258,7 @@ def provision_pwsh_modules(root: Path) -> None:
         """Re-list the installed modules and report this module's version."""
         minimum = dependency.minimum if dependency.minimum is not None else "0"
         probed = status.probe_modules(
-            ((dependency.name, minimum),), _module_listing(pwsh)
+            ((dependency.name, minimum),), _module_listing(pwsh, run)
         )
         return probed[0]
 
@@ -277,12 +285,12 @@ def provision_pwsh_modules(root: Path) -> None:
                 raise BootstrapError("", code, reported=True)
             return Path()
 
-        status.converge(dependency, result, install, verify=verify)
+        status.converge(dependency, result, install, run=run, verify=verify)
 
 
-def _module_listing(pwsh: str) -> str:
+def _module_listing(pwsh: str, run: Runner) -> str:
     """Return the installed-module listing ``pwsh`` reports."""
-    completed = stream.run(
+    completed = run(
         (pwsh, "-NoProfile", "-Command", status.MODULE_LISTING_COMMAND),
         display=stream.Display.LIVE,
         label=_LABEL,
@@ -308,15 +316,21 @@ def _nix_dependency(pinned: versions.Versions) -> status.Dependency:
 
 
 def _installer(
-    root: Path, pinned: versions.Versions, dependency: status.Dependency
+    root: Path,
+    pinned: versions.Versions,
+    dependency: status.Dependency,
+    run: Runner,
 ) -> Callable[[], Path]:
     """Return the install step for ``dependency``, which returns its binary path."""
 
     def install() -> Path:
         """Install one dependency and return the executable the pin resolves to."""
         if dependency.name == "nix":
-            return install_nix(pinned)
-        run_nix(("profile", "add", f"{root}/src#bootstrap-{dependency.name}"))
+            return install_nix(pinned, run=run)
+        run_nix(
+            ("profile", "add", f"{root}/src#bootstrap-{dependency.name}"),
+            run=run,
+        )
         for binary in dependency.binaries:
             found = shutil.which(binary)
             if found is not None:

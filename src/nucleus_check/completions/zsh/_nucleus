@@ -144,6 +144,7 @@ _nucleus_bootstrap() {
     '(-h --help)'{--help,-h}'[Show usage]' \
     '--with-check-deps[Also install the check-only dependencies.]' \
     '--force-admin[Skip the elevated-caller refusal.]' \
+    '--verbose[Show child output while bootstrapping.]' \
     '1:subcommand:->subcmd' \
     '*::arg:->args'
 
@@ -161,7 +162,8 @@ _nucleus_bootstrap() {
         deps)
           _arguments \
             '--with-check-deps[Also install the check-only dependencies.]' \
-            '--force-admin[Skip the elevated-caller refusal.]'
+            '--force-admin[Skip the elevated-caller refusal.]' \
+            '--verbose[Show child output while bootstrapping.]'
           ;;
         apply)
           _arguments \

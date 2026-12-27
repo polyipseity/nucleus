@@ -86,6 +86,43 @@ def test_defaults_are_the_documented_values() -> None:
     """A bare bootstrap adopts the documented defaults."""
     options = cli._options(_parsed())
     assert options == Options()
+    assert options.verbose is False
+
+
+def test_verbose_parses_bare_after_deps_and_before_apply() -> None:
+    """The boolean --verbose is accepted in every bootstrap-owned position."""
+    for args in (
+        ("--verbose",),
+        ("deps", "--verbose"),
+        ("--verbose", "deps"),
+        ("--verbose", "apply", "--user", "guest"),
+    ):
+        options = cli._options(_parsed(*args))
+        assert options.verbose is True
+    assert cli._options(
+        _parsed("--verbose", "apply", "--user", "guest")
+    ).apply_arguments == (
+        "--user",
+        "guest",
+    )
+
+
+@pytest.mark.parametrize("args", (("--verbose=deps",), ("deps", "--verbose=deps")))
+def test_verbose_with_a_value_is_invalid_for_bootstrap(
+    args: tuple[str, ...], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Bootstrap --verbose takes no value, so a stage token is a usage error."""
+    assert cli.main(_invocation(*args)) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "--verbose takes no value" in captured.err
+
+
+def test_verbose_after_apply_belongs_to_apply() -> None:
+    """--verbose after the apply token remains unchanged apply arguments."""
+    options = cli._options(_parsed("apply", "--verbose"))
+    assert options.verbose is False
+    assert options.apply_arguments == ("--verbose",)
 
 
 def test_shared_flags_are_parsed_before_or_after_deps() -> None:
@@ -176,6 +213,31 @@ def test_removed_flags_are_rejected(
     assert captured.out == ""
     assert "bootstrap: error:" in captured.err
     assert "usage: nucleus bootstrap" in captured.err
+
+
+def test_usage_snapshots_declare_verbose() -> None:
+    """Both bootstrap usage snapshots list the boolean --verbose option."""
+    for name in ("usage.txt", "deps-usage.txt"):
+        text = Path(cli.__file__).with_name(name).read_text(encoding="utf-8")
+        assert "--verbose" in text
+        assert "Show child output while bootstrapping." in text
+
+
+def test_docs_describe_bootstrap_verbose_and_no_log() -> None:
+    """README and output-handling reference document concise bootstrap and no log."""
+    root = Path(__file__).resolve().parents[3]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    handling = (
+        root / ".agents/skills/nucleus-policy/references/output-handling.md"
+    ).read_text(encoding="utf-8")
+    assert "`nucleus bootstrap` converges" in readme
+    assert "`--verbose`" in readme
+    assert "no run log" in readme
+    assert (
+        "`nucleus bootstrap` has one internal stage, `deps`, and no run log."
+        in handling
+    )
+    assert "run again with --verbose for full output" in handling
 
 
 def test_unknown_argument_reports_then_prints_usage(

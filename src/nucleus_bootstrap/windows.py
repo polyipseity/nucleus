@@ -19,9 +19,10 @@ from pathlib import Path
 
 from nucleus.core import cli as core_cli
 from nucleus.core import stream
-from nucleus_bootstrap import console, handoff, status, versions
+from nucleus_bootstrap import console, handoff, runner, status, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
+from nucleus_bootstrap.runner import Runner
 from nucleus_packages import pwsh_module
 from nucleus_packages.spec import COMMAND_SPEC as PACKAGES_SPEC
 
@@ -113,14 +114,18 @@ _GNUPG_ELEVATED_LAUNCH = (
 
 def run(root: Path, options: Options, pinned: versions.Versions) -> int:
     """Run the Windows bootstrap flow and return its exit status."""
+    report = runner.report(options.verbose)
+    child = runner.runner(report)
     _require_prerequisites()
     dependencies = selected_dependencies(pinned, options.with_check_deps)
-    problems = status.Problems().with_results(status.probe_dependencies(dependencies))
+    problems = status.Problems().with_results(
+        status.probe_dependencies(dependencies, run=child)
+    )
     problems.report()
     for dependency in dependencies:
-        _converge(pinned, dependency)
+        _converge(pinned, dependency, child)
     if options.with_check_deps:
-        provision_pwsh_modules(root)
+        provision_pwsh_modules(root, run=child)
     _export_github_path()
     if options.apply_arguments is not None:
         return handoff.run(root, options.apply_arguments)
@@ -165,17 +170,17 @@ def selected_dependencies(
     return tuple(dependencies)
 
 
-def install_winget_tool(identifier: str, version: str) -> None:
+def install_winget_tool(identifier: str, version: str, *, run: Runner) -> None:
     """Install ``identifier`` at ``version``, where ``latest`` accepts any release.
 
     An exact pin never falls back to the newest release: the verified
     post-install version is what proves the pin landed, so a pin WinGet cannot
     satisfy has to fail rather than silently install something else.
     """
-    _winget_install(identifier, None if version == "latest" else version)
+    _winget_install(identifier, None if version == "latest" else version, run=run)
 
 
-def install_gnupg(pinned: versions.Versions) -> Path:
+def install_gnupg(pinned: versions.Versions, *, run: Runner) -> Path:
     """Install GnuPG from its pinned installer's payload, verified by the tool.
 
     WHY the payload and not the installer: the silent path has no way to skip a
@@ -196,7 +201,7 @@ def install_gnupg(pinned: versions.Versions) -> Path:
     # explicit path because PATH can resolve to another GnuPG (for example
     # Git's bundled copy), and a landed install absent from the process PATH
     # is still the pin this host has.
-    if _reports_version(gpg, version):
+    if _reports_version(gpg, version, run=run):
         return gpg
     name = f"gnupg-w32-{version}_{date}.exe"
     url = f"https://gnupg.org/ftp/gcrypt/binary/{name}"
@@ -211,14 +216,14 @@ def install_gnupg(pinned: versions.Versions) -> Path:
                 f"GnuPG installer hash mismatch: expected {expected}, got {actual}"
             )
         console.info(f"Unpacking GnuPG {version} to {install_dir}")
-        _unpack_installer(installer, stage)
-        _install_payload(stage, install_dir)
-    if not _reports_version(gpg, version):
+        _unpack_installer(installer, stage, run=run)
+        _install_payload(stage, install_dir, run=run)
+    if not _reports_version(gpg, version, run=run):
         console.error(f"GnuPG {gpg} does not report version {version}")
     return gpg
 
 
-def provision_pwsh_modules(root: Path) -> None:
+def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
     """Converge every lockfile-pinned PowerShell module, one status line each.
 
     The install is the ``install-pwsh-module`` verb of ``nucleus packages``, so a
@@ -231,14 +236,14 @@ def provision_pwsh_modules(root: Path) -> None:
     if pwsh is None:
         console.error("pwsh is required to converge the pinned PowerShell modules")
     lockfile = root / "src" / "lockfiles" / "lockfile.json"
-    results = status.probe_lockfile_modules(lockfile, _module_listing(pwsh))
+    results = status.probe_lockfile_modules(lockfile, _module_listing(pwsh, run))
     status.Problems().with_results(results).report()
 
     def verify(dependency: status.Dependency, _path: Path) -> status.ProbeResult:
         """Re-list the installed modules and report this module's version."""
         minimum = dependency.minimum if dependency.minimum is not None else "0"
         probed = status.probe_modules(
-            ((dependency.name, minimum),), _module_listing(pwsh)
+            ((dependency.name, minimum),), _module_listing(pwsh, run)
         )
         return probed[0]
 
@@ -265,22 +270,27 @@ def provision_pwsh_modules(root: Path) -> None:
                 raise BootstrapError("", code, reported=True)
             return Path()
 
-        status.converge(dependency, result, install, verify=verify)
+        status.converge(dependency, result, install, run=run, verify=verify)
 
 
-def _converge(pinned: versions.Versions, dependency: status.Dependency) -> None:
+def _converge(
+    pinned: versions.Versions, dependency: status.Dependency, run: Runner
+) -> None:
     """Converge one dependency, or name the shared pin this host does not carry."""
     skipped = _POSIX_ONLY.get(dependency.name)
     if skipped is not None:
         console.info(skipped)
         return
     status.converge(
-        dependency, status.probe(dependency), _installer(pinned, dependency)
+        dependency,
+        status.probe(dependency, run=run),
+        _installer(pinned, dependency, run),
+        run=run,
     )
 
 
 def _installer(
-    pinned: versions.Versions, dependency: status.Dependency
+    pinned: versions.Versions, dependency: status.Dependency, run: Runner
 ) -> Callable[[], Path]:
     """Return the install step for ``dependency``, which returns its binary path."""
 
@@ -292,11 +302,11 @@ def _installer(
             # WHY keep the returned path: the elevated step appends GnuPG to the
             # machine Path, so Git's bundled gpg can come first on PATH and
             # `which` would verify the wrong binary.
-            installed = install_gnupg(pinned)
+            installed = install_gnupg(pinned, run=run)
         elif identifier is not None:
-            install_winget_tool(identifier, dependency.minimum or "latest")
+            install_winget_tool(identifier, dependency.minimum or "latest", run=run)
         elif dependency.name in _UV_TOOLS:
-            _install_uv_tool(dependency.name, dependency.minimum or "latest")
+            _install_uv_tool(dependency.name, dependency.minimum or "latest", run=run)
         else:
             console.error(
                 f"dependency '{dependency.name}' has no Windows install mapping "
@@ -305,7 +315,7 @@ def _installer(
         # WHY after every install: WinGet writes PATH in the registry, which no
         # running child sees until the terminal restarts (winget-cli#549), so the
         # verification probe needs the refresh to find what was just installed.
-        _refresh_path()
+        _refresh_path(run=run)
         if installed is not None:
             return installed
         return _resolve_binary(dependency)
@@ -357,7 +367,9 @@ def _is_winget_no_applicable_upgrade(status_code: int) -> bool:
     return (status_code & _EXIT_STATUS_BITS) == _WINGET_NO_APPLICABLE_UPGRADE
 
 
-def _winget_install(identifier: str, version: str | None = None) -> None:
+def _winget_install(
+    identifier: str, version: str | None = None, *, run: Runner
+) -> None:
     """Run one winget install, tolerating only the already-current code."""
     arguments = [
         "install",
@@ -374,7 +386,7 @@ def _winget_install(identifier: str, version: str | None = None) -> None:
     if version is not None:
         arguments.extend(("--version", version))
     try:
-        completed = stream.run(
+        completed = run(
             ("winget", *arguments),
             display=stream.Display.LIVE,
             label=_LABEL,
@@ -401,12 +413,12 @@ def _winget_install(identifier: str, version: str | None = None) -> None:
     )
 
 
-def _install_uv_tool(name: str, version: str) -> None:
+def _install_uv_tool(name: str, version: str, *, run: Runner) -> None:
     """Install a declared Python check tool with ``uv tool install``."""
     if shutil.which("uv") is None:
         console.error(f"uv is required to install {name}")
     spec = name if version == "latest" else f"{name}=={version}"
-    completed = stream.run(
+    completed = run(
         ("uv", "tool", "install", spec),
         display=stream.Display.LIVE,
         label=_LABEL,
@@ -419,7 +431,7 @@ def _install_uv_tool(name: str, version: str) -> None:
         )
 
 
-def _refresh_path() -> None:
+def _refresh_path(*, run: Runner) -> None:
     """Add the machine and user registry ``Path`` values to this process's ``PATH``.
 
     WinGet writes PATH in the registry, invisible to this and child processes
@@ -429,7 +441,7 @@ def _refresh_path() -> None:
     already present is appended, so a caller that contributes a directory
     outside the registry, such as GitHub Actions' tool cache, keeps it.
     """
-    completed = stream.run(
+    completed = run(
         (
             _windows_powershell(),
             "-NoProfile",
@@ -490,9 +502,9 @@ def _export_github_path() -> None:
                 stream.write(f"{candidate}\n")
 
 
-def _module_listing(pwsh: str) -> str:
+def _module_listing(pwsh: str, run: Runner) -> str:
     """Return the installed-module listing ``pwsh`` reports."""
-    completed = stream.run(
+    completed = run(
         (pwsh, "-NoProfile", "-Command", status.MODULE_LISTING_COMMAND),
         display=stream.Display.LIVE,
         label=_LABEL,
@@ -508,7 +520,7 @@ def _module_listing(pwsh: str) -> str:
     return completed.stdout
 
 
-def _unpack_installer(installer: Path, stage: Path) -> None:
+def _unpack_installer(installer: Path, stage: Path, *, run: Runner) -> None:
     """Unpack the pinned installer's payload into ``stage``, ready to be landed.
 
     The layout is the one the installer would have written and Scoop's ``gpg``
@@ -519,7 +531,7 @@ def _unpack_installer(installer: Path, stage: Path) -> None:
     written, and ``gpg2.exe`` stays for callers that ask for it by that name.
     """
     stage.mkdir(parents=True)
-    completed = stream.run(
+    completed = run(
         (str(_seven_zip()), "x", "-y", f"-o{stage}", str(installer)),
         display=stream.Display.LIVE,
         label=_LABEL,
@@ -537,7 +549,7 @@ def _unpack_installer(installer: Path, stage: Path) -> None:
     shutil.copyfile(binary / "gpg.exe", binary / "gpg2.exe")
 
 
-def _install_payload(stage: Path, install_dir: Path) -> None:
+def _install_payload(stage: Path, install_dir: Path, *, run: Runner) -> None:
     """Copy the unpacked payload into ``install_dir`` and extend the machine ``Path``.
 
     WHY elevated: both are machine state that a non-elevated child cannot
@@ -551,7 +563,7 @@ def _install_payload(stage: Path, install_dir: Path) -> None:
         "NUCLEUS_GPG_DIR": str(install_dir),
         "NUCLEUS_GPG_STAGE": str(stage),
     }
-    completed = stream.run(
+    completed = run(
         (_windows_powershell(), "-NoProfile", "-Command", _GNUPG_ELEVATED_LAUNCH),
         display=stream.Display.LIVE,
         label=_LABEL,
@@ -573,11 +585,11 @@ def _seven_zip() -> Path:
     return seven_zip
 
 
-def _reports_version(gpg: Path, version: str) -> bool:
+def _reports_version(gpg: Path, version: str, *, run: Runner) -> bool:
     """Return whether the file ``gpg`` reports ``version`` on its first line."""
     if not gpg.is_file():
         return False
-    completed = stream.run(
+    completed = run(
         (str(gpg), "--version"),
         display=stream.Display.LIVE,
         label=_LABEL,

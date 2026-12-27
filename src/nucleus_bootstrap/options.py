@@ -19,3 +19,4 @@ class Options:
     with_check_deps: bool = False
     force_admin: bool = False
     apply_arguments: tuple[str, ...] | None = None
+    verbose: bool = False

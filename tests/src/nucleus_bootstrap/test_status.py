@@ -296,6 +296,34 @@ def test_probe_output_without_version_is_a_hard_failure_naming_tool_and_output()
     assert result.message == "sops version command reported no version: no version here"
 
 
+def test_converge_default_verification_uses_the_explicit_runner(
+    tmp_path: Path,
+) -> None:
+    """Converge verifies the installed path through the provided runner."""
+    dependency = status.dependency("sops", "3.11.0")
+    installed = tmp_path / "sops"
+    installed.write_bytes(b"")
+    calls: list[tuple[str, ...]] = []
+    lines: list[str] = []
+
+    def install() -> Path:
+        """Return the installed path the default verifier probes."""
+        return installed
+
+    status.converge(
+        dependency,
+        status.Missing(dependency),
+        install,
+        run=_runner(calls, stdout="sops 3.11.0\n"),
+        emit=lines.append,
+    )
+    assert calls == [(str(installed), "--version")]
+    assert lines == [
+        "sops 3.11.0 missing; installing",
+        f"sops 3.11.0 installed at {installed}",
+    ]
+
+
 def test_message_texts_match_the_contract() -> None:
     """Each status line is the exact sentence-case form without the label."""
     sops = status.dependency("sops", "3.11.0")
@@ -368,7 +396,7 @@ def test_converge_present_equal_emits_one_ready_line_and_no_install() -> None:
         installs.append("install")
         return Path("/usr/bin/sops")
 
-    status.converge(dependency, result, install, emit=lines.append)
+    status.converge(dependency, result, install, run=_runner([]), emit=lines.append)
     assert lines == [f"sops 3.11.0 ready at {_SOPS}"]
     assert installs == []
 
@@ -385,7 +413,7 @@ def test_converge_present_newer_emits_one_ready_line_and_no_install() -> None:
         installs.append("install")
         return Path("/usr/bin/sops")
 
-    status.converge(dependency, result, install, emit=lines.append)
+    status.converge(dependency, result, install, run=_runner([]), emit=lines.append)
     assert lines == [f"sops 3.12.2 ready at {_SOPS}; newer than required 3.11.0"]
     assert installs == []
 
@@ -412,7 +440,12 @@ def test_converge_missing_emits_before_then_installs_once_then_after() -> None:
         events.append(f"emit:{message}")
 
     status.converge(
-        dependency, status.Missing(dependency), install, verify=verify, emit=emit
+        dependency,
+        status.Missing(dependency),
+        install,
+        run=_runner([]),
+        verify=verify,
+        emit=emit,
     )
     assert events == [
         "emit:sops 3.11.0 missing; installing",
@@ -445,6 +478,7 @@ def test_converge_older_emits_before_then_reinstalls_once() -> None:
         dependency,
         _found(dependency, "3.10.0"),
         install,
+        run=_runner([]),
         verify=verify,
         emit=emit,
     )
@@ -470,6 +504,7 @@ def test_converge_install_failure_keeps_child_status_and_no_after_line() -> None
             dependency,
             status.Missing(dependency),
             install,
+            run=_runner([]),
             emit=lines.append,
         )
     assert raised.value.code == 17
@@ -497,6 +532,7 @@ def test_converge_post_install_too_old_is_a_hard_error_without_after_line(
             dependency,
             status.Missing(dependency),
             install,
+            run=_runner([]),
             verify=verify,
             emit=lines.append,
         )
@@ -527,6 +563,7 @@ def test_converge_post_install_missing_is_a_hard_error_without_after_line(
             dependency,
             status.Missing(dependency),
             install,
+            run=_runner([]),
             verify=verify,
             emit=lines.append,
         )
@@ -761,6 +798,7 @@ def test_module_older_reinstalls_with_shared_convergence() -> None:
         dependency,
         _found(dependency, "1.24.0", _ANALYZER),
         install,
+        run=_runner([]),
         verify=verify,
         emit=lines.append,
     )

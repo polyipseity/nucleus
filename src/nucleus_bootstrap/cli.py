@@ -36,6 +36,13 @@ _DEPS_OPTIONS = (
         takes_value=False,
         help="Skip the elevated-caller refusal.",
     ),
+    Option(
+        long="--verbose",
+        short=None,
+        dest="verbose",
+        takes_value=False,
+        help="Show child output while bootstrapping.",
+    ),
 )
 
 """The implicit help option carried in the completion spec."""
@@ -107,6 +114,7 @@ def _options(parsed: Parsed) -> Options:
         with_check_deps=core_cli.flag(parsed, "with_check_deps"),
         force_admin=core_cli.flag(parsed, "force_admin"),
         apply_arguments=tuple(parsed.args) if parsed.command == ("apply",) else None,
+        verbose=core_cli.flag(parsed, "verbose"),
     )
 
 

@@ -26,6 +26,7 @@ function Get-BootstrapHelpTarget {
       }
       '--with-check-deps' { }
       '--force-admin' { }
+      '--verbose' { }
       'deps' {
         if ($command) { return $null }
         $command = 'deps'
@@ -49,6 +50,15 @@ function Get-BootstrapHelpTarget {
   return $null
 }
 
+function Test-BootstrapVerboseRequested {
+  param([string[]]$Arguments)
+  foreach ($token in $Arguments) {
+    if ($token -ceq 'apply') { return $false }
+    if ($token -ceq '--verbose') { return $true }
+  }
+  return $false
+}
+
 $helpTarget = Get-BootstrapHelpTarget -Arguments $args
 if ($helpTarget -eq 'bootstrap') {
   [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_bootstrap/usage.txt')))
@@ -62,6 +72,8 @@ if ($helpTarget -eq 'apply') {
   [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_windows/apply-usage.txt')))
   exit 0
 }
+
+$verboseBootstrap = Test-BootstrapVerboseRequested -Arguments $args
 
 function Test-VersionGe {
   param(
@@ -113,6 +125,29 @@ function Test-VersionGt {
     if ($a -lt $b) { return $false }
   }
   return $false
+}
+
+function Write-BootstrapInstallerTail {
+  param([string[]]$Lines)
+  $all = @()
+  foreach ($entry in $Lines) {
+    if ($null -eq $entry) { continue }
+    $all += @($entry.ToString() -split "`r?`n")
+  }
+  if ($all.Length -gt 20) {
+    $all = @($all[($all.Length - 20)..($all.Length - 1)])
+  }
+  $text = $all -join "`n"
+  $encoded = [System.Text.Encoding]::UTF8.GetBytes($text)
+  if ($encoded.Length -gt 4096) {
+    $text = [System.Text.Encoding]::UTF8.GetString($encoded, $encoded.Length - 4096, 4096)
+  }
+  if ($text.Length -gt 0) {
+    foreach ($line in @($text -split "`n")) {
+      [Console]::Error.WriteLine("bootstrap: $line")
+    }
+  }
+  [Console]::Error.WriteLine('bootstrap: run again with --verbose for full output')
 }
 
 $problems = @()
@@ -236,20 +271,51 @@ if ($needsInstall) {
     Write-BootstrapError "uv installer download failed for ${installerUrl}: $($_.ToString())"
     exit 1
   }
-  try {
-    $env:UV_INSTALL_DIR = $uvBinDir
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installerPath
-    $installerExit = $LASTEXITCODE
-  } catch {
-    Write-BootstrapError "uv installer failed for ${installerUrl}: $($_.ToString())"
-    exit 1
+  $installerOutput = @()
+  $installerExit = 0
+  if ($verboseBootstrap) {
+    try {
+      $env:UV_INSTALL_DIR = $uvBinDir
+      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installerPath
+      $installerExit = $LASTEXITCODE
+    } catch {
+      Write-BootstrapError "uv installer failed for ${installerUrl}: $($_.ToString())"
+      exit 1
+    }
+  } else {
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+      $env:UV_INSTALL_DIR = $uvBinDir
+      $installerOutput = @(
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installerPath 2>&1 |
+          ForEach-Object {
+            $line = $_.ToString()
+            if ($line.Length -gt 4096) { $line = $line.Substring($line.Length - 4096) }
+            $line
+          } |
+          Select-Object -Last 20
+      )
+      $installerExit = $LASTEXITCODE
+    } catch {
+      $ErrorActionPreference = $previousErrorActionPreference
+      Write-BootstrapError "uv installer failed for ${installerUrl}: $($_.ToString())"
+      Write-BootstrapInstallerTail -Lines $installerOutput
+      exit 1
+    } finally {
+      $ErrorActionPreference = $previousErrorActionPreference
+    }
   }
   if ($installerExit -ne 0) {
     Write-BootstrapError "uv installer failed for $installerUrl"
+    if (-not $verboseBootstrap) {
+      Write-BootstrapInstallerTail -Lines $installerOutput
+    }
     exit 1
   }
-  if (-not (($env:PATH -split ';') -contains $uvBinDir)) {
-    $env:PATH = "$uvBinDir;$env:PATH"
+  $pathSeparator = [System.IO.Path]::PathSeparator
+  if (-not ($env:PATH.Split($pathSeparator) -contains $uvBinDir)) {
+    $env:PATH = "$uvBinDir$pathSeparator$env:PATH"
   }
 
   $uv = Get-UvCommand

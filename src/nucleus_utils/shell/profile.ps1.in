@@ -853,6 +853,7 @@ $nucleusApplyFlags = @(
 $nucleusBootstrapFlags = @(
   '--force-admin',
   '--help',
+  '--verbose',
   '--with-check-deps'
 )
 

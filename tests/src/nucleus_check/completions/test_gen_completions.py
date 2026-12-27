@@ -366,6 +366,13 @@ def test_services_provider_uses_cli_not_services_json() -> None:
     )
 
 
+def test_bootstrap_verbose_completion_covers_command_and_deps() -> None:
+    """Bootstrap completion offers boolean --verbose on the command and deps."""
+    bootstrap_text = _command_completion("bootstrap")
+    option = "--verbose[Show child output while bootstrapping.]"
+    assert bootstrap_text.count(option) == 2
+
+
 def test_spec_driven_flags_and_subcommands_are_present() -> None:
     """Key spec flags and subcommands appear and no tool-internal flags leak."""
     text = _nucleus_text()

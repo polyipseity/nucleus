@@ -11,7 +11,7 @@ import pytest
 from nucleus.core import cli as core_cli
 from nucleus.core import process, stream
 from nucleus.core.cli import Parsed
-from nucleus_bootstrap import posix, versions
+from nucleus_bootstrap import posix, runner, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_packages import pwsh_module
 
@@ -55,6 +55,11 @@ def _completed(
     return process.Completed(argv=(), returncode=status, stdout=stdout, stderr=stderr)
 
 
+def _child(verbose: bool = False) -> runner.Runner:
+    """Return a bootstrap child runner bound to a hidden or verbose report."""
+    return runner.runner(runner.report(verbose))
+
+
 def _pinned(tmp_path: Path, sha: str = "SHA") -> versions.Versions:
     """Write the sample POSIX env files and return their parsed pins."""
     text = _PROVISION_FILE.replace(
@@ -73,7 +78,7 @@ def test_macos_mount_is_skipped_when_nix_exists(
     monkeypatch.setattr(posix, "_nix_mount_present", lambda: True)
     called: list[object] = []
     monkeypatch.setattr(posix.stream, "run", lambda *a, **k: called.append(a))
-    posix.ensure_macos_nix_mount()
+    posix.ensure_macos_nix_mount(run=_child())
     assert called == []
 
 
@@ -94,7 +99,7 @@ def test_macos_mount_appends_nix_and_stops(
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
     with pytest.raises(BootstrapError) as raised:
-        posix.ensure_macos_nix_mount()
+        posix.ensure_macos_nix_mount(run=_child())
     assert raised.value.code == 1
     assert calls == [(("/usr/bin/sudo", "tee", "-a", "/etc/synthetic.conf"), "nix\n")]
     assert "Reboot once to materialize /nix" in capsys.readouterr().err
@@ -109,7 +114,7 @@ def test_macos_mount_without_sudo_is_a_hard_error(
     monkeypatch.setattr(posix, "_synthetic_conf_declares_nix", lambda: False)
     monkeypatch.delenv("NUCLEUS_PRIVILEGE_COMMAND", raising=False)
     with pytest.raises(BootstrapError):
-        posix.ensure_macos_nix_mount()
+        posix.ensure_macos_nix_mount(run=_child())
     assert "sudo is required to write /etc/synthetic.conf" in capsys.readouterr().err
 
 
@@ -132,7 +137,9 @@ def test_install_downloads_verifies_and_runs_the_installer(
         return _completed()
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
-    assert posix.install_nix(_pinned(tmp_path, sha)) == Path("/nix/bin/nix")
+    assert posix.install_nix(_pinned(tmp_path, sha), run=_child()) == Path(
+        "/nix/bin/nix"
+    )
     assert calls[0] == (
         "curl",
         "-fsSL",
@@ -167,7 +174,7 @@ def test_install_accepts_an_upper_case_pin(
         return _completed()
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
-    posix.install_nix(_pinned(tmp_path, sha))
+    posix.install_nix(_pinned(tmp_path, sha), run=_child())
     assert calls[1][1] == calls[0][-1]
 
 
@@ -189,7 +196,7 @@ def test_install_rejects_a_checksum_mismatch(
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
     with pytest.raises(BootstrapError):
-        posix.install_nix(_pinned(tmp_path, "deadbeef"))
+        posix.install_nix(_pinned(tmp_path, "deadbeef"), run=_child())
     assert "Nix installer checksum mismatch" in capsys.readouterr().err
 
 
@@ -251,7 +258,7 @@ def test_run_installs_only_the_missing_dependency_with_status_lines(
     monkeypatch.delenv("CLICOLOR_FORCE", raising=False)
     monkeypatch.delenv("FORCE_COLOR", raising=False)
     monkeypatch.setattr(posix.sys, "platform", "linux")
-    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda **_: None)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for binary in ("nix", "7zz", "gpg", "ssh-to-age"):
@@ -302,7 +309,7 @@ def test_run_collects_every_broken_probe_before_stopping(
 ) -> None:
     """Two unreadable versions are both reported, then one summary error."""
     monkeypatch.setattr(posix.sys, "platform", "linux")
-    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda **_: None)
     monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(
         posix.stream,
@@ -329,7 +336,7 @@ def test_run_skips_check_tools_and_modules_without_the_flag(
 ) -> None:
     """A default run converges neither the check tools nor the pinned modules."""
     monkeypatch.setattr(posix.sys, "platform", "linux")
-    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda **_: None)
     monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(
         posix.stream,
@@ -341,7 +348,9 @@ def test_run_skips_check_tools_and_modules_without_the_flag(
         posix, "run_nix", lambda *a, **k: adds.append(a) or _completed()
     )
     modules: list[Path] = []
-    monkeypatch.setattr(posix, "provision_pwsh_modules", modules.append)
+    monkeypatch.setattr(
+        posix, "provision_pwsh_modules", lambda root, **_options: modules.append(root)
+    )
     options = posix.Options(
         with_check_deps=False, force_admin=False, apply_arguments=None
     )
@@ -364,7 +373,7 @@ def test_run_installs_the_check_packages_and_converges_the_modules(
 ) -> None:
     """``--with-check-deps`` adds one check package per tool, then each module pin."""
     monkeypatch.setattr(posix.sys, "platform", "linux")
-    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda **_: None)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     present: set[str] = set()
@@ -388,7 +397,7 @@ def test_run_installs_the_check_packages_and_converges_the_modules(
 
     order: list[str] = []
 
-    def fake_modules(root: Path) -> None:
+    def fake_modules(root: Path, **_options: object) -> None:
         """Record that the modules converge after every dependency."""
         order.append(f"modules after {len(adds)} installs")
 
@@ -418,7 +427,7 @@ def test_run_hands_apply_to_the_launcher_after_the_dependencies(
 ) -> None:
     """``bootstrap apply`` runs the Python launcher and prints no hint."""
     monkeypatch.setattr(posix.sys, "platform", "linux")
-    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda **_: None)
     monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(
         posix.stream,
@@ -429,7 +438,7 @@ def test_run_hands_apply_to_the_launcher_after_the_dependencies(
     monkeypatch.setattr(
         posix,
         "provision_pwsh_modules",
-        lambda root: pytest.fail("modules without flag"),
+        lambda root, **_options: pytest.fail("modules without flag"),
     )
     calls: list[tuple[Path, tuple[str, ...]]] = []
     monkeypatch.setattr(
@@ -456,7 +465,7 @@ def test_run_never_reaches_apply_when_a_dependency_is_missing(
 ) -> None:
     """A failed install ends the run before the launcher can configure the host."""
     monkeypatch.setattr(posix.sys, "platform", "linux")
-    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda **_: None)
     monkeypatch.setattr(
         posix.shutil,
         "which",
@@ -525,7 +534,7 @@ def test_pwsh_modules_install_only_a_missing_pin(
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
     monkeypatch.setattr(pwsh_module, "run", fake_install)
-    posix.provision_pwsh_modules(tmp_path)
+    posix.provision_pwsh_modules(tmp_path, run=_child())
     out = capsys.readouterr().out
     analyzer = Path("/opt/PSScriptAnalyzer")
     assert installed == [("/usr/bin/pwsh", "Pester", "5.7.1", "/usr/bin/sudo")]
@@ -551,7 +560,7 @@ def test_pwsh_module_listing_failure_fails_the_run(
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
     with pytest.raises(BootstrapError) as raised:
-        posix.provision_pwsh_modules(tmp_path)
+        posix.provision_pwsh_modules(tmp_path, run=_child())
     assert raised.value.code == 1
     assert "failed to list the PowerShell modules" in capsys.readouterr().err
     assert len(calls) == 1
@@ -575,7 +584,7 @@ def test_pwsh_module_provisioning_without_sudo_is_a_hard_error(
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
     with pytest.raises(BootstrapError) as raised:
-        posix.provision_pwsh_modules(tmp_path)
+        posix.provision_pwsh_modules(tmp_path, run=_child())
     assert raised.value.code == 1
     assert "sudo is required" in capsys.readouterr().err
 
@@ -597,7 +606,7 @@ def test_pwsh_module_provisioning_without_pins_needs_no_privilege(
         return _completed()
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
-    posix.provision_pwsh_modules(tmp_path)
+    posix.provision_pwsh_modules(tmp_path, run=_child())
     assert len(calls) == 1
 
 
@@ -607,7 +616,7 @@ def test_pwsh_module_provisioning_without_pwsh_is_a_hard_error(
     """No ``pwsh`` means the pinned modules cannot converge, which is an error."""
     monkeypatch.setattr(posix.shutil, "which", lambda name: None)
     with pytest.raises(BootstrapError):
-        posix.provision_pwsh_modules(tmp_path)
+        posix.provision_pwsh_modules(tmp_path, run=_child())
     assert "pwsh is required" in capsys.readouterr().err
 
 
@@ -641,13 +650,9 @@ def test_posix_bootstrap_streams_install_child(
             return process.Completed(
                 argv=tuple(command), returncode=0, stdout="", stderr=""
             )
-        return real_run(
-            (sys.executable, "-c", script),
-            display=options["display"],
-            label=options["label"],
-            shown_argv=tuple(command),
-            check=False,
-        )
+        forwarded = dict(options)
+        forwarded["shown_argv"] = tuple(command)
+        return real_run((sys.executable, "-c", script), **forwarded)
 
     monkeypatch.setattr(posix.shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(posix.stream, "run", fake_run)
@@ -657,7 +662,7 @@ def test_posix_bootstrap_streams_install_child(
     def install() -> None:
         """Run the installer and record the failure it raises."""
         try:
-            posix.install_nix(_pinned(tmp_path, sha))
+            posix.install_nix(_pinned(tmp_path, sha), run=_child(True))
         except Exception as error:  # noqa: BLE001 -- asserted below
             errors.append(error)
 
@@ -694,6 +699,8 @@ def test_posix_bootstrap_streams_install_child(
     assert "bootstrap: posix-error" in error
     assert all(options["display"] is stream.Display.LIVE for _, options in observed)
     assert all(options["label"] == "bootstrap" for _, options in observed)
+    assert all(options["stage"] == "deps" for _, options in observed)
+    assert all(isinstance(options["report"], stream.Report) for _, options in observed)
     assert "must-not-appear" not in output
     assert "must-not-appear" not in error
 
@@ -706,7 +713,7 @@ def test_profile_add_collision_keeps_nix_output_and_status(
     monkeypatch.delenv("CLICOLOR_FORCE", raising=False)
     monkeypatch.delenv("FORCE_COLOR", raising=False)
     monkeypatch.setattr(posix.sys, "platform", "linux")
-    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda: None)
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda **_: None)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for binary in ("nix", "7zz", "gpg", "ssh-to-age"):
@@ -748,3 +755,139 @@ def test_profile_add_collision_keeps_nix_output_and_status(
     assert "add" in nix_calls[0]
     assert f"{tmp_path}/src#bootstrap-sops" in nix_calls[0]
     assert all("remove" not in call for call in calls)
+
+
+@pytest.mark.parametrize(("verbose", "visible"), ((False, False), (True, True)))
+def test_run_probe_output_follows_verbose(
+    verbose: bool,
+    visible: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Hidden probes keep status lines while verbose streams announcements and output."""
+    monkeypatch.setattr(posix.sys, "platform", "linux")
+    monkeypatch.setattr(posix, "ensure_macos_nix_mount", lambda **_: None)
+    monkeypatch.setattr(posix.shutil, "which", lambda name: f"/bin/{name}")
+    script = (
+        "import sys\n"
+        "print('probe-marker', flush=True)\n"
+        "print('probe-stderr', file=sys.stderr, flush=True)\n"
+        "print('tool 99.0.0', flush=True)\n"
+    )
+    real_run = stream.run
+
+    def fake_run(command, **options):
+        """Route every probe through a Python child that reports a version."""
+        return real_run((sys.executable, "-c", script), **options)
+
+    monkeypatch.setattr(posix.stream, "run", fake_run)
+    options = posix.Options(
+        with_check_deps=False,
+        force_admin=False,
+        apply_arguments=None,
+        verbose=verbose,
+    )
+    assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
+    captured = capsys.readouterr()
+    combined = captured.out + captured.err
+    assert "bootstrap: sops 99.0.0 ready at /bin/sops" in captured.out
+    if visible:
+        assert "bootstrap: running" in captured.err
+        assert "bootstrap: probe-marker" in combined
+        assert "bootstrap: probe-stderr" in combined
+    else:
+        assert "bootstrap: running" not in captured.err
+        assert "probe-marker" not in combined
+        assert "probe-stderr" not in combined
+
+
+def _route_installer(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    payload: bytes,
+    script: str,
+) -> None:
+    """Route curl to a payload write and ``sh`` to a Python installer child."""
+    real_run = stream.run
+
+    def fake_run(command, **options):
+        """Write the curl target or run the installer script as a Python child."""
+        if command[0] == "curl":
+            Path(command[command.index("-o") + 1]).write_bytes(payload)
+            return _completed()
+        forwarded = dict(options)
+        forwarded["shown_argv"] = tuple(command)
+        return real_run((sys.executable, "-c", script), **forwarded)
+
+    monkeypatch.setattr(posix.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(posix, "_activate_nix_profile", lambda: None)
+    monkeypatch.setattr(posix, "_require_command", lambda name: None)
+    monkeypatch.setattr(posix.stream, "run", fake_run)
+
+
+def test_install_hidden_success_hides_installer_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hidden installer success emits no child chatter."""
+    payload = b"installer"
+    sha = hashlib.sha256(payload).hexdigest()
+    _route_installer(
+        tmp_path,
+        monkeypatch,
+        payload,
+        "print('installer-marker', flush=True)\nprint('installer-err', flush=True)\n",
+    )
+    assert posix.install_nix(_pinned(tmp_path, sha), run=_child()) == Path(
+        "/usr/bin/nix"
+    )
+    captured = capsys.readouterr()
+    assert "installer-marker" not in captured.out + captured.err
+    assert "installer-err" not in captured.out + captured.err
+
+
+def test_install_hidden_failure_prints_bounded_tail_and_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hidden installer failure prints the last 20 lines and the verbose hint."""
+    payload = b"installer"
+    sha = hashlib.sha256(payload).hexdigest()
+    script = (
+        "for index in range(30):\n"
+        "    print(f'line-{index}', flush=True)\n"
+        "raise SystemExit(7)\n"
+    )
+    _route_installer(tmp_path, monkeypatch, payload, script)
+    with pytest.raises(BootstrapError) as raised:
+        posix.install_nix(_pinned(tmp_path, sha), run=_child())
+    assert raised.value.code == 7
+    captured = capsys.readouterr()
+    err = captured.err
+    assert "bootstrap: error: hidden child failed with status 7" in err
+    for index in range(10, 30):
+        assert f"bootstrap: line-{index}\n" in err
+    for index in range(10):
+        assert f"line-{index}\n" not in err
+    assert err.rstrip().endswith("bootstrap: run again with --verbose for full output")
+    assert "log:" not in err
+    assert not list(tmp_path.glob("*.log"))
+
+
+def test_install_hidden_failure_byte_caps_the_tail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The hidden installer failure tail is capped at 4096 bytes."""
+    payload = b"installer"
+    sha = hashlib.sha256(payload).hexdigest()
+    _route_installer(
+        tmp_path,
+        monkeypatch,
+        payload,
+        "print('z' * 5000, flush=True)\nraise SystemExit(7)\n",
+    )
+    with pytest.raises(BootstrapError):
+        posix.install_nix(_pinned(tmp_path, sha), run=_child())
+    err = capsys.readouterr().err
+    assert "bootstrap: " + ("z" * 4096) in err
+    assert "bootstrap: " + ("z" * 4097) not in err
+    assert err.rstrip().endswith("bootstrap: run again with --verbose for full output")
