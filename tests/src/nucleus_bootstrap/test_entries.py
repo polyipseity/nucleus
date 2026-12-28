@@ -42,6 +42,12 @@ def _uv_version(path: Path) -> str:
 """The minimum uv version both entry scripts must enforce."""
 _PINNED_UV = _uv_version(_POSIX_ENV)
 
+"""The launcher-only flag line every bootstrap help prints after the usage."""
+_LAUNCHER_LINE = (
+    "  --non-interactive  Forbid privilege prompts "
+    "(equivalent to NUCLEUS_NONINTERACTIVE=1).\n"
+)
+
 
 def _write_executable(path: Path, content: str) -> Path:
     """Write an executable file and return it."""
@@ -96,6 +102,7 @@ def _fake_uv(
     *,
     version: str,
     trace: Path | None = None,
+    env_trace: Path | None = None,
     version_exit: int = 0,
     version_output: str | None = None,
 ) -> Path:
@@ -103,6 +110,11 @@ def _fake_uv(
     trace_line = (
         f'''for _arg in "$@"; do printf '%s\\n' "$_arg"; done >"{trace}"\n'''
         if trace is not None
+        else ""
+    )
+    env_line = (
+        f'''printf '%s\\n' "${{NUCLEUS_NONINTERACTIVE:-}}" >"{env_trace}"\n'''
+        if env_trace is not None
         else ""
     )
     version_line = (
@@ -118,7 +130,7 @@ if [ "${{1:-}}" = "--version" ]; then
   printf '%s\\n' "{version_line}"
   exit 0
 fi
-{trace_line}exit 0
+{trace_line}{env_line}exit 0
 """
     return _write_executable(path, body)
 
@@ -135,7 +147,12 @@ def _cmd_echo(text: str) -> str:
 
 
 def _write_ps1_stub(
-    bin_dir: Path, name: str, *, version_line: str, trace: Path | None = None
+    bin_dir: Path,
+    name: str,
+    *,
+    version_line: str,
+    trace: Path | None = None,
+    env_trace: Path | None = None,
 ) -> Path:
     """Write a ``uv`` or ``winget`` stub the PowerShell entry can resolve.
 
@@ -154,6 +171,8 @@ def _write_ps1_stub(
         ]
         if trace is not None:
             lines.extend([f'>>"{trace}" (', "  for %%a in (%*) do echo %%~a", ")"])
+        if env_trace is not None:
+            lines.append(f'echo %NUCLEUS_NONINTERACTIVE%>"{env_trace}"')
         lines.append("exit /b 0")
         path.write_text("\r\n".join(lines) + "\r\n", encoding="ascii")
         return path
@@ -168,6 +187,8 @@ def _write_ps1_stub(
     ]
     if trace is not None:
         body.append(f'printf \'%s\\n\' "$@" > "{trace}"')
+    if env_trace is not None:
+        body.append(f'printf \'%s\\n\' "${{NUCLEUS_NONINTERACTIVE:-}}" > "{env_trace}"')
     body.append("exit 0")
     path.write_text("\n".join(body) + "\n", encoding="utf-8")
     path.chmod(0o755)
@@ -206,6 +227,8 @@ def _posix_env(
     """Return the environment for a POSIX bootstrap entry test."""
     env = dict(os.environ)
     env.pop("NUCLEUS_BOOTSTRAP_CHECK_DEPS", None)
+    env.pop("NUCLEUS_NONINTERACTIVE", None)
+    env.pop("NUCLEUS_PRIVILEGE_COMMAND", None)
     env.pop("NO_COLOR", None)
     env.pop("CLICOLOR_FORCE", None)
     env.pop("FORCE_COLOR", None)
@@ -572,6 +595,81 @@ def test_bootstrap_sh_forwards_help_and_space_args(tmp_path: Path) -> None:
     ]
 
 
+def test_bootstrap_sh_leading_noninteractive_strips_and_marks_the_handoff(
+    tmp_path: Path,
+) -> None:
+    """The leading flag leaves argv and exports the strict marker for the handoff."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    _fake_curl(bin_dir / "curl")
+    trace = tmp_path / "trace"
+    env_trace = tmp_path / "env-trace"
+    _fake_uv(
+        bin_dir / "uv",
+        version=_PINNED_UV,
+        trace=trace,
+        env_trace=env_trace,
+    )
+    home = tmp_path / "home"
+    home.mkdir()
+
+    completed = capture(
+        (
+            bash,
+            str(_POSIX_INSTALLER),
+            "--non-interactive",
+            "apply",
+            "--target-user",
+            "my user",
+        ),
+        cwd=REPO_ROOT,
+        env=_posix_env(home=home, path_value=_path_with_system(bin_dir), trace=trace),
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, f"rc={completed.returncode} output=[{output}]"
+    trace_lines = trace.read_text(encoding="utf-8").splitlines()
+    assert trace_lines[4:] == [
+        "nucleus",
+        "bootstrap",
+        "apply",
+        "--target-user",
+        "my user",
+    ]
+    assert env_trace.read_text(encoding="utf-8").strip() == "1"
+
+
+def test_bootstrap_sh_ignores_privilege_command_environment(tmp_path: Path) -> None:
+    """No privilege-command variable is resolved or exported by the launcher."""
+    text = _POSIX_INSTALLER.read_text(encoding="utf-8")
+    assert "NUCLEUS_PRIVILEGE_COMMAND" not in text
+    assert "command -v sudo" not in text
+
+
+@pytest.mark.parametrize(
+    "args", (("apply", "--non-interactive"), ("--help", "--non-interactive"))
+)
+def test_bootstrap_sh_rejects_noninteractive_after_the_leading_position(
+    args: tuple[str, ...], tmp_path: Path
+) -> None:
+    """The launcher flag is accepted only before every bootstrap argument."""
+    bash = require_tool("bash")
+    bin_dir = _fake_bash_dir(tmp_path)
+    _fake_curl(bin_dir / "curl")
+    trace = tmp_path / "trace"
+    _fake_uv(bin_dir / "uv", version=_PINNED_UV, trace=trace)
+    home = tmp_path / "home"
+    home.mkdir()
+    completed = capture(
+        (bash, str(_POSIX_INSTALLER), *args),
+        cwd=REPO_ROOT,
+        env=_posix_env(home=home, path_value=_path_with_system(bin_dir), trace=trace),
+    )
+    assert completed.returncode == 2, completed.stderr
+    assert "unknown option '--non-interactive'" in completed.stderr
+    assert completed.stdout == ""
+    assert not trace.exists()
+
+
 @pytest.mark.skipif(
     sys.platform == "win32", reason="bootstrap.sh is the POSIX installer"
 )
@@ -585,12 +683,14 @@ def test_bootstrap_sh_forwards_help_and_space_args(tmp_path: Path) -> None:
         (("deps", "-h"), "nucleus_bootstrap/deps-usage.txt"),
         (("apply", "--help"), "nucleus_apply/usage.txt"),
         (("--with-check-deps", "apply", "-h"), "nucleus_apply/usage.txt"),
+        (("--non-interactive", "--help"), "nucleus_bootstrap/usage.txt"),
+        (("--non-interactive", "apply", "--help"), "nucleus_apply/usage.txt"),
     ),
 )
 def test_bootstrap_sh_help_runs_before_prerequisites(
     args: tuple[str, ...], usage_name: str, tmp_path: Path
 ) -> None:
-    """Help prints the shared usage without touching curl, uv, or env checks."""
+    """Help prints the shared usage plus the launcher line without touching curl."""
     bash = require_tool("bash")
     bin_dir = _fake_bash_dir(tmp_path)
     curl_trace = tmp_path / "curl-trace"
@@ -609,7 +709,7 @@ def test_bootstrap_sh_help_runs_before_prerequisites(
     )
     usage = (REPO_ROOT / "src" / usage_name).read_text(encoding="utf-8")
     assert completed.returncode == 0, completed.stderr
-    assert completed.stdout == usage
+    assert completed.stdout == usage + _LAUNCHER_LINE
     assert completed.stderr == ""
     assert not curl_trace.exists()
 
@@ -667,7 +767,7 @@ def test_bootstrap_ps1_reads_windows_uv_pin_and_uses_locked_uv_run() -> None:
     assert "NUCLEUS_UV_VERSION" in text
     assert "uv run --locked --project" in text
     assert "nucleus bootstrap" in text
-    assert "@args" in text
+    assert "@forwardedArgs" in text
 
 
 def test_bootstrap_ps1_mentions_user_bin_install_location() -> None:
@@ -789,12 +889,14 @@ def test_bootstrap_ps1_ready_uv_forwards_args(tmp_path: Path) -> None:
         (("apply", "--help"), "nucleus_windows/apply-usage.txt"),
         (("apply", "-h"), "nucleus_windows/apply-usage.txt"),
         (("--with-check-deps", "apply", "-h"), "nucleus_windows/apply-usage.txt"),
+        (("--non-interactive", "--help"), "nucleus_bootstrap/usage.txt"),
+        (("--non-interactive", "apply", "--help"), "nucleus_windows/apply-usage.txt"),
     ),
 )
 def test_bootstrap_ps1_help_runs_before_prerequisites(
     args: tuple[str, ...], usage_name: str, tmp_path: Path
 ) -> None:
-    """PowerShell help prints usage before the winget and uv probes."""
+    """PowerShell help prints usage plus the launcher line before the probes."""
     pwsh = require_tool("pwsh")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -805,6 +907,7 @@ def test_bootstrap_ps1_help_runs_before_prerequisites(
     env.pop("NO_COLOR", None)
     env.pop("CLICOLOR_FORCE", None)
     env.pop("FORCE_COLOR", None)
+    env.pop("NUCLEUS_NONINTERACTIVE", None)
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
     env["PSModulePath"] = ""
     completed = capture(
@@ -814,8 +917,90 @@ def test_bootstrap_ps1_help_runs_before_prerequisites(
     )
     usage = (REPO_ROOT / "src" / usage_name).read_text(encoding="utf-8")
     assert completed.returncode == 0, completed.stderr
-    assert completed.stdout == usage
+    assert completed.stdout == usage + _LAUNCHER_LINE
     assert completed.stderr == ""
+    assert not args_file.exists()
+
+
+def test_bootstrap_ps1_leading_noninteractive_strips_and_marks_the_handoff(
+    tmp_path: Path,
+) -> None:
+    """The leading flag leaves argv and exports the strict marker for the handoff."""
+    pwsh = require_tool("pwsh")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    args_file = tmp_path / "args.txt"
+    env_file = tmp_path / "env.txt"
+    _write_ps1_stub(
+        bin_dir,
+        "uv",
+        version_line="uv 99.0.0",
+        trace=args_file,
+        env_trace=env_file,
+    )
+    _write_ps1_stub(bin_dir, "winget", version_line="v1.12.350")
+    env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    env.pop("CLICOLOR_FORCE", None)
+    env.pop("FORCE_COLOR", None)
+    env.pop("NUCLEUS_NONINTERACTIVE", None)
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    env["PSModulePath"] = ""
+    completed = capture(
+        (
+            pwsh,
+            "-NoProfile",
+            "-File",
+            str(_PS_INSTALLER),
+            "--non-interactive",
+            "apply",
+            "--no-ai-sync",
+        ),
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, output
+    recorded = args_file.read_text(encoding="utf-8").splitlines()
+    assert recorded[:4] == ["run", "--locked", "--project", str(REPO_ROOT)]
+    assert recorded[4:] == ["nucleus", "bootstrap", "apply", "--no-ai-sync"]
+    assert env_file.read_text(encoding="utf-8").strip() == "1"
+
+
+def test_bootstrap_ps1_ignores_privilege_command_environment() -> None:
+    """No privilege-command variable is resolved or exported by the launcher."""
+    text = _PS_INSTALLER.read_text(encoding="utf-8")
+    assert "NUCLEUS_PRIVILEGE_COMMAND" not in text
+
+
+@pytest.mark.parametrize(
+    "args", (("apply", "--non-interactive"), ("--help", "--non-interactive"))
+)
+def test_bootstrap_ps1_rejects_noninteractive_after_the_leading_position(
+    args: tuple[str, ...], tmp_path: Path
+) -> None:
+    """The launcher flag is accepted only before every bootstrap argument."""
+    pwsh = require_tool("pwsh")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    args_file = tmp_path / "args.txt"
+    _write_ps1_stub(bin_dir, "uv", version_line="uv 99.0.0", trace=args_file)
+    _write_ps1_stub(bin_dir, "winget", version_line="v1.12.350")
+    env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    env.pop("CLICOLOR_FORCE", None)
+    env.pop("FORCE_COLOR", None)
+    env.pop("NUCLEUS_NONINTERACTIVE", None)
+    env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    env["PSModulePath"] = ""
+    completed = capture(
+        (pwsh, "-NoProfile", "-File", str(_PS_INSTALLER), *args),
+        cwd=REPO_ROOT,
+        env=env,
+    )
+    assert completed.returncode == 2, completed.stderr
+    assert "unknown option '--non-interactive'" in completed.stderr
+    assert completed.stdout == ""
     assert not args_file.exists()
 
 

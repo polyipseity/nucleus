@@ -2116,12 +2116,6 @@
               "name": "version",
               "required": true,
               "variadic": false
-            },
-            {
-              "description": "Privilege command (optional).",
-              "name": "privilege-command",
-              "required": false,
-              "variadic": false
             }
           ]
         },

@@ -7,7 +7,7 @@ from types import MappingProxyType
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus.core.cli import Parsed, render_help
 from nucleus_packages import _VERBS, COMMAND_SPEC, console, main
 
@@ -130,6 +130,12 @@ def test_install_pwsh_module_supplies_an_explicit_live_runner(
     assert len(calls) == 1
     argv, options = calls[0]
     assert argv[:3] == (str(pwsh), "-NoProfile", "-Command")
+    program = argv[3]
+    assert f"$privilegeCommand = '{sudo.SUDO_PREFIX[0]}'" in program
+    assert f"$privilegeArgument = '{sudo.SUDO_PREFIX[1]}'" in program
+    assert "& $privilegeCommand $privilegeArgument" in program
+    assert "__PRIVILEGE_COMMAND__" not in program
+    assert "__PRIVILEGE_ARGUMENT__" not in program
     assert options["display"] is stream.Display.LIVE
     assert options["label"] == "install-pwsh-module"
     assert options["stage"] == "install-pwsh-module"
@@ -137,6 +143,23 @@ def test_install_pwsh_module_supplies_an_explicit_live_runner(
     assert isinstance(report, stream.Report)
     assert report.shows("install-pwsh-module")
     assert report.log_path is None
+
+
+def test_install_pwsh_module_rejects_the_removed_privilege_command_positional(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The central sudo prefix replaces the caller-supplied privilege positional."""
+    pwsh = tmp_path / "pwsh"
+    pwsh.write_text("", encoding="utf-8")
+    pwsh.chmod(0o755)
+    calls: list[object] = []
+    monkeypatch.setattr(stream, "run", lambda *a, **k: calls.append(a))
+    assert (
+        _invoke(("install-pwsh-module", str(pwsh), "Pester", "5.7.1", "/usr/bin/sudo"))
+        == 2
+    )
+    assert calls == []
+    assert "install-pwsh-module" in capsys.readouterr().err
 
 
 def test_a_reported_failure_becomes_the_exit_status(

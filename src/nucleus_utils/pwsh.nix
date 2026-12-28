@@ -29,15 +29,6 @@ let
 
   agentEnv = import ./shell/agent-env-vars.nix;
 
-  # WHY the split: nixpkgs marks sudo Linux-only, and macOS ships its own at
-  #   /usr/bin/sudo, which is already on a user session's PATH.
-  # WHY it is passed at all: the Home Manager activation runs as this user, so
-  #   the installer needs the command to escalate through for a copy it cannot
-  #   remove itself. Interactive nucleus apply and standalone nucleus svc share
-  #   one sudo.SudoSession: one prompt, noninteractive refresh on a daemon
-  #   thread, and no prompt in noninteractive invocations.
-  sudoCommand = if pkgs.stdenv.hostPlatform.isLinux then "${pkgs.sudo}/bin/sudo" else "/usr/bin/sudo";
-
   # A single-host key resolves to null on other hosts, so the consumer guards on
   # the empty string and stays inert there.
   optionalEnv = value: if value == null then "" else value;
@@ -56,6 +47,11 @@ let
 
   pwshAnalyzerVersion = psgalleryVersion "PSScriptAnalyzer";
   pwshYamlVersion = psgalleryVersion "powershell-yaml";
+
+  # WHY: Linux prepends /run/wrappers/bin, where the setuid sudo wrapper lives;
+  # macOS already has /usr/bin/sudo on PATH. optionalString keeps the prefix
+  # absent on Darwin.
+  sudoPathPrefix = lib.optionalString pkgs.stdenv.hostPlatform.isLinux "PATH=\"/run/wrappers/bin:$PATH\" ";
 
   profileContent =
     # check-suppress:config-method: method 4 (runtime embedded) -- profile.ps1.in is read at eval time and embedded into the activation block as a literal string. No deployment step needed.
@@ -124,19 +120,17 @@ in
 
   # Needed by Invoke-ScriptAnalyzer in src/nucleus/core/pssa.py.
   home.activation.installPwshScriptAnalyzer = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    "${nucleusApps.nucleus}/bin/nucleus" packages install-pwsh-module \
+    ${sudoPathPrefix}NUCLEUS_NONINTERACTIVE=1 "${nucleusApps.nucleus}/bin/nucleus" packages install-pwsh-module \
       "${pkgs.powershell}/bin/pwsh" \
       "PSScriptAnalyzer" \
-      "${pwshAnalyzerVersion}" \
-      "${sudoCommand}"
+      "${pwshAnalyzerVersion}"
   '';
 
   # Needed by the DSC validation phase in src/nucleus_check/checks/schema_validation.py.
   home.activation.installPwshYaml = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    "${nucleusApps.nucleus}/bin/nucleus" packages install-pwsh-module \
+    ${sudoPathPrefix}NUCLEUS_NONINTERACTIVE=1 "${nucleusApps.nucleus}/bin/nucleus" packages install-pwsh-module \
       "${pkgs.powershell}/bin/pwsh" \
       "powershell-yaml" \
-      "${pwshYamlVersion}" \
-      "${sudoCommand}"
+      "${pwshYamlVersion}"
   '';
 }

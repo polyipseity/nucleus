@@ -4,18 +4,18 @@ The platform flows live beside this entry point, which keeps the ordering, the
 usage text, and the exit status that an operator and CI observe.
 """
 
-import ctypes
 import os
 from pathlib import Path
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import repo
+from nucleus.core import repo, sudo
 from nucleus.core.cli import CommandSpec, Option, Parsed, Subcommand, UsageError
 from nucleus.core.platform_ import Host, current_host
 from nucleus_bootstrap import console, posix, versions, windows
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
+from nucleus_windows import privilege
 
 """Public API of this module."""
 __all__ = ("COMMAND_SPEC", "main")
@@ -95,13 +95,18 @@ def main(invocation: Invocation) -> int:
         options = _options(parsed)
         _refuse_elevated(options)
         root = _repository_root()
+        host = current_host()
         pinned = versions.load(
             root / "scripts",
-            "windows" if current_host() == Host.WINDOWS else "posix",
+            "windows" if host == Host.WINDOWS else "posix",
         )
-        if current_host() == Host.WINDOWS:
+        if host == Host.WINDOWS:
             return windows.run(root, options, pinned)
-        return posix.run(root, options, pinned)
+        session = sudo.SudoSession()
+        try:
+            return posix.run(root, options, pinned, session)
+        finally:
+            session.stop()
     except BootstrapError as error:
         if not error.reported and str(error):
             console.write_error(str(error))
@@ -128,7 +133,7 @@ def _refuse_elevated(options: Options) -> None:
     if options.force_admin:
         return
     if current_host() == Host.WINDOWS:
-        if _windows_admin():
+        if privilege.is_administrator():
             console.error(
                 "this script must not be run as Administrator. Run as a regular "
                 "user (elevation is managed internally when needed)."
@@ -140,12 +145,6 @@ def _refuse_elevated(options: Options) -> None:
             "this command must not be run as root. Run as a regular user "
             "(sudo is used internally when needed)."
         )
-
-
-def _windows_admin() -> bool:
-    """Return whether the Windows token is elevated."""
-    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
-    return bool(windll.shell32.IsUserAnAdmin())
 
 
 def _repository_root() -> Path:

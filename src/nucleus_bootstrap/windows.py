@@ -25,6 +25,7 @@ from nucleus_bootstrap.options import Options
 from nucleus_bootstrap.runner import Runner
 from nucleus_packages import pwsh_module
 from nucleus_packages.spec import COMMAND_SPEC as PACKAGES_SPEC
+from nucleus_windows import privilege
 
 """Public API of this module."""
 __all__ = (
@@ -123,7 +124,12 @@ def run(root: Path, options: Options, pinned: versions.Versions) -> int:
     )
     problems.report()
     for dependency in dependencies:
-        _converge(pinned, dependency, run=child)
+        _converge(
+            pinned,
+            dependency,
+            run=child,
+            force_admin=options.force_admin,
+        )
     if options.with_check_deps:
         provision_pwsh_modules(root, run=child)
     _export_github_path()
@@ -180,7 +186,7 @@ def install_winget_tool(identifier: str, version: str, *, run: Runner) -> None:
     _winget_install(identifier, None if version == "latest" else version, run=run)
 
 
-def install_gnupg(pinned: versions.Versions, *, run: Runner) -> Path:
+def install_gnupg(pinned: versions.Versions, *, run: Runner, force_admin: bool) -> Path:
     """Install GnuPG from its pinned installer's payload, verified by the tool.
 
     WHY the payload and not the installer: the silent path has no way to skip a
@@ -217,7 +223,7 @@ def install_gnupg(pinned: versions.Versions, *, run: Runner) -> Path:
             )
         console.info(f"Unpacking GnuPG {version} to {install_dir}")
         _unpack_installer(installer, stage, run=run)
-        _install_payload(stage, install_dir, run=run)
+        _install_payload(stage, install_dir, run=run, force_admin=force_admin)
     if not _reports_version(gpg, version, run=run):
         console.error(f"GnuPG {gpg} does not report version {version}")
     return gpg
@@ -227,10 +233,9 @@ def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
     """Converge every lockfile-pinned PowerShell module, one status line each.
 
     The install is the ``install-pwsh-module`` verb of ``nucleus packages``, so a
-    module converges the same way it does during activation. The privilege
-    argument is empty because the verb installs at CurrentUser scope, which this
-    account owns; a shadow it cannot remove is reported by that verb, naming the
-    copy that blocks the pin.
+    module converges the same way it does during activation. The verb installs
+    at CurrentUser scope, which this account owns; a shadow it cannot remove is
+    reported by that verb, naming the copy that blocks the pin.
     """
     pwsh = shutil.which("pwsh")
     if pwsh is None:
@@ -262,7 +267,6 @@ def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
                         pwsh,
                         module.name,
                         module.minimum or "0",
-                        "",
                     ),
                 ),
                 run=run,
@@ -275,7 +279,11 @@ def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
 
 
 def _converge(
-    pinned: versions.Versions, dependency: status.Dependency, *, run: Runner
+    pinned: versions.Versions,
+    dependency: status.Dependency,
+    *,
+    run: Runner,
+    force_admin: bool,
 ) -> None:
     """Converge one dependency, or name the shared pin this host does not carry."""
     skipped = _POSIX_ONLY.get(dependency.name)
@@ -285,13 +293,17 @@ def _converge(
     status.converge(
         dependency,
         status.probe(dependency, run=run),
-        _installer(pinned, dependency, run=run),
+        _installer(pinned, dependency, run=run, force_admin=force_admin),
         run=run,
     )
 
 
 def _installer(
-    pinned: versions.Versions, dependency: status.Dependency, *, run: Runner
+    pinned: versions.Versions,
+    dependency: status.Dependency,
+    *,
+    run: Runner,
+    force_admin: bool,
 ) -> Callable[[], Path]:
     """Return the install step for ``dependency``, which returns its binary path."""
 
@@ -303,7 +315,7 @@ def _installer(
             # WHY keep the returned path: the elevated step appends GnuPG to the
             # machine Path, so Git's bundled gpg can come first on PATH and
             # `which` would verify the wrong binary.
-            installed = install_gnupg(pinned, run=run)
+            installed = install_gnupg(pinned, run=run, force_admin=force_admin)
         elif identifier is not None:
             install_winget_tool(identifier, dependency.minimum or "latest", run=run)
         elif dependency.name in _UV_TOOLS:
@@ -550,11 +562,15 @@ def _unpack_installer(installer: Path, stage: Path, *, run: Runner) -> None:
     shutil.copyfile(binary / "gpg.exe", binary / "gpg2.exe")
 
 
-def _install_payload(stage: Path, install_dir: Path, *, run: Runner) -> None:
+def _install_payload(
+    stage: Path, install_dir: Path, *, run: Runner, force_admin: bool
+) -> None:
     """Copy the unpacked payload into ``install_dir`` and extend the machine ``Path``.
 
     WHY elevated: both are machine state that a non-elevated child cannot
-    write.
+    write. An already elevated ``--force-admin`` caller runs the payload step
+    directly; a nonadmin needs an interactive console for the UAC launch, while
+    strict or consoleless callers fail before ``RunAs``.
     """
     encoded = base64.b64encode(_GNUPG_ELEVATED_STEP.encode("utf-16-le")).decode("ascii")
     values: Mapping[str, str] = {
@@ -564,8 +580,23 @@ def _install_payload(stage: Path, install_dir: Path, *, run: Runner) -> None:
         "NUCLEUS_GPG_DIR": str(install_dir),
         "NUCLEUS_GPG_STAGE": str(stage),
     }
+    if force_admin and privilege.is_administrator():
+        command = (_windows_powershell(), "-NoProfile", "-EncodedCommand", encoded)
+    else:
+        if not privilege.is_interactive():
+            console.error(
+                "GnuPG installation needs an interactive console to escalate to "
+                "Administrator; run it interactively, or use --force-admin from "
+                "an elevated Administrator session"
+            )
+        command = (
+            _windows_powershell(),
+            "-NoProfile",
+            "-Command",
+            _GNUPG_ELEVATED_LAUNCH,
+        )
     completed = run(
-        (_windows_powershell(), "-NoProfile", "-Command", _GNUPG_ELEVATED_LAUNCH),
+        command,
         display=stream.Display.LIVE,
         label=_LABEL,
         env={**os.environ, **values},

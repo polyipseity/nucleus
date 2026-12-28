@@ -4,12 +4,13 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import override
 
 import pytest
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus.core.platform_ import Host
 from nucleus_bootstrap import cli, handoff
 from nucleus_bootstrap.console import BootstrapError
@@ -187,6 +188,7 @@ def test_environment_switches_are_ignored(monkeypatch: pytest.MonkeyPatch) -> No
     "args",
     (
         ("--apply",),
+        ("--non-interactive",),
         ("--no-apply",),
         ("--ai-sync",),
         ("--no-ai-sync",),
@@ -280,12 +282,23 @@ def test_force_admin_stands_the_guard_down(monkeypatch: pytest.MonkeyPatch) -> N
 def test_elevated_windows_caller_is_refused(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The Windows guard names Administrator and elevation."""
+    """The Windows guard names Administrator and elevation via the shared probe."""
     monkeypatch.setattr(cli, "current_host", lambda: Host.WINDOWS)
-    monkeypatch.setattr(cli, "_windows_admin", lambda: True)
+    monkeypatch.setattr(cli.privilege, "is_administrator", lambda: True)
     with pytest.raises(BootstrapError):
         cli._refuse_elevated(Options())
     assert "must not be run as Administrator" in capsys.readouterr().err
+
+
+def test_windows_guard_uses_the_central_administrator_probe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bootstrap guard reads ``nucleus_windows.privilege`` rather than ctypes."""
+    monkeypatch.setattr(cli, "current_host", lambda: Host.WINDOWS)
+    probe = getattr(cli, "_windows_admin", None)
+    assert probe is None
+    monkeypatch.setattr(cli.privilege, "is_administrator", lambda: False)
+    cli._refuse_elevated(Options())
 
 
 @pytest.mark.parametrize(
@@ -309,15 +322,64 @@ def test_dispatch_reaches_the_platform_flow(
         lambda directory, platform: loads.append((directory, platform)) or object(),
     )
     monkeypatch.setattr(cli, "current_host", lambda: host)
-    monkeypatch.setattr(
-        cli.posix, "run", lambda root, options, pinned: calls.append("posix") or 0
-    )
+
+    def fake_posix(
+        root: Path, options: Options, pinned: object, session: object
+    ) -> int:
+        """Record the POSIX dispatch and its explicit session."""
+        del root, options, pinned
+        assert isinstance(session, sudo.SudoSession)
+        calls.append("posix")
+        return 0
+
+    monkeypatch.setattr(cli.posix, "run", fake_posix)
     monkeypatch.setattr(
         cli.windows, "run", lambda root, options, pinned: calls.append("windows") or 0
     )
     assert cli.main(_invocation()) == 0
     assert calls == [target]
     assert loads == [(tmp_path / "scripts", target)]
+
+
+def test_posix_dispatch_owns_and_stops_one_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The POSIX dispatch constructs one session and stops it after the flow."""
+    events: list[str] = []
+    sessions: list[sudo.SudoSession] = []
+
+    class _Session(sudo.SudoSession):
+        """Record construction and stop around the POSIX flow."""
+
+        def __init__(self) -> None:
+            """Construct the shared session with the default policy."""
+            super().__init__(interval=3600)
+            events.append("new")
+            sessions.append(self)
+
+        @override
+        def stop(self) -> None:
+            """Record the stop the dispatch owes the session."""
+            events.append("stop")
+            super().stop()
+
+    def fake_posix(
+        root: Path, options: Options, pinned: object, session: sudo.SudoSession
+    ) -> int:
+        """Record the handed session and return a status."""
+        del root, options, pinned, session
+        events.append("run")
+        return 3
+
+    monkeypatch.setattr(cli, "current_host", lambda: Host.LINUX)
+    monkeypatch.setattr(cli, "_refuse_elevated", lambda options: None)
+    monkeypatch.setattr(cli, "_repository_root", lambda: tmp_path)
+    monkeypatch.setattr(cli.versions, "load", lambda directory, platform: object())
+    monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
+    monkeypatch.setattr(cli.posix, "run", fake_posix)
+    assert cli.main(_invocation()) == 3
+    assert events == ["new", "run", "stop"]
+    assert len(sessions) == 1
 
 
 def test_handoff_runs_the_checkout_apply_launcher(

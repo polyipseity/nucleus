@@ -26,8 +26,9 @@ def run(root: Path, apply_arguments: Sequence[str]) -> int:
         shown_argv=("scripts/apply.py", *apply_arguments),
         cwd=root,
         env=os.environ.copy(),
-        # WHY inherited console: apply passes the operator's terminal through so
-        # the nested apply sees a tty for interactive sudo prompts.
+        # WHY inherited console: interactive apply escalation prompts through the
+        # controlling terminal, strict mode has already failed before handoff,
+        # and internal activation stays noninteractive.
         stdio=stream.Stdio.INHERIT,
         check=False,
     )

@@ -682,8 +682,7 @@ _nucleus_packages() {
           _arguments \
             '1:pwsh:' \
             '2:module:' \
-            '3:version:' \
-            '4:privilege-command:'
+            '3:version:'
           ;;
         install-uv-tools)
           _arguments \

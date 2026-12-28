@@ -7,6 +7,23 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $root 'src/nucleus_utils/shell/bootstrap-output.ps1')
 
+$strictPrivilege = $false
+$forwardedArgs = @($args)
+if ($forwardedArgs.Length -gt 0 -and $forwardedArgs[0] -ceq '--non-interactive') {
+  $strictPrivilege = $true
+  if ($forwardedArgs.Length -gt 1) {
+    $forwardedArgs = @($forwardedArgs[1..($forwardedArgs.Length - 1)])
+  } else {
+    $forwardedArgs = @()
+  }
+}
+if ($forwardedArgs -ccontains '--non-interactive') {
+  Write-BootstrapError "unknown option '--non-interactive'"
+  $usageLine = Get-Content -LiteralPath (Join-Path $root 'src/nucleus_bootstrap/usage.txt') -TotalCount 1
+  [Console]::Error.WriteLine($usageLine)
+  exit 2
+}
+
 # Help grammar mirrors: scripts/bootstrap.sh, src/nucleus_bootstrap/cli.py,
 # and scripts/apply.py. PowerShell matching is case-sensitive.
 function Get-BootstrapHelpTarget {
@@ -59,21 +76,28 @@ function Test-BootstrapVerboseRequested {
   return $false
 }
 
-$helpTarget = Get-BootstrapHelpTarget -Arguments $args
+$helpTarget = Get-BootstrapHelpTarget -Arguments $forwardedArgs
 if ($helpTarget -eq 'bootstrap') {
   [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_bootstrap/usage.txt')))
+  [Console]::Out.WriteLine('  --non-interactive  Forbid privilege prompts (equivalent to NUCLEUS_NONINTERACTIVE=1).')
   exit 0
 }
 if ($helpTarget -eq 'deps') {
   [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_bootstrap/deps-usage.txt')))
+  [Console]::Out.WriteLine('  --non-interactive  Forbid privilege prompts (equivalent to NUCLEUS_NONINTERACTIVE=1).')
   exit 0
 }
 if ($helpTarget -eq 'apply') {
   [Console]::Out.Write([System.IO.File]::ReadAllText((Join-Path $root 'src/nucleus_windows/apply-usage.txt')))
+  [Console]::Out.WriteLine('  --non-interactive  Forbid privilege prompts (equivalent to NUCLEUS_NONINTERACTIVE=1).')
   exit 0
 }
 
-$verboseBootstrap = Test-BootstrapVerboseRequested -Arguments $args
+if ($strictPrivilege) {
+  $env:NUCLEUS_NONINTERACTIVE = '1'
+}
+
+$verboseBootstrap = Test-BootstrapVerboseRequested -Arguments $forwardedArgs
 
 function Test-VersionGe {
   param(
@@ -354,5 +378,5 @@ if ($needsInstall) {
   Write-BootstrapInfo $ready
 }
 
-& $uv run --locked --project $root nucleus bootstrap @args
+& $uv run --locked --project $root nucleus bootstrap @forwardedArgs
 exit $LASTEXITCODE

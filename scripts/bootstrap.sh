@@ -13,6 +13,20 @@ bash_guard_require 3 2 bootstrap
 
 # Help grammar mirrors: scripts/bootstrap.ps1, src/nucleus_bootstrap/cli.py,
 # and scripts/apply.py.
+_s6_strict=false
+if [ "$#" -gt 0 ] && [ "$1" = "--non-interactive" ]; then
+  _s6_strict=true
+  shift
+fi
+for _s6_arg in "$@"; do
+  if [ "$_s6_arg" = "--non-interactive" ]; then
+    bootstrap_error "unknown option '--non-interactive'"
+    IFS= read -r _s6_usage <"$SCRIPT_DIR/../src/nucleus_bootstrap/usage.txt"
+    printf '%s\n' "$_s6_usage" >&2
+    exit 2
+  fi
+done
+
 _s6_help_target() {
   _s6_command=''
   while [ "$#" -gt 0 ]; do
@@ -54,17 +68,24 @@ _s6_help=$(_s6_help_target "$@") || _s6_help=''
 case "$_s6_help" in
 bootstrap)
   cat "$SCRIPT_DIR/../src/nucleus_bootstrap/usage.txt"
+  printf '%s\n' '  --non-interactive  Forbid privilege prompts (equivalent to NUCLEUS_NONINTERACTIVE=1).'
   exit 0
   ;;
 deps)
   cat "$SCRIPT_DIR/../src/nucleus_bootstrap/deps-usage.txt"
+  printf '%s\n' '  --non-interactive  Forbid privilege prompts (equivalent to NUCLEUS_NONINTERACTIVE=1).'
   exit 0
   ;;
 apply)
   cat "$SCRIPT_DIR/../src/nucleus_apply/usage.txt"
+  printf '%s\n' '  --non-interactive  Forbid privilege prompts (equivalent to NUCLEUS_NONINTERACTIVE=1).'
   exit 0
   ;;
 esac
+
+if [ "$_s6_strict" = true ]; then
+  export NUCLEUS_NONINTERACTIVE=1
+fi
 
 _s6_verbose=false
 _s6_scanning=true
@@ -77,15 +98,6 @@ for _s6_arg in "$@"; do
   --verbose) _s6_verbose=true ;;
   esac
 done
-
-# WHY: escalation belongs to this user-facing script layer, not to the Python
-#   module it hands over to. The flow consumes this resolved command and
-#   hard-errors on a step that needs one when it is empty.
-_s6_privilege=''
-if command -v sudo >/dev/null; then
-  _s6_privilege="$(command -v sudo)"
-fi
-export NUCLEUS_PRIVILEGE_COMMAND="$_s6_privilege"
 
 _s6_problems=0
 
