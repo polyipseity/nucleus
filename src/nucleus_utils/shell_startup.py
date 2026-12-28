@@ -30,15 +30,12 @@ __all__ = (
     "encode_actions",
     "run_zsh_agent_session",
     "run_zsh_hook",
-    "run_zsh_mkdir",
+    "run_zsh_mkdir_mark",
     "run_zsh_run_command",
     "run_zsh_scrub_env",
     "scrub_environment",
     "zsh_hook",
 )
-
-"""The label every shell command line carries."""
-_LABEL = "shell"
 
 """The store prefix the stale-path check inspects."""
 _STORE_ROOT = "/nix/store/"
@@ -208,22 +205,20 @@ _UNTOUCHABLE_SCALARS = frozenset(
 )
 
 """Report prefix for stale store-path messages."""
-_STALE_PREFIX = "this shell inherited nix store paths that no longer exist; dropped: "
+_STALE_PREFIX = "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
 
 """Remedy printed when a dead path belongs to the devShell."""
 _DEVSHELL_REMEDY = (
-    "those devShell tools are gone; re-enter the devShell "
+    "nucleus: shell: warning: those devShell tools are gone; re-enter the devShell "
     "(direnv reload, or exit and re-enter) to restore them."
 )
 
 """Remedy printed when a dead path belongs to a managed toolchain variable."""
-_TOOLCHAIN_REMEDY = (
-    "toolchain paths are stale; run nucleus apply to converge stable symlinks."
-)
+_TOOLCHAIN_REMEDY = "nucleus: shell: warning: toolchain paths are stale; run nucleus apply to converge stable symlinks."
 
 """Error printed when system-wide Python is invoked outside a scope."""
 _PYTHON_BAN = (
-    "shell: error: system-wide Python is banned to prevent accidental modifications.\n"
+    "nucleus: shell: error: system-wide Python is banned to prevent accidental modifications.\n"
     "         Use one of these approaches instead:\n"
     "         - nix develop     (activate project devShell with scoped Python)\n"
     "         - uv run <cmd>    (run Python via uv package manager)\n"
@@ -233,9 +228,10 @@ _PYTHON_BAN = (
 
 """Error printed when system-wide pip is invoked outside a scope."""
 _PIP_BAN = (
-    "shell: error: system-wide pip is banned to prevent breaking system dependencies.\n"
+    "nucleus: shell: error: system-wide pip is banned to prevent breaking system dependencies.\n"
+    "         pip is allowed only with an active virtual environment "
+    "(VIRTUAL_ENV or CONDA_PREFIX).\n"
     "         Use one of these approaches instead:\n"
-    "         - nix develop     (activate project devShell with scoped Python+pip)\n"
     "         - uv pip install  (use uv to manage project dependencies)\n"
     "         - uv venv         (create per-project venv managed by uv)\n"
     "         - ./venv/bin/pip  (use pre-existing project venv)\n"
@@ -243,7 +239,7 @@ _PIP_BAN = (
 
 """Error printed when srt is unavailable for the pi wrapper."""
 _SRT_REQUIRED = (
-    "error: srt (sandbox-runtime) is required but not installed. "
+    "nucleus: shell: error: srt (sandbox-runtime) is required but not installed. "
     "Run 'nucleus apply' to install it.\n"
 )
 
@@ -254,7 +250,7 @@ _NODE_OPTIONS_FLAG = "--network-family-autoselection-attempt-timeout=10000"
 _DEV_TOOL_WARNINGS: Mapping[str, str] = MappingProxyType(
     {
         "bun": (
-            "shell: warning: managed bun is unavailable right now.\n"
+            "nucleus: shell: warning: managed bun is unavailable right now.\n"
             "         For development, use one of these managed entrypoints:\n"
             "         - Enter a project directory with .envrc "
             "(direnv auto-loads the devShell)\n"
@@ -263,21 +259,21 @@ _DEV_TOOL_WARNINGS: Mapping[str, str] = MappingProxyType(
             "         Shell shortcuts -n* (bun) also work inside a devShell.\n"
         ),
         "cargo": (
-            "shell: warning: managed cargo is unavailable right now.\n"
+            "nucleus: shell: warning: managed cargo is unavailable right now.\n"
             "         For Rust development, use one of these managed entrypoints:\n"
             "         - Enter a project directory with .envrc "
             "(direnv auto-loads the devShell)\n"
             "         - Or add a rust-toolchain.toml file to this directory\n"
         ),
         "rustc": (
-            "shell: warning: managed rustc is unavailable right now.\n"
+            "nucleus: shell: warning: managed rustc is unavailable right now.\n"
             "         For Rust development, use one of these managed entrypoints:\n"
             "         - Enter a project directory with .envrc "
             "(direnv auto-loads the devShell)\n"
             "         - Or add a rust-toolchain.toml file to this directory\n"
         ),
         "uv": (
-            "shell: warning: managed uv is unavailable right now.\n"
+            "nucleus: shell: warning: managed uv is unavailable right now.\n"
             "         For Python development, use one of these managed entrypoints:\n"
             "         - Enter a project directory with .envrc "
             "(direnv auto-loads the devShell)\n"
@@ -297,7 +293,7 @@ _RUST_TOOLCHAIN_TOOLS = frozenset({"cargo", "rustc"})
 _BANNED_COMMANDS: Mapping[str, str] = MappingProxyType(
     {
         "npm": (
-            "shell: error: system-wide npm is not used in this environment.\n"
+            "nucleus: shell: error: system-wide npm is not used in this environment.\n"
             "         Use bun equivalents instead:\n"
             "         - bun install     (install packages)\n"
             "         - bun add <pkg>   (add a dependency)\n"
@@ -306,27 +302,27 @@ _BANNED_COMMANDS: Mapping[str, str] = MappingProxyType(
             "         Shell shortcuts -n* (bun) also work.\n"
         ),
         "npx": (
-            "shell: error: system-wide npx is not used in this environment.\n"
+            "nucleus: shell: error: system-wide npx is not used in this environment.\n"
             "         Use bun x <cmd> for one-shot package execution instead.\n"
         ),
         "node": (
-            "shell: error: system-wide Node.js is not used in this environment.\n"
+            "nucleus: shell: error: system-wide Node.js is not used in this environment.\n"
             "         Use bun as the JavaScript runtime instead:\n"
             "         - bun <script>   (run a script)\n"
             "         - bun run        (run package.json scripts)\n"
         ),
         "corepack": (
-            "shell: error: corepack is not used in this environment.\n"
+            "nucleus: shell: error: corepack is not used in this environment.\n"
             "         Use bun for package management instead.\n"
         ),
-        "rm": "shell: error: rm is disabled. Use safe-rm or rip2 instead.\n",
-        "del": "shell: error: del is disabled. Use safe-rm or rip2 instead.\n",
-        "rd": "shell: error: rd is disabled. Use safe-rm or rip2 instead.\n",
-        "rmdir": "shell: error: rmdir is disabled. Use safe-rm or rip2 instead.\n",
-        "erase": "shell: error: erase is disabled. Use safe-rm or rip2 instead.\n",
-        "ri": "shell: error: ri is disabled. Use safe-rm or rip2 instead.\n",
-        "unlink": "shell: error: unlink is disabled. Use safe-rm or rip2 instead.\n",
-        "shred": "shell: error: shred is disabled. Use safe-rm or rip2 instead.\n",
+        "rm": "nucleus: shell: error: rm is disabled. Use safe-rm or rip2 instead.\n",
+        "del": "nucleus: shell: error: del is disabled. Use safe-rm or rip2 instead.\n",
+        "rd": "nucleus: shell: error: rd is disabled. Use safe-rm or rip2 instead.\n",
+        "rmdir": "nucleus: shell: error: rmdir is disabled. Use safe-rm or rip2 instead.\n",
+        "erase": "nucleus: shell: error: erase is disabled. Use safe-rm or rip2 instead.\n",
+        "ri": "nucleus: shell: error: ri is disabled. Use safe-rm or rip2 instead.\n",
+        "unlink": "nucleus: shell: error: unlink is disabled. Use safe-rm or rip2 instead.\n",
+        "shred": "nucleus: shell: error: shred is disabled. Use safe-rm or rip2 instead.\n",
     }
 )
 
@@ -521,31 +517,25 @@ def _status(returncode: int) -> int:
     return 128 - returncode if returncode < 0 else returncode
 
 
-def _spawn(
+def _exec(
     argv: Sequence[str],
-    *,
-    cwd: Path | None = None,
-    env: Mapping[str, str] | None = None,
+    environment: Mapping[str, str] | None = None,
 ) -> int:
-    """Run argv with live labelled streams and return its shell exit status."""
+    """Replace the current process with argv, returning only when exec fails."""
+    executable = shutil.which(argv[0])
+    if executable is None:
+        _write_stream(sys.stderr, f"{argv[0]}: command not found\n")
+        return 127
+    child_env = os.environ if environment is None else environment
     try:
-        completed = stream.run(
-            argv,
-            display=stream.Display.LIVE,
-            label=_LABEL,
-            cwd=cwd,
-            env=env,
-            unset_env=(
-                ()
-                if env is None
-                else tuple(name for name in os.environ if name not in env)
-            ),
-            check=False,
-        )
+        os.execve(executable, list(argv), dict(child_env))
     except FileNotFoundError:
         _write_stream(sys.stderr, f"{argv[0]}: command not found\n")
         return 127
-    return _status(completed.returncode)
+    except PermissionError:
+        _write_stream(sys.stderr, f"{argv[0]}: cannot execute\n")
+        return 126
+    raise RuntimeError(f"os.execve returned for {executable}")
 
 
 def _resolved_command(name: str) -> tuple[str | None, bool]:
@@ -559,12 +549,12 @@ def _resolved_command(name: str) -> tuple[str | None, bool]:
     )
 
 
-def _spawn_if_found(name: str, executable: str | None, args: Sequence[str]) -> int:
-    """Run a resolved command, or report the shell-style not-found status."""
+def _exec_if_found(name: str, executable: str | None, args: Sequence[str]) -> int:
+    """Exec a resolved command, or report the shell-style not-found status."""
     if executable is None:
         _write_stream(sys.stderr, f"{name}: command not found\n")
         return 127
-    return _spawn((executable, *args))
+    return _exec((executable, *args))
 
 
 def _python_scope_active() -> bool:
@@ -576,7 +566,7 @@ def _run_python_command(name: str, args: Sequence[str]) -> int:
     """Run python or python3 under scope or nix store rules, else ban it."""
     executable, in_store = _resolved_command(name)
     if _python_scope_active() or in_store:
-        return _spawn_if_found(name, executable, args)
+        return _exec_if_found(name, executable, args)
     if name == "python3":
         return _run_python_command("python", args)
     _write_stream(sys.stderr, _PYTHON_BAN)
@@ -586,7 +576,7 @@ def _run_python_command(name: str, args: Sequence[str]) -> int:
 def _run_pip_command(name: str, args: Sequence[str]) -> int:
     """Run pip or pip3 under an active Python scope, else ban it."""
     if _python_scope_active():
-        return _spawn_if_found(name, shutil.which(name), args)
+        return _exec_if_found(name, shutil.which(name), args)
     if name == "pip3":
         return _run_pip_command("pip", args)
     _write_stream(sys.stderr, _PIP_BAN)
@@ -600,14 +590,14 @@ def _run_managed_dev_tool(
     if os.environ.get("DIRENV_DIR", "") != "":
         executable = shutil.which(name)
         if executable is not None:
-            return _spawn((executable, *args))
+            return _exec((executable, *args))
     if name in _RUST_TOOLCHAIN_TOOLS and (Path.cwd() / "rust-toolchain.toml").is_file():
         executable = shutil.which(name)
         if executable is not None:
-            return _spawn((executable, *args))
+            return _exec((executable, *args))
     fallback = default_dev_tools / "bin" / name
     if fallback.is_file() and os.access(fallback, os.X_OK):
-        return _spawn((str(fallback), *args))
+        return _exec((str(fallback), *args))
     return 127
 
 
@@ -622,16 +612,7 @@ def _run_pi(args: Sequence[str]) -> int:
     env["NODE_OPTIONS"] = (
         f"{previous} {_NODE_OPTIONS_FLAG}" if previous else _NODE_OPTIONS_FLAG
     )
-    return _spawn((srt, "command", "pi", "--", *args), env=env)
-
-
-def _run_pi_unrestricted(args: Sequence[str]) -> int:
-    """Run the PATH-resolved pi application outside the sandbox."""
-    executable = shutil.which("pi")
-    if executable is None:
-        _write_stream(sys.stderr, "pi: command not found\n")
-        return 127
-    return _spawn((executable, *args))
+    return _exec((srt, "command", "pi", "--", *args), env)
 
 
 def _run_wrapper_command(name: str, default_dev_tools: str, args: Sequence[str]) -> int:
@@ -648,13 +629,13 @@ def _run_wrapper_command(name: str, default_dev_tools: str, args: Sequence[str])
         return 1
     if name == "pi":
         return _run_pi(args)
-    if name == "pi-unrestricted":
-        return _run_pi_unrestricted(args)
     banned = _BANNED_COMMANDS.get(name)
     if banned is not None:
         _write_stream(sys.stderr, banned)
         return 1
-    _write_stream(sys.stderr, f"shell: error: unknown wrapper command: {name}\n")
+    _write_stream(
+        sys.stderr, f"nucleus: shell: error: unknown wrapper command: {name}\n"
+    )
     return 1
 
 
@@ -677,11 +658,10 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
         return
     probe = stream.run(
         (git, "-C", str(pwd), "rev-parse", "--show-toplevel"),
-        display=stream.Display.LIVE,
-        label=_LABEL,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.BACKGROUND,
+        label="nucleus: shell",
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     if probe.returncode != 0:
         return
@@ -703,8 +683,9 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
         in_progress.touch()
         completed = stream.run(
             (prek, "install", "--quiet"),
-            display=stream.Display.LIVE,
-            label=_LABEL,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.BACKGROUND,
+            label="nucleus: shell",
             cwd=Path(repo_root),
             check=False,
         )
@@ -714,7 +695,7 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
             status = _status(completed.returncode)
             _write_stream(
                 sys.stderr,
-                f"prek: error: failed to install hooks in {repo_root} (exit {status})\n",
+                f"nucleus: shell: error: failed to install hooks in {repo_root} (exit {status})\n",
             )
             checked.touch()
     finally:
@@ -745,11 +726,11 @@ def run_zsh_hook(event: str, pwd: str) -> int:
     return zsh_hook(event, Path(pwd), session=_shell_session_id())
 
 
-def run_zsh_mkdir(cwd: str, args: Sequence[str]) -> int:
-    """Handle ``zsh-mkdir <cwd> [args...]``."""
+def run_zsh_mkdir_mark(cwd: str, args: Sequence[str]) -> int:
+    """Handle ``zsh-mkdir-mark <cwd> [args...]`` without running mkdir."""
     if not cwd:
         return 1
-    return icloud_hooks.run_mkdir(Path(cwd), args, _spawn)
+    return icloud_hooks.run_mkdir_mark(Path(cwd), args, environment=os.environ)
 
 
 def run_zsh_agent_session(names: str, devin_path: str) -> int:

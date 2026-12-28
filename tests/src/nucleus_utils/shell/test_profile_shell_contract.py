@@ -107,3 +107,70 @@ def test_posix_apply_completion_keeps_its_own_flags() -> None:
         "--no-user-state-parity",
     ):
         assert flag not in text, f"Windows-only apply flag {flag} leaked"
+
+
+def test_powershell_profile_diagnostics_use_shell_namespace() -> None:
+    """PowerShell profile warnings and errors carry the nucleus: shell namespace."""
+    text = _PROFILE.read_text(encoding="utf-8")
+    warning_lines = [
+        line.strip()
+        for line in text.splitlines()
+        if line.lstrip().startswith("Write-Warning")
+        and not line.lstrip().startswith('Write-Warning "         ')
+    ]
+    assert warning_lines
+    for line in warning_lines:
+        assert line.startswith('Write-Warning "nucleus: shell: warning:'), line
+    error_lines = [
+        line.strip()
+        for line in text.splitlines()
+        if line.lstrip().startswith("Write-Error")
+    ]
+    assert error_lines
+    for line in error_lines:
+        assert line.startswith('Write-Error "nucleus: shell: error:'), line
+    assert (
+        'Write-Warning "nucleus: shell: warning: failed to install hooks in $repoRoot'
+        in text
+    )
+    assert (
+        "[Console]::Error.WriteLine('nucleus: shell: warning: "
+        "env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported')" in text
+    )
+    assert (
+        'Write-Error "nucleus: shell: error: srt (sandbox-runtime) is required' in text
+    )
+    assert (
+        "Write-Error \"nucleus: shell: error: pi is not installed. Run 'nucleus apply'"
+        in text
+    )
+    assert "throw 'nucleus: shell: error: nucleus command not found" in text
+    assert 'throw "nucleus: shell: error: cannot determine' in text
+    assert 'throw "nucleus: shell: error: Ghostscript CLI not found' in text
+    assert 'Write-Warning "shell:' not in text
+    assert 'Write-Warning "prek:' not in text
+
+
+def test_powershell_pip_diagnostic_mentions_only_environment_allowance() -> None:
+    """The pip warning allows VIRTUAL_ENV/CONDA_PREFIX and drops the nix develop claim."""
+    text = _PROFILE.read_text(encoding="utf-8")
+    start = text.index("function pip {")
+    end = text.index("function pip3 {")
+    block = text[start:end]
+    assert "nix develop" not in block
+    assert "(VIRTUAL_ENV or CONDA_PREFIX)" in block
+    assert (
+        'Write-Warning "nucleus: shell: warning: system-wide pip is banned to prevent '
+        'breaking system dependencies."' in block
+    )
+
+
+def test_powershell_profile_hooks_capture_children_and_keep_confirm_semantics() -> None:
+    """Hooks capture child output silently and keep strict env hooks active."""
+    text = _PROFILE.read_text(encoding="utf-8")
+    assert "$ConfirmPreference = 'None'" in text
+    assert (
+        "$repoRootOutput = & git -C (Get-Location).Path rev-parse --show-toplevel 2>&1"
+        in text
+    )
+    assert "$null = & prek install --quiet *>&1" in text

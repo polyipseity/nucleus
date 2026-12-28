@@ -1,6 +1,7 @@
 """The PowerShell profile resolves the checkout through the installed command."""
 
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -234,9 +235,9 @@ def test_resolver_fails_without_an_installed_command(tmp_path: Path) -> None:
 
     completed = _run_resolver(profile, empty, tmp_path, {"PATH": str(empty)})
     assert completed.returncode != 0
-    flattened = " ".join(completed.stderr.split())
+    flattened = " ".join(re.sub(r"\s*\|\s*", " ", completed.stderr).split())
     assert (
-        "Resolve-NucleusRepoRoot: nucleus command not found; run via nucleus apply"
+        "nucleus: shell: error: nucleus command not found; run via nucleus apply"
         in flattened
     )
 
@@ -248,8 +249,8 @@ def test_resolver_reports_a_failing_installed_command(tmp_path: Path) -> None:
 
     completed = _run_resolver(profile, command_directory, tmp_path)
     assert completed.returncode != 0
-    flattened = " ".join(completed.stderr.split())
-    assert "Resolve-NucleusRepoRoot: cannot determine the nucleus repository root" in (
+    flattened = " ".join(re.sub(r"\s*\|\s*", " ", completed.stderr).split())
+    assert "nucleus: shell: error: cannot determine the nucleus repository root" in (
         flattened
     )
     assert "run via nucleus apply" in flattened

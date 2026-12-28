@@ -126,7 +126,19 @@ in
               command nucleus utils shell zsh-hook precmd "$PWD"
             }
             add-zsh-hook precmd _nucleus_zsh_precmd
-            mkdir() { command nucleus utils shell zsh-mkdir "$PWD" "$@"; }
+            mkdir() {
+              local _nucleus_mkdir_status
+              command /bin/mkdir "$@"
+              _nucleus_mkdir_status=$?
+              if [ "$_nucleus_mkdir_status" -ne 0 ]; then
+                return "$_nucleus_mkdir_status"
+              fi
+              if [ -n "''${NUCLEUS_ICLOUD_EXCLUDED_NAMES:-}" ] && [ -n "''${NUCLEUS_ICLOUD_MANAGED_ROOTS:-}" ]; then
+                command nucleus utils shell zsh-mkdir-mark "$PWD" "$@"
+                _nucleus_mkdir_status=$?
+              fi
+              return "$_nucleus_mkdir_status"
+            }
           '')
         ]
         (builtins.readFile ../../nucleus_utils/shell/init.zsh);
@@ -262,7 +274,7 @@ in
       if [ -n "$_nucleus_litellm_master_key" ]; then
         export LITELLM_MASTER_KEY="$_nucleus_litellm_master_key"
       else
-        printf '%s\n' 'nucleus: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2
+        printf '%s\n' 'nucleus: shell: warning: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2
       fi
       unset _nucleus_litellm_master_key
     fi

@@ -1,7 +1,7 @@
 """iCloud exclusion hooks for the interactive zsh shell.
 
 The zsh shim exports the configured excluded names and managed roots and
-forwards hook events and ``mkdir`` arguments to ``nucleus utils shell``. This
+forwards hook events and created-directory arguments to ``nucleus utils shell``. This
 module owns the managed-root scope check, the directory walks, and the xattr
 probe and write so no policy lives in zsh.
 """
@@ -9,7 +9,7 @@ probe and write so no policy lives in zsh.
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,7 +26,7 @@ __all__ = (
     "mark_path",
     "normalize_path",
     "run_hook",
-    "run_mkdir",
+    "run_mkdir_mark",
     "scan_immediate",
     "scan_recursive",
 )
@@ -37,11 +37,8 @@ EXCLUDED_NAMES_VARIABLE = "NUCLEUS_ICLOUD_EXCLUDED_NAMES"
 """Environment variable carrying the JSON array of managed roots relative to home."""
 MANAGED_ROOTS_VARIABLE = "NUCLEUS_ICLOUD_MANAGED_ROOTS"
 
-"""The mkdir binary the zsh trampoline invokes."""
-_MKDIR = "/bin/mkdir"
-
 """Prefix for messages the interactive hooks write on stderr."""
-_MESSAGE_PREFIX = "shell"
+_MESSAGE_PREFIX = "nucleus: shell"
 
 
 class ConfigError(Exception):
@@ -125,10 +122,10 @@ def mark_path(path: Path, config: Config, home: Path) -> None:
     if normalized.name not in config.excluded_names:
         return
     attribute = icloud_exclusions.ATTRIBUTE
-    probe = _support.run((_support.XATTR, "-p", attribute, str(normalized)))
+    probe = _support.capture((_support.XATTR, "-p", attribute, str(normalized)))
     if probe.stdout.strip() == "1":
         return
-    written = _support.run((_support.XATTR, "-w", attribute, "1", str(normalized)))
+    written = _support.capture((_support.XATTR, "-w", attribute, "1", str(normalized)))
     if written.returncode == 0:
         _write_message(f"iCloud exclusion marked {normalized}")
     else:
@@ -222,18 +219,14 @@ def run_hook(
     return 0
 
 
-def run_mkdir(
+def run_mkdir_mark(
     cwd: Path,
     args: Sequence[str],
-    mkdir_runner: Callable[[Sequence[str]], int],
     *,
     environment: Mapping[str, str] | None = None,
     home: Path | None = None,
 ) -> int:
-    """Run the system mkdir unchanged, then mark matching directories it made."""
-    status = mkdir_runner((_MKDIR, *args))
-    if status != 0:
-        return status
+    """Mark matching existing directories created by mkdir; never runs mkdir."""
     candidates = [arg for arg in args if not arg.startswith("-") and arg != ""]
     if not candidates:
         return 0

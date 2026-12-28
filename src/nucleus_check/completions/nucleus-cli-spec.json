@@ -4296,9 +4296,9 @@
               ]
             },
             {
-              "description": "Create directories and mark iCloud exclusions.",
+              "description": "Mark iCloud exclusions for created directories.",
               "flags": [],
-              "name": "zsh-mkdir",
+              "name": "zsh-mkdir-mark",
               "positionals": [
                 {
                   "description": "Working directory.",

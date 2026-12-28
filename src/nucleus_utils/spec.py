@@ -734,8 +734,8 @@ _SHELL = _verb(
             ),
         ),
         _verb(
-            "zsh-mkdir",
-            "Create directories and mark iCloud exclusions.",
+            "zsh-mkdir-mark",
+            "Mark iCloud exclusions for created directories.",
             positionals=_positional_list(
                 (
                     ("cwd", "Working directory.", True, False),

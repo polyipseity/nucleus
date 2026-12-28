@@ -85,7 +85,7 @@ cargo() { command nucleus utils shell zsh-run-command cargo '__DEFAULT_DEV_TOOLS
 rustc() { command nucleus utils shell zsh-run-command rustc '__DEFAULT_DEV_TOOLS_PATH__' "$@"; }
 uv() { command nucleus utils shell zsh-run-command uv '__DEFAULT_DEV_TOOLS_PATH__' "$@"; }
 pi() { command nucleus utils shell zsh-run-command pi '__DEFAULT_DEV_TOOLS_PATH__' "$@"; }
-pi-unrestricted() { command nucleus utils shell zsh-run-command pi-unrestricted '__DEFAULT_DEV_TOOLS_PATH__' "$@"; }
+pi-unrestricted() { command pi "$@"; }
 npm() { command nucleus utils shell zsh-run-command npm '__DEFAULT_DEV_TOOLS_PATH__' "$@"; }
 npx() { command nucleus utils shell zsh-run-command npx '__DEFAULT_DEV_TOOLS_PATH__' "$@"; }
 node() { command nucleus utils shell zsh-run-command node '__DEFAULT_DEV_TOOLS_PATH__' "$@"; }
