@@ -1,10 +1,12 @@
 """Apply a DSC v3 document after substituting its wallpaper and root tokens.
 
-The document may carry a wallpaper token and a repository-root token, which are
-replaced in a temporary copy so the source on disk stays untouched.
+The document may carry wallpaper, repository-root, and user-root tokens, which
+are replaced in a temporary copy so the source on disk stays untouched. Any
+unknown ``__NUCLEUS_*__`` token left behind is rejected before the engine runs.
 """
 
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -16,6 +18,7 @@ from nucleus.dsc import document, engine
 """Public API of this module."""
 __all__ = (
     "REPO_ROOT_TOKEN",
+    "USER_ROOT_TOKEN",
     "WALLPAPER_TOKEN",
     "ApplyError",
     "apply_configuration",
@@ -26,6 +29,12 @@ WALLPAPER_TOKEN = "__NUCLEUS_ACTIVE_WALLPAPER__"
 
 """The token a DSC file carries inside a PowerShell single-quoted literal for the checkout root."""
 REPO_ROOT_TOKEN = "__NUCLEUS_REPO_ROOT__"
+
+"""The token a DSC file carries inside a PowerShell single-quoted literal for the USER root."""
+USER_ROOT_TOKEN = "__NUCLEUS_USER_ROOT__"
+
+"""An undeclared token shape the apply refuses after known substitutions."""
+_UNKNOWN_TOKEN = re.compile(r"__NUCLEUS_[A-Z0-9_]+__")
 
 """The command name the DSC step reports under."""
 _DSC_COMMAND = "dsc"
@@ -41,6 +50,7 @@ def apply_configuration(
     wallpaper_path: str = "",
     existing_wallpaper: str = "",
     repo_root: str = "",
+    user_root: str = "",
     temp_dir: Path | None = None,
     fallback_wallpaper: Path | None = None,
     run: bool = True,
@@ -50,10 +60,12 @@ def apply_configuration(
     """Apply ``config_path``, returning the file the DSC engine was handed.
 
     The wallpaper resolves as the given path, then the registry value, then the
-    pictures directory. ``repo_root`` replaces the root token, with its single
-    quotes doubled so the value stays one PowerShell single-quoted literal.
-    ``run`` false performs the substitution and returns the copy without
-    invoking the engine, which is how the copy is inspected off Windows.
+    pictures directory. ``repo_root`` and ``user_root`` replace their root
+    tokens, with single quotes doubled so each value stays one PowerShell
+    single-quoted literal. Any unknown ``__NUCLEUS_*__`` token left after those
+    substitutions is refused. ``run`` false performs the substitution and
+    returns the copy without invoking the engine, which is how the copy is
+    inspected off Windows.
     """
     if not config_path.is_file():
         raise FileNotFoundError(f"WinGet DSC configuration not found: {config_path}")
@@ -63,9 +75,19 @@ def apply_configuration(
             f"DSC document '{config_path}' carries {REPO_ROOT_TOKEN} but no "
             "repository root was given"
         )
+    if USER_ROOT_TOKEN in content and not user_root:
+        raise ApplyError(
+            f"DSC document '{config_path}' carries {USER_ROOT_TOKEN} but no "
+            "user root was given"
+        )
     resolved = config_path
-    if WALLPAPER_TOKEN in content or REPO_ROOT_TOKEN in content:
-        substituted = content
+    has_known_token = (
+        WALLPAPER_TOKEN in content
+        or REPO_ROOT_TOKEN in content
+        or USER_ROOT_TOKEN in content
+    )
+    substituted = content
+    if has_known_token:
         if WALLPAPER_TOKEN in substituted:
             effective = (
                 wallpaper_path
@@ -80,6 +102,16 @@ def apply_configuration(
             substituted = substituted.replace(
                 REPO_ROOT_TOKEN, repo_root.replace("'", "''")
             )
+        if USER_ROOT_TOKEN in substituted:
+            substituted = substituted.replace(
+                USER_ROOT_TOKEN, user_root.replace("'", "''")
+            )
+    unknown = sorted(set(_UNKNOWN_TOKEN.findall(substituted)))
+    if unknown:
+        raise ApplyError(
+            f"DSC document '{config_path}' carries unknown token: {', '.join(unknown)}"
+        )
+    if has_known_token:
         # WHY a temporary copy rather than an edit: the DSC file is tracked, so
         # applying must not dirty the working tree.
         descriptor, name = tempfile.mkstemp(

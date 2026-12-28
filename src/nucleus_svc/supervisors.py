@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nucleus.core import jsonio, stream
-from nucleus_svc import entries, supervisor
+from nucleus_svc import entries, registry, supervisor
 
 """Public API of this module."""
 __all__ = ("Supervisor", "SupervisorError", "adapter")
@@ -101,12 +101,11 @@ def adapter(
     silently resolving to the wrong manager.
     """
     kind = entries.text(entry, "type", "")
-    scope = entries.text(entry, "scope", "user")
     service = entries.text(entry, "service")
     match kind:
         case "macos-launchctl":
             return launchd(
-                scope,
+                registry.scope_of_entry(entry),
                 service,
                 entries.text(entry, "launchdDomain", "gui"),
                 sudo_prefix=sudo_prefix,
@@ -115,7 +114,7 @@ def adapter(
             )
         case "nixos-systemctl":
             return systemd(
-                scope,
+                registry.scope_of_entry(entry),
                 service,
                 sudo_prefix=sudo_prefix,
                 report=report,

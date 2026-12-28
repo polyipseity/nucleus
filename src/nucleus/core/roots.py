@@ -27,6 +27,7 @@ __all__ = (
     "defaults",
     "layout",
     "link_dir",
+    "system_root",
     "user_root",
 )
 
@@ -253,6 +254,15 @@ def user_root(host: Host) -> Path:
     if bool(override):
         return Path(override)
     return defaults(host).user
+
+
+def system_root(host: Host) -> Path:
+    """Return the SYSTEM data root ``host`` uses.
+
+    The system root is machine-wide and has no per-process override, so it is
+    always the host default.
+    """
+    return defaults(host).system
 
 
 def link_dir() -> Path:

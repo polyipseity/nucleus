@@ -6,12 +6,13 @@ a not-loaded record must not be started.
 """
 
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio
+from nucleus.core import jsonio, stream
 from nucleus_svc import health_records, watchdog
 
 """Public API of this test module."""
@@ -83,10 +84,16 @@ class _Adapter:
 
 
 @pytest.fixture()
-def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the health store at a temporary directory."""
-    monkeypatch.setattr(health_records, "state_dir", lambda: tmp_path)
-    return tmp_path
+def store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> health_records.HealthStore:
+    """Return a USER-scope store with both scope roots redirected under ``tmp_path``."""
+    monkeypatch.setattr(health_records.context, "user_root", lambda: tmp_path / "user")
+    monkeypatch.setattr(
+        health_records.context, "system_root", lambda: tmp_path / "system"
+    )
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
+    return health_records.HealthStore(scope="user", root=tmp_path / "user")
 
 
 @pytest.fixture()
@@ -100,14 +107,14 @@ def adapters(monkeypatch: pytest.MonkeyPatch) -> dict[str, _Adapter]:
 
 
 def test_disabled_service_is_left_alone(
-    store: Path, adapters: dict[str, _Adapter]
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
 ) -> None:
     """Rule 1: a service the machine does not enable is not ours to start."""
     adapter = adapters["adapter"]
     adapter.enabled_answer = False
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
+        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
     )
 
     assert decision == "user-disabled"
@@ -115,16 +122,16 @@ def test_disabled_service_is_left_alone(
 
 
 def test_blocked_record_beats_revival(
-    store: Path, adapters: dict[str, _Adapter]
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
 ) -> None:
     """Rule 2 before Rule 4: a blocked record is reported, never restarted."""
     adapter = adapters["adapter"]
     adapter.live_answer = False
-    health_records.initialize("redis")
-    health_records.set_blocked("redis", "crash-loop", "restart-loop")
+    store.initialize("redis")
+    store.set_blocked("redis", "crash-loop", "restart-loop")
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
+        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
     )
 
     assert decision == "blocked"
@@ -132,16 +139,16 @@ def test_blocked_record_beats_revival(
 
 
 def test_not_loaded_record_is_not_started(
-    store: Path, adapters: dict[str, _Adapter]
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
 ) -> None:
     """Rule 4b: only nucleus apply re-arms a not-loaded record."""
     adapter = adapters["adapter"]
     adapter.live_answer = False
-    health_records.initialize("redis")
-    health_records.set_field("redis", "state", "not-loaded")
+    store.initialize("redis")
+    store.set_field("redis", "state", "not-loaded")
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
+        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
     )
 
     assert decision == "not-loaded"
@@ -149,14 +156,14 @@ def test_not_loaded_record_is_not_started(
 
 
 def test_not_running_service_is_started(
-    store: Path, adapters: dict[str, _Adapter]
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
 ) -> None:
     """Rule 4: a live machine with a stopped service takes the one revival path."""
     adapter = adapters["adapter"]
     adapter.live_answer = False
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
+        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
     )
 
     assert decision == "started"
@@ -164,28 +171,34 @@ def test_not_running_service_is_started(
 
 
 def test_idle_timer_is_probed_but_not_started(
-    store: Path, adapters: dict[str, _Adapter]
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
 ) -> None:
     """A timer job is never started by the watchdog when it is idle."""
     adapter = adapters["adapter"]
     adapter.live_answer = False
 
     decision = watchdog.test_instance(
-        "sccache-gc", "\\nucleus\\sccache-gc", is_configured=True, host_entry=_TIMER
+        "sccache-gc",
+        "\\nucleus\\sccache-gc",
+        store=store,
+        is_configured=True,
+        host_entry=_TIMER,
     )
 
     assert decision == "timer-idle"
     assert ("start", "\\nucleus\\sccache-gc") not in adapter.calls
 
 
-def test_ex_config_repairs_in_place(store: Path, adapters: dict[str, _Adapter]) -> None:
+def test_ex_config_repairs_in_place(
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
+) -> None:
     """Rule 5: a broken configuration is repaired rather than restarted."""
     adapter = adapters["adapter"]
     adapter.live_answer = True
     adapter.last_exit_answer = watchdog.EX_CONFIG
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
+        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
     )
 
     assert decision == "repaired-config"
@@ -194,7 +207,7 @@ def test_ex_config_repairs_in_place(store: Path, adapters: dict[str, _Adapter]) 
 
 
 def test_failed_probe_repairs_in_place(
-    store: Path, adapters: dict[str, _Adapter]
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
 ) -> None:
     """Rule 6: a supervisor-live service failing its probe is wedged, so repair."""
     adapter = adapters["adapter"]
@@ -203,6 +216,7 @@ def test_failed_probe_repairs_in_place(
     decision = watchdog.test_instance(
         "redis",
         "nucleus-redis",
+        store=store,
         is_configured=False,
         host_entry=_NATIVE,
         endpoint={"host": "127.0.0.1", "port": 6379, "protocol": "tcp"},
@@ -214,7 +228,7 @@ def test_failed_probe_repairs_in_place(
 
 
 def test_unreadable_probe_does_not_restart(
-    store: Path, adapters: dict[str, _Adapter]
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
 ) -> None:
     """An unknown probe answer is not evidence, so nothing is repaired."""
     adapter = adapters["adapter"]
@@ -223,6 +237,7 @@ def test_unreadable_probe_does_not_restart(
     decision = watchdog.test_instance(
         "redis",
         "nucleus-redis",
+        store=store,
         is_configured=False,
         host_entry=_NATIVE,
         endpoint={"host": "127.0.0.1", "port": 6379, "protocol": "tcp"},
@@ -234,56 +249,57 @@ def test_unreadable_probe_does_not_restart(
 
 
 def test_looping_service_is_blocked_and_stopped(
-    store: Path, adapters: dict[str, _Adapter], monkeypatch: pytest.MonkeyPatch
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
 ) -> None:
     """Rule 3: a loop is broken, not restarted, and the block is recorded."""
     adapter = adapters["adapter"]
     adapter.live_answer = True
-    monkeypatch.setattr(health_records, "is_looping", lambda instance: True)
+    store.initialize("redis")
+    store.set_field("redis", "restarts", [int(time.time())] * 10)
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
+        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
     )
 
     assert decision == "looping"
     assert ("stop", "nucleus-redis") in adapter.calls
-    assert health_records.field("redis", "class") == "crash-loop"
+    assert store.field("redis", "class") == "crash-loop"
 
 
 def test_generation_change_counts_one_restart(
-    store: Path, adapters: dict[str, _Adapter]
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
 ) -> None:
     """A changed generation token is one restart, never a difference."""
     adapter = adapters["adapter"]
     adapter.live_answer = True
-    health_records.initialize("redis")
-    health_records.set_field("redis", "generation", 1)
+    store.initialize("redis")
+    store.set_field("redis", "generation", 1)
     adapter.generation_answer = 500
 
     watchdog.test_instance(
-        "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
+        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
     )
 
-    assert health_records.restart_count("redis") == 1
+    assert store.restart_count("redis") == 1
 
 
 def test_first_observation_adopts_the_token(
-    store: Path, adapters: dict[str, _Adapter]
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
 ) -> None:
     """A cold start records nothing, so it is never mistaken for a restart."""
     adapter = adapters["adapter"]
     adapter.live_answer = True
 
     watchdog.test_instance(
-        "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
+        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
     )
 
-    assert health_records.field("redis", "generation") == 1
-    assert health_records.restart_count("redis") == 0
+    assert store.field("redis", "generation") == 1
+    assert store.restart_count("redis") == 0
 
 
 def test_managed_services_skips_registry_blocks(
-    store: Path, monkeypatch: pytest.MonkeyPatch
+    store: health_records.HealthStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Registry-level keys, omitted entries, and socket-activated ones are excluded."""
     monkeypatch.setenv("NUCLEUS_HOST", "Windows")
@@ -303,7 +319,45 @@ def test_managed_services_skips_registry_blocks(
     assert [key for key, _, _ in kept] == ["kept"]
 
 
-def test_prefix_entry_expands_every_instance(store: Path) -> None:
+def test_scope_filter_reads_each_declared_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A scope filter keeps matching rows and refuses a row with no scope."""
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
+    document = {
+        "user-svc": {
+            "hosts": {
+                "Windows": {
+                    "type": "windows-native",
+                    "service": "user-svc",
+                    "scope": "user",
+                }
+            }
+        },
+        "system-svc": {
+            "hosts": {
+                "Windows": {
+                    "type": "windows-native",
+                    "service": "system-svc",
+                    "scope": "system",
+                }
+            }
+        },
+    }
+
+    kept = watchdog.managed_services(document, scope="user")
+
+    assert [key for key, _, _ in kept] == ["user-svc"]
+    unscoped = {
+        "unscoped": {
+            "hosts": {"Windows": {"type": "windows-native", "service": "unscoped"}}
+        }
+    }
+    with pytest.raises(watchdog.registry.console.SvcError, match="declares scope"):
+        watchdog.managed_services(unscoped, scope="user")
+
+
+def test_prefix_entry_expands_every_instance(store: health_records.HealthStore) -> None:
     """A prefix-match entry contributes declared and live instances, deduplicated."""
     host_entry = {"type": "windows-schtask", "prefixMatch": True}
 
@@ -392,7 +446,7 @@ def test_the_services_path_falls_back_to_the_checkout(
 
 
 def test_a_posix_entry_skips_the_windows_instance_helpers(
-    store: Path, monkeypatch: pytest.MonkeyPatch
+    store: health_records.HealthStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A POSIX runtime entry reaches the rule table without a Windows probe."""
     monkeypatch.setenv("NUCLEUS_HOST", "NixOS")
@@ -445,7 +499,7 @@ def test_a_posix_entry_skips_the_windows_instance_helpers(
 
 
 def test_a_posix_prefix_entry_uses_posix_instance_resolution(
-    store: Path, monkeypatch: pytest.MonkeyPatch
+    store: health_records.HealthStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A POSIX prefix entry expands mounts and live units and binds each one."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
@@ -533,7 +587,7 @@ def test_a_posix_prefix_entry_uses_posix_instance_resolution(
 
 
 def test_a_windows_prefix_entry_still_uses_the_windows_helpers(
-    store: Path, monkeypatch: pytest.MonkeyPatch
+    store: health_records.HealthStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A Windows scheduled-task prefix keeps the Windows helpers and concrete entries."""
     monkeypatch.setenv("NUCLEUS_HOST", "Windows")
@@ -542,6 +596,7 @@ def test_a_windows_prefix_entry_still_uses_the_windows_helpers(
         "type": "windows-schtask",
         "taskPath": "\\NucleusCloudMount",
         "service": "NucleusCloudMount-",
+        "scope": "user",
         "prefixMatch": True,
     }
     document = {"cloud-drive": {"hosts": {"Windows": host_entry}}}
@@ -621,31 +676,126 @@ def test_a_windows_prefix_entry_still_uses_the_windows_helpers(
 
 
 def test_a_live_observation_records_generation_once(
-    store: Path, adapters: dict[str, _Adapter], monkeypatch: pytest.MonkeyPatch
+    store: health_records.HealthStore,
+    adapters: dict[str, _Adapter],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """One live observation writes the supervisor generation token exactly once."""
     adapter = adapters["adapter"]
     adapter.live_answer = True
-    original = health_records.set_field
+    original = health_records.HealthStore.set_field
     generation_writes: list[jsonio.JSON] = []
 
     def recording_set_field(
+        self: health_records.HealthStore,
         instance: str,
         name: str,
         value: jsonio.JSON,
         *,
         dry_run: bool = False,
-        **kwargs: object,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
     ) -> None:
         """Record generation writes and delegate to the real setter."""
         if name == "generation":
             generation_writes.append(value)
-        original(instance, name, value, dry_run=dry_run)
+        original(
+            self, instance, name, value, dry_run=dry_run, report=report, stage=stage
+        )
 
-    monkeypatch.setattr(health_records, "set_field", recording_set_field)
+    monkeypatch.setattr(health_records.HealthStore, "set_field", recording_set_field)
 
     watchdog.test_instance(
-        "redis", "nucleus-redis", is_configured=False, host_entry=_NATIVE
+        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
     )
 
     assert generation_writes == [1]
+
+
+def test_watchdog_writes_user_and_system_entries_to_their_own_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adapters: dict[str, _Adapter]
+) -> None:
+    """Each entry's registry scope selects the root its record lands in."""
+    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
+    adapter = adapters["adapter"]
+    adapter.live_answer = True
+    monkeypatch.setitem(watchdog._ADAPTERS, "macos-launchctl", adapter)
+    user_root = tmp_path / "user"
+    system_root = tmp_path / "system"
+    monkeypatch.setattr(health_records.context, "user_root", lambda: user_root)
+    monkeypatch.setattr(health_records.context, "system_root", lambda: system_root)
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
+    document = {
+        "user-svc": {
+            "hosts": {
+                "MacBook": {
+                    "type": "macos-launchctl",
+                    "service": "local.user-svc",
+                    "scope": "user",
+                }
+            }
+        },
+        "system-svc": {
+            "hosts": {
+                "MacBook": {
+                    "type": "macos-launchctl",
+                    "service": "local.system-svc",
+                    "scope": "system",
+                }
+            }
+        },
+    }
+
+    decisions = watchdog.iteration(document)
+
+    assert decisions == ("user-svc:live", "system-svc:live")
+    user_store = health_records.HealthStore(scope="user", root=user_root)
+    system_store = health_records.HealthStore(scope="system", root=system_root)
+    assert user_store.field("user-svc", "generation") == 1
+    assert system_store.field("system-svc", "generation") == 1
+    assert not user_store.state_file("system-svc").exists()
+    assert not system_store.state_file("user-svc").exists()
+
+
+def test_windows_watchdog_writes_both_scopes_without_domain_filter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adapters: dict[str, _Adapter]
+) -> None:
+    """A Windows watchdog without a scope filter writes each record to its own root."""
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
+    adapter = adapters["adapter"]
+    adapter.live_answer = True
+    user_root = tmp_path / "user"
+    system_root = tmp_path / "system"
+    monkeypatch.setattr(health_records.context, "user_root", lambda: user_root)
+    monkeypatch.setattr(health_records.context, "system_root", lambda: system_root)
+    monkeypatch.setattr(health_records, "boot_id", lambda **_kwargs: "boot-1")
+    document = {
+        "user-svc": {
+            "hosts": {
+                "Windows": {
+                    "type": "windows-native",
+                    "service": "user-svc",
+                    "scope": "user",
+                }
+            }
+        },
+        "system-svc": {
+            "hosts": {
+                "Windows": {
+                    "type": "windows-native",
+                    "service": "system-svc",
+                    "scope": "system",
+                }
+            }
+        },
+    }
+
+    decisions = watchdog.iteration(document, scope=None)
+
+    assert decisions == ("user-svc:live", "system-svc:live")
+    user_store = health_records.HealthStore(scope="user", root=user_root)
+    system_store = health_records.HealthStore(scope="system", root=system_root)
+    assert user_store.field("user-svc", "generation") == 1
+    assert system_store.field("system-svc", "generation") == 1
+    assert not user_store.state_file("system-svc").exists()
+    assert not system_store.state_file("user-svc").exists()

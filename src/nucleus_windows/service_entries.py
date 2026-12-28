@@ -4,14 +4,16 @@ Each function receives the arguments the DSC handover passes for that step and
 delegates the work to the module named in its body.
 """
 
+import ctypes
 import os
 import shutil
+import sys
 import time
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import cast
+from typing import Protocol, cast
 
 from nucleus.core import (
     dev_repos,
@@ -31,7 +33,15 @@ from nucleus.dsc import apply as dsc_apply
 from nucleus.dsc import convert as dsc_convert
 from nucleus_apply import jellyfin_accounts, jellyfin_libraries, setup_misc
 from nucleus_integrations import autostart, menu_bar
-from nucleus_svc import health_records, log_management, watchdog_cli
+from nucleus_svc import (
+    console,
+    context,
+    health_cli,
+    health_records,
+    log_management,
+    registry,
+    watchdog_cli,
+)
 from nucleus_windows import (
     app_configs,
     app_shim,
@@ -226,6 +236,34 @@ def litellm_main(
         stage=stage,
     )
     return 0
+
+
+class _Shell32(Protocol):
+    """The shell32 surface that reports whether the process is elevated."""
+
+    def IsUserAnAdmin(self) -> int:
+        """Return nonzero when the process runs with administrator rights."""
+        ...
+
+
+class _WinDll(Protocol):
+    """The ctypes WinDLL table, narrowed to the shell32 handle."""
+
+    shell32: _Shell32
+
+
+class _Ctypes(Protocol):
+    """The ctypes module on Windows, narrowed to the WinDLL table."""
+
+    windll: _WinDll
+
+
+def _is_elevated() -> bool:
+    """Report whether this process may mutate SYSTEM-owned service health."""
+    if sys.platform == "win32":
+        windll = cast("_Ctypes", ctypes).windll
+        return bool(windll.shell32.IsUserAnAdmin())
+    return context.elevated()
 
 
 def _error(message: str) -> None:
@@ -619,7 +657,7 @@ def _repeated(argv: Sequence[str], name: str) -> tuple[str, ...]:
 def winget_configuration_main(
     argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> int:
-    """Render the DSC configuration from ``--config-path``, wallpaper, and root."""
+    """Render the DSC configuration from ``--config-path``, wallpaper, and roots."""
     parsed = _parse(
         argv,
         (
@@ -627,6 +665,7 @@ def winget_configuration_main(
             "--wallpaper-path",
             "--existing-wallpaper",
             "--repo-root",
+            "--user-root",
             "--temp-dir",
             "--fallback-wallpaper",
         ),
@@ -638,6 +677,7 @@ def winget_configuration_main(
         wallpaper_path=parsed["--wallpaper-path"],
         existing_wallpaper=parsed["--existing-wallpaper"],
         repo_root=parsed["--repo-root"],
+        user_root=parsed["--user-root"],
         temp_dir=Path(parsed["--temp-dir"]),
         fallback_wallpaper=Path(parsed["--fallback-wallpaper"]),
         report=report,
@@ -1943,15 +1983,42 @@ def paths_main(
 def service_health_main(
     argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> int:
-    """Clear every service health record, or report one instance."""
-    parsed = _parse(argv, (), optional=("--instance",))
+    """Clear one scoped health store, or report one instance from that scope."""
+    parsed = _parse(argv, ("--scope",), optional=("--instance",))
     if parsed is None:
+        return 2
+    raw_scope = parsed["--scope"]
+    if raw_scope == "user":
+        scope: health_records.Scope = "user"
+    elif raw_scope == "system":
+        scope = "system"
+    else:
+        _error("--scope must be user or system")
         return 2
     instance = parsed.get("--instance")
     if instance is None:
-        health_records.clear_all()
+        if scope == "system" and not _is_elevated():
+            _error(
+                health_cli.elevation_required(
+                    ("system/services", "service-health", "--scope", "system")
+                )
+            )
+            return 1
+        health_records.reset_scope(scope, report=report, stage=stage)
         return 0
-    print(health_records.status(instance))
+    try:
+        row_scope = registry.scope_of_document(context.services_document(), instance)
+    except console.SvcError as error:
+        _error(str(error))
+        return 1
+    if row_scope != scope:
+        _error(
+            f"--scope {scope} contradicts the registry row scope "
+            f"'{row_scope}' for {instance}"
+        )
+        return 2
+    store = health_records.HealthStore.for_scope(scope)
+    print(store.status(instance))
     return 0
 
 

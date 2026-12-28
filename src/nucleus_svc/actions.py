@@ -134,7 +134,7 @@ def _launchd(
     sudo_prefix: Sequence[str],
 ) -> bool:
     """Run one launchd arm."""
-    scope = entries.text(entry, "scope", "system")
+    scope = registry_module.scope_of_entry(entry)
     domain = entries.text(entry, "launchdDomain", "gui")
     # WHY: the system domain is implied by scope and carries no uid.
     if scope == "system":
@@ -307,8 +307,9 @@ def _systemd(
     sudo_prefix: Sequence[str],
 ) -> bool:
     """Run one systemd arm."""
-    scope_flag = ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
-    privilege = sudo_prefix if entries.text(entry, "scope", "system") != "user" else ()
+    scope = registry_module.scope_of_entry(entry)
+    scope_flag = ("--user",) if scope == "user" else ()
+    privilege = sudo_prefix if scope == "system" else ()
     svc_id = entries.text(entry, "service") or entries.text(entry, "taskPath")
     match action:
         case "status":

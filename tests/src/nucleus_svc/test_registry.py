@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import jsonio
 from nucleus_svc import registry
 
 """Public API of this test module (empty)."""
@@ -109,7 +110,11 @@ def _gate_registry() -> dict[str, object]:
     return {
         "caddy": {
             "hosts": {
-                "MacBook": {"type": "macos-launchctl", "service": "homebrew.mxcl.caddy"}
+                "MacBook": {
+                    "type": "macos-launchctl",
+                    "service": "homebrew.mxcl.caddy",
+                    "scope": "system",
+                }
             }
         },
         "cloud-mount": {
@@ -117,6 +122,7 @@ def _gate_registry() -> dict[str, object]:
                 "MacBook": {
                     "type": "macos-launchctl",
                     "service": "local.cloud-mount.",
+                    "scope": "system",
                     "prefixMatch": True,
                 },
                 "NixOS": {"type": "omitted"},
@@ -204,6 +210,55 @@ def test_gate_targets_refuses_an_unsupported_service_type(tmp_path: Path) -> Non
     )
     with pytest.raises(registry.console.SvcError):
         registry.gate_targets(tmp_path, "MacBook")
+
+
+def test_uses_system_launchd_refuses_a_row_without_scope() -> None:
+    """A missing launchd scope is an error, never an implicit system row."""
+    document: Mapping[str, jsonio.JSON] = {
+        "row": {"hostEntry": {"type": "macos-launchctl", "service": "local.x"}}
+    }
+    loaded = registry.Registry(
+        document=document, host="MacBook", mounts=(), sudo_prefix=()
+    )
+
+    with pytest.raises(registry.console.SvcError, match="declares scope"):
+        registry.uses_system_launchd(loaded, ())
+
+
+@pytest.mark.parametrize("scope", ("user", "system"))
+def test_scope_of_entry_reads_the_declared_scope(scope: str) -> None:
+    """A present scope resolves to its declared value."""
+    assert registry.scope_of_entry({"scope": scope}) == scope
+
+
+@pytest.mark.parametrize("entry", ({}, {"scope": None}, {"scope": "global"}))
+def test_scope_of_entry_refuses_a_missing_or_unknown_scope(
+    entry: Mapping[str, jsonio.JSON],
+) -> None:
+    """A missing or unknown scope is an error, never a silent default."""
+    with pytest.raises(registry.console.SvcError, match="declares scope"):
+        registry.scope_of_entry(entry)
+
+
+@pytest.mark.parametrize(("scope", "expected"), (("user", False), ("system", True)))
+def test_uses_system_launchd_reads_the_declared_scope(
+    scope: str, expected: bool
+) -> None:
+    """A present scope keeps the previous launchd privilege decision."""
+    document: Mapping[str, jsonio.JSON] = {
+        "row": {
+            "hostEntry": {
+                "type": "macos-launchctl",
+                "service": "local.x",
+                "scope": scope,
+            }
+        }
+    }
+    loaded = registry.Registry(
+        document=document, host="MacBook", mounts=(), sudo_prefix=()
+    )
+
+    assert registry.uses_system_launchd(loaded, ()) is expected
 
 
 @pytest.mark.parametrize(

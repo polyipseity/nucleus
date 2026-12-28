@@ -49,6 +49,7 @@ resources:
               Service watchdog — restart stuck nucleus services.
             Action: |
               $RepoRoot = '__NUCLEUS_REPO_ROOT__'
+              $env:NUCLEUS_USER_ROOT = '__NUCLEUS_USER_ROOT__'
               . (Join-Path $RepoRoot "src\nucleus_utils\shell\python-handover.ps1")
               Invoke-NucleusPythonHandover -Command 'system/services' -Module 'nucleus_windows.service_entries' -RepoRoot $RepoRoot -Arguments @('watchdog')
             Trigger: AtStartup

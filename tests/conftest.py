@@ -64,6 +64,12 @@ def restore_published_environment() -> Iterator[None]:
     _set_published_environment(original)
 
 
+def clear_color_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Clear every ambient colour variable so tests render deterministically."""
+    for name in ("CLICOLOR_FORCE", "FORCE_COLOR", "NO_COLOR"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_color_environment() -> Iterator[None]:
     """Remove ambient colour flags so every test renders deterministically."""
@@ -73,8 +79,7 @@ def _isolate_color_environment() -> Iterator[None]:
     # the test's stubs instead of the real tools.
     monkeypatch = pytest.MonkeyPatch()
     try:
-        for name in ("CLICOLOR_FORCE", "FORCE_COLOR", "NO_COLOR"):
-            monkeypatch.delenv(name, raising=False)
+        clear_color_environment(monkeypatch)
         yield
     finally:
         monkeypatch.undo()

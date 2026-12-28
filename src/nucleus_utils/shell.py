@@ -187,7 +187,7 @@ def _run_nix(command: tuple[str, ...]) -> int:
             env=environment,
         )
 
-    return nix.run_repairing_eval_cache(attempt, warn=_printer().warn)
+    return nix.run_repairing_eval_cache(attempt, warn=_printer().warn).returncode
 
 
 def _printer() -> output.Printer:

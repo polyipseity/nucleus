@@ -137,7 +137,11 @@ in
   # WHY the pre-homebrew steps stay in extraActivation: brew bundle validates the
   # selected developer dir and aborts activation on failure, so xcode-select and
   # the toolchain links must converge before nix-darwin's homebrew phase.
+  # WHY the reset runs here: nix-darwin applies its service setup during
+  # activation, so the SYSTEM store is re-armed as root before that setup and
+  # before the internal extraActivation hook.
   system.activationScripts.extraActivation.text = ''
+    "${nucleusApps.nucleus}/bin/nucleus" svc reset-health --system
     "${nucleusApps.nucleus}/bin/nucleus" apply internal extraActivation "${pathsJsonFile}"
   '';
 

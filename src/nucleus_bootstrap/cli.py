@@ -41,7 +41,7 @@ _DEPS_OPTIONS = (
         short=None,
         dest="verbose",
         takes_value=False,
-        help="Show child output while bootstrapping.",
+        help="Stream child output while bootstrapping (concise by default).",
     ),
 )
 

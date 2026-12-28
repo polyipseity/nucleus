@@ -138,14 +138,22 @@ function Write-BootstrapInstallerTail {
     $all = @($all[($all.Length - 20)..($all.Length - 1)])
   }
   $text = $all -join "`n"
+  if ($text.Length -eq 0) {
+    return
+  }
   $encoded = [System.Text.Encoding]::UTF8.GetBytes($text)
   if ($encoded.Length -gt 4096) {
-    $text = [System.Text.Encoding]::UTF8.GetString($encoded, $encoded.Length - 4096, 4096)
-  }
-  if ($text.Length -gt 0) {
-    foreach ($line in @($text -split "`n")) {
-      [Console]::Error.WriteLine("bootstrap: $line")
+    $start = $encoded.Length - 4096
+    while ($start -lt $encoded.Length -and ($encoded[$start] -band 0xC0) -eq 0x80) {
+      $start += 1
     }
+    $text = [System.Text.Encoding]::UTF8.GetString($encoded, $start, $encoded.Length - $start)
+  }
+  if ($text.Length -eq 0) {
+    return
+  }
+  foreach ($line in @($text -split "`n")) {
+    [Console]::Error.WriteLine("bootstrap: $line")
   }
   [Console]::Error.WriteLine('bootstrap: run again with --verbose for full output')
 }
@@ -289,18 +297,12 @@ if ($needsInstall) {
       $env:UV_INSTALL_DIR = $uvBinDir
       $installerOutput = @(
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installerPath 2>&1 |
-          ForEach-Object {
-            $line = $_.ToString()
-            if ($line.Length -gt 4096) { $line = $line.Substring($line.Length - 4096) }
-            $line
-          } |
           Select-Object -Last 20
       )
       $installerExit = $LASTEXITCODE
     } catch {
       $ErrorActionPreference = $previousErrorActionPreference
       Write-BootstrapError "uv installer failed for ${installerUrl}: $($_.ToString())"
-      Write-BootstrapInstallerTail -Lines $installerOutput
       exit 1
     } finally {
       $ErrorActionPreference = $previousErrorActionPreference

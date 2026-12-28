@@ -1135,6 +1135,23 @@ def test_macbook_post_activation_nix_trampoline() -> None:
     _assert_trampoline_returns(match.group("body"), "postActivation")
 
 
+def test_home_manager_activation_resets_user_health_once() -> None:
+    """The shared HM hook owns the USER reset, and cloud-drives no longer does."""
+    module = (_REPO_ROOT / "src" / "nucleus_svc" / "service-activation.nix").read_text(
+        encoding="utf-8"
+    )
+    home = (_REPO_ROOT / "src" / "nucleus" / "home.nix").read_text(encoding="utf-8")
+    cloud = (_REPO_ROOT / "src" / "nucleus_cloud" / "cloud-drives.nix").read_text(
+        encoding="utf-8"
+    )
+    assert "../nucleus_svc/service-activation.nix" in home
+    assert module.count("svc reset-health --user") == 1
+    assert "reset-health --system" not in module
+    assert 'entryBetween [ "setupLaunchAgents" ] [ "linkGeneration" ]' in module
+    assert "resetServiceHealth" not in cloud
+    assert "cloudDrivesSetup" in cloud
+
+
 @pytest.mark.parametrize("arguments", ((), ("extraActivation",)))
 def test_internal_without_both_arguments_is_an_error(
     arguments: tuple[str, ...], capsys: pytest.CaptureFixture[str]

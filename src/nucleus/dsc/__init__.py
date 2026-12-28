@@ -2,6 +2,7 @@
 
 from nucleus.dsc.apply import (
     REPO_ROOT_TOKEN,
+    USER_ROOT_TOKEN,
     WALLPAPER_TOKEN,
     ApplyError,
     apply_configuration,
@@ -12,6 +13,7 @@ from nucleus.dsc.engine import DscEngineError, Verb, run_config
 """Public API of this package."""
 __all__ = (
     "REPO_ROOT_TOKEN",
+    "USER_ROOT_TOKEN",
     "WALLPAPER_TOKEN",
     "ApplyError",
     "DocumentError",

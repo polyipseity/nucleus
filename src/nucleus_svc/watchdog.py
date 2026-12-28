@@ -164,7 +164,7 @@ def managed_services(
         host_entry = _object(hosts.get(_host()))
         if host_entry is None:
             continue
-        if scope is not None and _text(host_entry, "scope", "system") != scope:
+        if scope is not None and registry.scope_of_entry(host_entry) != scope:
             continue
         if host_entry.get("type") == "omitted":
             continue
@@ -203,6 +203,7 @@ def test_instance(
     instance: str,
     target: str,
     *,
+    store: health_records.HealthStore,
     is_configured: bool,
     host_entry: Mapping[str, jsonio.JSON],
     endpoint: Mapping[str, jsonio.JSON] | None = None,
@@ -212,6 +213,7 @@ def test_instance(
 ) -> str:
     """Apply the rule table to one instance and return the rule that decided it.
 
+    ``store`` is the scope-bound health store of the instance's registry row.
     ``probe`` is the liveness probe, injected so a test can decide its answer.
     It receives the endpoint and returns ``True``, ``False``, or ``None`` for
     live, dead, and unknown.
@@ -219,13 +221,13 @@ def test_instance(
     adapter = _adapter(host_entry, report=report, stage=stage)
     if not adapter.enabled(target):
         if is_configured:
-            _not_loaded(instance, report=report, stage=stage)
+            _not_loaded(instance, store=store, report=report, stage=stage)
         return "user-disabled"
-    if health_records.is_blocked(instance, report=report, stage=stage):
-        _report_blocked(instance, report=report, stage=stage)
+    if store.is_blocked(instance, report=report, stage=stage):
+        _report_blocked(instance, store=store, report=report, stage=stage)
         return "blocked"
-    if health_records.field(instance, "state") == "not-loaded":
-        _not_loaded(instance, report=report, stage=stage)
+    if store.field(instance, "state") == "not-loaded":
+        _not_loaded(instance, store=store, report=report, stage=stage)
         return "not-loaded"
     firing = _text(host_entry, "firing") or "daemon"
     live = adapter.live(target)
@@ -236,6 +238,7 @@ def test_instance(
             instance,
             target,
             adapter,
+            store=store,
             generation=generation,
             last_exit=last_exit,
             endpoint=endpoint,
@@ -278,9 +281,13 @@ def iteration(
             entry = (
                 entries.instance_entry(host_entry, instance) if prefix else host_entry
             )
+            store = health_records.HealthStore.for_scope(
+                registry.scope_of_document(document, instance)
+            )
             decision = test_instance(
                 instance,
                 target,
+                store=store,
                 is_configured=is_configured,
                 host_entry=entry,
                 endpoint=endpoint,
@@ -355,6 +362,7 @@ def _while_live(
     target: str,
     adapter: _Supervisor,
     *,
+    store: health_records.HealthStore,
     generation: int,
     last_exit: int,
     endpoint: Mapping[str, jsonio.JSON] | None,
@@ -370,21 +378,17 @@ def _while_live(
     process identity or start time on Windows, so a difference would fabricate
     thousands of restarts out of one.
     """
-    stored = health_records.field(instance, "generation")
+    stored = store.field(instance, "generation")
     if stored is not None:
         if generation != stored:
-            health_records.add_restart(
-                instance, "supervisor", report=report, stage=stage
-            )
+            store.add_restart(instance, "supervisor", report=report, stage=stage)
         else:
-            health_records.set_success(instance, report=report, stage=stage)
-    health_records.set_field(
-        instance, "generation", generation, report=report, stage=stage
-    )
-    health_records.set_last_exit_code(instance, last_exit, report=report, stage=stage)
-    if health_records.is_looping(instance):
+            store.set_success(instance, report=report, stage=stage)
+    store.set_field(instance, "generation", generation, report=report, stage=stage)
+    store.set_last_exit_code(instance, last_exit, report=report, stage=stage)
+    if store.is_looping(instance):
         _notice(f"{instance} is looping; stopping it")
-        health_records.set_blocked(
+        store.set_blocked(
             instance, "crash-loop", "restart-loop", report=report, stage=stage
         )
         adapter.stop(target)
@@ -440,31 +444,37 @@ def _bounded_repair(adapter: _Supervisor, target: str) -> int:
 
 
 def _not_loaded(
-    instance: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    instance: str,
+    *,
+    store: health_records.HealthStore,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Mark an instance not-loaded and report the transition once."""
-    health_records.initialize(instance, report=report, stage=stage)
-    if health_records.field(instance, "state") != "not-loaded":
-        health_records.set_field(
-            instance, "state", "not-loaded", report=report, stage=stage
-        )
-    if not health_records.reported(instance, "not-loaded"):
+    store.initialize(instance, report=report, stage=stage)
+    if store.field(instance, "state") != "not-loaded":
+        store.set_field(instance, "state", "not-loaded", report=report, stage=stage)
+    if not store.reported(instance, "not-loaded"):
         _notice(f"{instance} is configured but not loaded")
-        health_records.set_reported(instance, "not-loaded", report=report, stage=stage)
+        store.set_reported(instance, "not-loaded", report=report, stage=stage)
 
 
 def _report_blocked(
-    instance: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    instance: str,
+    *,
+    store: health_records.HealthStore,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
 ) -> None:
     """Report a blocked record once per state and class pair."""
-    state = health_records.field(instance, "state")
-    blocked_class = health_records.field(instance, "class")
+    state = store.field(instance, "state")
+    blocked_class = store.field(instance, "class")
     expected = f"{state}:{blocked_class}"
-    if health_records.reported(instance, expected):
+    if store.reported(instance, expected):
         return
-    remedy = health_records.field(instance, "remedy")
+    remedy = store.field(instance, "remedy")
     _notice(f"{instance} is blocked ({blocked_class}): {remedy}")
-    health_records.set_reported(instance, expected, report=report, stage=stage)
+    store.set_reported(instance, expected, report=report, stage=stage)
 
 
 def _adapter(

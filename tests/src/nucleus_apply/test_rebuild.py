@@ -32,10 +32,13 @@ class _Calls:
 
     def __call__(
         self, root: Path, arguments: tuple[str, ...], **options: object
-    ) -> int:
-        """Record one call and return the next status."""
+    ) -> process.Completed:
+        """Record one call and return the next completed child."""
         self.entries.append((arguments, {"root": root, **options}))
-        return self.statuses.pop(0) if self.statuses else 0
+        status = self.statuses.pop(0) if self.statuses else 0
+        return process.Completed(
+            argv=("nix", *arguments), returncode=status, stdout="", stderr=""
+        )
 
 
 def test_health_check_forwards_the_default_invocation(
@@ -175,18 +178,16 @@ def test_pre_build_uses_the_target_user_for_home_manager(
     assert "for guest" in capsys.readouterr().out
 
 
-def test_pre_build_failure_reports_the_error_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_pre_build_failure_propagates_command_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed pre-build aborts with the hard error and status 1."""
-    monkeypatch.setattr(rebuild.nix, "run", _Calls([1]))
-    with pytest.raises(ApplyError) as raised:
+    """A failed pre-build raises the child's CommandFailed for the CLI summary."""
+    calls = _Calls([1])
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    with pytest.raises(process.CommandFailed) as raised:
         rebuild.pre_build(tmp_path, "MacBook", "")
-    assert raised.value.code == 1
-    assert (
-        capsys.readouterr().err
-        == "pre-build: error: pre-build failed — aborting apply\n"
-    )
+    assert raised.value.completed.returncode == 1
+    assert raised.value.completed.argv == ("nix", *calls.entries[0][0])
 
 
 def test_flake_inputs_pin_exports_the_lock_path(
@@ -260,11 +261,13 @@ def test_no_marker_never_triggers_the_lock_watch(
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "1")
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "1")
 
-    def fake_run(root: Path, arguments: tuple[str, ...], **options: object) -> int:
+    def fake_run(
+        root: Path, arguments: tuple[str, ...], **options: object
+    ) -> process.Completed:
         """Drive the real runner with the constructed watch and a silent child."""
         watch = options["watch"]
         assert isinstance(watch, stream.LockWatch)
-        completed = stream.run(
+        return stream.run(
             (sys.executable, "-c", "import time; time.sleep(1.3)"),
             display=stream.Display.HIDDEN,
             label="test",
@@ -273,7 +276,6 @@ def test_no_marker_never_triggers_the_lock_watch(
             out=io.StringIO(),
             err=io.StringIO(),
         )
-        return completed.returncode
 
     monkeypatch.setattr(rebuild.nix, "run", fake_run)
     rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")
@@ -288,11 +290,13 @@ def test_lock_wait_reports_immediate_notice_and_acquired_line(
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "900")
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "45")
 
-    def fake_run(root: Path, arguments: tuple[str, ...], **options: object) -> int:
+    def fake_run(
+        root: Path, arguments: tuple[str, ...], **options: object
+    ) -> process.Completed:
         """Drive the real runner with a child that prints the marker then a line."""
         watch = options["watch"]
         assert isinstance(watch, stream.LockWatch)
-        completed = stream.run(
+        return stream.run(
             (
                 sys.executable,
                 "-c",
@@ -309,7 +313,6 @@ def test_lock_wait_reports_immediate_notice_and_acquired_line(
             out=io.StringIO(),
             err=io.StringIO(),
         )
-        return completed.returncode
 
     monkeypatch.setattr(rebuild.nix, "run", fake_run)
     rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")

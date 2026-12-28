@@ -144,7 +144,7 @@ _nucleus_bootstrap() {
     '(-h --help)'{--help,-h}'[Show usage]' \
     '--with-check-deps[Also install the check-only dependencies.]' \
     '--force-admin[Skip the elevated-caller refusal.]' \
-    '--verbose[Show child output while bootstrapping.]' \
+    '--verbose[Stream child output while bootstrapping (concise by default).]' \
     '1:subcommand:->subcmd' \
     '*::arg:->args'
 
@@ -163,7 +163,7 @@ _nucleus_bootstrap() {
           _arguments \
             '--with-check-deps[Also install the check-only dependencies.]' \
             '--force-admin[Skip the elevated-caller refusal.]' \
-            '--verbose[Show child output while bootstrapping.]'
+            '--verbose[Stream child output while bootstrapping (concise by default).]'
           ;;
         apply)
           _arguments \
@@ -750,7 +750,7 @@ _nucleus_svc() {
         'logs:Show service logs (list available if no service).'
         'log-paths:Print log file path(s).'
         'log-config:Show effective logging configuration.'
-        'reset-health:Wipe every health record so the watchdog recreates them at apply time.'
+        'reset-health:Clear health records for the selected scope so the watchdog recreates them.'
         'health:Read or write one health record.'
       )
       _describe -t commands 'subcommand' _subcmds
@@ -864,9 +864,8 @@ _nucleus_svc() {
           ;;
         reset-health)
           _arguments \
-            '--json[Machine-readable JSON output.]' \
-            '--system[Show only system-domain services.]' \
-            '--user[Show only user-domain services.]'
+            '--user[Clear only the USER health store.]' \
+            '--system[Clear only the SYSTEM health store (elevates with sudo when needed).]'
           ;;
         health)
           _arguments -C \
@@ -888,25 +887,35 @@ _nucleus_svc() {
               case $words[1] in
                 clear)
                   _arguments \
+                    '--user[Assert the instance runs under the USER scope.]' \
+                    '--system[Assert the instance runs under the SYSTEM scope.]' \
                     '1:instance:'
                   ;;
                 field)
                   _arguments \
+                    '--user[Assert the instance runs under the USER scope.]' \
+                    '--system[Assert the instance runs under the SYSTEM scope.]' \
                     '1:instance:' \
                     '2:field:'
                   ;;
                 is-blocked)
                   _arguments \
+                    '--user[Assert the instance runs under the USER scope.]' \
+                    '--system[Assert the instance runs under the SYSTEM scope.]' \
                     '1:instance:'
                   ;;
                 set-blocked)
                   _arguments \
+                    '--user[Assert the instance runs under the USER scope.]' \
+                    '--system[Assert the instance runs under the SYSTEM scope.]' \
                     '1:instance:' \
                     '2:class:' \
                     '3:remedy:'
                   ;;
                 state-file)
                   _arguments \
+                    '--user[Assert the instance runs under the USER scope.]' \
+                    '--system[Assert the instance runs under the SYSTEM scope.]' \
                     '1:instance:'
                   ;;
               esac

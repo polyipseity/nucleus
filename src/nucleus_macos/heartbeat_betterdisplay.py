@@ -10,7 +10,7 @@ import time
 from collections.abc import Sequence
 
 from nucleus_macos import _support, betterdisplay
-from nucleus_svc import health_records
+from nucleus_svc import context, health_records, registry
 
 """Public API of this module."""
 __all__ = ("INSTANCE", "INTERVAL", "NAME", "run")
@@ -40,6 +40,9 @@ def run(argv: Sequence[str]) -> int:
     once = arguments == (_ONCE,)
     if not betterdisplay.app_running():
         return 1
+    store = health_records.HealthStore.for_scope(
+        registry.scope_of_document(context.services_document(), INSTANCE)
+    )
     healthy_previous = False
     last_anomaly: str | None = None
     while True:
@@ -48,7 +51,7 @@ def run(argv: Sequence[str]) -> int:
         current = betterdisplay.probe()
         if current.state == "healthy":
             if not healthy_previous:
-                health_records.set_success(INSTANCE)
+                store.set_success(INSTANCE)
             healthy_previous = True
             last_anomaly = None
         elif current.state == "anomaly":
@@ -61,7 +64,7 @@ def run(argv: Sequence[str]) -> int:
                 last_anomaly = current.observed
             healthy_previous = False
         elif betterdisplay.converge():
-            health_records.set_success(INSTANCE)
+            store.set_success(INSTANCE)
             healthy_previous = True
             last_anomaly = None
         else:

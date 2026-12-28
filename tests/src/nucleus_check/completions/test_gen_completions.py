@@ -369,7 +369,7 @@ def test_services_provider_uses_cli_not_services_json() -> None:
 def test_bootstrap_verbose_completion_covers_command_and_deps() -> None:
     """Bootstrap completion offers boolean --verbose on the command and deps."""
     bootstrap_text = _command_completion("bootstrap")
-    option = "--verbose[Show child output while bootstrapping.]"
+    option = "--verbose[Stream child output while bootstrapping (concise by default).]"
     assert bootstrap_text.count(option) == 2
 
 

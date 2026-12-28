@@ -505,12 +505,12 @@ def _report_failure(error: Exception, state: _RunState) -> int:
     if step:
         prefix += f"{step}: "
     if detail is None and status is not None:
-        detail = f"{operation} failed with exit status {status}: {message}"
+        detail = f"{operation} failed with exit status {status}"
     if detail is None:
         detail = message
-    suffix = f"; log: {state.log.path}" if state.log is not None else ""
-    _emit(f"{prefix}{detail}{suffix}", Level.ERROR)
     hidden = state.report is None or not state.report.shows(state.stage)
+    suffix = f"; log: {state.log.path}" if state.log is not None and not hidden else ""
+    _emit(f"{prefix}{detail}{suffix}", Level.ERROR)
     if hidden and state.log is not None:
         if completed is not None:
             source = completed.stderr.strip() or completed.stdout.strip()
@@ -952,6 +952,8 @@ def _dsc(
             "",
             "--repo-root",
             str(paths.repo_root),
+            "--user-root",
+            managed_paths.user_root(os.environ),
             "--temp-dir",
             tempfile.gettempdir(),
             "--fallback-wallpaper",
@@ -1573,9 +1575,11 @@ def _services(
             report=report,
             stage=stage,
         )
-    # The health re-arm clears every instance record so no blocked state or loop
-    # history survives an apply, matching the POSIX resetServiceHealth step.
-    _service("service-health", report=report, stage=stage)
+    # The health re-arm clears each scope's instance records so no blocked state
+    # or loop history survives an apply, matching the POSIX resetServiceHealth
+    # steps.  Windows elevated deployment resets both scopes explicitly.
+    _service("service-health", "--scope", "user", report=report, stage=stage)
+    _service("service-health", "--scope", "system", report=report, stage=stage)
     _service(
         "ensure-log-dir",
         "--services-json",

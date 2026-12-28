@@ -185,11 +185,15 @@ class _TerminalSink(Protocol):
 def _is_terminal(stream: object) -> bool:
     """Return whether ``stream`` reports itself as a terminal.
 
-    A sink without ``isatty`` is not a terminal, so it stays plain.
+    A sink without ``isatty`` or with a non-callable ``isatty`` is not a
+    terminal, so it stays plain.
     """
     if not isinstance(stream, _TerminalSink):
         return False
-    return bool(stream.isatty())
+    isatty = getattr(stream, "isatty", None)
+    if not callable(isatty):
+        return False
+    return bool(isatty())
 
 
 def format_message(

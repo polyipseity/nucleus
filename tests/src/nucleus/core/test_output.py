@@ -14,6 +14,7 @@ from nucleus.core.output import (
     Palette,
     Printer,
     Style,
+    _is_terminal,
     command_label,
     emit,
     format_done,
@@ -24,6 +25,7 @@ from nucleus.core.output import (
     palette_for,
     write_json,
 )
+from tests.conftest import clear_color_environment
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -57,6 +59,12 @@ class _Terminal(io.StringIO):
     def isatty(self) -> bool:
         """Claim to be a terminal."""
         return True
+
+
+class _NonCallableIsatty:
+    """A sink whose ``isatty`` attribute is truthy but not callable."""
+
+    isatty = True
 
 
 class _BareSink:
@@ -555,6 +563,11 @@ def test_runtime_terminal_protocol_accepts_isatty_and_rejects_bare_sink(
     assert bare.probed == []
 
 
+def test_is_terminal_rejects_non_callable_isatty() -> None:
+    """A sink whose ``isatty`` attribute is not callable is not a terminal."""
+    assert _is_terminal(_NonCallableIsatty()) is False
+
+
 def test_color_environment_fixture_isolates_ambient_flags(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -562,7 +575,13 @@ def test_color_environment_fixture_isolates_ambient_flags(
     for name in ("CLICOLOR_FORCE", "FORCE_COLOR", "NO_COLOR"):
         assert name not in os.environ
     monkeypatch.setenv("FORCE_COLOR", "1")
-    assert os.environ["FORCE_COLOR"] == "1"
+    clear_color_environment(monkeypatch)
+    for name in ("CLICOLOR_FORCE", "FORCE_COLOR", "NO_COLOR"):
+        assert name not in os.environ
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert palette_for(io.StringIO(), io.StringIO()) == Palette(
+        stdout_enabled=True, stderr_enabled=True
+    )
 
 
 def test_palette_prefers_no_color_over_every_other_variable(

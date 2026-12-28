@@ -304,6 +304,192 @@ def test_camilladsp_heartbeat_defaults_config_under_the_managed_profile(
     assert captured[0]["tasks"] is sentinel
 
 
+def test_windows_service_health_requires_explicit_scope_and_clears_only_that_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The internal entry requires --scope and resets only the named store."""
+    monkeypatch.setattr(
+        service_entries.health_records.context, "user_root", lambda: tmp_path / "user"
+    )
+    monkeypatch.setattr(
+        service_entries.health_records.context,
+        "system_root",
+        lambda: tmp_path / "system",
+    )
+    monkeypatch.setattr(
+        service_entries.health_records, "boot_id", lambda **_kwargs: "boot-1"
+    )
+    monkeypatch.setattr(service_entries, "_is_elevated", lambda: True)
+    user_store = service_entries.health_records.HealthStore(
+        scope="user", root=tmp_path / "user"
+    )
+    system_store = service_entries.health_records.HealthStore(
+        scope="system", root=tmp_path / "system"
+    )
+    user_store.set_blocked("shared", "crash-loop", "restart-loop")
+    system_store.set_blocked("shared", "crash-loop", "restart-loop")
+
+    assert service_entries.service_health_main(()) == 2
+    assert "missing required argument: --scope" in capsys.readouterr().err
+    assert service_entries.service_health_main(("--scope", "bogus")) == 2
+    assert "--scope must be user or system" in capsys.readouterr().err
+    assert user_store.is_blocked("shared") is True
+    assert system_store.is_blocked("shared") is True
+
+    assert service_entries.service_health_main(("--scope", "user")) == 0
+    assert user_store.is_blocked("shared") is False
+    assert system_store.is_blocked("shared") is True
+
+    user_store.set_blocked("shared", "crash-loop", "restart-loop")
+    assert service_entries.service_health_main(("--scope", "system")) == 0
+    assert user_store.is_blocked("shared") is True
+    assert system_store.is_blocked("shared") is False
+
+
+def test_windows_service_health_threads_report_and_stage_to_reset_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The service entry forwards its report and stage into the shared reset."""
+    seen: list[tuple[str, stream.Report | None, str]] = []
+
+    def reset(
+        scope: str,
+        *,
+        report: stream.Report | None = None,
+        stage: str = "rebuild",
+    ) -> None:
+        """Record the scope and threaded arguments."""
+        seen.append((scope, report, stage))
+
+    monkeypatch.setattr(service_entries.health_records, "reset_scope", reset)
+    monkeypatch.setattr(service_entries, "_is_elevated", lambda: True)
+    report = stream.Report(frozenset(), tmp_path / "apply.log")
+
+    assert (
+        service_entries.service_health_main(
+            ("--scope", "user"), report=report, stage="health"
+        )
+        == 0
+    )
+    assert seen == [("user", report, "health")]
+
+
+def test_windows_service_health_instance_read_rejects_contradicting_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An --instance read refuses a --scope that contradicts the registry row."""
+    monkeypatch.setattr(
+        service_entries.health_records.context, "user_root", lambda: tmp_path / "user"
+    )
+    monkeypatch.setattr(
+        service_entries.health_records.context,
+        "system_root",
+        lambda: tmp_path / "system",
+    )
+    monkeypatch.setattr(
+        service_entries.health_records, "boot_id", lambda **_kwargs: "boot-1"
+    )
+    monkeypatch.setattr(service_entries, "_is_elevated", lambda: True)
+    monkeypatch.setattr(
+        service_entries.context,
+        "services_document",
+        lambda: {"shared": {"hostEntry": {"scope": "system"}}},
+    )
+    system_store = service_entries.health_records.HealthStore(
+        scope="system", root=tmp_path / "system"
+    )
+    system_store.set_blocked("shared", "crash-loop", "restart-loop")
+
+    assert (
+        service_entries.service_health_main(
+            ("--scope", "system", "--instance", "shared")
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.strip() == "OK"
+    assert (
+        service_entries.service_health_main(("--scope", "user", "--instance", "shared"))
+        == 2
+    )
+    assert (
+        "--scope user contradicts the registry row scope 'system' for shared"
+        in capsys.readouterr().err
+    )
+    assert system_store.is_blocked("shared") is True
+
+
+def test_windows_service_health_refuses_unprivileged_system_mutation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unprivileged SYSTEM reset is a concrete elevation error and writes nothing."""
+    monkeypatch.setattr(
+        service_entries.health_records.context, "user_root", lambda: tmp_path / "user"
+    )
+    monkeypatch.setattr(
+        service_entries.health_records.context,
+        "system_root",
+        lambda: tmp_path / "system",
+    )
+    monkeypatch.setattr(
+        service_entries.health_records, "boot_id", lambda **_kwargs: "boot-1"
+    )
+    monkeypatch.setattr(service_entries, "_is_elevated", lambda: False)
+    system_store = service_entries.health_records.HealthStore(
+        scope="system", root=tmp_path / "system"
+    )
+    system_store.set_blocked("shared", "crash-loop", "restart-loop")
+
+    assert service_entries.service_health_main(("--scope", "system")) == 1
+    assert "requires elevation" in capsys.readouterr().err
+    assert system_store.is_blocked("shared") is True
+
+
+def test_winget_configuration_passes_the_user_root_to_the_dsc_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The DSC apply receives the --user-root value the Windows apply supplies."""
+    captured: dict[str, object] = {}
+
+    def apply(config_path: Path, **options: object) -> Path:
+        """Record the DSC apply arguments and answer the config path."""
+        captured["config_path"] = config_path
+        captured.update(options)
+        return config_path
+
+    monkeypatch.setattr(service_entries.dsc_apply, "apply_configuration", apply)
+    user_root = r"C:\Users\Admin\AppData\Local\nucleus"
+    assert (
+        service_entries.winget_configuration_main(
+            (
+                "--config-path",
+                str(tmp_path / "task.dsc.yml"),
+                "--wallpaper-path",
+                "",
+                "--existing-wallpaper",
+                "",
+                "--repo-root",
+                r"C:\repo",
+                "--user-root",
+                user_root,
+                "--temp-dir",
+                str(tmp_path),
+                "--fallback-wallpaper",
+                "",
+            )
+        )
+        == 0
+    )
+    assert captured["config_path"] == tmp_path / "task.dsc.yml"
+    assert captured["repo_root"] == r"C:\repo"
+    assert captured["user_root"] == user_root
+
+
 @pytest.mark.parametrize(
     "entry,attribute",
     (

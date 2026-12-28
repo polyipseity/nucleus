@@ -42,6 +42,13 @@ def test_warnings_are_yellow_under_force_color(
     assert "\x1b[33mwarning" in err
 
 
+@pytest.mark.parametrize("message", ("", " ", "\t\n "))
+def test_apply_error_rejects_empty_message(message: str) -> None:
+    """An empty or whitespace-only message cannot reach any failure summary."""
+    with pytest.raises(ValueError, match="empty"):
+        ApplyError(message)
+
+
 def test_redirected_streams_are_plain_without_force_color(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

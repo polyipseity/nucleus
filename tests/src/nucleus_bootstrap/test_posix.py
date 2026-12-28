@@ -1,6 +1,7 @@
 """Tests for the POSIX bootstrap flow, with every child stubbed."""
 
 import hashlib
+import inspect
 import sys
 import threading
 import time
@@ -947,3 +948,9 @@ def test_install_hidden_failure_byte_caps_the_tail(
     assert "bootstrap: " + ("z" * 4096) in err
     assert "bootstrap: " + ("z" * 4097) not in err
     assert err.rstrip().endswith("bootstrap: run again with --verbose for full output")
+
+
+def test_installer_requires_keyword_only_run() -> None:
+    """The POSIX installer helper takes ``run`` by keyword only."""
+    parameter = inspect.signature(posix._installer).parameters["run"]
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY

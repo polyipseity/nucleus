@@ -439,7 +439,7 @@
           "takesValue": false
         },
         {
-          "description": "Show child output while bootstrapping.",
+          "description": "Stream child output while bootstrapping (concise by default).",
           "long": "--verbose",
           "takesValue": false
         },
@@ -466,7 +466,7 @@
               "takesValue": false
             },
             {
-              "description": "Show child output while bootstrapping.",
+              "description": "Stream child output while bootstrapping (concise by default).",
               "long": "--verbose",
               "takesValue": false
             }
@@ -2762,21 +2762,16 @@
           ]
         },
         {
-          "description": "Wipe every health record so the watchdog recreates them at apply time.",
+          "description": "Clear health records for the selected scope so the watchdog recreates them.",
           "flags": [
             {
-              "description": "Machine-readable JSON output.",
-              "long": "--json",
-              "takesValue": false
-            },
-            {
-              "description": "Show only system-domain services.",
-              "long": "--system",
-              "takesValue": false
-            },
-            {
-              "description": "Show only user-domain services.",
+              "description": "Clear only the USER health store.",
               "long": "--user",
+              "takesValue": false
+            },
+            {
+              "description": "Clear only the SYSTEM health store (elevates with sudo when needed).",
+              "long": "--system",
               "takesValue": false
             }
           ],
@@ -2791,7 +2786,18 @@
           "subcommands": [
             {
               "description": "Clear block state and restart history for one instance.",
-              "flags": [],
+              "flags": [
+                {
+                  "description": "Assert the instance runs under the USER scope.",
+                  "long": "--user",
+                  "takesValue": false
+                },
+                {
+                  "description": "Assert the instance runs under the SYSTEM scope.",
+                  "long": "--system",
+                  "takesValue": false
+                }
+              ],
               "name": "clear",
               "positionals": [
                 {
@@ -2803,7 +2809,18 @@
             },
             {
               "description": "Print one field of an instance health record.",
-              "flags": [],
+              "flags": [
+                {
+                  "description": "Assert the instance runs under the USER scope.",
+                  "long": "--user",
+                  "takesValue": false
+                },
+                {
+                  "description": "Assert the instance runs under the SYSTEM scope.",
+                  "long": "--system",
+                  "takesValue": false
+                }
+              ],
               "name": "field",
               "positionals": [
                 {
@@ -2820,7 +2837,18 @@
             },
             {
               "description": "Answer by status: 0 when blocked, 1 otherwise.",
-              "flags": [],
+              "flags": [
+                {
+                  "description": "Assert the instance runs under the USER scope.",
+                  "long": "--user",
+                  "takesValue": false
+                },
+                {
+                  "description": "Assert the instance runs under the SYSTEM scope.",
+                  "long": "--system",
+                  "takesValue": false
+                }
+              ],
               "name": "is-blocked",
               "positionals": [
                 {
@@ -2832,7 +2860,18 @@
             },
             {
               "description": "Record a failure class and remedy for one instance.",
-              "flags": [],
+              "flags": [
+                {
+                  "description": "Assert the instance runs under the USER scope.",
+                  "long": "--user",
+                  "takesValue": false
+                },
+                {
+                  "description": "Assert the instance runs under the SYSTEM scope.",
+                  "long": "--system",
+                  "takesValue": false
+                }
+              ],
               "name": "set-blocked",
               "positionals": [
                 {
@@ -2854,7 +2893,18 @@
             },
             {
               "description": "Print the file holding an instance health record.",
-              "flags": [],
+              "flags": [
+                {
+                  "description": "Assert the instance runs under the USER scope.",
+                  "long": "--user",
+                  "takesValue": false
+                },
+                {
+                  "description": "Assert the instance runs under the SYSTEM scope.",
+                  "long": "--system",
+                  "takesValue": false
+                }
+              ],
               "name": "state-file",
               "positionals": [
                 {

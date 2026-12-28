@@ -1107,6 +1107,29 @@ def test_equal_log_and_report_path_writes_hidden_line_once(tmp_path: Path) -> No
     assert err.getvalue().count(str(log_path)) == 1
 
 
+def test_relative_log_and_absolute_report_path_writes_hidden_line_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A relative log and absolute report log naming one file receive one hidden line."""
+    monkeypatch.chdir(tmp_path)
+    report = stream.Report(frozenset(), tmp_path / "run.log")
+    argv = _python("import sys; print('hidden', flush=True); sys.exit(1)")
+    err = io.StringIO()
+    completed = stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="apply",
+        cwd=tmp_path,
+        report=report,
+        log=Path("run.log"),
+        out=io.StringIO(),
+        err=err,
+    )
+    assert completed.returncode == 1
+    assert (tmp_path / "run.log").read_text(encoding="utf-8") == "apply: hidden\n"
+    assert err.getvalue().count(str(tmp_path / "run.log")) == 1
+
+
 def test_hidden_protocol_and_background_do_not_auto_emit_tail(
     tmp_path: Path,
 ) -> None:

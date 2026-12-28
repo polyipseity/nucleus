@@ -809,17 +809,18 @@ def test_apply_announces_phases_and_rebuild_argv(
     _stub_darwin(monkeypatch, root, empty_history)
     argv_seen: list[tuple[str, ...]] = []
 
-    def fake_nix(root_arg: Path, arguments: tuple[str, ...], **options: object) -> int:
+    def fake_nix(
+        root_arg: Path, arguments: tuple[str, ...], **options: object
+    ) -> process.Completed:
         """Record the argv and run one live child through the real runner."""
         del root_arg, options
         argv_seen.append(arguments)
-        completed = stream.run(
+        return stream.run(
             (sys.executable, "-c", "print('rebuild-child')"),
             display=stream.Display.LIVE,
             label="apply",
             check=False,
         )
-        return completed.returncode
 
     monkeypatch.setattr(
         cli.rebuild,
@@ -1135,8 +1136,12 @@ def test_failure_summary_names_phase_operation_status_and_log(
     report = reports[0]
     assert isinstance(report, stream.Report)
     assert "preflight: cmd arg failed with exit status 3" in captured.err
-    assert "cmd exited with status 3" in captured.err
-    assert f"log: {_report_log(report)}" in captured.err
+    assert captured.err.count("failed with exit status 3") == 1
+    assert "exited with status" not in captured.err
+    log = _report_log(report)
+    assert f"log: {log}" in captured.err
+    assert captured.err.count(str(log)) == 1
+    assert "apply: see the full log for details" in captured.err
     assert "apply: boom" in captured.err
     assert "apply: line-two" in captured.err
     content = _report_log(report).read_text(encoding="utf-8")
@@ -1156,13 +1161,184 @@ def test_failure_summary_still_appears_when_the_stage_is_verbose(
     assert isinstance(report, stream.Report)
     assert "preflight: cmd arg failed with exit status 3" in captured.err
     assert "apply: boom" not in captured.err
-    assert f"log: {_report_log(report)}" in captured.err
+    log = _report_log(report)
+    assert f"log: {log}" in captured.err
+    assert captured.err.count(str(log)) == 1
     assert (
         _report_log(report)
         .read_text(encoding="utf-8")
         .count("preflight: cmd arg failed with exit status 3")
         == 1
     )
+
+
+def test_apply_failure_summary_never_formats_bare_semicolon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed child summary always carries concrete detail, never ``: ;``."""
+    _root, _logs, reports = _stream_stub(monkeypatch, tmp_path, fail=True)
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    log = _report_log(report)
+    error_lines = [
+        line for line in err.splitlines() if line.startswith("apply: error:")
+    ]
+    assert len(error_lines) == 1
+    summary = error_lines[0]
+    assert ": ;" not in err
+    assert summary.count("cmd arg") == 1
+    assert summary.count("failed with exit status 3") == 1
+    assert "exited with status" not in summary
+    assert summary.count(f"log: {log}") == 1
+
+
+def test_rebuild_failure_reports_command_status_tail_and_log_without_empty_detail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A rebuild failure names the command, status, hidden tail, and log once."""
+    _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
+    completed = process.Completed(
+        argv=("darwin-rebuild", "switch", "--flake", "MacBook"),
+        returncode=7,
+        stdout="",
+        stderr="rebuild stderr tail\n",
+    )
+
+    def failing_rebuild(*args: object, **options: object) -> None:
+        """Fail the rebuild command the way a real child does."""
+        del args, options
+        raise process.CommandFailed(completed)
+
+    monkeypatch.setattr(cli.rebuild, "rebuild", failing_rebuild)
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    log = _report_log(report)
+    error_lines = [
+        line for line in err.splitlines() if line.startswith("apply: error:")
+    ]
+    assert len(error_lines) == 1
+    summary = error_lines[0]
+    assert (
+        "rebuild: darwin-rebuild switch --flake MacBook failed with exit status 7"
+        in summary
+    )
+    assert summary.count("failed with exit status 7") == 1
+    assert "exited with status" not in summary
+    assert summary.count(f"log: {log}") == 1
+    assert err.count(str(log)) == 1
+    assert ": ;" not in err
+    assert "rebuild stderr tail" not in summary
+    assert err.count("apply: rebuild stderr tail") == 1
+    assert "apply: see the full log for details" in err
+    content = log.read_text(encoding="utf-8")
+    assert content.count(summary) == 1
+    assert "exited with status" not in content
+
+
+def test_hidden_failure_tail_keeps_last_twenty_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hidden failure reports command, status, last 20 lines, and log path."""
+    _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
+
+    def failing_child(
+        _root: Path,
+        *,
+        enabled: bool,
+        store_audit: bool,
+        min_free_bytes: str,
+        sudo_prefix: tuple[str, ...] = (),
+        report: stream.Report | None = None,
+        stage: str = "preflight",
+    ) -> None:
+        """Run a hidden child that prints 25 lines and exits non-zero."""
+        del enabled, store_audit, min_free_bytes, sudo_prefix
+        reports.append(report)
+        lines = [f"line-{index:02d}" for index in range(25)]
+        script = (
+            "import sys; "
+            + "; ".join(f"print({line!r})" for line in lines)
+            + "; sys.exit(3)"
+        )
+        stream.run(
+            (sys.executable, "-c", script),
+            display=stream.Display.LIVE,
+            label="apply",
+            check=True,
+            report=report,
+            stage=stage,
+        )
+
+    monkeypatch.setattr(cli.rebuild, "run_health_check", failing_child)
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    log = _report_log(report)
+    summary = next(
+        line for line in err.splitlines() if line.startswith("apply: error:")
+    )
+    assert str(sys.executable) in summary
+    assert "failed with exit status 3" in summary
+    assert summary.count(f"log: {log}") == 1
+    assert err.count(str(log)) == 1
+    tail_lines = [line for line in err.splitlines() if line.startswith("apply: line-")]
+    assert tail_lines == [f"apply: line-{index:02d}" for index in range(5, 25)]
+    assert "apply: line-04" not in err
+    assert "apply: see the full log for details" in err
+
+
+def test_hidden_failure_tail_respects_the_4096_byte_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hidden failure tail longer than 4096 bytes keeps only its last bytes."""
+    _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
+
+    def failing_child(
+        _root: Path,
+        *,
+        enabled: bool,
+        store_audit: bool,
+        min_free_bytes: str,
+        sudo_prefix: tuple[str, ...] = (),
+        report: stream.Report | None = None,
+        stage: str = "preflight",
+    ) -> None:
+        """Run a hidden child that prints one 5000-character line."""
+        del enabled, store_audit, min_free_bytes, sudo_prefix
+        reports.append(report)
+        script = "import sys; sys.stdout.write('x' * 5000 + '\\n'); sys.exit(4)"
+        stream.run(
+            (sys.executable, "-c", script),
+            display=stream.Display.LIVE,
+            label="apply",
+            check=True,
+            report=report,
+            stage=stage,
+        )
+
+    monkeypatch.setattr(cli.rebuild, "run_health_check", failing_child)
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err
+    report = reports[0]
+    assert isinstance(report, stream.Report)
+    log = _report_log(report)
+    summary = next(
+        line for line in err.splitlines() if line.startswith("apply: error:")
+    )
+    assert "failed with exit status 4" in summary
+    assert summary.count(f"log: {log}") == 1
+    assert err.count(str(log)) == 1
+    tail_lines = [
+        line
+        for line in err.splitlines()
+        if line.startswith("apply: ") and set(line.removeprefix("apply: ")) == {"x"}
+    ]
+    assert tail_lines == ["apply: " + "x" * 4096]
 
 
 def test_unexpected_exception_is_one_error_without_a_traceback(
@@ -1812,8 +1988,10 @@ def test_hidden_failure_emits_one_summary_and_console_only_tail(
     assert content.count("apply: line-one") == 1
     assert content.count("apply: line-two") == 1
     assert content.count("apply: line-two") == 1
-    assert f"log: {_report_log(report)}" in captured.err
-    assert f"see the full log: {_report_log(report)}" in captured.err
+    log = _report_log(report)
+    assert f"log: {log}" in captured.err
+    assert captured.err.count(str(log)) == 1
+    assert "apply: see the full log for details" in captured.err
 
 
 def test_internal_macos_missing_configure_is_one_f1_error_without_traceback(

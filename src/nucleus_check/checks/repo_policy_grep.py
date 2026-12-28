@@ -901,7 +901,7 @@ def _cloud_mount_invariants(context: StepContext, _paths: tuple[str, ...]) -> _S
 # --- service supervision invariants -------------------------------------------
 
 """The health library, which owns the loop thresholds on every host."""
-_HEALTH_LIBRARY = "src/nucleus_svc/health.py"
+_HEALTH_LIBRARY = "src/nucleus_svc/health_records.py"
 
 """The watchdog rule table, the only consumer of the loop predicate."""
 _WATCHDOG = "src/nucleus_svc/watchdog.py"

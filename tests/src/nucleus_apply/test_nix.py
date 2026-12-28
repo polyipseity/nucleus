@@ -8,7 +8,7 @@ from typing import NoReturn
 import pytest
 
 from nucleus.core import process, stream
-from nucleus_apply import env, nix
+from nucleus_apply import env, nix, rebuild
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -20,7 +20,7 @@ _SIGNATURE = "error: don't know how to recreate store derivation '/nix/store/a.d
 def _completed(status: int, stderr: str = "", stdout: str = "") -> process.Completed:
     """Return a captured result with the given status and streams."""
     return process.Completed(
-        argv=(),
+        argv=("nix", "eval"),
         returncode=status,
         stdout=stdout,
         stderr=stderr,
@@ -40,7 +40,7 @@ def test_a_clean_run_is_one_attempt(
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", fake)
-    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 0
+    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False).returncode == 0
     assert len(attempts) == 1
     options = attempts[0]
     assert options["display"] is stream.Display.LIVE
@@ -64,7 +64,7 @@ def test_an_unrelated_failure_is_not_retried(
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", fake)
-    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 42
+    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False).returncode == 42
     assert len(attempts) == 1
 
 
@@ -90,7 +90,7 @@ def test_the_signature_gets_exactly_one_repair_attempt(
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", fake)
     monkeypatch.setenv("NIX_CONFIG", "max-jobs = 4")
-    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 0
+    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False).returncode == 0
     assert len(configs) == 2
     assert configs[0] == "max-jobs = 4"
     assert configs[1] == "max-jobs = 4\neval-cache = false"
@@ -102,12 +102,15 @@ def test_the_signature_gets_exactly_one_repair_attempt(
 def test_a_failed_repair_reports_the_original_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """When the retry also fails, the caller sees the first attempt's status."""
+    """When the retry also fails, the caller receives the first attempt's child."""
+    first = _completed(42, _SIGNATURE)
+    retry = _completed(9, "retry tail")
+    results = iter([first, retry])
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
-    monkeypatch.setattr(
-        nix.stream, "run", lambda argv, **options: _completed(42, _SIGNATURE)
-    )
-    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False) == 42
+    monkeypatch.setattr(nix.stream, "run", lambda argv, **options: next(results))
+    returned = nix.run(tmp_path, ("build", "./src#probe"), as_root=False)
+    assert returned is first
+    assert returned.returncode == 42
 
 
 def test_the_watch_reaches_the_runner(
@@ -136,7 +139,12 @@ def test_the_watch_reaches_the_runner(
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", fake)
-    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False, watch=watch) == 0
+    assert (
+        nix.run(
+            tmp_path, ("build", "./src#probe"), as_root=False, watch=watch
+        ).returncode
+        == 0
+    )
     assert watches == [watch]
 
 
@@ -190,13 +198,11 @@ def test_the_pin_environment_wins_over_the_eval(
         "run",
         lambda argv, **options: calls.append(tuple(argv)) or _completed(0),
     )
-    assert nix._nixpkgs(tmp_path, as_root=False) == "/nix/store/pinned-nixpkgs"
+    assert nix._nixpkgs(tmp_path) == "/nix/store/pinned-nixpkgs"
     assert calls == []
 
 
-@pytest.mark.parametrize("as_root", (False, True))
 def test_a_missing_pin_evaluates_live_and_keeps_parsed_output_on_stderr(
-    as_root: bool,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -210,7 +216,7 @@ def test_a_missing_pin_evaluates_live_and_keeps_parsed_output_on_stderr(
         return _completed(0, stdout="/nix/store/evaluated-nixpkgs\n")
 
     monkeypatch.setattr(nix.stream, "run", fake)
-    assert nix._nixpkgs(tmp_path, as_root=as_root) == "/nix/store/evaluated-nixpkgs"
+    assert nix._nixpkgs(tmp_path) == "/nix/store/evaluated-nixpkgs"
     argv, options = calls[0]
     assert argv == (
         "nix",
@@ -237,13 +243,35 @@ def test_a_missing_pin_eval_failure_reports_the_concrete_error(
     monkeypatch.delenv(env.PIN_ENV, raising=False)
 
     def fail(argv: Sequence[str], **options: object) -> process.Completed:
-        """Answer a non-zero eval with a concrete stderr message."""
-        del argv, options
-        return _completed(1, "error: path does not contain a flake")
+        """Answer a non-zero checked eval with a concrete stderr message."""
+        del argv
+        completed = _completed(1, "error: path does not contain a flake")
+        if options.get("check"):
+            raise process.CommandFailed(completed)
+        return completed
 
     monkeypatch.setattr(nix.stream, "run", fail)
     with pytest.raises(nix.ApplyError, match="path does not contain a flake"):
-        nix._nixpkgs(tmp_path, as_root=True)
+        nix._nixpkgs(tmp_path)
+
+
+def test_nix_run_returns_completed_and_fatal_caller_raises_command_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """run returns the child's Completed and _require propagates it as CommandFailed."""
+    completed = process.Completed(
+        argv=("nix", "build", "./src#probe"),
+        returncode=7,
+        stdout="",
+        stderr="boom\n",
+    )
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(nix.stream, "run", lambda argv, **options: completed)
+    returned = nix.run(tmp_path, ("build", "./src#probe"), as_root=False)
+    assert returned is completed
+    with pytest.raises(process.CommandFailed) as raised:
+        rebuild._require(returned)
+    assert raised.value.completed is completed
 
 
 def test_expired_is_the_public_store_lock_expiry_callback() -> None:
@@ -258,6 +286,7 @@ def test_nix_module_keeps_no_keepalive_or_captured_run() -> None:
     source = Path(nix.__file__).read_text(encoding="utf-8")
     assert not hasattr(nix, "SudoKeepalive")
     assert not hasattr(nix, "keepalive")
+    assert not hasattr(nix, "eval_cache")
     assert "process.run" not in source
     assert "SudoKeepalive" not in source
     assert "/bin/sh" not in source

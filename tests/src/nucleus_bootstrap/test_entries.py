@@ -124,7 +124,10 @@ fi
 
 
 def _cmd_echo(text: str) -> str:
-    """Return ``text`` escaped for a literal cmd.exe ``echo`` inside a paren block."""
+    """Return ``text`` escaped for a literal cmd.exe ``echo`` inside a paren block.
+
+    ``!`` stays literal because the cmd.exe stub never enables delayed expansion.
+    """
     escaped = text.replace("^", "^^").replace("%", "%%")
     for char in "&|<>()":
         escaped = escaped.replace(char, f"^{char}")
@@ -969,19 +972,30 @@ def _ps1_installer_environment(
     return env
 
 
-def _write_ps1_driver(tmp_path: Path) -> Path:
-    """Write a driver that stubs Invoke-WebRequest and invokes the PS1 wrapper."""
+def _write_ps1_driver(tmp_path: Path, *, powershell_body: str | None = None) -> Path:
+    """Write a driver that stubs Invoke-WebRequest and invokes the PS1 wrapper.
+
+    When ``powershell_body`` is set, the driver also defines a ``powershell.exe``
+    function that shadows the external command so a test can drive the wrapper's
+    installer invocation without a real child process.
+    """
+    override = ""
+    if powershell_body is not None:
+        override = f"""function powershell.exe {{
+{powershell_body}
+}}
+"""
     driver = tmp_path / "driver.ps1"
     driver.write_text(
-        """$source = $env:NUCLEUS_TEST_INSTALLER_SOURCE
-function Invoke-WebRequest {
+        f"""{override}$source = $env:NUCLEUS_TEST_INSTALLER_SOURCE
+function Invoke-WebRequest {{
   param([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing)
   Copy-Item -LiteralPath $source -Destination $OutFile -Force
-}
+}}
 $bootstrapArgs = @()
-if (-not [string]::IsNullOrEmpty($env:NUCLEUS_TEST_ARGS_FILE)) {
+if (-not [string]::IsNullOrEmpty($env:NUCLEUS_TEST_ARGS_FILE)) {{
   $bootstrapArgs = @(Get-Content -LiteralPath $env:NUCLEUS_TEST_ARGS_FILE)
-}
+}}
 & $env:NUCLEUS_TEST_SCRIPT @bootstrapArgs
 exit $LASTEXITCODE
 """,
@@ -991,7 +1005,11 @@ exit $LASTEXITCODE
 
 
 def _prepare_ps1_installer_test(
-    tmp_path: Path, *, installer_body: str, args: tuple[str, ...]
+    tmp_path: Path,
+    *,
+    installer_body: str,
+    args: tuple[str, ...],
+    powershell_body: str | None = None,
 ) -> tuple[dict[str, str], Path, Path, Path]:
     """Set up stubs, args, and environment for one PS1 installer test."""
     pwsh = require_tool("pwsh")
@@ -1012,7 +1030,7 @@ def _prepare_ps1_installer_test(
     installer_source.write_text(installer_body, encoding="utf-8")
     args_file = tmp_path / "args.txt"
     args_file.write_text("\n".join(args) + "\n", encoding="utf-8")
-    driver = _write_ps1_driver(tmp_path)
+    driver = _write_ps1_driver(tmp_path, powershell_body=powershell_body)
     env = _ps1_installer_environment(
         home=home,
         bin_dir=bin_dir,
@@ -1145,9 +1163,10 @@ def test_bootstrap_sh_installer_failure_prints_bounded_tail_and_hint(
             "exit 7\n"
         ),
         "bytes": (
-            'awk \'BEGIN { for (i = 0; i < 5000; i++) printf "z"; printf "\\n" }\'\n'
+            'awk \'BEGIN { printf "\\n"; for (i = 0; i < 5000; i++) printf "z" }\'\n'
             "exit 7\n"
         ),
+        "multibyte": ("printf '%s' '" + ("€" * 3000) + "'\nexit 7\n"),
     }
     for label, installer_script in cases.items():
         case = tmp_path / label
@@ -1178,6 +1197,19 @@ def test_bootstrap_sh_installer_failure_prints_bounded_tail_and_hint(
                 assert f"bootstrap: installer-line-{index}" in err_lines
             for index in range(10):
                 assert f"bootstrap: installer-line-{index}" not in err_lines
+        elif label == "multibyte":
+            assert "\ufffd" not in err
+            tail_lines = [
+                line
+                for line in err_lines
+                if line.startswith("bootstrap: ")
+                and not line.startswith("bootstrap: error:")
+                and not line.startswith("bootstrap: run again")
+            ]
+            assert len(tail_lines) == 1, err_lines
+            payload = tail_lines[0][len("bootstrap: ") :]
+            assert payload == "€" * 1365
+            assert len(payload.encode("utf-8")) <= 4096
         else:
             assert "bootstrap: " + ("z" * 4096) in err
             assert "bootstrap: " + ("z" * 4097) not in err
@@ -1198,7 +1230,7 @@ def test_bootstrap_ps1_installer_capture_default_and_verbose(tmp_path: Path) -> 
             if not verbose
             else ("--verbose", "--with-check-deps", "apply", "--flag")
         )
-        env, driver, trace, home = _prepare_ps1_installer_test(
+        env, driver, trace, _home = _prepare_ps1_installer_test(
             case,
             installer_body=_ps1_install_chatter_script(),
             args=args,
@@ -1218,7 +1250,7 @@ def test_bootstrap_ps1_installer_capture_default_and_verbose(tmp_path: Path) -> 
         lines = trace.read_text(encoding="utf-8").splitlines()
         assert lines[:4] == ["run", "--locked", "--project", str(REPO_ROOT)]
         assert lines[4:] == ["nucleus", "bootstrap", *args]
-        assert not list(home.glob("*.log"))
+        assert not list(case.rglob("*.log"))
 
 
 def test_bootstrap_ps1_verbose_detection_covers_deps_and_stops_at_apply(
@@ -1237,7 +1269,7 @@ def test_bootstrap_ps1_verbose_detection_covers_deps_and_stops_at_apply(
     for label, args, verbose in cases:
         case = tmp_path / label
         case.mkdir()
-        env, driver, trace, home = _prepare_ps1_installer_test(
+        env, driver, trace, _home = _prepare_ps1_installer_test(
             case,
             installer_body=_ps1_install_chatter_script(),
             args=args,
@@ -1257,7 +1289,7 @@ def test_bootstrap_ps1_verbose_detection_covers_deps_and_stops_at_apply(
         lines = trace.read_text(encoding="utf-8").splitlines()
         assert lines[:4] == ["run", "--locked", "--project", str(REPO_ROOT)]
         assert lines[4:] == ["nucleus", "bootstrap", *args]
-        assert not list(home.glob("*.log"))
+        assert not list(case.rglob("*.log"))
 
 
 def test_bootstrap_ps1_failure_tail_and_hint(tmp_path: Path) -> None:
@@ -1301,4 +1333,80 @@ def test_bootstrap_ps1_failure_tail_and_hint(tmp_path: Path) -> None:
         assert err.rstrip().endswith(
             "bootstrap: run again with --verbose for full output"
         )
-        assert not list(case.glob("*.log"))
+        assert not list(case.rglob("*.log"))
+
+
+def test_bootstrap_ps1_multibyte_failure_tail_decodes_cleanly(
+    tmp_path: Path,
+) -> None:
+    """A long multibyte PS1 tail trims on a UTF-8 boundary before decoding."""
+    pwsh = require_tool("pwsh")
+    case = tmp_path / "multibyte"
+    case.mkdir()
+    powershell_body = (
+        "Write-Output ([string]::new([char]0x20AC, 3000))\n$global:LASTEXITCODE = 7\n"
+    )
+    env, driver, _trace, _home = _prepare_ps1_installer_test(
+        case,
+        installer_body="exit 0\n",
+        args=("--with-check-deps",),
+        powershell_body=powershell_body,
+    )
+    completed = capture(
+        (pwsh, "-NoProfile", "-File", str(driver)), cwd=REPO_ROOT, env=env
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    err = completed.stderr
+    assert (
+        f"bootstrap: error: uv installer failed for https://astral.sh/uv/{_PINNED_UV}/install.ps1"
+        in err
+    )
+    assert "\ufffd" not in err
+    tail_lines = [
+        line
+        for line in err.splitlines()
+        if line.startswith("bootstrap: ")
+        and not line.startswith("bootstrap: error:")
+        and not line.startswith("bootstrap: run again")
+    ]
+    assert len(tail_lines) == 1, err.splitlines()
+    payload = tail_lines[0][len("bootstrap: ") :]
+    assert payload == "€" * 1365
+    assert len(payload.encode("utf-8")) <= 4096
+    assert err.rstrip().endswith("bootstrap: run again with --verbose for full output")
+    assert not list(case.rglob("*.log"))
+
+
+def test_bootstrap_ps1_catch_path_omits_empty_tail_and_hint(tmp_path: Path) -> None:
+    """A non-verbose installer exception prints the concrete error and no empty tail."""
+    pwsh = require_tool("pwsh")
+    case = tmp_path / "catch"
+    case.mkdir()
+    env, driver, trace, _home = _prepare_ps1_installer_test(
+        case,
+        installer_body="exit 0\n",
+        args=("--with-check-deps",),
+        powershell_body='throw "powershell-boom"',
+    )
+    completed = capture(
+        (pwsh, "-NoProfile", "-File", str(driver)), cwd=REPO_ROOT, env=env
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    err = completed.stderr
+    assert (
+        f"bootstrap: error: uv installer failed for https://astral.sh/uv/{_PINNED_UV}/install.ps1"
+        in err
+    )
+    assert "powershell-boom" in err
+    assert "bootstrap: run again with --verbose for full output" not in err
+    assert "bootstrap: " not in err.splitlines()
+    assert not trace.exists()
+    assert not list(case.rglob("*.log"))
+
+
+def test_cmd_echo_escapes_literals_and_keeps_bang_literal() -> None:
+    """The cmd.exe echo stub escapes block metacharacters and leaves ``!`` literal."""
+    assert "delayed expansion" in (_cmd_echo.__doc__ or "")
+    assert _cmd_echo("a&b|c<d>e(f)%g^h!i") == "a^&b^|c^<d^>e^(f^)%%g^^h!i"

@@ -121,3 +121,21 @@ def test_run_nix_uses_the_live_runner(
     assert options["display"] is stream.Display.LIVE
     assert options["label"] == "run-nix"
     assert isinstance(options["env"], dict)
+
+
+def test_run_nix_returns_the_first_status_when_the_retry_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """run-nix consumes the returned Completed and keeps the first attempt's status."""
+    first = process.Completed(
+        argv=("nix", "build"),
+        returncode=42,
+        stdout="",
+        stderr="error: don't know how to recreate store derivation '/nix/store/a.drv'\n",
+    )
+    retry = process.Completed(
+        argv=("nix", "build"), returncode=9, stdout="", stderr="retry failed\n"
+    )
+    results = iter([first, retry])
+    monkeypatch.setattr(shell.stream, "run", lambda argv, **options: next(results))
+    assert invoke_utils(shell, ("run-nix", "nix", "build")) == 42

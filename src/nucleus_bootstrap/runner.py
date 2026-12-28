@@ -1,8 +1,8 @@
 """The one bootstrap child runner, its report, and bounded failure hint."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TextIO
+from typing import Protocol, TextIO
 
 from nucleus.core import process, stream
 
@@ -15,8 +15,34 @@ _STAGE = "deps"
 """The guidance printed after a hidden child failure tail."""
 _FAILURE_HINT = "run again with --verbose for full output"
 
-"""A bootstrap child runner seeded from ``stream.run``."""
-type Runner = Callable[..., process.Completed]
+
+class Runner(Protocol):
+    """A child runner seeded from ``stream.run`` with bound report and stage."""
+
+    def __call__(
+        self,
+        argv: Sequence[str],
+        *,
+        display: stream.Display,
+        label: str,
+        reason: stream.HiddenReason | None = None,
+        shown_argv: Sequence[str] | None = None,
+        shown_input: str | None = None,
+        cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
+        unset_env: Sequence[str] = (),
+        input: str | None = None,
+        timeout: float | None = None,
+        watch: stream.LockWatch | None = None,
+        check: bool = False,
+        stdio: stream.Stdio = stream.Stdio.PIPE,
+        log: Path | None = None,
+        merge: bool = False,
+        out: TextIO | None = None,
+        err: TextIO | None = None,
+    ) -> process.Completed:
+        """Run one bootstrap child with the bound report and ``deps`` stage."""
+        ...
 
 
 def report(verbose: bool) -> stream.Report:

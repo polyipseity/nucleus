@@ -12,7 +12,14 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from nucleus.core import jsonio, process, stream
-from nucleus_svc import console, context, entries, health, host_services, timing
+from nucleus_svc import (
+    console,
+    context,
+    entries,
+    health_records,
+    host_services,
+    timing,
+)
 
 """Public API of this module."""
 __all__ = (
@@ -384,15 +391,28 @@ def status(
                 "state": None,
                 "exitCode": None,
             }
-    if health.is_blocked(name):
-        blocked: jsonio.JSON = health.field(name, "class")
-        remedy: jsonio.JSON = health.field(name, "remedy") or None
+    store = health_records.HealthStore.for_scope(_entry_scope(entry))
+    if store.is_blocked(name):
+        blocked: jsonio.JSON = store.field(name, "class")
+        remedy: jsonio.JSON = store.field(name, "remedy") or None
     else:
         blocked = None
         remedy = None
     platform["blocked"] = blocked
     platform["blockedRemedy"] = remedy
     return platform
+
+
+def _entry_scope(entry: Mapping[str, jsonio.JSON]) -> health_records.Scope:
+    """Return the scope a registry host entry declares."""
+    value = entry.get("scope")
+    if value == "user":
+        return "user"
+    if value == "system":
+        return "system"
+    raise console.SvcError(
+        f"service row declares scope {value!r}; expected 'user' or 'system'"
+    )
 
 
 def diagnostic(
@@ -404,7 +424,7 @@ def diagnostic(
     svc_id = entries.text(entry, "service")
     match svc_type:
         case "macos-launchctl":
-            scope = entries.text(entry, "scope", "system")
+            scope = _entry_scope(entry)
             domain = entries.text(entry, "launchdDomain", "gui")
             prefix = sudo_prefix if scope == "system" else ()
             service_target = resolve_target(scope, domain, svc_id)
@@ -425,10 +445,9 @@ def diagnostic(
                 return f"state={state}{suffix}"
             return "unreadable"
         case "nixos-systemctl":
-            scope_flag = (
-                ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
-            )
-            privilege = sudo_prefix if scope_flag != ("--user",) else ()
+            scope = _entry_scope(entry)
+            scope_flag = ("--user",) if scope == "user" else ()
+            privilege = sudo_prefix if scope == "system" else ()
             completed = stream.run(
                 (
                     *privilege,
@@ -537,7 +556,7 @@ def _macos_status(
     sudo_prefix: Sequence[str] = (),
 ) -> dict[str, jsonio.JSON]:
     """Probe one launchd job, telling an unreadable probe from a stopped job."""
-    scope = entries.text(entry, "scope", "system")
+    scope = _entry_scope(entry)
     domain = entries.text(entry, "launchdDomain", "gui")
     domain_prefix = sudo_prefix if scope == "system" else ()
     socket_activated = entry.get("socketActivated") is True
@@ -651,8 +670,9 @@ def _systemd_status(
     sudo_prefix: Sequence[str] = (),
 ) -> dict[str, jsonio.JSON]:
     """Probe one systemd unit, keeping ``systemctl``'s own status words."""
-    scope_flag = ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
-    privilege = sudo_prefix if entries.text(entry, "scope", "system") != "user" else ()
+    scope = _entry_scope(entry)
+    scope_flag = ("--user",) if scope == "user" else ()
+    privilege = sudo_prefix if scope == "system" else ()
     is_active = (
         systemd_state(scope_flag, "is-active", svc_id, sudo_prefix=privilege)
         or "inactive"
@@ -691,7 +711,7 @@ def _launchd_instances(
     stage: str = "rebuild",
 ) -> tuple[str, ...]:
     """Return the launchd labels that start with ``prefix``."""
-    scope = entries.text(entry, "scope", "system")
+    scope = _entry_scope(entry)
     if scope == "user" and context.uid() == 0:
         argv: tuple[str, ...] = (
             "launchctl",
@@ -733,8 +753,9 @@ def _systemd_instances(
     stage: str = "rebuild",
 ) -> tuple[str, ...]:
     """Return the systemd units that start with ``prefix``."""
-    scope_flag = ("--user",) if entries.text(entry, "scope", "system") == "user" else ()
-    privilege = sudo_prefix if entries.text(entry, "scope", "system") != "user" else ()
+    scope = _entry_scope(entry)
+    scope_flag = ("--user",) if scope == "user" else ()
+    privilege = sudo_prefix if scope == "system" else ()
     completed = stream.run(
         (
             *privilege,

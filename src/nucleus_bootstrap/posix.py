@@ -72,7 +72,7 @@ def run(
         status.converge(
             dependency,
             status.probe(dependency, run=child),
-            _installer(root, pinned, dependency, child),
+            _installer(root, pinned, dependency, run=child),
             run=child,
         )
     if options.with_check_deps:
@@ -320,6 +320,7 @@ def _installer(
     root: Path,
     pinned: versions.Versions,
     dependency: status.Dependency,
+    *,
     run: Runner,
 ) -> Callable[[], Path]:
     """Return the install step for ``dependency``, which returns its binary path."""

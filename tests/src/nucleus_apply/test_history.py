@@ -161,26 +161,30 @@ def test_git_fields_are_read_from_a_real_checkout(roots: Path, tmp_path: Path) -
     assert entry["hasUntracked"] is False
 
 
-def test_git_probe_streams_live_to_stderr(
+def test_history_probe_keeps_live_stderr_diagnostic(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """History git probes stream live under their label without touching stdout."""
+    """The live git probe keeps the No-tags stderr diagnostic visible to the operator."""
+    diagnostic = "fatal: No tags can describe anything.\n"
     calls: list[dict[str, object]] = []
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
-        """Record the probe options and answer a boolean check."""
-        del argv
+        """Record the probe options and answer the describe failure."""
         calls.append(options)
-        return process.Completed(argv=(), returncode=0, stdout="true\n", stderr="")
+        return process.Completed(
+            argv=argv, returncode=128, stdout="", stderr=diagnostic
+        )
 
     monkeypatch.setattr(history.stream, "run", fake)
-    completed = history._git(tmp_path, "rev-parse", "--is-inside-work-tree")
-    assert completed.stdout == "true\n"
+    completed = history._git(tmp_path, "describe", "--tags", "--abbrev=0")
+    assert completed.stderr == diagnostic
     assert calls[0]["display"] is stream.Display.LIVE
     assert calls[0]["label"] == "history"
     assert calls[0]["check"] is False
     assert calls[0]["out"] is sys.stderr
     assert calls[0]["err"] is sys.stderr
+    docstring = history._git.__doc__ or ""
+    assert "No tags can describe" in docstring
 
 
 def test_human_rendering_lists_every_field_in_order(roots: Path) -> None:

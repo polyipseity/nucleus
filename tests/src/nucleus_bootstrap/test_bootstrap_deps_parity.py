@@ -834,7 +834,7 @@ def test_ci_setup_uv_version_matches_env_pins() -> None:
 
 
 def test_ci_bootstrap_steps_pass_check_deps_and_verbose() -> None:
-    """Both CI bootstrap provisioning steps pass --with-check-deps and --verbose."""
+    """Each CI bootstrap step (shell and PS1) passes the shared flags."""
     runs = [
         str(step.get("run", ""))
         for step in _ci_steps()
@@ -842,10 +842,22 @@ def test_ci_bootstrap_steps_pass_check_deps_and_verbose() -> None:
         or "scripts/bootstrap.ps1" in str(step.get("run", ""))
     ]
     assert len(runs) == 2, f"expected two bootstrap steps, found {len(runs)}"
+    shells = [run for run in runs if "scripts/bootstrap.sh" in run]
+    powershells = [run for run in runs if "scripts/bootstrap.ps1" in run]
+    assert len(shells) == 1, f"expected one bootstrap.sh step, found {len(shells)}"
+    assert len(powershells) == 1, (
+        f"expected one bootstrap.ps1 step, found {len(powershells)}"
+    )
     for run in runs:
         assert "--force-admin" in run, f"missing --force-admin in: {run}"
         assert "--with-check-deps" in run, f"missing --with-check-deps in: {run}"
         assert "--verbose" in run, f"missing --verbose in: {run}"
+
+
+def test_ci_nix_installer_comment_names_build_provenance_once() -> None:
+    """The CI comment explains the nix-installer warning by name only once."""
+    text = _CI.read_text(encoding="utf-8")
+    assert text.count("build-provenance") == 1
 
 
 def test_generated_completions_and_profile_match_the_cli_spec() -> None:

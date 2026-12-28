@@ -14,7 +14,7 @@ import time
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import NoReturn, cast
 
 from nucleus.core import jsonio, process, stream
 from nucleus.core.command import command_argv
@@ -216,7 +216,9 @@ def _capture_generations(
             stage=stage,
         )
         if not listing.ok:
-            _fail_with_output("")
+            _fail_with_output(
+                "darwin-rebuild --list-generations failed; output was streamed above"
+            )
         text = listing.stdout + listing.stderr
         return text, len(text.splitlines())
     if shutil.which("nix-env") is not None:
@@ -398,7 +400,7 @@ def _builder_store(
     started = _start_builder(root, report=report, stage=stage)
     try:
         if not _builder_ready(root, sudo_prefix, report=report, stage=stage):
-            raise ApplyError("", 1)
+            raise ApplyError("linux-builder is not ready for the store audit", 1)
         parsed = _parsed(_ssh_store(report=report, stage=stage))
         for path, size in _top(_sizes(parsed), _TOP_BUILDER_CLOSURES):
             console.say(f"{_human_size(size)}\t{path}")
@@ -538,15 +540,19 @@ def _privileged(
     return (*sudo_prefix, *argv)
 
 
-def _fail_with_output(message: str) -> None:
+def _fail_with_output(message: str) -> NoReturn:
     """Report the failure once and abandon the run.
 
     WHY no output parameter: every child here streams live or logs already, so
     replaying captured output would duplicate every line.
+
+    Raises:
+        ValueError: When ``message`` is empty or whitespace only, so no failure
+            summary can format a bare ``: ;``.
     """
-    if message:
-        console.error(message)
-    raise ApplyError("", 1)
+    if not message.strip():
+        raise ValueError("store failure message must not be empty")
+    console.error(message)
 
 
 def _object(value: jsonio.JSON) -> Mapping[str, jsonio.JSON] | None:
