@@ -1,5 +1,6 @@
 """Behavioural tests for the Python iCloud zsh hooks."""
 
+import os
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -569,8 +570,8 @@ def test_support_capture_runs_children_silently(
     completed = _support.capture((sys.executable, "-c", script))
     printed = capfd.readouterr()
     assert completed.returncode == 0
-    assert completed.stdout == "out-marker\n"
-    assert completed.stderr == "err-marker\n"
+    assert completed.stdout == f"out-marker{os.linesep}"
+    assert completed.stderr == f"err-marker{os.linesep}"
     assert printed.out == ""
     assert printed.err == ""
 

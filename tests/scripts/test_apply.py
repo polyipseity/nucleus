@@ -228,7 +228,11 @@ def test_main_noninteractive_help_prints_usage_and_launcher_line_without_uv(
     output = capsys.readouterr()
     root = Path(__file__).resolve().parents[2]
     usage = (
-        (root / "src" / "nucleus_apply" / "usage.txt")
+        (
+            root / "src" / "nucleus_windows" / "apply-usage.txt"
+            if sys.platform == "win32"
+            else root / "src" / "nucleus_apply" / "usage.txt"
+        )
         .read_text(encoding="utf-8")
         .replace("{min_free_bytes}", str(space.minimum(space.load())))
     )

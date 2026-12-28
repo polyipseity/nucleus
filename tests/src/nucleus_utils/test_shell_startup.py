@@ -803,6 +803,7 @@ def test_cargo_uses_rust_toolchain_file_in_cwd(
     assert argv == ("/rust/bin/cargo", "check")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX executable-bit fallback")
 def test_managed_dev_tool_falls_back_to_default_bin(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1809,7 +1810,7 @@ def _run_default_mkdir(
     return status, log_lines, cwd
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX zsh only")
+@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin zsh mkdir hook only")
 def test_default_mkdir_runs_bin_mkdir_and_marks_once(tmp_path: Path) -> None:
     """Darwin mkdir creates directly, then invokes zsh-mkdir-mark once."""
     status, log_lines, cwd = _run_default_mkdir(
@@ -1825,7 +1826,7 @@ def test_default_mkdir_runs_bin_mkdir_and_marks_once(tmp_path: Path) -> None:
     assert log_lines == [f"utils shell zsh-mkdir-mark {cwd} -p target"]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX zsh only")
+@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin zsh mkdir hook only")
 def test_default_mkdir_propagates_mark_failure(tmp_path: Path) -> None:
     """A failing mark helper status becomes the mkdir function's status."""
     status, log_lines, cwd = _run_default_mkdir(
@@ -1842,7 +1843,7 @@ def test_default_mkdir_propagates_mark_failure(tmp_path: Path) -> None:
     assert log_lines == [f"utils shell zsh-mkdir-mark {cwd} -p target"]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX zsh only")
+@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin zsh mkdir hook only")
 def test_default_mkdir_failure_skips_mark_helper(tmp_path: Path) -> None:
     """A failed /bin/mkdir returns immediately without calling the mark helper."""
     project = tmp_path / "project"
@@ -1860,7 +1861,7 @@ def test_default_mkdir_failure_skips_mark_helper(tmp_path: Path) -> None:
     assert log_lines == []
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX zsh only")
+@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin zsh mkdir hook only")
 @pytest.mark.parametrize(
     "environment_variables",
     [

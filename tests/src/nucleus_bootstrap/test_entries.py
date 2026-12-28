@@ -172,7 +172,7 @@ def _write_ps1_stub(
         if trace is not None:
             lines.extend([f'>>"{trace}" (', "  for %%a in (%*) do echo %%~a", ")"])
         if env_trace is not None:
-            lines.append(f'echo %NUCLEUS_NONINTERACTIVE%>"{env_trace}"')
+            lines.append(f'>"{env_trace}" echo %NUCLEUS_NONINTERACTIVE%')
         lines.append("exit /b 0")
         path.write_text("\r\n".join(lines) + "\r\n", encoding="ascii")
         return path
