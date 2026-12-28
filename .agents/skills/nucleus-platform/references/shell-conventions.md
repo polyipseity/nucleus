@@ -24,3 +24,7 @@ srt parses its options anywhere on the line, including after the wrapped command
 | Consecutive duplicates | `setopt HIST_IGNORE_DUPS` | `-HistoryNoDuplicates` | none |
 
 The zsh bring-up shim lives in `src/nucleus_utils/shell/init.zsh` and delegates policy to `src/nucleus_utils/shell_startup.py`; PowerShell lives in `src/nucleus_utils/shell/profile.ps1.in`. A new managed shell enables the equivalent.
+
+## Execution and diagnostics
+
+Evaluate policy in Python only when a command has a policy. A policy-bearing wrapper hands off with immediate `os.execve`, preserving the controlling terminal, signals, and exit status; no-policy commands run directly in zsh or PowerShell, `pi-unrestricted` uses `command pi "$@"`, and wrappers never use `Display.LIVE`, piped capture, or prefixed child lines. Hooks and probes stay silent on success; actionable diagnostics use `nucleus: shell: error:` or `nucleus: shell: warning:`. Nucleus-owned command labels omit that prefix, including `scripts/prek_hooks.py`; `nucleus utils shell run-nix` stays an explicit live activation helper. `NUCLEUS_NONINTERACTIVE=1` leaves hooks active and makes privileged children fail strict instead of prompting. Full rules: `.agents/skills/nucleus-platform/references/shell-execution-policy.md`.

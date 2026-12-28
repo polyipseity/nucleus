@@ -151,3 +151,17 @@ def test_deleted_readme_paths_are_absent() -> None:
     """The old source, users, and scripts README files do not exist."""
     present = [path for path in _DELETED_README_PATHS if (REPO_ROOT / path).exists()]
     assert not present, f"deleted README paths still exist: {present}"
+
+
+def test_readme_documents_strict_privilege_and_shell_policy() -> None:
+    """The root README names the strict flag, launchers, and both policy references."""
+    text = (REPO_ROOT / _ROOT_README).read_text(encoding="utf-8")
+    for phrase in (
+        "`--non-interactive`",
+        ".agents/skills/nucleus-policy/references/privilege-policy.md",
+        ".agents/skills/nucleus-platform/references/shell-execution-policy.md",
+        "scripts/apply.py",
+        "scripts/bootstrap.sh",
+        "scripts/bootstrap.ps1",
+    ):
+        assert phrase in text, f"README does not document {phrase!r}"

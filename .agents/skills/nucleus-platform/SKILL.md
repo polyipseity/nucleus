@@ -13,5 +13,5 @@ Load the matching reference for examples, tables, and troubleshooting:
 - Nix and activation: `references/nix-authoring.md`, `references/activation-scripts.md`, `references/nix-store-space.md`, `references/nixpkgs-overrides.md`, `references/upstream-workarounds.md`.
 - Hosts: `references/launchd.md`, `references/macos-service-hardening.md`, `references/winget-dsc.md`, `references/host-filesystem-scope.md`.
 - Apps and configs: `references/app-autostart.md`, `references/app-config-policy.md`, `references/user-config-placement.md`, `references/nucleus-apps.md`, `references/cloud-drives-and-finder.md`.
-- Shell and tooling: `references/shell-conventions.md`, `references/shellcheck.md`, `references/ai-model-selection.md`, `references/cross-host-feature-parity.md`.
+- Shell and tooling: `references/shell-conventions.md`, `references/shell-execution-policy.md`, `references/shellcheck.md`, `references/ai-model-selection.md`, `references/cross-host-feature-parity.md`.
 - Pipelines: `references/step-runner.md`, `references/testing.md`.

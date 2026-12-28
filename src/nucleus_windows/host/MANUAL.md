@@ -6,6 +6,7 @@ Steps `nucleus apply` cannot do. Everything else is already converged.
 
 1. Storage Sense runs daily at 12:00 and cleans temporary files plus Recycle Bin items older than 30 days; Downloads cleanup stays disabled, so files there are never deleted. Apply preflight requires 16 GB free on the system drive, and `--min-free-bytes 0` disables only that check.
 2. pi reports its sandbox state through the `sandbox` status indicator: `SANDBOX: srt` inside the srt sandbox and `SANDBOX: NONE (unsandboxed)` outside it. Run `/sandbox-status` for the evidence, mode, resolved `rm`, `safe-rm`/`rip` presence, and the `safe-delete` filter's `unproven` setting. The unsandboxed warning is emitted once per process.
+3. `nucleus apply` runs as a regular user and raises UAC once only from an interactive console without strict mode; `--params-json` convergence requires Administrator. `nucleus bootstrap` refuses Administrator sessions except `--force-admin`. Strict runs (`nucleus --non-interactive` or `NUCLEUS_NONINTERACTIVE=1`) and runs without a console never raise UAC and fail clearly when elevation is required. The checkout launchers `scripts/bootstrap.ps1` and `scripts/apply.py` accept `--non-interactive` before the command or `apply` and list it in help.
 
 ## apps
 

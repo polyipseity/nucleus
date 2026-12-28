@@ -244,6 +244,15 @@ def test_docs_describe_bootstrap_verbose_and_no_log() -> None:
         in handling
     )
     assert "run again with --verbose for full output" in handling
+    assert "`nucleus.core.sudo.SudoSession` is the one privilege session" in handling
+    assert "`noninteractive mode requires a cached sudo ticket`" in handling
+    assert "Provisioned shell integration is the namespace exception" in handling
+    assert "`.agents/skills/nucleus-policy/references/privilege-policy.md`" in readme
+    assert (
+        "`.agents/skills/nucleus-platform/references/shell-execution-policy.md`"
+        in readme
+    )
+    assert "`--non-interactive`" in readme
 
 
 def test_unknown_argument_reports_then_prints_usage(
