@@ -1,5 +1,6 @@
 """PTY integration for the interactive sudo prompt and its failure detail."""
 
+import importlib
 import os
 import re
 import select
@@ -9,9 +10,6 @@ import time
 from pathlib import Path
 
 import pytest
-
-"""The POSIX PTY module, or a skip on platforms without it."""
-pty = pytest.importorskip("pty")
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -66,6 +64,7 @@ def _run_pty_script(
     env.update(extra_env)
     repo = Path(__file__).resolve().parents[4]
     env["PYTHONPATH"] = str(repo / "src")
+    pty = importlib.import_module("pty")
     master, slave = pty.openpty()  # ty: ignore[possibly-missing-attribute] - POSIX-only pty API
     bootstrap = (
         "import fcntl\n"

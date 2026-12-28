@@ -78,6 +78,11 @@ let
 
   tests = [
     (assert' (lib.hasInfix "\"${nucleusPath}/bin/nucleus\" svc reset-health --system" extra) "macOS extraActivation must reset the SYSTEM health store")
+    (assert' (lib.hasInfix "NUCLEUS_NONINTERACTIVE=1 \"${nucleusPath}/bin/nucleus\" svc reset-health --system" extra) "macOS extraActivation reset must mark strict mode")
+    (assert' (builtins.all (text: !(lib.hasInfix "/usr/bin/env" text)) [
+      extra
+      post
+    ]) "macOS activation commands must not hardcode /usr/bin/env")
     (assert' (
       builtins.length systemParts == 2
     ) "macOS system activation must call svc reset-health --system exactly once")

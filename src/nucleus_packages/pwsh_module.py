@@ -191,7 +191,7 @@ def run(parsed: Parsed, *, run: InstallRunner) -> int:
     """Install ``<module>`` at ``<version>`` for the current user.
 
     Positional contract: ``<pwsh> <module> <version>``. A shadowing copy is
-    removed through the central strict ``sudo -n`` prefix, never a caller path.
+    removed through the central strict sudo prefix, never a caller path.
 
     WHY the two skips are not failures: a host with no pwsh yet, or a lockfile
     with no pin for this module, has nothing to converge to. Each skip names

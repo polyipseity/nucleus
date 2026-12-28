@@ -7,6 +7,7 @@ prompt: they verify an existing ticket hidden and fail clearly when none exists.
 
 import os
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from nucleus.core import process, stream
@@ -83,7 +84,7 @@ def is_interactive() -> bool:
     return not noninteractive_requested() and controlling_terminal_available()
 
 
-def with_noninteractive_env(base: dict[str, str]) -> dict[str, str]:
+def with_noninteractive_env(base: Mapping[str, str]) -> dict[str, str]:
     """Return a copy of ``base`` with the noninteractive marker set."""
     marked = dict(base)
     marked[NONINTERACTIVE_ENV] = "1"

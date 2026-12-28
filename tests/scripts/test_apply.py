@@ -89,13 +89,14 @@ def test_main_runs_the_checkout_apply_through_locked_uv(
     assert "nix" not in command
     assert "from nucleus.store import main" in launcher._DRIVER
     assert "sys.path.insert(0, sys.argv[1])" in launcher._DRIVER
-    assert "VIRTUAL_ENV" not in environment
+    assert options["unset_env"] == ("VIRTUAL_ENV",)
     assert environment["NUCLEUS_KEEP_ME"] == "kept"
     assert options == {
         "display": stream.Display.LIVE,
         "label": "apply",
         "shown_argv": ("nucleus", "apply", "status", "--json"),
         "env": environment,
+        "unset_env": ("VIRTUAL_ENV",),
         "stdio": stream.Stdio.INHERIT,
         "check": False,
     }
@@ -207,7 +208,7 @@ def test_main_leading_noninteractive_is_consumed_and_marks_the_child_env(
         "--json",
     )
     assert "--non-interactive" not in command
-    assert "VIRTUAL_ENV" not in environment
+    assert options["unset_env"] == ("VIRTUAL_ENV",)
     assert environment[sudo.NONINTERACTIVE_ENV] == "1"
     assert sudo.NONINTERACTIVE_ENV not in os.environ
     assert options["stdio"] is stream.Stdio.INHERIT

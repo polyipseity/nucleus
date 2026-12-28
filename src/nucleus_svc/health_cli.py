@@ -199,7 +199,7 @@ def elevation_required(command: Sequence[str]) -> str:
 
 
 def run_elevated(arguments: Sequence[str]) -> int:
-    """Re-enter ``nucleus svc`` strictly under the central ``sudo -n`` prefix."""
+    """Re-enter ``nucleus svc`` strictly under the central strict sudo prefix."""
     forwarded = {
         name: os.environ[name] for name in _FORWARDED_ENV if name in os.environ
     }

@@ -116,7 +116,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stdout.flush()
         return 0
     environment = os.environ.copy()
-    environment.pop("VIRTUAL_ENV", None)
     if strict:
         environment = sudo.with_noninteractive_env(environment)
     completed = stream.run(
@@ -125,6 +124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         label="apply",
         shown_argv=("nucleus", "apply", *arguments),
         env=environment,
+        unset_env=("VIRTUAL_ENV",),
         # WHY inherited console: the nested apply passes the operator's terminal
         # through so interactive sudo prompts keep their tty.
         stdio=stream.Stdio.INHERIT,

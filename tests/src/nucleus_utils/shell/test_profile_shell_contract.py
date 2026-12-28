@@ -166,7 +166,7 @@ def test_powershell_pip_diagnostic_mentions_only_environment_allowance() -> None
 
 
 def test_powershell_profile_hooks_capture_children_and_keep_confirm_semantics() -> None:
-    """Hooks capture child output silently and keep strict env hooks active."""
+    """Hooks capture child output silently and keep confirm and shell-prefix semantics."""
     text = _PROFILE.read_text(encoding="utf-8")
     assert "$ConfirmPreference = 'None'" in text
     assert (

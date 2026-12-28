@@ -49,7 +49,7 @@ let
   pwshYamlVersion = psgalleryVersion "powershell-yaml";
 
   # WHY: Linux prepends /run/wrappers/bin, where the setuid sudo wrapper lives;
-  # macOS already has /usr/bin/sudo on PATH. optionalString keeps the prefix
+  # macOS already has sudo on PATH. optionalString keeps the prefix
   # absent on Darwin.
   sudoPathPrefix = lib.optionalString pkgs.stdenv.hostPlatform.isLinux "PATH=\"/run/wrappers/bin:$PATH\" ";
 

@@ -1,6 +1,7 @@
 """Tests for the POSIX bootstrap flow, with every child stubbed."""
 
 import hashlib
+import importlib
 import inspect
 import os
 import select
@@ -110,7 +111,7 @@ def _run_pty_bootstrap(
     tmp_path: Path, log: Path, result: Path, script: str
 ) -> tuple[int, str]:
     """Run one bootstrap script through a real PTY and return status and output."""
-    pty = pytest.importorskip("pty")
+    pty = importlib.import_module("pty")
     stub = tmp_path / "sudo"
     stub.write_text(_FAKE_SUDO, encoding="utf-8")
     stub.chmod(0o755)
