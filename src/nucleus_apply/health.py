@@ -70,9 +70,7 @@ def _run_store_audit(
         audit(root, sudo_prefix=(), report=report, stage=stage)
         return
     try:
-        session = sudo.SudoSession(interactive=sudo.is_interactive()).start(
-            report=report, stage=stage
-        )
+        session = sudo.SudoSession().start(report=report, stage=stage)
     except sudo.SudoAuthError as cause:
         console.error(str(cause))
     try:

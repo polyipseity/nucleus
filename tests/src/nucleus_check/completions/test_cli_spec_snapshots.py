@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import cli_schema
-from nucleus.core.cli import CommandSpec, Option
+from nucleus.core.cli import ROOT_OPTIONS, CommandSpec, Option
 from nucleus_apply import cli as apply_cli
 from nucleus_bootstrap import cli as bootstrap_cli
 from nucleus_check.completions import generate
@@ -95,3 +95,13 @@ def test_generation_writes_the_spec_from_command_specs(
     refreshed = profile.read_text(encoding="utf-8")
     assert "$nucleusDemoFlags" in refreshed
     assert "--internal" not in refreshed
+
+
+def test_committed_root_flags_match_the_shared_root_options() -> None:
+    """The committed completion spec rootFlags come from the shared declaration."""
+    document = json.loads((_REPO_ROOT / _SPEC).read_text(encoding="utf-8"))
+    expected = cli_schema.completion_document(())["rootFlags"]
+    assert document["rootFlags"] == expected
+    assert [flag["long"] for flag in document["rootFlags"]] == [
+        option.long for option in ROOT_OPTIONS
+    ]

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core.cli import CommandSpec, Option, Subcommand
+from nucleus.core.cli import ROOT_OPTIONS, CommandSpec, Option, Subcommand
 from nucleus_check.completions import generate
 from tests.scripts_support import capture, require_tool
 
@@ -91,8 +91,12 @@ def test_dispatcher_shifts_and_restores_words_and_current() -> None:
     """The dispatcher shifts before calling the body and restores both after it."""
     text = _completion_text(_REPO_ROOT)
     ordered = (
-        "if (( CURRENT <= 2 )); then",
-        "local _nucleus_command=$words[2]",
+        "local -a _nucleus_root_flags",
+        "_nucleus_root_flags=(",
+        "local _nucleus_word=2",
+        "while (( _nucleus_word < CURRENT )); do",
+        "if (( _nucleus_word >= CURRENT )); then",
+        "local _nucleus_command=$words[_nucleus_word]",
         '_nucleus_saved_words=("${words[@]}")',
         'words=("${words[@]:1}")',
         "(( CURRENT-- ))",
@@ -376,3 +380,78 @@ def test_metacharacter_description_file_passes_zsh_syntax(
     path.write_text(_completion_text(tmp_path), encoding="utf-8")
     completed = capture((zsh, "-f", "-n", str(path)), cwd=_REPO_ROOT)
     assert completed.returncode == 0, completed.stderr.strip()
+
+
+def test_render_spec_carries_root_flags_from_the_shared_declaration() -> None:
+    """The rendered spec rootFlags match the shared root options."""
+    document = json.loads(generate.render_spec(_REPO_ROOT))
+    root_flags = document["rootFlags"]
+    assert [flag["long"] for flag in root_flags] == [
+        option.long for option in ROOT_OPTIONS
+    ]
+    assert root_flags[0]["takesValue"] is False
+    assert root_flags[0]["description"] == ROOT_OPTIONS[0].help
+
+
+def test_completion_handles_root_flags_before_the_command() -> None:
+    """The generated zsh completion skips root flags before resolving a command."""
+    text = _completion_text(_REPO_ROOT)
+    assert "_nucleus_root_flags=(" in text
+    for option in ROOT_OPTIONS:
+        assert option.long in text
+    assert "_nucleus_word" in text
+    assert "_nucleus_word < CURRENT" in text
+
+
+@_NO_ZSH
+def test_zsh_dispatcher_strips_leading_root_flags_before_the_command_body(
+    tmp_path: Path,
+) -> None:
+    """The body sees the command at ``words[1]`` even after a leading root flag."""
+    zsh = require_tool("zsh")
+    text = (_ZSH_DIR / _ZSH_FILE).read_text(encoding="utf-8")
+    script = (
+        "_arguments() {\n"
+        '  print -r -- "body:${words[1]}:${words[2]}:${#words}"\n'
+        "  return 0\n"
+        "}\n"
+        "_describe() { return 0; }\n"
+        "function _nucleus_test_runner() {\n"
+        f"{text}\n"
+        "}\n"
+        "words=('nucleus' '--non-interactive' 'ai' 'sync' '')\n"
+        "CURRENT=5\n"
+        "_nucleus_test_runner\n"
+    )
+    path = tmp_path / "dispatch.zsh"
+    path.write_text(script, encoding="utf-8")
+    completed = capture((zsh, "-f", str(path)), cwd=_REPO_ROOT)
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip().splitlines() == ["body:ai:sync:3"]
+
+
+def test_render_inventory_emits_the_root_flag_inventory() -> None:
+    """The Python generated inventory includes the root flags array."""
+    inventory = generate.render_inventory(_REPO_ROOT, "\n")
+    assert "$nucleusRootFlags = @(" in inventory
+    for option in ROOT_OPTIONS:
+        assert f"'{option.long}'" in inventory
+
+
+def test_check_reports_a_stale_root_flag_inventory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A drifted root flag in the profile fails check mode and names the profile."""
+    root = _copy_tree(tmp_path)
+    profile = root / "src/nucleus_utils/shell/profile.ps1.in"
+    text = profile.read_text(encoding="utf-8")
+    replacement = ROOT_OPTIONS[0].long + "-retired"
+    assert f"'{ROOT_OPTIONS[0].long}'" in text
+    profile.write_text(
+        text.replace(f"'{ROOT_OPTIONS[0].long}'", f"'{replacement}'", 1),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(generate, "_root", lambda: root)
+
+    assert generate.main(("--check",)) == 1
+    assert "flag inventory differs" in capsys.readouterr().err

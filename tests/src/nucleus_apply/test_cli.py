@@ -249,9 +249,9 @@ def _stub_sudo(
     class _Session:
         """A fake SudoSession recording start, verify, and stop."""
 
-        def __init__(self, *, interactive: bool, interval: float = 55.0) -> None:
+        def __init__(self, *, interval: float = 55.0) -> None:
             """Keep the constructor contract without touching the host."""
-            del interactive, interval
+            del interval
 
         @property
         def prefix(self) -> tuple[str, ...]:

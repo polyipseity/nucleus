@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from nucleus_windows import shell_profile
+from tests.scripts_support import capture, require_tool
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
@@ -18,6 +19,17 @@ _SHARED = (
 _REAL_SHARED_PROFILE = (
     Path(__file__).resolve().parents[3] / "src/nucleus_utils/shell/profile.ps1.in"
 )
+
+"""The line that registers the nucleus command completer."""
+_COMPLETER_MARKER = "Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {"
+
+"""The stub completion environment the PowerShell behavior tests inject."""
+_COMPLETER_PREAMBLE = """
+$nucleusCommands = @('ai', 'apply', 'gc', 'logs')
+$nucleusRootFlags = @('--non-interactive')
+$nucleusGcCommands = @('list', 'clean')
+$nucleusGcFlags = @('--help', '--json')
+"""
 
 """The POSIX-only tokens the shared template carries."""
 _POSIX_TOKENS = (
@@ -92,6 +104,63 @@ def test_a_prepend_component_goes_before_the_default_path():
     """The prepend side puts the directory first."""
     lines = shell_profile.block(_SHARED, (".bun\\bin",), (), r"C:\LLVM\bin")
     assert '$env:PATH = "$bunBinDir;$env:PATH"' in "\n".join(lines)
+
+
+def _complete(tmp_path: Path, tokens: tuple[str, ...], word: str) -> list[str]:
+    """Run the profile's nucleus completer in pwsh and return its candidates."""
+    profile = _REAL_SHARED_PROFILE.read_text(encoding="utf-8")
+    start = profile.index(_COMPLETER_MARKER)
+    body = profile[start:].replace(_COMPLETER_MARKER, "$nucleusCompleter = {", 1)
+    invocation = f"""
+$tokens = @({", ".join(repr(token) for token in tokens)})
+$ast = [pscustomobject]@{{
+  CommandElements = @($tokens | ForEach-Object {{
+    [pscustomobject]@{{ Extent = [pscustomobject]@{{ Text = $_ }} }}
+  }})
+}}
+$result = & $nucleusCompleter 'nucleus' '' {word!r} $ast $null
+@($result | ForEach-Object {{ [string]$_ }}) -join [Environment]::NewLine
+"""
+    script = _COMPLETER_PREAMBLE + body + invocation
+    path = tmp_path / "completer.ps1"
+    path.write_text(script, encoding="utf-8")
+    completed = capture(
+        (
+            require_tool("pwsh"),
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            str(path),
+        ),
+        cwd=tmp_path,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return [line.strip() for line in completed.stdout.splitlines() if line.strip()]
+
+
+def test_completer_offers_root_flags_before_the_command(tmp_path: Path) -> None:
+    """Typing a root flag prefix before any command offers the root flag."""
+    lines = _complete(tmp_path, ("nucleus", "--non"), "--non")
+    assert "--non-interactive" in lines
+    assert "apply" not in lines
+
+
+def test_completer_skips_a_leading_root_flag_and_lists_commands(
+    tmp_path: Path,
+) -> None:
+    """A leading root flag is skipped and the command list is offered."""
+    lines = _complete(tmp_path, ("nucleus", "--non-interactive"), "")
+    assert "apply" in lines
+    assert "gc" in lines
+
+
+def test_completer_resolves_the_command_after_a_leading_root_flag(
+    tmp_path: Path,
+) -> None:
+    """The command word after a root flag selects that command's completions."""
+    lines = _complete(tmp_path, ("nucleus", "--non-interactive", "gc"), "")
+    assert "list" in lines
+    assert "clean" in lines
 
 
 def test_the_real_shared_template_clears_posix_tokens_and_substitutes_windows_tokens():

@@ -562,25 +562,75 @@ def _mentions_services(app: _Node) -> bool:
     return '"valueSource": "services"' in json.dumps(app, sort_keys=True)
 
 
-def _render_dispatch(commands: Sequence[str]) -> list[str]:
+def _root_flag_specs(root_flags: Sequence[_Node]) -> list[str]:
+    """Return the ``_arguments`` specs generated for the root flags."""
+    refs = _Refs()
+    specs: list[str] = []
+    for flag in root_flags:
+        specs.extend(emit_flag_spec("nucleus", "", flag, refs))
+    return specs
+
+
+def _root_flag_patterns(root_flags: Sequence[_Node]) -> list[str]:
+    """Return the case patterns that consume each root flag before a command."""
+    patterns: list[str] = []
+    for flag in root_flags:
+        long = _text(flag, "long")
+        if not long:
+            raise ValueError("every root flag needs a 'long' name")
+        names = [long]
+        short = _text(flag, "short")
+        if short:
+            names.append(short)
+        patterns.append("|".join(f"'{name}'" for name in names))
+    return patterns
+
+
+def _render_dispatch(
+    commands: Sequence[str],
+    root_specs: Sequence[str],
+    root_patterns: Sequence[str],
+) -> list[str]:
     """Return the lines that select and invoke one embedded command function."""
     joined = " ".join(commands)
+    flag_specs = [f"  {spec}" for spec in root_specs]
+    patterns = [f"    {pattern}) (( _nucleus_word++ )) ;;" for pattern in root_patterns]
     return [
         "local context state state_descr line",
         "typeset -A opt_args",
         "local -a _nucleus_commands",
         f"_nucleus_commands=({joined})",
-        "if (( CURRENT <= 2 )); then",
+        "local -a _nucleus_root_flags",
+        "_nucleus_root_flags=(",
+        *flag_specs,
+        ")",
+        "local _nucleus_word=2",
+        "while (( _nucleus_word < CURRENT )); do",
+        '  case "${words[_nucleus_word]}" in',
+        *patterns,
+        "    *) break ;;",
+        "  esac",
+        "done",
+        "if (( _nucleus_word >= CURRENT )); then",
+        '  if [[ "${words[CURRENT]}" == -* ]]; then',
+        '    _arguments "${_nucleus_root_flags[@]}"',
+        "    return",
+        "  fi",
         "  _describe -t commands 'nucleus command' _nucleus_commands",
         "  return",
         "fi",
-        "local _nucleus_command=$words[2]",
+        "local _nucleus_command=$words[_nucleus_word]",
         "if (( ! $+functions[_nucleus_${_nucleus_command}] )); then",
         "  return 1",
         "fi",
         "local -a _nucleus_saved_words",
         "local _nucleus_saved_current=$CURRENT",
         '_nucleus_saved_words=("${words[@]}")',
+        "local _nucleus_root_count=$(( _nucleus_word - 2 ))",
+        "if (( _nucleus_root_count > 0 )); then",
+        '  words=("${words[1]}" "${words[@]:$(( _nucleus_word - 1 ))}")',
+        "  (( CURRENT -= _nucleus_root_count ))",
+        "fi",
         'words=("${words[@]:1}")',
         "(( CURRENT-- ))",
         "local _nucleus_status",
@@ -592,7 +642,21 @@ def _render_dispatch(commands: Sequence[str]) -> list[str]:
     ]
 
 
-def _render_file(spec: Mapping[str, _Node]) -> str:
+def _root_flag_nodes(root: Path) -> tuple[_Node, ...]:
+    """Return the root flag nodes the completion document carries."""
+    document = _document(root)
+    raw = document.get("rootFlags")
+    if not isinstance(raw, list):
+        raise TypeError(f"{root / _SPEC_FILE}: 'rootFlags' must be a list")
+    nodes: list[_Node] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            raise TypeError(f"{root / _SPEC_FILE}: every root flag must be an object")
+        nodes.append(cast("_Node", item))
+    return tuple(nodes)
+
+
+def _render_file(spec: Mapping[str, _Node], root_flags: Sequence[_Node]) -> str:
     """Return the single ``_nucleus`` completion file's text."""
     commands = tuple(spec)
     lines = ["#compdef nucleus", "", _BANNER, ""]
@@ -605,7 +669,9 @@ def _render_file(spec: Mapping[str, _Node]) -> str:
         lines.append(f"_nucleus_{command}() {{")
         lines.extend(f"  {line}" if line else "" for line in body)
         lines.extend(["}", ""])
-    lines.extend(_render_dispatch(commands))
+    root_specs = _root_flag_specs(root_flags)
+    root_patterns = _root_flag_patterns(root_flags)
+    lines.extend(_render_dispatch(commands, root_specs, root_patterns))
     return "\n".join(lines) + "\n"
 
 
@@ -677,7 +743,7 @@ def render_spec(root: Path) -> str:
 
 def render_all(root: Path) -> dict[str, str]:
     """Return the single generated ``_nucleus`` file's name mapped to its text."""
-    return {"_nucleus": _render_file(read_spec(root))}
+    return {"_nucleus": _render_file(read_spec(root), _root_flag_nodes(root))}
 
 
 def pascal_case(name: str) -> str:
@@ -731,6 +797,16 @@ def render_inventory(root: Path, eol: str) -> str:
             lines.append(f"  '{literal}'{comma}")
         lines.append(")")
         blocks.append(eol.join(lines) + eol + eol)
+    root_flags = sorted(
+        _text(flag, "long") for flag in _root_flag_nodes(root) if _text(flag, "long")
+    )
+    root_lines = ["$nucleusRootFlags = @("]
+    for position, flag in enumerate(root_flags):
+        literal = flag.replace("'", "''")
+        comma = "," if position < len(root_flags) - 1 else ""
+        root_lines.append(f"  '{literal}'{comma}")
+    root_lines.append(")")
+    blocks.append(eol.join(root_lines) + eol + eol)
     return _BANNER + eol + "".join(blocks)
 
 

@@ -450,7 +450,7 @@ def _run(parsed: Parsed, invocation: Invocation) -> int:
         registry = registry_module.Registry.load(host, sudo_prefix=())
         if options.names:
             health_cli.scope_for(parsed, options.names[0], registry)
-        session = sudo.SudoSession(interactive=sudo.is_interactive())
+        session = sudo.SudoSession()
         started = False
         try:
             if _needs_session(options, registry, elevated, sudo_available):
@@ -482,7 +482,7 @@ def _run(parsed: Parsed, invocation: Invocation) -> int:
             core_cli.render_usage(COMMAND_SPEC),
         )
     registry = registry_module.Registry.load(host, sudo_prefix=())
-    session = sudo.SudoSession(interactive=sudo.is_interactive())
+    session = sudo.SudoSession()
     started = False
     try:
         if _needs_session(options, registry, elevated, sudo_available):
@@ -519,7 +519,7 @@ def _run_reset_health(options: _Options, elevated: bool, sudo_available: bool) -
         raise console.SvcError(
             f"{health_cli.elevation_required(command)}; sudo is not on PATH"
         )
-    session = sudo.SudoSession(interactive=sudo.is_interactive())
+    session = sudo.SudoSession()
     session.start()
     try:
         return health_cli.run_elevated(

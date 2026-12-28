@@ -228,9 +228,8 @@ def test_interactive_gc_starts_one_session_and_passes_its_prefix(
 
         prefix = ("session", "-n")
 
-        def __init__(self, *, interactive: bool) -> None:
-            """Create only for the interactive caller."""
-            assert interactive is True
+        def __init__(self) -> None:
+            """Record construction for the caller."""
             events.append("new")
 
         def start(self) -> _Session:
@@ -385,9 +384,8 @@ def test_existing_services_registry_keeps_log_gc_escalation(
 
         prefix = ("session", "-n")
 
-        def __init__(self, *, interactive: bool) -> None:
-            """Record construction for the interactive caller."""
-            assert interactive is True
+        def __init__(self) -> None:
+            """Record construction for the caller."""
             events.append("new")
 
         def start(self) -> _Session:
@@ -449,9 +447,8 @@ def test_darwin_escalation_requires_an_existing_system_profile(
 
         prefix = ("session", "-n")
 
-        def __init__(self, *, interactive: bool) -> None:
-            """Record construction for the interactive caller."""
-            assert interactive is True
+        def __init__(self) -> None:
+            """Record construction for the caller."""
             events.append("new")
 
         def start(self) -> _Session:
@@ -522,9 +519,8 @@ def test_missing_sudo_or_child_oserror_reports_without_a_traceback(
     class _Session:
         """Fail start after recording construction and stop."""
 
-        def __init__(self, *, interactive: bool) -> None:
-            """Record construction for the interactive caller."""
-            del interactive
+        def __init__(self) -> None:
+            """Record construction for the caller."""
             events.append("new")
 
         def start(self) -> object:
@@ -566,9 +562,8 @@ def test_dispatch_oserror_reports_and_stops_the_started_session(
 
         prefix = ("session", "-n")
 
-        def __init__(self, *, interactive: bool) -> None:
+        def __init__(self) -> None:
             """Record construction."""
-            del interactive
             events.append("new")
 
         def start(self) -> _Session:
@@ -615,9 +610,8 @@ def test_session_stops_when_dispatch_raises_an_unhandled_exception(
 
         prefix = ("session", "-n")
 
-        def __init__(self, *, interactive: bool) -> None:
+        def __init__(self) -> None:
             """Record construction."""
-            del interactive
             events.append("new")
 
         def start(self) -> _Session:
@@ -733,9 +727,8 @@ def test_interactive_session_auth_failure_reports_the_detail(
     class _Session:
         """Fail start with the real core failure detail."""
 
-        def __init__(self, *, interactive: bool) -> None:
-            """Ignore the interaction mode because start fails before use."""
-            del interactive
+        def __init__(self) -> None:
+            """Construct without touching the host because start fails before use."""
 
         def start(self) -> _Session:
             """Raise the populated authentication failure detail."""

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core.cli import CommandSpec, Option, Positional, Subcommand
+from nucleus.core.cli import ROOT_OPTIONS, CommandSpec, Option, Positional, Subcommand
 from nucleus_check.completions import generate
 from tests.scripts_support import REPO_ROOT, capture, require_tool
 
@@ -460,6 +460,24 @@ def test_nucleus_dispatcher_lists_commands() -> None:
         "gen-completions: _nucleus dispatcher: "
         "missing #compdef nucleus, command list, or _describe"
     )
+
+
+def test_root_completion_flags_match_the_shared_declaration() -> None:
+    """The spec, zsh dispatch, and profile inventory carry the same root flags."""
+    document = _json_document(_SPEC)
+    root_flags = document.get("rootFlags")
+    assert isinstance(root_flags, list)
+    assert [flag["long"] for flag in root_flags] == [
+        option.long for option in ROOT_OPTIONS
+    ]
+    text = _nucleus_text()
+    assert "_nucleus_root_flags=(" in text
+    for option in ROOT_OPTIONS:
+        assert option.long in text
+    profile = _PROFILE.read_text(encoding="utf-8")
+    assert "$nucleusRootFlags = @(" in profile
+    for option in ROOT_OPTIONS:
+        assert f"'{option.long}'" in profile
 
 
 def _metacharacter_spec() -> CommandSpec:

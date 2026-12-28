@@ -1072,6 +1072,10 @@ $nucleusVmFlags = @(
   '--windows-iso-source'
 )
 
+$nucleusRootFlags = @(
+  '--non-interactive'
+)
+
 # --- END GENERATED ---
 
 function Resolve-NucleusRepoRoot {
@@ -1238,6 +1242,25 @@ Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {
   param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
   $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: parameter metadata variables, declared for introspection
   $tokens = @($commandAst.CommandElements | ForEach-Object { [string]$_.Extent.Text })
+  $rootIndex = 1
+  while ($rootIndex -lt $tokens.Count -and $nucleusRootFlags -contains $tokens[$rootIndex]) {
+    $rootIndex++
+  }
+  $atCommand = $rootIndex -ge $tokens.Count
+  if (-not $atCommand) {
+    $atCommand = $wordToComplete -ne '' -and $tokens[$rootIndex] -eq $wordToComplete
+  }
+  if ($atCommand) {
+    if ($wordToComplete -like '-*') {
+      $nucleusRootFlags | Where-Object { $_ -like "$wordToComplete*" }
+    } else {
+      $nucleusCommands | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    return
+  }
+  if ($rootIndex -gt 1) {
+    $tokens = @($tokens[0]) + @($tokens[$rootIndex..($tokens.Count - 1)])
+  }
   $subcommand = if ($tokens.Count -ge 2) { $tokens[1] } else { '' }
   $sub = if ($tokens.Count -ge 3) { $tokens[2] } else { '' }
   $prev = if ($tokens.Count -ge 1) { $tokens[$tokens.Count - 1] } else { '' }

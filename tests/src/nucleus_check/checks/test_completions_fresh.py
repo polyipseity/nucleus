@@ -544,6 +544,25 @@ def test_a_referenced_inventory_nothing_defines_is_reported(
     )
 
 
+def test_a_missing_root_flag_inventory_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The root completer's flag inventory must be defined like every other one."""
+    root = _tree(tmp_path)
+    _write(
+        root / "src/nucleus_utils/shell/profile.ps1.in",
+        _PROFILE + "\n$nucleusRootFlags\n",
+    )
+
+    assert completions_fresh._inventories(_context(root), ("demo",)) is False
+
+    _, err = _lines(capsys)
+    assert (
+        "check[10 Completions freshness (generated files match)]: error: profile.ps1.in references flag inventories nothing "
+        "defines: $nucleusRootFlags" in err
+    )
+
+
 def test_the_pascal_spelling_covers_hyphens(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

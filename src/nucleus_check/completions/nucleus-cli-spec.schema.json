@@ -6,7 +6,8 @@
   "additionalProperties": false,
   "required": [
     "$schema",
-    "apps"
+    "apps",
+    "rootFlags"
   ],
   "properties": {
     "$schema": {
@@ -16,6 +17,13 @@
       "type": "array",
       "items": {
         "$ref": "#/definitions/app"
+      },
+      "minItems": 1
+    },
+    "rootFlags": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/flag"
       },
       "minItems": 1
     }

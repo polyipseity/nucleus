@@ -74,7 +74,7 @@ def main(invocation: Invocation) -> int:
         privilege = context.DEFAULT_PRIVILEGE
         try:
             if _needs_sudo_session(parsed):
-                session = sudo.SudoSession(interactive=True)
+                session = sudo.SudoSession()
                 session.start()
                 privilege = context.Privilege(sudo_prefix=session.prefix)
             return _dispatch(parsed, arguments, privilege.sudo_prefix)

@@ -1078,9 +1078,7 @@ def _sudo_session(
 ) -> sudo.SudoSession:
     """Start the apply's one sudo session, reporting authentication failure."""
     try:
-        return sudo.SudoSession(interactive=sudo.is_interactive()).start(
-            report=report, stage=stage
-        )
+        return sudo.SudoSession().start(report=report, stage=stage)
     except sudo.SudoAuthError as cause:
         console.error(str(cause))
 

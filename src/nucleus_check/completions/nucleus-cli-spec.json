@@ -7065,5 +7065,12 @@
       ],
       "summary": "Provision and manage virtual machines."
     }
+  ],
+  "rootFlags": [
+    {
+      "description": "Run without prompting for privilege escalation",
+      "long": "--non-interactive",
+      "takesValue": false
+    }
   ]
 }
