@@ -205,3 +205,11 @@ def test_an_absent_instructions_directory_counts_only_agents(tmp_path: Path) -> 
     completed = _validate(tmp_path)
     assert completed.returncode == 0
     assert completed.stdout.strip() == f"instruction byte cap: 123/{_LIMIT} bytes"
+
+
+def test_the_repository_instructions_stay_within_the_info_threshold() -> None:
+    """The committed instruction set stays at or below 95,000 bytes."""
+    result = instruction_byte_cap.check(_REPO_ROOT)
+    assert result.level is CapLevel.OK, result.message
+    total = int(result.message.removeprefix("instruction byte cap: ").split("/")[0])
+    assert total <= _INFO_ABOVE

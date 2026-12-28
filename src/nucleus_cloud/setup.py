@@ -6,6 +6,7 @@ config, and hands the mounts back to the platform manager. The registry queries
 live in :mod:`nucleus_cloud.registry`.
 """
 
+import os
 import shutil
 import sys
 from collections.abc import Mapping, Sequence
@@ -13,7 +14,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from nucleus.core import cli as core_cli
-from nucleus.core import jsonio, process, stream
+from nucleus.core import jsonio, process, stream, sudo
 from nucleus_cloud import console, context, registry
 
 """Public API of this module."""
@@ -313,6 +314,7 @@ def _restart_launchd(rows: Sequence[tuple[str, str]]) -> None:
             ("launchctl", "print", target),
             display=stream.Display.LIVE,
             label=_LABEL,
+            env=sudo.with_noninteractive_env({}),
             check=False,
             out=sys.stderr,
             err=sys.stderr,
@@ -325,6 +327,7 @@ def _restart_launchd(rows: Sequence[tuple[str, str]]) -> None:
             ("launchctl", "kickstart", "-k", target),
             display=stream.Display.LIVE,
             label=_LABEL,
+            env=sudo.with_noninteractive_env({}),
             check=False,
             out=sys.stderr,
             err=sys.stderr,
@@ -351,6 +354,7 @@ def _restart_systemd(rows: Sequence[tuple[str, str]]) -> None:
             ("systemctl", "--user", "is-active", "--quiet", service),
             display=stream.Display.LIVE,
             label=_LABEL,
+            env=sudo.with_noninteractive_env({}),
             check=False,
             out=sys.stderr,
             err=sys.stderr,
@@ -359,6 +363,7 @@ def _restart_systemd(rows: Sequence[tuple[str, str]]) -> None:
             ("systemctl", "--user", "is-enabled", "--quiet", service),
             display=stream.Display.LIVE,
             label=_LABEL,
+            env=sudo.with_noninteractive_env({}),
             check=False,
             out=sys.stderr,
             err=sys.stderr,
@@ -372,6 +377,7 @@ def _restart_systemd(rows: Sequence[tuple[str, str]]) -> None:
             ("systemctl", "--user", "restart", service),
             display=stream.Display.LIVE,
             label=_LABEL,
+            env=sudo.with_noninteractive_env({}),
             check=False,
             out=sys.stderr,
             err=sys.stderr,
@@ -390,6 +396,7 @@ def _launchd_domain(label: str, uid: int) -> str:
         ("launchctl", "print", f"gui/{uid}/{label}"),
         display=stream.Display.LIVE,
         label=_LABEL,
+        env=sudo.with_noninteractive_env({}),
         check=False,
         out=sys.stderr,
         err=sys.stderr,
@@ -399,6 +406,7 @@ def _launchd_domain(label: str, uid: int) -> str:
         ("launchctl", "print", f"user/{uid}/{label}"),
         display=stream.Display.LIVE,
         label=_LABEL,
+        env=sudo.with_noninteractive_env({}),
         check=False,
         out=sys.stderr,
         err=sys.stderr,
@@ -437,6 +445,7 @@ def _apply(root: Path) -> int:
             ),
             display=stream.Display.LIVE,
             label=_LABEL,
+            env=dict(os.environ),
             # WHY inherited console: the nested apply passes the operator's
             # terminal through so interactive sudo prompts keep their tty.
             stdio=stream.Stdio.INHERIT,

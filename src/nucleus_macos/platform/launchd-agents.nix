@@ -153,6 +153,9 @@ in
         "-c"
         "exec ${nucleusApps.nucleus}/bin/nucleus gc sccache"
       ];
+      EnvironmentVariables = {
+        NUCLEUS_NONINTERACTIVE = "1";
+      };
       RunAtLoad = false;
       StartCalendarInterval = [
         {
@@ -173,6 +176,7 @@ in
       ProgramArguments = commands.hermesBackup ++ [ "full" ];
       EnvironmentVariables = {
         PATH = hermesAgentPath;
+        NUCLEUS_NONINTERACTIVE = "1";
       };
       RunAtLoad = false;
       KeepAlive = false;
@@ -197,6 +201,7 @@ in
       ProgramArguments = commands.hermesBackup ++ [ "quick" ];
       EnvironmentVariables = {
         PATH = hermesAgentPath;
+        NUCLEUS_NONINTERACTIVE = "1";
       };
       RunAtLoad = false;
       KeepAlive = false;
@@ -225,6 +230,7 @@ in
         "exec ${logGcUser}"
       ];
       EnvironmentVariables = {
+        NUCLEUS_NONINTERACTIVE = "1";
         NUCLEUS_LOG_EXPIRY = config.nucleus.logging.rotation.expiry;
       };
       RunAtLoad = false;
@@ -248,6 +254,9 @@ in
         "-c"
         "exec ${nucleusApps.nucleus}/bin/nucleus apply internal macos heartbeat_betterdisplay"
       ];
+      EnvironmentVariables = {
+        NUCLEUS_NONINTERACTIVE = "1";
+      };
       # Start at login and stay alive; the internal loop handles the interval.
       RunAtLoad = true;
       KeepAlive = true;
@@ -272,6 +281,9 @@ in
         "-c"
         "exec ${nucleusApps.nucleus}/bin/nucleus gc ds-store"
       ];
+      EnvironmentVariables = {
+        NUCLEUS_NONINTERACTIVE = "1";
+      };
       RunAtLoad = false;
       StartCalendarInterval = [
         {
@@ -295,6 +307,9 @@ in
         "spotlight"
         (builtins.concatStringsSep " " devSpotlightExcludedDirectoryNames)
       ];
+      EnvironmentVariables = {
+        NUCLEUS_NONINTERACTIVE = "1";
+      };
       RunAtLoad = false;
       StartCalendarInterval = [
         {
@@ -322,6 +337,9 @@ in
         "${pkgs.jq}/bin/jq"
         "${repoRoot}/src/lockfiles/lockfile.json"
       ];
+      EnvironmentVariables = {
+        NUCLEUS_NONINTERACTIVE = "1";
+      };
       RunAtLoad = true;
       StartCalendarInterval = [
         {
@@ -353,6 +371,9 @@ in
         icloudExcludedDirsJson
         icloudManagedRootsJson
       ];
+      EnvironmentVariables = {
+        NUCLEUS_NONINTERACTIVE = "1";
+      };
       # The activation hook runs synchronously on every apply, so this agent
       # only corrects drift.
       RunAtLoad = false;
@@ -381,6 +402,7 @@ in
       StandardOutPath = "${config.nucleus.logging.logDir}/service-watchdog/stdout.log";
       StandardErrorPath = "${config.nucleus.logging.logDir}/service-watchdog/stderr.log";
       EnvironmentVariables = {
+        NUCLEUS_NONINTERACTIVE = "1";
         NUCLEUS_SERVICES_JSON = import ../../nucleus_svc/services-json-path.nix { };
       };
     };
@@ -406,6 +428,9 @@ in
         (mkManagedDedupSet config.home.homeDirectory)
         envVars.macBookAllVars
       ];
+      EnvironmentVariables = {
+        NUCLEUS_NONINTERACTIVE = "1";
+      };
       # One-shot at login; gui-env-path re-applies on every apply.
       RunAtLoad = true;
     };

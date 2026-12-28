@@ -77,7 +77,7 @@ def run(parsed: Parsed) -> int:
             "user-root",
             "zsh-agent-session",
             "zsh-hook",
-            "zsh-mkdir",
+            "zsh-mkdir-mark",
             "zsh-run-command",
             "zsh-scrub-env",
         ),
@@ -125,9 +125,9 @@ def run(parsed: Parsed) -> int:
             return shell_startup.run_zsh_hook(
                 core_cli.value(parsed, "event"), core_cli.value(parsed, "pwd")
             )
-        case "zsh-mkdir":
+        case "zsh-mkdir-mark":
             args = core_cli.values(parsed, "args") if "args" in parsed.values else ()
-            return shell_startup.run_zsh_mkdir(core_cli.value(parsed, "cwd"), args)
+            return shell_startup.run_zsh_mkdir_mark(core_cli.value(parsed, "cwd"), args)
         case "zsh-run-command":
             args = core_cli.values(parsed, "args") if "args" in parsed.values else ()
             return shell_startup.run_zsh_run_command(

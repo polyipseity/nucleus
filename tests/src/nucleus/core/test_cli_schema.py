@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import cli_schema, jsonio
-from nucleus.core.cli import CommandSpec, Option, Positional, Subcommand
+from nucleus.core.cli import ROOT_OPTIONS, CommandSpec, Option, Positional, Subcommand
 from nucleus.core.jsonio import JSON
 
 """Public API of this test module (empty)."""
@@ -325,3 +325,15 @@ def test_completion_document_serializes_repeatable_flag_metadata() -> None:
     }
     assert flags["--tag"]["repeatable"] is True
     assert "repeatable" not in flags["--flag"]
+
+
+def test_completion_document_serializes_root_options() -> None:
+    """The top-level document carries rootFlags from the shared root declaration."""
+    document = cli_schema.completion_document(_specs())
+    root_flags = [_object(flag) for flag in _array(document["rootFlags"])]
+    assert [flag["long"] for flag in root_flags] == [
+        option.long for option in ROOT_OPTIONS
+    ]
+    assert root_flags[0]["takesValue"] is False
+    assert root_flags[0]["description"] == ROOT_OPTIONS[0].help
+    assert "rootFlags" in jsonio.dumps(document)

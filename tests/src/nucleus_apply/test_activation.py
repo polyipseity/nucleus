@@ -5,14 +5,14 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus.core.cli import Parsed
 from nucleus.core.platform_ import Host
 from nucleus_apply import activation, cli
@@ -100,13 +100,19 @@ def _trampoline(hook: str) -> re.Pattern[str]:
     )
 
 
-def _assert_trampoline_returns(text: str, hook: str) -> None:
-    """Assert the ``hook`` trampoline is a plain command, never a leading ``exec``."""
+def _assert_trampoline_returns(text: str, hook: str, expected_prefix: str = "") -> None:
+    """Assert the ``hook`` trampoline is a plain command, never a leading ``exec``.
+
+    ``expected_prefix`` lets a caller require an optional strict-env assignment
+    immediately before the command; the default forbids any prefix.
+    """
     match = _trampoline(hook).search(text)
     assert match is not None
     line_start = text.rfind("\n", 0, match.start()) + 1
     prefix = text[line_start : match.start()].strip()
-    assert prefix == "", f"trampoline for {hook} must return: {prefix!r}"
+    assert prefix == expected_prefix, (
+        f"trampoline for {hook} must return with prefix {expected_prefix!r}: {prefix!r}"
+    )
 
 
 """The ``pathsJson`` object literal the activation hooks read."""
@@ -149,6 +155,10 @@ def _delegate_to_child(
     def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
         """Record the argv and options, then run the scripted child live."""
         observed.append((tuple(argv), options))
+        env = options["env"]
+        if not isinstance(env, Mapping):
+            raise TypeError(f"unexpected env: {env!r}")
+        assert env[sudo.NONINTERACTIVE_ENV] == "1"
         display = options["display"]
         label = options["label"]
         if not isinstance(display, stream.Display):
@@ -1072,7 +1082,9 @@ def test_nixos_activation_nix_trampolines() -> None:
         match = _nixos_activation_block(hook).search(text)
         assert match is not None
         assert match.group("priority") == priority
-        _assert_trampoline_returns(match.group("body"), hook)
+        _assert_trampoline_returns(
+            match.group("body"), hook, expected_prefix="NUCLEUS_NONINTERACTIVE=1"
+        )
     match = _PATHS_JSON_BLOCK.search(text)
     assert match is not None
     block = match.group("body")

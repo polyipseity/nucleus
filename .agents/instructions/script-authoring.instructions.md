@@ -18,8 +18,6 @@ CLI flags are `--XXX` / `--no-XXX` with bare positive shell variables (`ai_sync`
 
 ## Privilege gating
 
-A privilege is required only when the operation cannot succeed without it. `src/` and non-user-facing paths hard-error when required; user-facing `scripts/` commands escalate (`sudo`, `RunAs`) and warn-and-skip only when escalation is impossible. Inverse family (`scripts/bootstrap.sh`, `bootstrap.ps1`, `scripts/apply.py`, `src/nucleus_windows/entry.py`) refuses to run elevated; Windows provisioning to `%ProgramData%\nucleus\bin` uses `RunAs` with no fallback. Non-escalatable privileges warn and skip: macOS Full Disk Access, `nucleus apply health-check`, WHPX detection. Missing Jellyfin admin token (`.Policy.IsAdministrator`) is a configuration prerequisite and hard-errors.
+Request privilege only when needed. `src/` and non-user-facing paths hard-error; user-facing commands use one `SudoSession` via a controlling terminal; strict (`--non-interactive` before command or `NUCLEUS_NONINTERACTIVE=1`) fails without a cached ticket and never prompts. Inverse family (`scripts/bootstrap.sh`, `bootstrap.ps1`, `scripts/apply.py`, `src/nucleus_windows/entry.py`) refuses elevated callers; Windows UAC needs a console and refuses Administrator unless bootstrap `--force-admin`. Best-effort checks: Full Disk Access, `apply health-check`, WHPX. Missing Jellyfin token (`.Policy.IsAdministrator`) hard-errors. Rules: `privilege-policy.md`.
 
-Repo-root propagation, runtime-toggle defaults, secret health-check env, and machine age-key registration details live in the script-authoring reference.
-
-Details: `.agents/skills/nucleus-platform/references/script-authoring.md`.
+Repo-root propagation, runtime-toggle defaults, secret health-check env, and machine age-key registration details: `.agents/skills/nucleus-platform/references/script-authoring.md`.

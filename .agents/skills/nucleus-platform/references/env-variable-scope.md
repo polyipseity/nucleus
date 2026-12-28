@@ -12,7 +12,7 @@ Every env var is all-process by default. Narrower scope needs an inline `# WHY:`
 
 The `catalog` in `src/nucleus/config/env-secrets.nix` holds per-host `values`, a `why`, and an optional `userSpecific` flag. Helpers: `allVars`, `systemVars`, `macBookAllVars`, `toJsonManifest`. PATH lives separately in `src/nucleus/config/managed-paths.nix`, where `pathComponents.prepend` and `pathComponents.append` are separate lists and both need handling.
 
-On Windows, `nucleus apply` self-elevates and the DSC mirror keeps the same split: non-user-specific entries go to `system/env.dsc.yml` at Machine scope, user-specific ones to `user/env.dsc.yml` at User scope. Elevation failure is a hard error.
+On Windows, `nucleus apply` requires a regular-user caller and raises UAC only from an interactive console without strict mode; `--params-json` convergence runs as Administrator, while `nucleus bootstrap` refuses Administrator sessions except `--force-admin`. The DSC mirror keeps the same scope split: non-user-specific entries go to `system/env.dsc.yml` at Machine scope, user-specific ones to `user/env.dsc.yml` at User scope. Elevation failure is a hard error. `NUCLEUS_NONINTERACTIVE=1` is invocation-scoped, set by the root `--non-interactive` flag, launchers, activation, scheduled units, and strict child environments; it is never provisioned in `src/nucleus/config/env-secrets.nix` or DSC environment catalogs.
 
 An entry keyed to a single host resolves to null elsewhere, and consumers guard on that rather than substituting a default, so a host that manages no such value keeps whatever its session environment provides.
 

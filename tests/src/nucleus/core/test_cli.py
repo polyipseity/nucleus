@@ -758,3 +758,31 @@ def test_replay_arguments_skips_help_and_guards_hidden_options() -> None:
     assert cli.replay_arguments(spec, hidden_invocation, allow_hidden=True) == (
         "--secret=value",
     )
+
+
+def test_root_options_declares_the_noninteractive_flag() -> None:
+    """The shared root declaration carries one boolean strict-mode option."""
+    assert len(cli.ROOT_OPTIONS) == 1
+    option = cli.ROOT_OPTIONS[0]
+    assert option.long == "--non-interactive"
+    assert option.short is None
+    assert option.takes_value is False
+    assert option.help
+
+
+def test_root_options_parse_as_a_boolean_without_inline_value() -> None:
+    """The root option stores true alone and rejects an inline value."""
+    spec = _command(options=(*cli.ROOT_OPTIONS,))
+    parsed = cli.parse(spec, ("--non-interactive",))
+    assert parsed.values["non_interactive"] is True
+    with pytest.raises(UsageError) as caught:
+        cli.parse(spec, ("--non-interactive=yes",))
+    assert caught.value.message == "--non-interactive takes no value"
+
+
+def test_root_options_render_once_in_help() -> None:
+    """A spec carrying the root option lists it once."""
+    spec = _command(options=(*cli.ROOT_OPTIONS,))
+    text = cli.render_help(spec)
+    assert text.count("--non-interactive") == 1
+    assert cli.ROOT_OPTIONS[0].help in text

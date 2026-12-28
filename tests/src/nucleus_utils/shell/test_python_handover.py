@@ -241,3 +241,46 @@ def test_profile_every_handover_module_exists_under_src() -> None:
     modules = re.findall(r"Invoke-NucleusPythonCommand .*-Module '([a-z_.]+)'", text)
     missing = [module for module in modules if not _module_exists(module)]
     assert modules and missing == [], f"read {modules} missing: {missing or 'none'}"
+
+
+def _uv_env_path(tmp_path: Path) -> str:
+    """Create a uv stub that prints the strict variable and succeeds."""
+    stub_dir = tmp_path / "uv-env-stub"
+    stub_dir.mkdir()
+    if sys.platform == "win32":
+        (stub_dir / "uv.cmd").write_text(
+            "@echo off\r\necho strict=%NUCLEUS_NONINTERACTIVE%\r\nexit /b 0\r\n",
+            encoding="utf-8",
+            newline="",
+        )
+        system32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+        return f"{stub_dir}{os.pathsep}{system32}"
+    stub = stub_dir / "uv"
+    stub.write_text(
+        '#!/bin/sh\nprintf "strict=%s\\n" "$NUCLEUS_NONINTERACTIVE"\nexit 0\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    return str(stub_dir)
+
+
+def test_handover_inherits_strict_mode_without_clearing_it(tmp_path: Path) -> None:
+    """The Python handover passes NUCLEUS_NONINTERACTIVE through to its child."""
+    script = (
+        "$ErrorActionPreference = 'Stop'\n"
+        "$PSStyle.OutputRendering = 'PlainText'\n"
+        f". {_ps_quote(str(_HANDOVER))}\n"
+        "Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' "
+        f"-RepoRoot {_ps_quote(str(REPO_ROOT))} -Arguments @('--help') -NoExit\n"
+        'Write-Output "marker=$LASTEXITCODE"\n'
+    )
+    status, out, err = _run_handover(
+        tmp_path,
+        "strict-env",
+        script,
+        _uv_env_path(tmp_path),
+        NUCLEUS_NONINTERACTIVE="1",
+    )
+    assert status == 0, f"status={status} out={out!r} err={err}"
+    assert "strict=1" in out.splitlines(), f"out={out!r} err={err}"
+    assert "marker=0" in out.splitlines(), f"out={out!r} err={err}"

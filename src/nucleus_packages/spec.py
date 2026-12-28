@@ -117,9 +117,6 @@ COMMAND_SPEC = CommandSpec(
                 _positional("pwsh", "PowerShell executable."),
                 _positional("module", "Module name."),
                 _positional("version", "Lockfile-pinned module version."),
-                _positional(
-                    "privilege-command", "Privilege command (optional).", required=False
-                ),
             ),
         ),
         Subcommand(

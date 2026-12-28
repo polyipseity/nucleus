@@ -9,7 +9,7 @@ import platform
 import sys
 from pathlib import Path
 
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus_apply import console, env, nix
 from nucleus_apply.nix import expired
 
@@ -52,7 +52,7 @@ def run_health_check(
     enabled: bool,
     store_audit: bool,
     min_free_bytes: str,
-    sudo_prefix: tuple[str, ...] = (),
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
 ) -> None:
@@ -64,13 +64,12 @@ def run_health_check(
         arguments.append("--store-audit")
     if min_free_bytes:
         arguments.extend(("--min-free-bytes", min_free_bytes))
-    if sudo_prefix:
-        arguments.extend(("--sudo-prefix", " ".join(sudo_prefix)))
     _require(
         nix.run(
             root,
             ("run", f"{root}/src#nucleus", "--", "apply", *arguments),
             as_root=False,
+            prefix=prefix,
             report=report,
             stage=stage,
         )
@@ -82,6 +81,7 @@ def pre_build(
     host: str,
     target_user: str,
     *,
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
 ) -> None:
@@ -101,6 +101,7 @@ def pre_build(
                     f"{root}/src#darwinConfigurations.MacBook.system",
                 ),
                 as_root=False,
+                prefix=prefix,
                 report=report,
                 stage=stage,
             )
@@ -110,6 +111,7 @@ def pre_build(
                 root,
                 ("build", "--no-link", f"{root}/src#nixosConfigurations.NixOS.system"),
                 as_root=True,
+                prefix=prefix,
                 report=report,
                 stage=stage,
             )
@@ -131,6 +133,7 @@ def pre_build(
                     f"{root}/src#homeConfigurations.{user}.activationPackage",
                 ),
                 as_root=False,
+                prefix=prefix,
                 report=report,
                 stage=stage,
             )
@@ -140,6 +143,7 @@ def pre_build(
 def pin_flake_inputs(
     root: Path,
     *,
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
 ) -> None:
@@ -151,6 +155,7 @@ def pin_flake_inputs(
         root,
         ("build", "--profile", str(_FLAKE_INPUTS_PROFILE), f"{root}/src#flakeInputs"),
         as_root=True,
+        prefix=prefix,
         report=report,
         stage=stage,
     )
@@ -170,6 +175,7 @@ def pin_flake_inputs(
 def pin_devshell(
     root: Path,
     *,
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
 ) -> None:
@@ -197,6 +203,7 @@ def pin_devshell(
                 f"{root}/src#devShells.{system}.default",
             ),
             as_root=True,
+            prefix=prefix,
             report=report,
             stage=stage,
         )
@@ -207,6 +214,7 @@ def install_repo_root(
     root: Path,
     host: str,
     *,
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
 ) -> None:
@@ -220,9 +228,10 @@ def install_repo_root(
         return
     _require(
         stream.run(
-            ("sudo", "-n", "-H", "install", "-d", "-m", "0755", str(directory)),
+            (*prefix, "-H", "install", "-d", "-m", "0755", str(directory)),
             display=stream.Display.LIVE,
             label="apply",
+            env=sudo.with_noninteractive_env({}),
             check=False,
             report=report,
             stage=stage,
@@ -230,9 +239,10 @@ def install_repo_root(
     )
     _require(
         stream.run(
-            ("sudo", "-n", "-H", "tee", str(directory / "repo-root")),
+            (*prefix, "-H", "tee", str(directory / "repo-root")),
             display=stream.Display.LIVE,
             label="apply",
+            env=sudo.with_noninteractive_env({}),
             input=f"{root}\n",
             shown_input=f"{root}\n",
             check=False,
@@ -248,6 +258,7 @@ def switch(
     as_root: bool,
     app: str,
     flake: str,
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> None:
@@ -264,6 +275,7 @@ def switch(
                 f"{root}/src#{flake}",
             ),
             as_root=as_root,
+            prefix=prefix,
             report=report,
             stage=stage,
         )
@@ -276,6 +288,7 @@ def rebuild(
     as_root: bool,
     app: str,
     flake: str,
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> None:
@@ -322,6 +335,7 @@ def rebuild(
             f"{root}/src#{flake}",
         ),
         as_root=as_root,
+        prefix=prefix,
         watch=watch,
         report=report,
         stage=stage,
@@ -346,6 +360,7 @@ def _login(*, report: stream.Report | None = None, stage: str = "preflight") -> 
         ("id", "-un"),
         display=stream.Display.LIVE,
         label="apply",
+        env=sudo.with_noninteractive_env({}),
         check=True,
         out=sys.stderr,
         err=sys.stderr,

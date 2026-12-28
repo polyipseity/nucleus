@@ -4,12 +4,13 @@ import json
 import sys
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus_cloud import cli, setup
 
 from .conftest import _REAL_RUN, Runner, set_registry
@@ -398,8 +399,10 @@ def test_setup_runs_nucleus_apply_only_when_asked(
     host: None,
     binaries: None,
     runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``--apply`` runs the flake app from the checkout; ``--no-apply`` does not."""
+    monkeypatch.setenv(sudo.NONINTERACTIVE_ENV, "1")
     runner.rule(("rclone", "listremotes"), out=_ALL_REMOTES)
     runner.rule(("rclone", "lsd"), out="")
     runner.rule(
@@ -425,6 +428,9 @@ def test_setup_runs_nucleus_apply_only_when_asked(
         captured.out
     )
     assert "cloud: setup complete\n" in captured.out
+    env = runner.environment("nix")
+    assert env is not None
+    assert env.get(sudo.NONINTERACTIVE_ENV) == "1"
 
 
 def test_setup_returns_the_apply_exit_status(
@@ -759,3 +765,6 @@ def test_setup_restart_streams_are_labelled_and_sent_to_stderr(
         assert options["check"] is False, argv
         assert options["out"] is sys.stderr, argv
         assert options["err"] is sys.stderr, argv
+        env = options["env"]
+        assert isinstance(env, Mapping), argv
+        assert env[sudo.NONINTERACTIVE_ENV] == "1", argv

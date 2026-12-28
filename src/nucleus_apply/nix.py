@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus.core.nix import (
     flake_input_nixpkgs_installable,
     repair_config,
@@ -39,6 +39,7 @@ def run(
     arguments: Sequence[str],
     *,
     as_root: bool,
+    prefix: tuple[str, ...],
     watch: stream.LockWatch | None = None,
     report: stream.Report | None = None,
     stage: str = "",
@@ -57,6 +58,7 @@ def run(
             arguments,
             as_root=as_root,
             repair=repair,
+            prefix=prefix,
             watch=watch,
             nixpkgs=pinned,
             report=report,
@@ -71,6 +73,7 @@ def argv(
     arguments: Sequence[str],
     *,
     as_root: bool,
+    prefix: tuple[str, ...],
     config: str | None = None,
     nixpkgs: str | None = None,
     report: stream.Report | None = None,
@@ -88,12 +91,14 @@ def argv(
     )
     if not as_root:
         return ("nix", "--option", "warn-dirty", "false", *arguments)
-    escalated = [f"NIX_CONFIG={config if config is not None else _config()}"]
+    escalated = [
+        f"{sudo.NONINTERACTIVE_ENV}=1",
+        f"NIX_CONFIG={config if config is not None else _config()}",
+    ]
     escalated.append(f"NIX_PATH=nixpkgs={resolved}")
     escalated.extend(f"{name}={os.environ.get(name, '')}" for name in _COLOR_VARIABLES)
     return (
-        "sudo",
-        "-n",
+        *prefix,
         "-H",
         "env",
         *escalated,
@@ -121,6 +126,7 @@ def _nixpkgs(
             ("nix", "eval", "--raw", "--impure", installable),
             display=stream.Display.LIVE,
             label="apply",
+            env=sudo.with_noninteractive_env({}),
             check=True,
             out=sys.stderr,
             err=sys.stderr,
@@ -145,6 +151,7 @@ def _attempt(
     *,
     as_root: bool,
     repair: bool,
+    prefix: tuple[str, ...],
     watch: stream.LockWatch | None = None,
     nixpkgs: str | None = None,
     report: stream.Report | None = None,
@@ -156,7 +163,7 @@ def _attempt(
     line reaches it through the argv rather than through this process's copy.
     """
     config = repair_config(_config()) if repair else _config()
-    environment = dict(os.environ)
+    environment = sudo.with_noninteractive_env(dict(os.environ))
     environment["NIX_CONFIG"] = config
     resolved = (
         nixpkgs if nixpkgs is not None else _nixpkgs(root, report=report, stage=stage)
@@ -168,6 +175,7 @@ def _attempt(
             root,
             arguments,
             as_root=as_root,
+            prefix=prefix,
             config=config,
             nixpkgs=resolved,
             report=report,

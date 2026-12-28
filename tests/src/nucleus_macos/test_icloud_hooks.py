@@ -1,6 +1,8 @@
 """Behavioural tests for the Python iCloud zsh hooks."""
 
+import os
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -34,7 +36,7 @@ def _xattr_runner(
     marks: Mapping[Path, str] | None = None,
     write_status: int = 0,
 ) -> list[tuple[str, ...]]:
-    """Replace ``_support.run`` with an xattr recorder and return its call log."""
+    """Replace ``_support.capture`` with an xattr recorder and return its call log."""
     calls: list[tuple[str, ...]] = []
     existing = {} if marks is None else dict(marks)
 
@@ -50,7 +52,7 @@ def _xattr_runner(
             return subprocess.CompletedProcess(list(call), write_status, "", "")
         raise AssertionError(f"unexpected call: {call}")
 
-    monkeypatch.setattr(_support, "run", fake)
+    monkeypatch.setattr(_support, "capture", fake)
     return calls
 
 
@@ -203,8 +205,8 @@ def test_mark_path_skips_an_existing_mark_of_one(
 @pytest.mark.parametrize(
     ("write_status", "expected"),
     [
-        (0, "shell: iCloud exclusion marked {target}\n"),
-        (1, "shell: error: failed to mark iCloud exclusion for {target}\n"),
+        (0, "nucleus: shell: iCloud exclusion marked {target}\n"),
+        (1, "nucleus: shell: error: failed to mark iCloud exclusion for {target}\n"),
     ],
 )
 def test_mark_path_reports_mark_success_and_failure(
@@ -361,10 +363,10 @@ def test_scans_noop_outside_managed_roots_or_without_names(
     assert calls == []
 
 
-def test_run_mkdir_forwards_raw_args_and_marks_matching_directories(
+def test_run_mkdir_mark_marks_matching_directories(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """mkdir arguments stay unchanged and relative and absolute dirs are marked."""
+    """The mark helper scans arguments without running any mkdir."""
     home = tmp_path
     root = home / _MANAGED_ROOT
     cwd = root / "project"
@@ -374,24 +376,16 @@ def test_run_mkdir_forwards_raw_args_and_marks_matching_directories(
     for path in (relative, absolute, option_named):
         path.mkdir(parents=True)
     calls = _xattr_runner(monkeypatch)
-    mkdir_calls: list[tuple[str, ...]] = []
 
-    def fake_mkdir(argv: Sequence[str]) -> int:
-        """Record one mkdir invocation and return success."""
-        mkdir_calls.append(tuple(argv))
-        return 0
-
-    status = icloud_hooks.run_mkdir(
+    status = icloud_hooks.run_mkdir_mark(
         cwd,
         ("-p", "node_modules/", str(absolute)),
-        fake_mkdir,
         environment=_environment('["node_modules", "-p"]'),
         home=home,
     )
 
     attribute = icloud_exclusions.ATTRIBUTE
     assert status == 0
-    assert mkdir_calls == [("/bin/mkdir", "-p", "node_modules/", str(absolute))]
     assert calls == [
         (_support.XATTR, "-p", attribute, str(relative)),
         (_support.XATTR, "-w", attribute, "1", str(relative)),
@@ -400,54 +394,40 @@ def test_run_mkdir_forwards_raw_args_and_marks_matching_directories(
     ]
 
 
-def test_run_mkdir_returns_failure_without_scanning(
+def test_run_mkdir_mark_with_missing_config_is_a_noop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed mkdir returns its status immediately and runs no exclusions."""
-    home = tmp_path
-    cwd = home / _MANAGED_ROOT / "project"
+    """Without iCloud markers the mark helper scans nothing."""
+    cwd = tmp_path / _MANAGED_ROOT / "project"
     (cwd / "node_modules").mkdir(parents=True)
     calls = _xattr_runner(monkeypatch)
-    mkdir_calls: list[tuple[str, ...]] = []
 
-    def failing_mkdir(argv: Sequence[str]) -> int:
-        """Record one mkdir invocation and return failure."""
-        mkdir_calls.append(tuple(argv))
-        return 3
-
-    status = icloud_hooks.run_mkdir(
-        cwd,
-        ("node_modules",),
-        failing_mkdir,
-        environment=_environment(),
-        home=home,
+    assert (
+        icloud_hooks.run_mkdir_mark(
+            cwd,
+            ("node_modules",),
+            environment=_environment("", ""),
+            home=tmp_path,
+        )
+        == 0
     )
-
-    assert status == 3
-    assert mkdir_calls == [("/bin/mkdir", "node_modules")]
     assert calls == []
 
 
-def test_run_mkdir_with_malformed_config_reports_error_and_returns_success(
+def test_run_mkdir_mark_with_malformed_config_reports_error_and_returns_success(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Malformed config is reported without changing the mkdir status."""
+    """Malformed config is reported without failing the mark helper."""
     home = tmp_path
     cwd = home / _MANAGED_ROOT / "project"
     (cwd / "node_modules").mkdir(parents=True)
     calls = _xattr_runner(monkeypatch)
 
-    def fake_mkdir(argv: Sequence[str]) -> int:
-        """Record one mkdir invocation and return success."""
-        del argv
-        return 0
-
-    status = icloud_hooks.run_mkdir(
+    status = icloud_hooks.run_mkdir_mark(
         cwd,
         ("node_modules",),
-        fake_mkdir,
         environment=_environment("not-json"),
         home=home,
     )
@@ -455,8 +435,31 @@ def test_run_mkdir_with_malformed_config_reports_error_and_returns_success(
     assert status == 0
     assert calls == []
     assert capsys.readouterr().err.startswith(
-        f"shell: error: {icloud_hooks.EXCLUDED_NAMES_VARIABLE}: invalid JSON"
+        f"nucleus: shell: error: {icloud_hooks.EXCLUDED_NAMES_VARIABLE}: invalid JSON"
     )
+
+
+def test_run_mkdir_mark_never_creates_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mark helper only marks existing matching paths and never runs mkdir."""
+    home = tmp_path
+    cwd = home / _MANAGED_ROOT / "project"
+    cwd.mkdir(parents=True)
+    target = cwd / "node_modules"
+    calls = _xattr_runner(monkeypatch)
+
+    assert (
+        icloud_hooks.run_mkdir_mark(
+            cwd,
+            ("node_modules",),
+            environment=_environment(),
+            home=home,
+        )
+        == 0
+    )
+    assert not target.exists()
+    assert all(call[1] == "-p" for call in calls)
 
 
 def test_run_hook_missing_config_is_a_noop(
@@ -491,7 +494,7 @@ def test_run_hook_malformed_config_reports_error_and_returns_zero(
     assert icloud_hooks.run_hook(event, target, environment=environment, home=home) == 0
     assert calls == []
     assert capsys.readouterr().err.startswith(
-        f"shell: error: {icloud_hooks.MANAGED_ROOTS_VARIABLE}: invalid JSON"
+        f"nucleus: shell: error: {icloud_hooks.MANAGED_ROOTS_VARIABLE}: invalid JSON"
     )
 
 
@@ -522,11 +525,11 @@ def test_zsh_hook_verb_runs_icloud_scan_for_each_event(
         capsys.readouterr()
 
 
-def test_zsh_mkdir_verb_runs_system_mkdir_and_scan(
+def test_zsh_mkdir_mark_verb_marks_matches_without_mkdir(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The nucleus utils shell zsh-mkdir verb spawns mkdir and marks matches."""
+    """The nucleus utils shell zsh-mkdir-mark verb marks matches without mkdir."""
     home = tmp_path
     cwd = home / _MANAGED_ROOT / "project"
     target = cwd / "node_modules"
@@ -534,32 +537,46 @@ def test_zsh_mkdir_verb_runs_system_mkdir_and_scan(
     monkeypatch.setattr(_support, "home", lambda: home)
     for name, value in _environment().items():
         monkeypatch.setenv(name, value)
-    spawns: list[tuple[str, ...]] = []
 
-    def fake_spawn(
-        argv: Sequence[str],
-        *,
-        cwd: Path | None = None,
-        env: Mapping[str, str] | None = None,
-    ) -> int:
-        """Record one spawned mkdir command and return success."""
-        del cwd, env
-        spawns.append(tuple(argv))
-        return 0
+    def fail_exec(*_args: object, **_kwargs: object) -> object:
+        """Fail if the mark verb attempts to execute mkdir."""
+        raise AssertionError("zsh-mkdir-mark must not exec mkdir")
 
-    monkeypatch.setattr(shell_startup, "_spawn", fake_spawn)
+    monkeypatch.setattr(shell_startup.os, "execve", fail_exec)
     calls = _xattr_runner(monkeypatch)
     attribute = icloud_exclusions.ATTRIBUTE
 
-    assert invoke_utils(shell, ("zsh-mkdir", str(cwd), "-p", "node_modules")) == 0
-    assert spawns == [("/bin/mkdir", "-p", "node_modules")]
+    assert invoke_utils(shell, ("zsh-mkdir-mark", str(cwd), "node_modules")) == 0
     assert calls == [
         (_support.XATTR, "-p", attribute, str(target)),
         (_support.XATTR, "-w", attribute, "1", str(target)),
     ]
 
 
-def test_zsh_mkdir_verb_requires_cwd(capsys: pytest.CaptureFixture[str]) -> None:
+def test_zsh_mkdir_verb_is_removed(capsys: pytest.CaptureFixture[str]) -> None:
+    """The retired zsh-mkdir verb is rejected as an unknown command."""
+    assert invoke_utils(shell, ("zsh-mkdir", "/tmp", "-p", "node_modules")) == 2
+    assert capsys.readouterr().err != ""
+
+
+def test_support_capture_runs_children_silently(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """Hidden child capture returns output without printing child lines."""
+    script = (
+        "import sys; sys.stdout.write('out-marker\\n'); "
+        "sys.stderr.write('err-marker\\n')"
+    )
+    completed = _support.capture((sys.executable, "-c", script))
+    printed = capfd.readouterr()
+    assert completed.returncode == 0
+    assert completed.stdout == f"out-marker{os.linesep}"
+    assert completed.stderr == f"err-marker{os.linesep}"
+    assert printed.out == ""
+    assert printed.err == ""
+
+
+def test_zsh_mkdir_mark_verb_requires_cwd(capsys: pytest.CaptureFixture[str]) -> None:
     """A missing cwd prints the `shell` usage and fails."""
-    assert invoke_utils(shell, ("zsh-mkdir",)) == 2
+    assert invoke_utils(shell, ("zsh-mkdir-mark",)) == 2
     assert capsys.readouterr().err != ""

@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from nucleus.core import jsonio
-from nucleus.core.cli import CommandSpec, Option, Positional, Subcommand
+from nucleus.core.cli import ROOT_OPTIONS, CommandSpec, Option, Positional, Subcommand
 from nucleus.core.jsonio import JSON
 
 """Public API of this module."""
@@ -64,7 +64,8 @@ def completion_document(specs: Sequence[CommandSpec]) -> dict[str, JSON]:
         else:
             by_name[spec.name] = _merge_app(existing, node)
     apps: list[JSON] = [by_name[name] for name in order]
-    return {"$schema": _SPEC_SCHEMA, "apps": apps}
+    root_flags: list[JSON] = [_flag_node(option) for option in ROOT_OPTIONS]
+    return {"$schema": _SPEC_SCHEMA, "apps": apps, "rootFlags": root_flags}
 
 
 def completion_text(specs: Sequence[CommandSpec]) -> str:

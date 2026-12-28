@@ -477,9 +477,10 @@ def test_standalone_svc_noninteractive_never_prompts_and_fails_clearly(
     repo: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Without a terminal the session never prompts and reports auth failure."""
+    """Strict env never prompts even when a terminal is available."""
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
-    monkeypatch.setattr(cli.sudo, "is_interactive", lambda: False)
+    monkeypatch.setenv("NUCLEUS_NONINTERACTIVE", "1")
+    monkeypatch.setattr(cli.sudo, "controlling_terminal_available", lambda: True)
     monkeypatch.setattr(cli.shutil, "which", lambda name: f"/usr/bin/{name}")
 
     def run(argv: tuple[str, ...], **options: object) -> process.Completed:
@@ -499,6 +500,7 @@ def test_standalone_svc_noninteractive_never_prompts_and_fails_clearly(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "sudo -n -v failed with status 1" in captured.err
+    assert "noninteractive mode requires a cached sudo ticket" in captured.err
 
 
 def test_standalone_svc_interactive_auth_failure_reports_detail(

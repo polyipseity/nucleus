@@ -15,7 +15,7 @@ from typing import cast
 import pytest
 
 from nucleus.core import cli as core_cli
-from nucleus.core import jsonio, process, stream
+from nucleus.core import jsonio, process, stream, sudo
 from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus_bootstrap import options, runner, versions, windows
@@ -72,6 +72,18 @@ def _hide_the_ci_path_export(monkeypatch: pytest.MonkeyPatch) -> None:
     a run test that read the variable would test the runner instead.
     """
     monkeypatch.delenv("GITHUB_PATH", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _bootstrap_privilege_probes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the Windows flow as a non-administrator with a console by default.
+
+    WHY: the bootstrap flow only runs on Windows, and these tests run on every
+    host; the package probes are what decide elevation and interaction, so the
+    fixture pins them for the non-Windows test process.
+    """
+    monkeypatch.setattr(windows.privilege, "is_administrator", lambda: False)
+    monkeypatch.setattr(windows.privilege, "has_console_window", lambda: True)
 
 
 def _completed(
@@ -321,7 +333,10 @@ def test_gnupg_present_at_the_pin_downloads_nothing(
     monkeypatch.setattr(
         windows, "_download", lambda url, destination: pytest.fail("downloaded")
     )
-    assert windows.install_gnupg(_pinned(tmp_path), run=_child()) == binary / "gpg.exe"
+    assert (
+        windows.install_gnupg(_pinned(tmp_path), run=_child(), force_admin=False)
+        == binary / "gpg.exe"
+    )
 
 
 def test_gnupg_upper_case_pin_matches_the_digest_it_names(
@@ -341,7 +356,7 @@ def test_gnupg_upper_case_pin_matches_the_digest_it_names(
     calls: list[tuple[str, ...]] = []
     monkeypatch.setattr(windows.stream, "run", _gnupg_children(calls, []))
     monkeypatch.setattr(windows, "_download", _write_installer(payload))
-    windows.install_gnupg(_pinned(tmp_path, pin), run=_child())
+    windows.install_gnupg(_pinned(tmp_path, pin), run=_child(), force_admin=False)
     captured = capsys.readouterr()
     assert "GnuPG installer hash mismatch" not in captured.err
     assert "Downloading GnuPG 2.5.24" in captured.out
@@ -368,7 +383,7 @@ def test_gnupg_unpacks_the_payload_and_extends_the_machine_path(
     environments: list[Mapping[str, str]] = []
     monkeypatch.setattr(windows.stream, "run", _gnupg_children(calls, environments))
     monkeypatch.setattr(windows, "_download", _write_installer(payload))
-    windows.install_gnupg(_pinned(tmp_path, pin), run=_child())
+    windows.install_gnupg(_pinned(tmp_path, pin), run=_child(), force_admin=False)
     install_dir = program_files / "GnuPG"
     assert calls[0][0] == str(seven_zip)
     assert calls[0][1:3] == ("x", "-y")
@@ -404,7 +419,7 @@ def test_gnupg_install_succeeds_only_when_gpg_reports_the_pin(
     )
     monkeypatch.setattr(windows, "_download", _write_installer(payload))
     with pytest.raises(BootstrapError):
-        windows.install_gnupg(_pinned(tmp_path, pin), run=_child())
+        windows.install_gnupg(_pinned(tmp_path, pin), run=_child(), force_admin=False)
     message = capsys.readouterr().err
     assert str(program_files / "GnuPG" / "bin" / "gpg.exe") in message
     assert "2.5.24" in message
@@ -428,7 +443,7 @@ def test_gnupg_unpack_failure_aborts(
     )
     monkeypatch.setattr(windows, "_download", _write_installer(payload))
     with pytest.raises(BootstrapError):
-        windows.install_gnupg(_pinned(tmp_path, pin), run=_child())
+        windows.install_gnupg(_pinned(tmp_path, pin), run=_child(), force_admin=False)
     message = capsys.readouterr().err
     assert "7-Zip could not unpack gnupg-w32-2.5.24_20260923.exe" in message
 
@@ -451,7 +466,7 @@ def test_gnupg_digest_mismatch_aborts(
 
     monkeypatch.setattr(windows, "_download", fake_download)
     with pytest.raises(BootstrapError):
-        windows.install_gnupg(_pinned(tmp_path), run=_child())
+        windows.install_gnupg(_pinned(tmp_path), run=_child(), force_admin=False)
     message = capsys.readouterr().err
     assert "GnuPG installer hash mismatch" in message
     assert "expected ABC" in message
@@ -481,7 +496,7 @@ def test_gnupg_pin_names_the_published_installer(
 
     monkeypatch.setattr(windows.urllib.request, "urlretrieve", fake_urlretrieve)
     with pytest.raises(BootstrapError):
-        windows.install_gnupg(pinned, run=_child())
+        windows.install_gnupg(pinned, run=_child(), force_admin=False)
     assert len(requested) == 1
     published_name, published_sha256 = _PUBLISHED_GNUPG_INSTALLER
     assert requested[0].rsplit("/", 1)[-1] == published_name
@@ -964,10 +979,10 @@ def test_run_hands_apply_to_the_shared_launcher(
     assert "dependencies ready" not in capsys.readouterr().out
 
 
-def test_pwsh_modules_install_a_missing_pin_with_no_privilege(
+def test_pwsh_modules_install_a_missing_pin_with_central_privilege(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A missing module installs at CurrentUser scope with an empty privilege."""
+    """A missing module installs through the four-token verb with no privilege input."""
     lockfile = tmp_path / "src" / "lockfiles" / "lockfile.json"
     lockfile.parent.mkdir(parents=True)
     lockfile.write_text('{"psgallery": {"Pester": "5.7.1"}}', encoding="utf-8")
@@ -993,7 +1008,6 @@ def test_pwsh_modules_install_a_missing_pin_with_no_privilege(
                 core_cli.value(parsed, "pwsh"),
                 core_cli.value(parsed, "module"),
                 core_cli.value(parsed, "version"),
-                core_cli.value(parsed, "privilege-command"),
             )
         )
         return 0
@@ -1003,7 +1017,7 @@ def test_pwsh_modules_install_a_missing_pin_with_no_privilege(
     child = _child()
     windows.provision_pwsh_modules(tmp_path, run=child)
     out = capsys.readouterr().out
-    assert installed == [("/PowerShell/pwsh", "Pester", "5.7.1", "")]
+    assert installed == [("/PowerShell/pwsh", "Pester", "5.7.1")]
     assert runners == [child]
     assert "bootstrap: Pester 5.7.1 missing; installing" in out
     assert f"bootstrap: Pester 5.7.1 installed at {Path('/Modules/Pester')}" in out
@@ -1165,3 +1179,142 @@ def test_converge_requires_keyword_only_run() -> None:
     """The Windows converge helper takes ``run`` by keyword only."""
     parameter = inspect.signature(windows._converge).parameters["run"]
     assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_force_admin_elevated_gnupg_installs_payload_directly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An elevated ``--force-admin`` run lands the payload without ``RunAs``."""
+    payload = b"gnupg installer"
+    pin = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
+    _seven_zip_at(tmp_path)
+    _windows_powershell_named(monkeypatch, _WINDOWS_POWERSHELL)
+    monkeypatch.setattr(windows.privilege, "is_administrator", lambda: True)
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(windows.stream, "run", _gnupg_children(calls, []))
+    monkeypatch.setattr(windows, "_download", _write_installer(payload))
+    windows.install_gnupg(_pinned(tmp_path, pin), run=_child(), force_admin=True)
+    powershell = [
+        call for call in calls if Path(call[0]).stem.casefold() == "powershell"
+    ]
+    assert len(powershell) == 1
+    assert powershell[0][:2] == (_WINDOWS_POWERSHELL, "-NoProfile")
+    assert "-EncodedCommand" in powershell[0]
+    assert all(
+        "Start-Process" not in argument and "RunAs" not in argument
+        for argument in powershell[0]
+    )
+
+
+def test_interactive_nonadmin_gnupg_uses_the_uac_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A normal interactive non-admin still launches the payload through UAC."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    payload = b"gnupg installer"
+    pin = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
+    _seven_zip_at(tmp_path)
+    _windows_powershell_named(monkeypatch, _WINDOWS_POWERSHELL)
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(windows.stream, "run", _gnupg_children(calls, []))
+    monkeypatch.setattr(windows, "_download", _write_installer(payload))
+    windows.install_gnupg(_pinned(tmp_path, pin), run=_child(), force_admin=False)
+    launches = [call for call in calls if "Start-Process" in " ".join(call)]
+    assert len(launches) == 1
+    assert "-Verb RunAs" in launches[0][-1]
+
+
+@pytest.mark.parametrize("refusal", ("strict", "consoleless"))
+def test_gnupg_elevation_refuses_before_runas(
+    refusal: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Strict or consoleless non-admin runs fail clearly before ``RunAs``."""
+    if refusal == "strict":
+        monkeypatch.setenv(sudo.NONINTERACTIVE_ENV, "1")
+        monkeypatch.setattr(windows.privilege, "has_console_window", lambda: True)
+    else:
+        monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+        monkeypatch.setattr(windows.privilege, "has_console_window", lambda: False)
+    payload = b"gnupg installer"
+    pin = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "ProgramFiles"))
+    _seven_zip_at(tmp_path)
+    _windows_powershell_named(monkeypatch, _WINDOWS_POWERSHELL)
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(windows.stream, "run", _gnupg_children(calls, []))
+    monkeypatch.setattr(windows, "_download", _write_installer(payload))
+    with pytest.raises(BootstrapError):
+        windows.install_gnupg(_pinned(tmp_path, pin), run=_child(), force_admin=False)
+    err = capsys.readouterr().err
+    assert "interactive console" in err
+    assert "Administrator" in err
+    assert "--force-admin" in err
+    assert all("Start-Process" not in " ".join(call) for call in calls)
+
+
+def test_run_passes_force_admin_to_the_gnupg_installer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run hands its ``--force-admin`` flag to the GnuPG payload installer."""
+    binaries = _binaries(tmp_path, ("7z", "dsc", "sops", "winget", "powershell"))
+    monkeypatch.setattr(
+        windows.shutil,
+        "which",
+        lambda name: str(binaries / name) if (binaries / name).exists() else None,
+    )
+    monkeypatch.setattr(
+        windows.stream,
+        "run",
+        lambda *_args, **_options: _completed(stdout="tool 99.0.0\n"),
+    )
+    monkeypatch.setattr(windows, "_refresh_path", lambda **_: None)
+    captured: list[bool] = []
+
+    def fake_install_gnupg(pinned: object, *, run: object, force_admin: bool) -> Path:
+        """Record the handed flag and land the binary the verifier probes."""
+        del pinned, run
+        captured.append(force_admin)
+        (binaries / "gpg").write_bytes(b"")
+        return binaries / "gpg"
+
+    monkeypatch.setattr(windows, "install_gnupg", fake_install_gnupg)
+    chosen = options.Options(
+        with_check_deps=False, force_admin=True, apply_arguments=None
+    )
+    assert windows.run(tmp_path, chosen, _pinned(tmp_path)) == 0
+    assert captured == [True]
+
+
+def test_winget_keeps_its_silent_noninteractive_flags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """WinGet accepts the same silent, noninteractive flags as before."""
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        windows.stream,
+        "run",
+        lambda argv, **options: calls.append(argv) or _completed(),
+    )
+    windows.install_winget_tool("Oven-sh.Bun", "1.4.4", run=_child())
+    assert calls == [
+        (
+            "winget",
+            "install",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+            "--disable-interactivity",
+            "--exact",
+            "--id",
+            "Oven-sh.Bun",
+            "--silent",
+            "--source",
+            "winget",
+            "--version",
+            "1.4.4",
+        )
+    ]

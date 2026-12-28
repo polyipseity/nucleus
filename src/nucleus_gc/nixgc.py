@@ -227,7 +227,7 @@ def _nix_env_argv(
     """Return the ``nix-env`` invocation that deletes ``selector`` on ``profile``."""
     base = [nix_env, "-p", str(profile), "--delete-generations", selector]
     if as_user is not None:
-        return context.run_as_user(as_user, base, sudo_prefix=sudo_prefix)
+        return context.run_as_user(as_user, base)
     if sudo_prefix:
         return [*sudo_prefix, "-H", *base]
     return base

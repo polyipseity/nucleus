@@ -18,7 +18,6 @@ newline. Symlink creation needs Developer Mode or an elevated session, which
 the run checks once up front.
 """
 
-import ctypes
 import os
 import sys
 from collections.abc import Mapping, Sequence
@@ -28,6 +27,7 @@ from typing import cast
 from nucleus.core import jsonio, output, process, stream
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
+from nucleus_windows import privilege
 
 """Public API of this module."""
 __all__ = ("VSCodeConfigError", "sync_vscode_config")
@@ -339,18 +339,12 @@ def _require_symlink_privilege(
     """Refuse to create symlinks without Developer Mode or an elevated session."""
     if sys.platform != "win32":
         return
-    if _elevated() or _developer_mode(report=report, stage=stage):
+    if privilege.is_administrator() or _developer_mode(report=report, stage=stage):
         return
     raise VSCodeConfigError(
         "Sync-VSCodeConfig requires Developer Mode or an elevated session to create "
         "symlinks.  Enable Developer Mode in Settings -> System -> For Developers."
     )
-
-
-def _elevated() -> bool:
-    """Return whether the invoking Windows token is elevated."""
-    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
-    return bool(windll.shell32.IsUserAnAdmin())
 
 
 def _developer_mode(

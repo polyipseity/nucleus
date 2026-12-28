@@ -364,7 +364,7 @@ def test_expire_generations_switches_to_the_target_user(
         )
         == 0
     )
-    assert calls[0][:8] == (
+    assert calls[0][:9] == (
         "sudo",
         "-n",
         "-u",
@@ -372,6 +372,7 @@ def test_expire_generations_switches_to_the_target_user(
         "-H",
         "env",
         "NIX_CONFIG=min-free = 0",
+        "NUCLEUS_NONINTERACTIVE=1",
         "/bin/nix-env",
     )
 

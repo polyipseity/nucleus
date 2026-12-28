@@ -13,7 +13,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import process, space, stream
+from nucleus.core import process, space, stream, sudo
 from nucleus_apply import cli, history
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import build_ntfs3g
@@ -242,21 +242,25 @@ def test_the_newest_history_value_wins(
 
 
 def _stub_sudo(
-    monkeypatch: pytest.MonkeyPatch, order: list[str], failure: str = ""
+    monkeypatch: pytest.MonkeyPatch,
+    order: list[str],
+    failure: str = "",
+    *,
+    prefix: tuple[str, ...] = sudo.SUDO_PREFIX,
 ) -> None:
     """Replace the CLI sudo session with one recording its lifecycle in order."""
 
     class _Session:
         """A fake SudoSession recording start, verify, and stop."""
 
-        def __init__(self, *, interactive: bool, interval: float = 55.0) -> None:
+        def __init__(self, *, interval: float = 55.0) -> None:
             """Keep the constructor contract without touching the host."""
-            del interactive, interval
+            del interval
 
         @property
         def prefix(self) -> tuple[str, ...]:
             """Return the noninteractive prefix apply passes to privileged calls."""
-            return ("sudo", "-n")
+            return prefix
 
         def start(self, **kwargs: object) -> Self:
             """Record the start or raise the configured authentication failure."""
@@ -369,6 +373,106 @@ def test_darwin_runs_every_phase_in_order(
     assert isinstance(delivered[0]["report"], stream.Report)
 
 
+def test_darwin_threads_the_session_prefix_to_privileged_phases(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every Darwin privileged phase receives the one session's prefix."""
+    root = empty_history.parent / "repo"
+    prefix = ("priv", "-n")
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order, prefix=prefix)
+    seen: list[tuple[str, object]] = []
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
+    monkeypatch.setattr(cli.env, "repository_root", lambda: root)
+    monkeypatch.setattr(cli.env, "host_name", lambda: "MacBook")
+    monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
+    monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
+
+    def record(name: str, options: dict[str, object]) -> None:
+        """Record the prefix keyword one phase received."""
+        seen.append((name, options["prefix"]))
+
+    monkeypatch.setattr(
+        cli.preflight,
+        "install_host_keys",
+        lambda _root, **k: record("keys", k),
+    )
+    monkeypatch.setattr(
+        cli.rebuild,
+        "run_health_check",
+        lambda _root, **k: record("health", k),
+    )
+    monkeypatch.setattr(
+        cli.rebuild, "pre_build", lambda *_a, **k: record("pre-build", k)
+    )
+    monkeypatch.setattr(
+        cli.rebuild,
+        "pin_flake_inputs",
+        lambda _root, **k: record("flake-inputs", k),
+    )
+    monkeypatch.setattr(
+        cli.rebuild, "pin_devshell", lambda _root, **k: record("devshell", k)
+    )
+    monkeypatch.setattr(cli.preflight, "linux_builder", lambda *_a, **_k: False)
+    monkeypatch.setattr(
+        cli.rebuild,
+        "install_repo_root",
+        lambda _root, _host, **k: record("repo-root", k),
+    )
+    monkeypatch.setattr(cli.gates, "clear", lambda *_a, **_k: ())
+    monkeypatch.setattr(cli.rebuild, "rebuild", lambda _root, **k: record("rebuild", k))
+    monkeypatch.setattr(
+        cli.gates,
+        "repair",
+        lambda _root, _host, _targets, **k: record("repair", k),
+    )
+    monkeypatch.setattr(cli.terminal, "run", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli, "_prek_hooks", lambda _root, **_k: None)
+    monkeypatch.setattr(
+        cli,
+        "_caddy_trust",
+        lambda _mode, received, **_k: record("caddy", {"prefix": received}),
+    )
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda _root, **_k: cli.post_apply.PostApply(True, ()),
+    )
+    assert cli.main(_invocation()) == 0
+    assert seen == [
+        ("keys", prefix),
+        ("health", prefix),
+        ("pre-build", prefix),
+        ("flake-inputs", prefix),
+        ("devshell", prefix),
+        ("repo-root", prefix),
+        ("rebuild", prefix),
+        ("repair", prefix),
+        ("repo-root", prefix),
+        ("caddy", prefix),
+    ]
+
+
+def test_apply_modules_have_no_hidden_prefix_surface() -> None:
+    """No apply module hardcodes the sudo prefix or carries the old flag."""
+    package = Path(cli.__file__).parent
+    for name in (
+        "health",
+        "preflight",
+        "rebuild",
+        "nix",
+        "gates",
+        "store",
+        "activation",
+    ):
+        source = (package / f"{name}.py").read_text(encoding="utf-8")
+        assert "sudo_prefix" not in source
+        assert '"sudo", "-n"' not in source
+    source = Path(cli.__file__).read_text(encoding="utf-8")
+    assert "--sudo-prefix" not in source
+    assert '"sudo", "-n"' not in source
+
+
 def test_darwin_delivers_every_sync_flag_to_the_post_apply_steps(
     empty_history: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -398,7 +502,7 @@ def test_plain_linux_home_manager_starts_sudo_session(
     monkeypatch.setattr(
         cli,
         "_pre_rebuild",
-        lambda _run, _options, *, sudo_prefix, report, stage: (
+        lambda _run, _options, *, prefix, report, stage: (
             order.append(f"pre:{stage}") or None
         ),
     )
@@ -441,7 +545,7 @@ def test_plain_linux_home_manager_starts_sudo_session(
         "switch",
         "repair",
         "sudo-verify",
-        "post:user:NixOS:('sudo', '-n'):post-apply",
+        f"post:user:NixOS:{sudo.SUDO_PREFIX}:post-apply",
         "sudo-stop",
     ]
 
@@ -485,8 +589,8 @@ def test_caddy_trust_receives_the_session_prefix(
         return 0
 
     monkeypatch.setattr(cli.caddy_trust, "run", fake_run)
-    cli._caddy_trust("sudo", ("sudo", "-n"))
-    assert seen == [(("sudo",), ("sudo", "-n"))]
+    cli._caddy_trust("sudo", sudo.SUDO_PREFIX)
+    assert seen == [(("sudo",), sudo.SUDO_PREFIX)]
 
 
 def test_audit_store_uses_one_session_prefix_on_darwin(
@@ -497,17 +601,17 @@ def test_audit_store_uses_one_session_prefix_on_darwin(
     _stub_sudo(monkeypatch, order)
     seen: list[tuple[Path, Sequence[str]]] = []
 
-    def fake_audit(root: Path, *, sudo_prefix: Sequence[str], **kwargs: object) -> None:
+    def fake_audit(root: Path, *, prefix: Sequence[str], **kwargs: object) -> None:
         """Record the audit root and prefix in the session lifecycle order."""
         del kwargs
-        seen.append((root, sudo_prefix))
+        seen.append((root, prefix))
         order.append("audit")
 
     monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
     monkeypatch.setattr(cli.store, "audit", fake_audit)
     assert cli._audit_store() == 0
-    assert seen == [(Path("/repo"), ("sudo", "-n"))]
+    assert seen == [(Path("/repo"), sudo.SUDO_PREFIX)]
     assert order == ["sudo-start", "audit", "sudo-stop"]
 
 
@@ -519,10 +623,10 @@ def test_audit_store_skips_the_session_on_non_darwin(
     _stub_sudo(monkeypatch, order)
     seen: list[tuple[Path, Sequence[str]]] = []
 
-    def fake_audit(root: Path, *, sudo_prefix: Sequence[str], **kwargs: object) -> None:
+    def fake_audit(root: Path, *, prefix: Sequence[str], **kwargs: object) -> None:
         """Record the audit root and prefix in the session lifecycle order."""
         del kwargs
-        seen.append((root, sudo_prefix))
+        seen.append((root, prefix))
         order.append("audit")
 
     monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
@@ -548,11 +652,8 @@ def test_health_check_store_audit_auth_failure_is_an_apply_error(
     )
     monkeypatch.setattr(cli.env, "repository_root", lambda: root)
     monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
-    monkeypatch.setattr(cli.health.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(cli.health.shutil, "which", lambda name: "/bin/nix")
-    monkeypatch.setattr(cli.health, "_check_disk_space", lambda *args, **options: None)
-    monkeypatch.setattr(cli.health, "_check_connectivity", lambda **k: None)
-    monkeypatch.setattr(cli.health, "_check_secret_health", lambda root, **k: None)
+    monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cli.shutil, "which", lambda name: "/bin/nix")
     assert cli.main(_invocation("health-check", "--store-audit")) == 1
     assert order == []
     err = capsys.readouterr().err
@@ -696,12 +797,15 @@ def test_apply_parser_accepts_zero_min_free() -> None:
 def test_health_check_accepts_zero_and_forwards_it(
     empty_history: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A zero threshold reaches the health check instead of being rejected."""
+    """A zero threshold reaches the health check through the one started session."""
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order)
     seen: list[dict[str, object]] = []
 
     def fake_run(root: Path, **options: object) -> None:
         """Record the health options without running host probes."""
         del root
+        order.append("health")
         seen.append(options)
 
     monkeypatch.setattr(cli.health, "run", fake_run)
@@ -709,12 +813,41 @@ def test_health_check_accepts_zero_and_forwards_it(
     monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
     assert cli.main(_invocation("health-check", "--min-free-bytes", "0")) == 0
     assert seen[0]["min_free_bytes"] == 0
+    assert seen[0]["prefix"] == ()
+    assert order == ["health"]
 
 
-def test_health_check_parses_the_hidden_sudo_prefix(
+def test_health_check_store_audit_uses_one_session_prefix_on_darwin(
     empty_history: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The hidden prefix option splits into the exact tuple the health run gets."""
+    """A Darwin store audit starts one session in the CLI and threads its prefix."""
+    prefix = ("priv", "-n")
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order, prefix=prefix)
+    seen: list[dict[str, object]] = []
+
+    def fake_run(root: Path, **options: object) -> None:
+        """Record the health options inside the session lifecycle."""
+        del root
+        order.append("health")
+        seen.append(options)
+
+    monkeypatch.setattr(cli.health, "run", fake_run)
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
+    monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cli.shutil, "which", lambda name: "/bin/nix")
+    assert cli.main(_invocation("health-check", "--store-audit")) == 0
+    assert seen[0]["prefix"] == prefix
+    assert order == ["sudo-start", "health", "sudo-stop"]
+
+
+def test_health_check_store_audit_skips_the_session_when_nix_is_absent(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A skipped audit starts no session and passes an empty prefix."""
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order)
     seen: list[dict[str, object]] = []
 
     def fake_run(root: Path, **options: object) -> None:
@@ -725,14 +858,31 @@ def test_health_check_parses_the_hidden_sudo_prefix(
     monkeypatch.setattr(cli.health, "run", fake_run)
     monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
     monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
-    assert cli.main(_invocation("health-check", "--sudo-prefix", "sudo -n")) == 0
-    assert seen[0]["sudo_prefix"] == ("sudo", "-n")
+    monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    assert cli.main(_invocation("health-check", "--store-audit")) == 0
+    assert seen[0]["prefix"] == ()
+    assert order == []
+
+
+def test_health_check_rejects_the_old_hidden_sudo_prefix(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The removed hidden prefix flag is a strict usage error."""
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
+    assert cli.main(_invocation("health-check", "--sudo-prefix", "sudo -n")) == 2
+    assert "unknown option '--sudo-prefix'" in capsys.readouterr().err
 
 
 def test_health_check_default_comes_from_the_shared_policy(
     empty_history: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An omitted threshold resolves through the shared policy loader."""
+    order: list[str] = []
+    _stub_sudo(monkeypatch, order)
     seen: list[dict[str, object]] = []
 
     def fake_run(root: Path, **options: object) -> None:
@@ -746,6 +896,8 @@ def test_health_check_default_comes_from_the_shared_policy(
     monkeypatch.setattr(cli.space, "load", lambda: cli.space.Policy(123, 456))
     assert cli.main(_invocation("health-check")) == 0
     assert seen[0]["min_free_bytes"] == 123
+    assert seen[0]["prefix"] == ()
+    assert order == []
 
 
 def test_record_appends_one_history_entry(
@@ -891,12 +1043,12 @@ def _stream_stub(
         enabled: bool,
         store_audit: bool,
         min_free_bytes: str,
-        sudo_prefix: tuple[str, ...] = (),
+        prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
     ) -> None:
         """Run one short child through the shared report."""
-        del root_arg, enabled, store_audit, min_free_bytes, sudo_prefix
+        del root_arg, enabled, store_audit, min_free_bytes, prefix
         reports.append(report)
         if unexpected:
             raise RuntimeError("surprise")
@@ -1032,12 +1184,12 @@ def test_pre_command_options_reach_the_real_apply_handler(
         run: cli._HistoryState,
         options: cli._Options,
         *,
-        sudo_prefix: tuple[str, ...],
+        prefix: tuple[str, ...],
         report: stream.Report,
         stage: str,
     ) -> None:
         """Record the resolved options instead of running the pre-rebuild steps."""
-        del run, sudo_prefix, report, stage
+        del run, prefix, report, stage
         seen.append(options)
 
     monkeypatch.setattr(cli, "_pre_rebuild", capture)
@@ -1251,12 +1403,12 @@ def test_hidden_failure_tail_keeps_last_twenty_lines(
         enabled: bool,
         store_audit: bool,
         min_free_bytes: str,
-        sudo_prefix: tuple[str, ...] = (),
+        prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
     ) -> None:
         """Run a hidden child that prints 25 lines and exits non-zero."""
-        del enabled, store_audit, min_free_bytes, sudo_prefix
+        del enabled, store_audit, min_free_bytes, prefix
         reports.append(report)
         lines = [f"line-{index:02d}" for index in range(25)]
         script = (
@@ -1304,12 +1456,12 @@ def test_hidden_failure_tail_respects_the_4096_byte_bound(
         enabled: bool,
         store_audit: bool,
         min_free_bytes: str,
-        sudo_prefix: tuple[str, ...] = (),
+        prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
     ) -> None:
         """Run a hidden child that prints one 5000-character line."""
-        del enabled, store_audit, min_free_bytes, sudo_prefix
+        del enabled, store_audit, min_free_bytes, prefix
         reports.append(report)
         script = "import sys; sys.stdout.write('x' * 5000 + '\\n'); sys.exit(4)"
         stream.run(
@@ -1954,12 +2106,12 @@ def test_hidden_failure_emits_one_summary_and_console_only_tail(
         enabled: bool,
         store_audit: bool,
         min_free_bytes: str,
-        sudo_prefix: tuple[str, ...] = (),
+        prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
     ) -> None:
         """Run a hidden child failure with check true or false."""
-        del enabled, store_audit, min_free_bytes, sudo_prefix
+        del enabled, store_audit, min_free_bytes, prefix
         reports.append(report)
         code = "import sys; print('line-one'); print('line-two', file=sys.stderr); sys.exit(3)"
         completed = stream.run(

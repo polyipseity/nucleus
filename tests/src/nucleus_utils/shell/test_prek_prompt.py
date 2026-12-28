@@ -51,8 +51,8 @@ def _build_case_script(scratch: Path) -> str:
         "| Select-Object -First 1\n"
         "if (-not $fn) { throw 'Invoke-PrekHookInstallIfNeeded not found in profile.ps1.in' }\n"
         ". ([scriptblock]::Create($fn.Extent.Text))\n"
-        "function global:git { $script:gitCalls++; return $script:FakeRepo }\n"
-        "function global:prek { $script:prekCalls++; $global:LASTEXITCODE = 0 }\n"
+        "function global:git { $script:gitCalls++; $global:LASTEXITCODE = 0; return $script:FakeRepo }\n"
+        "function global:prek { $script:prekCalls++; Write-Output 'prek-stdout-marker'; Write-Warning 'prek-warning-marker'; $global:LASTEXITCODE = 0 }\n"
         "function Initialize-PrekCase([string]$Repo) {\n"
         "  $script:gitCalls = 0\n"
         "  $script:prekCalls = 0\n"
@@ -87,6 +87,13 @@ def _build_case_script(scratch: Path) -> str:
         "  Record-Count 'a repository without prek.toml probes git once' $script:gitCalls\n"
         "  Record-Count 'a repository without prek.toml never installs' $script:prekCalls\n"
         "  Initialize-PrekCase $repoWithConfig\n"
+        "  $env:NUCLEUS_NONINTERACTIVE = '1'\n"
+        "  Set-Location $firstDir\n"
+        "  Invoke-PrekHookInstallIfNeeded\n"
+        "  Record-Count 'strict mode still probes git' $script:gitCalls\n"
+        "  Record-Count 'strict mode still installs' $script:prekCalls\n"
+        "  Remove-Item Env:NUCLEUS_NONINTERACTIVE\n"
+        "  Initialize-PrekCase $repoWithConfig\n"
         "  Remove-Item -Path 'function:git' -Force\n"
         "  Set-Location $firstDir\n"
         "  Invoke-PrekHookInstallIfNeeded\n"
@@ -115,6 +122,8 @@ def prek_counts(tmp_path_factory: pytest.TempPathFactory) -> Mapping[str, int]:
     )
     output = completed.stdout + completed.stderr
     assert completed.returncode == 0, output
+    assert "prek-stdout-marker" not in output
+    assert "prek-warning-marker" not in output
     parsed: object = json.loads(completed.stdout)
     assert isinstance(parsed, Mapping), output
     typed = cast("Mapping[str, object]", parsed)
@@ -164,3 +173,13 @@ def test_absent_git_never_probes(prek_counts: Mapping[str, int]) -> None:
 def test_absent_git_never_installs(prek_counts: Mapping[str, int]) -> None:
     """A missing git never invokes ``prek install``."""
     assert prek_counts["an absent git never installs"] == 0
+
+
+def test_strict_mode_still_probes_git(prek_counts: Mapping[str, int]) -> None:
+    """Strict non-interactive mode keeps the prek hook directory probe active."""
+    assert prek_counts["strict mode still probes git"] == 1
+
+
+def test_strict_mode_still_installs(prek_counts: Mapping[str, int]) -> None:
+    """Strict non-interactive mode keeps the prek startup hook active."""
+    assert prek_counts["strict mode still installs"] == 1

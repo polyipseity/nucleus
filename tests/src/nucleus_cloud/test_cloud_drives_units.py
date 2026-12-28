@@ -159,6 +159,16 @@ def test_mount_unit_names_python_rclone_mount_daemon() -> None:
     assert ok, "no nucleus-rclone-mount command in cloud-drives.nix"
 
 
+def test_mount_units_carry_strict_env_with_plain_nucleus_argv() -> None:
+    """The rclone mount and scheduled sync units set strict mode without env wrappers."""
+    ok = (
+        "NUCLEUS_NONINTERACTIVE" in _TEXT
+        and "NUCLEUS_NONINTERACTIVE=1" in _TEXT
+        and "/usr/bin/env" not in _TEXT
+    )
+    assert ok, "cloud-drives units must set strict mode without /usr/bin/env"
+
+
 def test_mk_mount_cli_args_includes_base_flag_set() -> None:
     """The shared argument list includes the base flag set."""
     assert "++ baseMountArgs" in _TEXT, "no ++ baseMountArgs in cloud-drives.nix"

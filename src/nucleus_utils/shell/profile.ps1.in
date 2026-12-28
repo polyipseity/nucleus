@@ -87,7 +87,7 @@ if (Test-Path -LiteralPath $litellmMasterKeyFile -PathType Leaf) {
   if (-not [string]::IsNullOrEmpty($litellmMasterKey)) {
     $env:LITELLM_MASTER_KEY = $litellmMasterKey
   } else {
-    [Console]::Error.WriteLine('nucleus: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported')
+    [Console]::Error.WriteLine('nucleus: shell: warning: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported')
   }
 }
 
@@ -346,11 +346,10 @@ function Invoke-PrekHookInstallIfNeeded {
     return
   }
 
-  # git rev-parse is a repo-membership probe here; suppress the expected
-  # stderr from non-repository directories and branch on the result.
-  # check-suppress:suppression_doc: repo-membership probe -- expected stderr outside a git repo
-  $repoRootOutput = & git -C (Get-Location).Path rev-parse --show-toplevel 2>$null
-  if ($null -eq $repoRootOutput) {
+  # git rev-parse is a repo-membership probe; capture expected stderr from
+  # non-repository directories and branch on the exit status and output.
+  $repoRootOutput = & git -C (Get-Location).Path rev-parse --show-toplevel 2>&1
+  if ($LASTEXITCODE -ne 0) {
     return
   }
   $repoRoot = ($repoRootOutput | Out-String).Trim()
@@ -372,7 +371,8 @@ function Invoke-PrekHookInstallIfNeeded {
   $script:__nucleusPrekInstallInProgress = $true
   Push-Location $repoRoot
   try {
-    & prek install --quiet
+    # check-suppress:suppression_doc: prek install output is captured so hook installation stays silent; exit status is checked.
+    $null = & prek install --quiet *>&1
     if ($LASTEXITCODE -ne 0) {
       throw "prek install failed with exit code $LASTEXITCODE"
     }
@@ -380,7 +380,7 @@ function Invoke-PrekHookInstallIfNeeded {
     $script:__nucleusPrekCheckedRepos[$repoRoot] = $true
   }
   catch {
-    Write-Warning "prek: warning: failed to install hooks in $repoRoot — $($_.Exception.Message)"
+    Write-Warning "nucleus: shell: warning: failed to install hooks in $repoRoot — $($_.Exception.Message)"
     $script:__nucleusPrekCheckedRepos[$repoRoot] = $true
   }
   finally {
@@ -534,7 +534,7 @@ function Invoke-NucleusGhostscript {
     & gswin32c @Args
     return
   }
-  throw "Ghostscript CLI not found. Expected one of: gs, gswin64c, gswin32c"
+  throw "nucleus: shell: error: Ghostscript CLI not found. Expected one of: gs, gswin64c, gswin32c"
 }
 
 Add-ShellAlias '-optimize-pdf-default' { Invoke-NucleusGhostscript -sDEVICE=pdfwrite -dCompatibilityLevel=2.0 -dPDFSETTINGS=/default  -dNOPAUSE -dQUIET -dBATCH @Args }
@@ -617,7 +617,7 @@ function python {
       return
     }
   }
-  Write-Warning "shell: warning: system-wide Python is banned to prevent accidental modifications."
+  Write-Warning "nucleus: shell: warning: system-wide Python is banned to prevent accidental modifications."
   Write-Warning "         Use one of these approaches instead:"
   Write-Warning "         - nix develop     (activate project devShell with scoped Python)"
   Write-Warning "         - uv run <cmd>    (run Python via uv package manager)"
@@ -636,9 +636,9 @@ function pip {
   if (Invoke-NucleusPythonScopedTool -ToolName "pip" @Args) {
     return
   }
-  Write-Warning "shell: warning: system-wide pip is banned to prevent breaking system dependencies."
+  Write-Warning "nucleus: shell: warning: system-wide pip is banned to prevent breaking system dependencies."
+  Write-Warning "         pip is allowed only with an active virtual environment (VIRTUAL_ENV or CONDA_PREFIX)."
   Write-Warning "         Use one of these approaches instead:"
-  Write-Warning "         - nix develop     (activate project devShell with scoped Python+pip)"
   Write-Warning "         - uv pip install  (use uv to manage project dependencies)"
   Write-Warning "         - uv venv         (create per-project venv managed by uv)"
   $venvHint = if ($IsWindows) { '.\venv\Scripts\pip' } else { './venv/bin/pip' }
@@ -653,7 +653,7 @@ function pip3 {
 }
 
 function npm {
-  Write-Warning "shell: warning: system-wide npm is not used in this environment."
+  Write-Warning "nucleus: shell: warning: system-wide npm is not used in this environment."
   Write-Warning "         Use bun equivalents instead:"
   Write-Warning "         - bun install     (install packages)"
   Write-Warning "         - bun add <pkg>   (add a dependency)"
@@ -663,7 +663,7 @@ function npm {
   return 1
 }
 function npx {
-  Write-Warning "shell: warning: system-wide npx is not used in this environment."
+  Write-Warning "nucleus: shell: warning: system-wide npx is not used in this environment."
   Write-Warning "         Use bun x <cmd> for one-shot package execution instead."
   return 1
 }
@@ -671,14 +671,14 @@ function node {
   # check-suppress:SuppressMessageAttribute: PSAvoidOverwritingBuiltInCmdlets -- intentional: shadows native node; warns to use bun equivalents
   [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '')]
   param()
-  Write-Warning "shell: warning: system-wide Node.js is not used in this environment."
+  Write-Warning "nucleus: shell: warning: system-wide Node.js is not used in this environment."
   Write-Warning "         Use bun as the JavaScript runtime instead:"
   Write-Warning "         - bun <script>   (run a script)"
   Write-Warning "         - bun run        (run package.json scripts)"
   return 1
 }
 function corepack {
-  Write-Warning "shell: warning: corepack is not used in this environment."
+  Write-Warning "nucleus: shell: warning: corepack is not used in this environment."
   Write-Warning "         Use bun for package management instead."
   return 1
 }
@@ -733,7 +733,7 @@ function bun {
   if (Invoke-NucleusManagedDevTool -ToolName "bun" -FallbackBinDirectory $fallbackBinDirectory @Args) {
     return
   }
-  Write-Warning "shell: warning: managed bun is unavailable right now."
+  Write-Warning "nucleus: shell: warning: managed bun is unavailable right now."
   Write-Warning "         For development, use one of these managed entrypoints:"
   Write-Warning "         - Enter a project directory with .envrc (direnv auto-loads the devShell)"
   Write-Warning "         - Or use the user-scoped default toolchain installed by nucleus apply"
@@ -745,7 +745,7 @@ function cargo {
   if (Invoke-NucleusManagedDevTool -ToolName "cargo" -FallbackBinDirectory $fallbackBinDirectory @Args) {
     return
   }
-  Write-Warning "shell: warning: managed cargo is unavailable right now."
+  Write-Warning "nucleus: shell: warning: managed cargo is unavailable right now."
   Write-Warning "         For Rust development, use one of these managed entrypoints:"
   Write-Warning "         - Enter a project directory with .envrc (direnv auto-loads the devShell)"
   Write-Warning "         - Or add a rust-toolchain.toml file to this directory"
@@ -756,7 +756,7 @@ function rustc {
   if (Invoke-NucleusManagedDevTool -ToolName "rustc" -FallbackBinDirectory $fallbackBinDirectory @Args) {
     return
   }
-  Write-Warning "shell: warning: managed rustc is unavailable right now."
+  Write-Warning "nucleus: shell: warning: managed rustc is unavailable right now."
   Write-Warning "         For Rust development, use one of these managed entrypoints:"
   Write-Warning "         - Enter a project directory with .envrc (direnv auto-loads the devShell)"
   Write-Warning "         - Or add a rust-toolchain.toml file to this directory"
@@ -767,7 +767,7 @@ function uv {
   if (Invoke-NucleusManagedDevTool -ToolName "uv" -FallbackBinDirectory $fallbackBinDirectory @Args) {
     return
   }
-  Write-Warning "shell: warning: managed uv is unavailable right now."
+  Write-Warning "nucleus: shell: warning: managed uv is unavailable right now."
   Write-Warning "         For Python development, use one of these managed entrypoints:"
   Write-Warning "         - Enter a project directory with .envrc (direnv auto-loads the devShell)"
   Write-Warning "         - Or use the user-scoped default toolchain installed by nucleus apply"
@@ -777,7 +777,7 @@ function uv {
 function pi {
   # check-suppress:suppression_doc: probe whether srt is installed; throws when absent
   if (-not (Get-Command srt -ErrorAction SilentlyContinue)) {
-    Write-Error "srt (sandbox-runtime) is required but not installed. Run 'nucleus apply' to install it." -ErrorAction Stop
+    Write-Error "nucleus: shell: error: srt (sandbox-runtime) is required but not installed. Run 'nucleus apply' to install it." -ErrorAction Stop
   }
   # WHY: srt parses its own options (-h, -V, -d, -s, -c, --control-fd) wherever
   #      they appear, so without "--" a plain `pi --help` prints srt's help and
@@ -816,7 +816,7 @@ function pi-unrestricted {
   # check-suppress:suppression_doc: probe whether pi is installed; throws when absent
   $piApplication = Get-Command pi -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $piApplication) {
-    Write-Error "pi is not installed. Run 'nucleus apply' to install it." -ErrorAction Stop
+    Write-Error "nucleus: shell: error: pi is not installed. Run 'nucleus apply' to install it." -ErrorAction Stop
   }
   & $piApplication.Source @args
 }
@@ -1072,6 +1072,10 @@ $nucleusVmFlags = @(
   '--windows-iso-source'
 )
 
+$nucleusRootFlags = @(
+  '--non-interactive'
+)
+
 # --- END GENERATED ---
 
 function Resolve-NucleusRepoRoot {
@@ -1079,13 +1083,13 @@ function Resolve-NucleusRepoRoot {
   $nucleusCommand = Get-Command -Name 'nucleus' -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1
   if (-not $nucleusCommand) {
-    throw 'Resolve-NucleusRepoRoot: nucleus command not found; run via nucleus apply'
+    throw 'nucleus: shell: error: nucleus command not found; run via nucleus apply'
   }
   $lines = & $nucleusCommand.Source utils shell repo-root
   $status = $LASTEXITCODE
   $root = ($lines | Out-String).Trim()
   if ($status -ne 0 -or [string]::IsNullOrWhiteSpace($root)) {
-    throw "Resolve-NucleusRepoRoot: cannot determine the nucleus repository root; run via nucleus apply"
+    throw "nucleus: shell: error: cannot determine the nucleus repository root; run via nucleus apply"
   }
   return $root
 }
@@ -1238,6 +1242,25 @@ Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {
   param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
   $null = $commandName, $parameterName, $fakeBoundParameters  # check-suppress:suppression_doc: parameter metadata variables, declared for introspection
   $tokens = @($commandAst.CommandElements | ForEach-Object { [string]$_.Extent.Text })
+  $rootIndex = 1
+  while ($rootIndex -lt $tokens.Count -and $nucleusRootFlags -contains $tokens[$rootIndex]) {
+    $rootIndex++
+  }
+  $atCommand = $rootIndex -ge $tokens.Count
+  if (-not $atCommand) {
+    $atCommand = $wordToComplete -ne '' -and $tokens[$rootIndex] -eq $wordToComplete
+  }
+  if ($atCommand) {
+    if ($wordToComplete -like '-*') {
+      $nucleusRootFlags | Where-Object { $_ -like "$wordToComplete*" }
+    } else {
+      $nucleusCommands | Where-Object { $_ -like "$wordToComplete*" }
+    }
+    return
+  }
+  if ($rootIndex -gt 1) {
+    $tokens = @($tokens[0]) + @($tokens[$rootIndex..($tokens.Count - 1)])
+  }
   $subcommand = if ($tokens.Count -ge 2) { $tokens[1] } else { '' }
   $sub = if ($tokens.Count -ge 3) { $tokens[2] } else { '' }
   $prev = if ($tokens.Count -ge 1) { $tokens[$tokens.Count - 1] } else { '' }

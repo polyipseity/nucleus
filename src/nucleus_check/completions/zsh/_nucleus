@@ -682,8 +682,7 @@ _nucleus_packages() {
           _arguments \
             '1:pwsh:' \
             '2:module:' \
-            '3:version:' \
-            '4:privilege-command:'
+            '3:version:'
           ;;
         install-uv-tools)
           _arguments \
@@ -1475,7 +1474,7 @@ _nucleus_utils() {
                 'user-root:Print the USER data root.'
                 'zsh-agent-session:Check whether any named variable or devin path exists.'
                 'zsh-hook:Run the zsh hook for one event.'
-                'zsh-mkdir:Create directories and mark iCloud exclusions.'
+                'zsh-mkdir-mark:Mark iCloud exclusions for created directories.'
                 'zsh-run-command:Run a wrapper command.'
                 'zsh-scrub-env:Write NUL-delimited unset and export actions.'
               )
@@ -1524,7 +1523,7 @@ _nucleus_utils() {
                     '1:event:(chpwd precmd startup)' \
                     '2:pwd:'
                   ;;
-                zsh-mkdir)
+                zsh-mkdir-mark)
                   _arguments \
                     '1:cwd:' \
                     '*:args:'
@@ -2177,17 +2176,37 @@ local context state state_descr line
 typeset -A opt_args
 local -a _nucleus_commands
 _nucleus_commands=(ai apply bootstrap check cloud config gc logs packages svc test update utils vm)
-if (( CURRENT <= 2 )); then
+local -a _nucleus_root_flags
+_nucleus_root_flags=(
+  '--non-interactive[Run without prompting for privilege escalation]'
+)
+local _nucleus_word=2
+while (( _nucleus_word < CURRENT )); do
+  case "${words[_nucleus_word]}" in
+    '--non-interactive') (( _nucleus_word++ )) ;;
+    *) break ;;
+  esac
+done
+if (( _nucleus_word >= CURRENT )); then
+  if [[ "${words[CURRENT]}" == -* ]]; then
+    _arguments "${_nucleus_root_flags[@]}"
+    return
+  fi
   _describe -t commands 'nucleus command' _nucleus_commands
   return
 fi
-local _nucleus_command=$words[2]
+local _nucleus_command=$words[_nucleus_word]
 if (( ! $+functions[_nucleus_${_nucleus_command}] )); then
   return 1
 fi
 local -a _nucleus_saved_words
 local _nucleus_saved_current=$CURRENT
 _nucleus_saved_words=("${words[@]}")
+local _nucleus_root_count=$(( _nucleus_word - 2 ))
+if (( _nucleus_root_count > 0 )); then
+  words=("${words[1]}" "${words[@]:$(( _nucleus_word - 1 ))}")
+  (( CURRENT -= _nucleus_root_count ))
+fi
 words=("${words[@]:1}")
 (( CURRENT-- ))
 local _nucleus_status

@@ -5,7 +5,6 @@ import shutil
 import sqlite3
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -866,14 +865,7 @@ def _icacls_and_reg(
 ) -> list[list[str]]:
     """Answer the Developer Mode probe and every ``icacls`` call, recording both."""
     monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(
-        vscode_config.ctypes,
-        "windll",
-        SimpleNamespace(
-            shell32=SimpleNamespace(IsUserAnAdmin=lambda: 1 if elevated else 0)
-        ),
-        raising=False,
-    )
+    monkeypatch.setattr(vscode_config.privilege, "is_administrator", lambda: elevated)
     calls: list[list[str]] = []
 
     def run(argv: list[str], **_options: object) -> process.Completed:

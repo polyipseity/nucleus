@@ -1,6 +1,7 @@
 """Behavioural tests for the ``nucleus`` entry point and its dispatch."""
 
 import importlib
+import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -12,7 +13,9 @@ import pytest
 
 from nucleus import Invocation, main
 from nucleus.core import cli as core_cli
+from nucleus.core import sudo
 from nucleus.core.cli import CommandSpec, Option, Subcommand
+from nucleus_update import cli as update_cli
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -108,10 +111,12 @@ class _Recorder:
 
     invocations: list[Invocation] = field(default_factory=list)
     exit_code: int = 0
+    noninteractive: list[str | None] = field(default_factory=list)
 
     def handle(self, invocation: Invocation) -> int:
         """Record ``invocation`` and return the configured exit code."""
         self.invocations.append(invocation)
+        self.noninteractive.append(os.environ.get(sudo.NONINTERACTIVE_ENV))
         return self.exit_code
 
 
@@ -833,3 +838,156 @@ def test_command_modules_missing_command_exits_one(
     err = capsys.readouterr().err
     assert err.startswith("nucleus: error: unknown command 'ai'")
     assert "usage: nucleus" in err
+
+
+def test_global_noninteractive_flag_is_stripped_and_published(
+    recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The root flag is removed from the prefix and sets the strict marker."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert main(["--non-interactive", "ai"]) == 0
+    assert recorder.invocations == [
+        Invocation(command="ai", args=(), flags=frozenset(), values={})
+    ]
+    assert recorder.noninteractive == ["1"]
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+
+
+def test_global_noninteractive_flag_restores_the_prior_environment(
+    recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The marker restores the value the process had before dispatch."""
+    for prior in ("0", "1"):
+        monkeypatch.setenv(sudo.NONINTERACTIVE_ENV, prior)
+        assert main(["--non-interactive", "ai"]) == 0
+        assert recorder.noninteractive[-1] == "1"
+        assert os.environ[sudo.NONINTERACTIVE_ENV] == prior
+
+
+def test_global_noninteractive_flag_rejects_a_duplicate(
+    recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A second occurrence before the command is a usage error."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert main(["--non-interactive", "--non-interactive", "ai"]) == 2
+    assert recorder.invocations == []
+    err = capsys.readouterr().err
+    assert "--non-interactive" in err
+    assert "only once" in err
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+
+
+def test_global_noninteractive_flag_after_command_reaches_command_parser(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The flag after the command is unknown to that command's strict parser."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert main(["logs", "--non-interactive"]) == 2
+    assert "unknown option '--non-interactive'" in capsys.readouterr().err
+    assert main(["--non-interactive", "logs", "--non-interactive"]) == 2
+    assert "unknown option '--non-interactive'" in capsys.readouterr().err
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+
+
+def test_global_noninteractive_flag_preserves_command_options(
+    live_recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The global flag leaves ``--verbose`` and ``--min-free-bytes`` intact."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert main(["--non-interactive", "--verbose=preflight", "apply"]) == 0
+    assert main(["--non-interactive", "--min-free-bytes", "0", "apply"]) == 0
+    assert [invocation.prefix for invocation in live_recorder.invocations] == [
+        (("verbose", "preflight"),),
+        (("min-free-bytes", "0"),),
+    ]
+    assert live_recorder.noninteractive == ["1", "1"]
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+
+
+def test_global_noninteractive_help_renders_root_help_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--help`` with the global flag renders root help listing the flag once."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert main(["--non-interactive", "--help"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.startswith("usage: nucleus [options] <command>\n")
+    assert captured.out.count("--non-interactive") == 1
+    assert main(["--help", "--non-interactive"]) == 0
+    assert capsys.readouterr().out.count("--non-interactive") == 1
+
+
+def test_global_noninteractive_command_help_does_not_advertise_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A command's help omits the root-only flag."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert main(["--non-interactive", "logs", "--help"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == core_cli.render_help(_live_specs()["logs"])
+    assert "--non-interactive" not in captured.out
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+
+
+def test_global_noninteractive_without_command_exits_two(
+    recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A bare global flag names the missing command and exits 2."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert main(["--non-interactive"]) == 2
+    assert recorder.invocations == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no command given" in captured.err
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+
+
+def test_global_noninteractive_with_unknown_global_flag_exits_two(
+    recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unknown flag beside the global flag stays a strict usage error."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert main(["--non-interactive", "--nope", "ai"]) == 2
+    assert recorder.invocations == []
+    assert "unknown option '--nope'" in capsys.readouterr().err
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+
+
+def test_global_noninteractive_reaches_update_with_the_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The root flag reaches update with the strict marker in its environment."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    record = _Recorder()
+    specs = _live_specs()
+    module = ModuleType("nucleus_update")
+    vars(module)["main"] = record.handle
+    vars(module)["COMMAND_SPEC"] = specs["update"]
+    _install(monkeypatch, (_EntryPoint(name="update", target=module),))
+    assert main(["--non-interactive", "update"]) == 0
+    assert record.invocations == [
+        Invocation(command="update", args=(), flags=frozenset(), values={})
+    ]
+    assert record.noninteractive == ["1"]
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+
+
+def test_update_rejects_noninteractive_after_the_command(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The update command has no local flag and rejects one after its name."""
+    invocation = Invocation("update", ("--non-interactive",), frozenset(), {})
+    assert update_cli.main(invocation) == 2
+    err = capsys.readouterr().err
+    assert "unknown option '--non-interactive'" in err
+    assert all(
+        option.long != "--non-interactive" for option in update_cli.COMMAND_SPEC.options
+    )

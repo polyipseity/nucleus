@@ -29,17 +29,17 @@ Not for interactive dev use:
 | `rustup` | `pkgs.rustup` (POSIX) / `Rustlang.Rustup` (Win) | toolchain manager; default `none` |
 | `uv` | nixpkgs / WinGet | `uv tool install` for system Python |
 | `prek` | nixpkgs | system-wide Git hook manager |
-| `python` / `pip` | banned | all Python via devShell or uv venv |
+| `python` / `pip` | banned | scoped only under `VIRTUAL_ENV` or `CONDA_PREFIX`; otherwise `uv run`, `uv venv`, `uv tool install`, or a project venv |
 | `npm` / `npx` / `node` / `corepack` | banned | all JS via bun |
 
 ## Shell-level enforcement
 
-Blocked tools are overridden as shell functions that intercept toward devShell: `$DIRENV_DIR` → devShell → alternative bundle → error. Educational blocks (`npm`/`npx`/`node`/`corepack`, `pip`/`pip3`, `python`/`python3`) ban outright.
+Blocked tools are overridden as shell wrappers and routed through the shared policy in `src/nucleus_utils/shell_startup.py`: managed tools resolve to stable paths or an allowed bundle, Rust tools use the active devShell, and Python runs only with an active `VIRTUAL_ENV` or `CONDA_PREFIX`. Un-scoped `python`/`python3` and `pip`/`pip3`, plus `npm`/`npx`/`node`/`corepack`, fail with an actionable `nucleus: shell:` diagnostic. The pip diagnostic states only the `VIRTUAL_ENV`/`CONDA_PREFIX` allowance and makes no devShell claim.
 
 - POSIX zsh: one-line wrappers in `src/nucleus_utils/shell/init.zsh` delegate to `nucleus utils shell zsh-run-command` in `src/nucleus_utils/shell_startup.py`.
 - PowerShell: `src/nucleus_utils/shell/profile.ps1.in` (shared, consumed by `pwsh.nix` on POSIX and `src/nucleus_windows/shell_profile.py` on Windows).
 
-`DIRENV_DIR` pass-through is required in every blocking function. Not blocked: `cargo-binstall`, `cargo-cache`, `rustup`, `ruff`, `ty`.
+`DIRENV_DIR` pass-through is required in every wrapper that could otherwise hide the active environment. Not blocked: `cargo-binstall`, `cargo-cache`, `rustup`, `ruff`, `ty`. Policy and direct-execution rules: `.agents/skills/nucleus-platform/references/shell-execution-policy.md`.
 
 PATH goes through `home.sessionPath` (→ `~/.zshenv`), not `initContent`, so it survives direnv deactivation.
 
@@ -62,7 +62,7 @@ Dropping a tap-qualified Homebrew formula leaves its tap to outlive it: nix-home
 | Pattern | Fix |
 | --- | --- |
 | `sudo bun install -g` | Remove `sudo` |
-| `pip install --system` | `uv tool install` or devShell |
+| `pip install --system` | `uv tool install`, `uv pip install`, or an active venv |
 | `npm install -g` / `npx` (unmanaged) | `bun install -g` / `bun x` |
 | Installing to `/usr/local/bin` | User-level tool dirs |
 | `cargo install` in provisioning code | devShell or `cargo-binstall` |

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, sudo
 from nucleus.core.command import command_argv
 from nucleus_gc import console, context, logs, options
 
@@ -51,7 +51,7 @@ def test_missing_registry_skips_the_step(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A checkout without the registry says so instead of guessing a path."""
-    assert logs.rotate_and_expire(tmp_path, options.Options()) == 0
+    assert logs.rotate_and_expire(tmp_path, options.Options(), sudo_prefix=()) == 0
     assert (
         capsys.readouterr().out
         == "gc: services.json not found; skipping log rotation\n"
@@ -64,7 +64,7 @@ def test_user_scope_rotates_and_expires(
     """With one log root only the user scope runs, with the schema defaults."""
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "logs"))
-    assert logs.rotate_and_expire(checkout, options.Options()) == 0
+    assert logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=()) == 0
     assert calls == [
         command_argv(
             checkout / "src",
@@ -95,7 +95,7 @@ def test_flags_override_the_schema_defaults(
     flags = options.parse(
         ("--log-max-size", "2048", "--log-max-files", "9", "--log-compress", "false")
     )
-    assert logs.rotate_and_expire(checkout, flags) == 0
+    assert logs.rotate_and_expire(checkout, flags, sudo_prefix=()) == 0
     assert calls[0][-6:] == (
         "--max-size",
         "2048",
@@ -116,7 +116,7 @@ def test_system_scope_runs_when_writable(
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "user-logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "system-logs"))
     monkeypatch.setattr(logs.os, "access", lambda _path, _mode: True)
-    assert logs.rotate_and_expire(checkout, options.Options()) == 0
+    assert logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=()) == 0
     assert [call[5] for call in calls] == ["rotate", "expire", "rotate", "expire"]
     assert calls[2][7] == "system"
 
@@ -131,13 +131,18 @@ def test_unwritable_system_scope_escalates(
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "user-logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "system-logs"))
     monkeypatch.setattr(logs.os, "access", lambda _path, _mode: False)
-    monkeypatch.setattr(logs.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(context, "is_root", lambda: False)
-    assert logs.rotate_and_expire(checkout, options.Options()) == 0
+    assert (
+        logs.rotate_and_expire(
+            checkout, options.Options(), sudo_prefix=sudo.SUDO_PREFIX
+        )
+        == 0
+    )
     assert "escalating to root" in capsys.readouterr().out
     assert calls[-1] == (
-        "sudo",
-        "-n",
+        *sudo.SUDO_PREFIX,
+        "env",
+        f"{sudo.NONINTERACTIVE_ENV}=1",
         *command_argv(
             checkout / "src",
             "logs",
@@ -156,19 +161,18 @@ def test_unwritable_system_scope_escalates(
     )
 
 
-def test_unwritable_system_scope_without_sudo_warns(
+def test_unwritable_system_scope_without_a_session_is_a_concrete_error(
     checkout: Path,
     calls: list[tuple[str, ...]],
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Without an escalation path the SYSTEM scope is skipped with a warning."""
+    """An unwritable SYSTEM scope with no sudo session fails clearly."""
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "user-logs"))
     monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "system-logs"))
     monkeypatch.setattr(logs.os, "access", lambda _path, _mode: False)
-    monkeypatch.setattr(logs.shutil, "which", lambda _name: None)
-    assert logs.rotate_and_expire(checkout, options.Options()) == 0
-    assert "cannot escalate; skipping" in capsys.readouterr().err
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    with pytest.raises(console.GcError, match="no sudo session is active"):
+        logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=())
     assert len(calls) == 2
 
 
@@ -187,7 +191,7 @@ def test_last_failure_is_returned(
         )
 
     monkeypatch.setattr(logs.stream, "run", run)
-    assert logs.rotate_and_expire(checkout, options.Options()) == 3
+    assert logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=()) == 3
 
 
 def test_missing_schema_default_is_an_error(
@@ -197,4 +201,4 @@ def test_missing_schema_default_is_an_error(
     (checkout / "src" / "nucleus_svc" / "services.schema.json").write_text("{}")
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
     with pytest.raises(console.GcError):
-        logs.rotate_and_expire(checkout, options.Options())
+        logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=())

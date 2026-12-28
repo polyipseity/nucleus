@@ -1,6 +1,5 @@
 """Tests for the gc dispatcher: subcommands, delegation, and exit codes."""
 
-import dataclasses
 import os
 from pathlib import Path
 
@@ -212,13 +211,11 @@ def test_unreported_error_writes_one_line(
     assert capsys.readouterr().err == "gc: error: no checkout here\n"
 
 
-@pytest.mark.parametrize("interactive", (True, False))
-def test_interactive_gc_starts_one_session_and_passes_its_prefix(
+def test_nonroot_gc_starts_one_session(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    interactive: bool,
 ) -> None:
-    """Interactive GC prompts once for an escalating command; others keep sudo -n."""
+    """A non-root escalating command always starts one SudoSession."""
     profile = tmp_path / "system"
     profile.write_text("", encoding="utf-8")
     events: list[str] = []
@@ -228,9 +225,8 @@ def test_interactive_gc_starts_one_session_and_passes_its_prefix(
 
         prefix = ("session", "-n")
 
-        def __init__(self, *, interactive: bool) -> None:
-            """Create only for the interactive caller."""
-            assert interactive is True
+        def __init__(self) -> None:
+            """Record construction for the caller."""
             events.append("new")
 
         def start(self) -> _Session:
@@ -242,12 +238,10 @@ def test_interactive_gc_starts_one_session_and_passes_its_prefix(
             """Record the one stop."""
             events.append("stop")
 
-    monkeypatch.setattr(cli.sudo, "is_interactive", lambda: interactive)
     monkeypatch.setattr(context, "is_root", lambda: False)
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     captured: list[tuple[str, ...]] = []
     monkeypatch.setattr(
@@ -256,23 +250,18 @@ def test_interactive_gc_starts_one_session_and_passes_its_prefix(
         lambda _parsed, _arguments, prefix: captured.append(tuple(prefix)) or 0,
     )
     assert cli.main(_invocation("nix-store")) == 0
-    if interactive:
-        assert events == ["new", "start", "stop"]
-        assert captured == [("session", "-n")]
-    else:
-        assert events == []
-        assert captured == [("sudo", "-n")]
+    assert events == ["new", "start", "stop"]
+    assert captured == [("session", "-n")]
 
 
 @pytest.mark.parametrize(
-    ("arguments", "interactive", "root", "sudo", "darwin"),
+    ("arguments", "interactive", "root", "darwin"),
     (
-        (("--dry-run",), True, False, "/usr/bin/sudo", True),
-        (("--no-system-gc", "--no-log-gc"), True, False, "/usr/bin/sudo", True),
-        (("graveyard",), True, False, "/usr/bin/sudo", True),
-        (("nix-store",), True, True, "/usr/bin/sudo", True),
-        (("nix-store",), True, False, None, True),
-        (("cleanup-nix",), True, False, "/usr/bin/sudo", True),
+        (("--dry-run",), True, False, True),
+        (("--no-system-gc", "--no-log-gc"), True, False, True),
+        (("graveyard",), True, False, True),
+        (("nix-store",), True, True, True),
+        (("cleanup-nix",), True, False, True),
     ),
 )
 def test_non_escalating_invocation_never_constructs_a_session(
@@ -280,14 +269,12 @@ def test_non_escalating_invocation_never_constructs_a_session(
     arguments: tuple[str, ...],
     interactive: bool,
     root: bool,
-    sudo: str | None,
     darwin: bool,
 ) -> None:
-    """Dry runs, nonprivileged subcommands, root, and no-sudo skip the session."""
+    """Dry runs, nonprivileged subcommands, and root skip the session."""
     monkeypatch.setattr(cli.sudo, "is_interactive", lambda: interactive)
     monkeypatch.setattr(context, "is_root", lambda: root)
     monkeypatch.setattr(context, "is_darwin", lambda: darwin)
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: sudo)
     monkeypatch.setattr(
         cli.sudo,
         "SudoSession",
@@ -312,7 +299,6 @@ def test_windows_with_a_sudo_binary_never_constructs_a_session(
     monkeypatch.setattr(context, "is_windows", lambda: True)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (Path("unused"),))
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: "C:/Windows/sudo.exe")
     monkeypatch.setattr(
         cli.sudo,
         "SudoSession",
@@ -354,7 +340,6 @@ def test_absent_services_registry_skips_log_dir_lookup_without_prompting(
         "system_log_dir",
         lambda _root: pytest.fail("system_log_dir must not resolve without a registry"),
     )
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(
         cli.sudo,
         "SudoSession",
@@ -385,9 +370,8 @@ def test_existing_services_registry_keeps_log_gc_escalation(
 
         prefix = ("session", "-n")
 
-        def __init__(self, *, interactive: bool) -> None:
-            """Record construction for the interactive caller."""
-            assert interactive is True
+        def __init__(self) -> None:
+            """Record construction for the caller."""
             events.append("new")
 
         def start(self) -> _Session:
@@ -409,7 +393,6 @@ def test_existing_services_registry_keeps_log_gc_escalation(
         context, "system_log_dir", lambda _root: tmp_path / "logs" / "system"
     )
     monkeypatch.setattr(cli.os, "access", lambda _path, _mode: False)
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     captured: list[tuple[str, ...]] = []
     monkeypatch.setattr(
@@ -449,9 +432,8 @@ def test_darwin_escalation_requires_an_existing_system_profile(
 
         prefix = ("session", "-n")
 
-        def __init__(self, *, interactive: bool) -> None:
-            """Record construction for the interactive caller."""
-            assert interactive is True
+        def __init__(self) -> None:
+            """Record construction for the caller."""
             events.append("new")
 
         def start(self) -> _Session:
@@ -468,7 +450,6 @@ def test_darwin_escalation_requires_an_existing_system_profile(
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     captured: list[tuple[str, ...]] = []
     monkeypatch.setattr(
@@ -493,7 +474,6 @@ def test_user_only_pipeline_does_not_prompt_for_disabled_system_work(
     monkeypatch.setattr(cli.sudo, "is_interactive", lambda: True)
     monkeypatch.setattr(context, "is_root", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(
         cli.sudo,
         "SudoSession",
@@ -522,9 +502,8 @@ def test_missing_sudo_or_child_oserror_reports_without_a_traceback(
     class _Session:
         """Fail start after recording construction and stop."""
 
-        def __init__(self, *, interactive: bool) -> None:
-            """Record construction for the interactive caller."""
-            del interactive
+        def __init__(self) -> None:
+            """Record construction for the caller."""
             events.append("new")
 
         def start(self) -> object:
@@ -541,7 +520,6 @@ def test_missing_sudo_or_child_oserror_reports_without_a_traceback(
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     assert cli.main(_invocation("nix-store")) == 1
     captured = capsys.readouterr()
@@ -566,9 +544,8 @@ def test_dispatch_oserror_reports_and_stops_the_started_session(
 
         prefix = ("session", "-n")
 
-        def __init__(self, *, interactive: bool) -> None:
+        def __init__(self) -> None:
             """Record construction."""
-            del interactive
             events.append("new")
 
         def start(self) -> _Session:
@@ -591,7 +568,6 @@ def test_dispatch_oserror_reports_and_stops_the_started_session(
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     monkeypatch.setattr(cli, "_dispatch", fail)
     assert cli.main(_invocation("nix-store")) == 1
@@ -615,9 +591,8 @@ def test_session_stops_when_dispatch_raises_an_unhandled_exception(
 
         prefix = ("session", "-n")
 
-        def __init__(self, *, interactive: bool) -> None:
+        def __init__(self) -> None:
             """Record construction."""
-            del interactive
             events.append("new")
 
         def start(self) -> _Session:
@@ -640,7 +615,6 @@ def test_session_stops_when_dispatch_raises_an_unhandled_exception(
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     monkeypatch.setattr(cli, "_dispatch", fail)
     with pytest.raises(RuntimeError, match="dispatch failed"):
@@ -690,13 +664,14 @@ def test_home_manager_expiry_escalates_only_the_root_scheduler(
     )
     if root_scheduler:
         base = (
-            "session",
+            "sudo",
             "-n",
             "-u",
             "admin",
             "-H",
             "env",
             "NIX_CONFIG=min-free = 0",
+            "NUCLEUS_NONINTERACTIVE=1",
             "/bin/nix-env",
             "-p",
             str(profile),
@@ -714,11 +689,45 @@ def test_home_manager_expiry_escalates_only_the_root_scheduler(
         assert all("sudo" not in call and "session" not in call for call in calls)
 
 
-def test_privilege_is_immutable() -> None:
-    """The sudo_prefix field cannot be changed after construction."""
-    privilege = context.Privilege(sudo_prefix=("sudo", "-n"))
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        setattr(privilege, "sudo_prefix", ())  # noqa: B010 -- probes frozen runtime
+def test_gc_context_uses_the_central_sudo_policy() -> None:
+    """The local privilege wrapper is gone; callers use nucleus.core.sudo."""
+    assert not hasattr(context, "SUDO_PREFIX")
+    assert not hasattr(context, "Privilege")
+    assert not hasattr(context, "DEFAULT_PRIVILEGE")
+
+
+def test_noninteractive_gc_never_prompts_and_reports_missing_ticket(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Strict GC verifies the cached ticket hidden and fails with a clear error."""
+    profile = tmp_path / "system"
+    profile.write_text("", encoding="utf-8")
+    monkeypatch.setenv("NUCLEUS_NONINTERACTIVE", "1")
+    monkeypatch.setattr(cli.sudo, "controlling_terminal_available", lambda: True)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(context, "is_windows", lambda: False)
+    monkeypatch.setattr(context, "is_darwin", lambda: True)
+    monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Record the hidden verification and refuse it as missing a ticket."""
+        calls.append(tuple(argv))
+        return process.Completed(
+            argv=tuple(argv),
+            returncode=1,
+            stdout="",
+            stderr="a password is required",
+        )
+
+    monkeypatch.setattr(cli.sudo.stream, "run", run)
+    assert cli.main(_invocation("nix-store")) == 1
+    assert calls == [("sudo", "-n", "-v")]
+    error = capsys.readouterr().err
+    assert "noninteractive mode requires a cached sudo ticket" in error
+    assert "sudo -v" not in error
 
 
 def test_interactive_session_auth_failure_reports_the_detail(
@@ -733,9 +742,8 @@ def test_interactive_session_auth_failure_reports_the_detail(
     class _Session:
         """Fail start with the real core failure detail."""
 
-        def __init__(self, *, interactive: bool) -> None:
-            """Ignore the interaction mode because start fails before use."""
-            del interactive
+        def __init__(self) -> None:
+            """Construct without touching the host because start fails before use."""
 
         def start(self) -> _Session:
             """Raise the populated authentication failure detail."""
@@ -751,7 +759,6 @@ def test_interactive_session_auth_failure_reports_the_detail(
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
-    monkeypatch.setattr(cli.shutil, "which", lambda _name: "/usr/bin/sudo")
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     assert cli.main(_invocation("nix-store")) == 1
     assert (

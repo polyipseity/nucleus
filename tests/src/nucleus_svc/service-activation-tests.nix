@@ -50,6 +50,7 @@ let
       !(lib.hasInfix "reset-health --system" body)
     ) "Home Manager activation must not reset the SYSTEM health store")
     (assert' (lib.hasInfix "\"${nucleusPath}/bin/nucleus\" svc reset-health --user" body) "Home Manager activation must call the built nucleus command")
+    (assert' (lib.hasInfix "NUCLEUS_NONINTERACTIVE=1 \"${nucleusPath}/bin/nucleus\" svc reset-health --user" body) "Home Manager activation must mark the reset noninteractive")
     (assert' (lib.hasInfix "../nucleus_svc/service-activation.nix" homeText) "src/nucleus/home.nix must import ../nucleus_svc/service-activation.nix")
   ];
 in

@@ -12,6 +12,6 @@
   home.activation.resetServiceHealth =
     lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "linkGeneration" ]
       ''
-        "${nucleusApps.nucleus}/bin/nucleus" svc reset-health --user
+        NUCLEUS_NONINTERACTIVE=1 "${nucleusApps.nucleus}/bin/nucleus" svc reset-health --user
       '';
 }

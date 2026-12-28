@@ -22,6 +22,7 @@ from nucleus.core.output import (
 
 """Public API of this module."""
 __all__ = (
+    "ROOT_OPTIONS",
     "CommandSpec",
     "EntryPoint",
     "Option",
@@ -98,6 +99,18 @@ class Option:
             raise ValueError("optional_value requires takes_value")
         if self.negates is not None and self.takes_value:
             raise ValueError("a negating option cannot take a value")
+
+
+"""The root options shared by top-level parsing and completion generation."""
+ROOT_OPTIONS: tuple[Option, ...] = (
+    Option(
+        long="--non-interactive",
+        short=None,
+        dest="non_interactive",
+        takes_value=False,
+        help="Run without prompting for privilege escalation",
+    ),
+)
 
 
 @dataclass(frozen=True, slots=True)

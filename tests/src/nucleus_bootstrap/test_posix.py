@@ -1,16 +1,21 @@
 """Tests for the POSIX bootstrap flow, with every child stubbed."""
 
 import hashlib
+import importlib
 import inspect
+import os
+import select
+import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from typing import override
 
 import pytest
 
 from nucleus.core import cli as core_cli
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus.core.cli import Parsed
 from nucleus_bootstrap import posix, runner, versions
 from nucleus_bootstrap.console import BootstrapError
@@ -61,6 +66,112 @@ def _child(verbose: bool = False) -> runner.Runner:
     return runner.runner(runner.report(verbose))
 
 
+class _Session(sudo.SudoSession):
+    """A session stub that records starts without spawning a prompt."""
+
+    def __init__(self, *, failure: str | None = None) -> None:
+        """Hold the optional start failure and the recorded start count."""
+        super().__init__(interval=3600)
+        self.failure = failure
+        self.starts = 0
+
+    @override
+    def start(
+        self,
+        *,
+        report: stream.Report | None = None,
+        stage: str = "preflight",
+    ) -> sudo.SudoSession:
+        """Record that a privileged step asked for the session."""
+        del report, stage
+        self.starts += 1
+        if self.failure is not None:
+            raise sudo.SudoAuthError(self.failure)
+        return self
+
+
+"""A representative fake sudo script that logs invocations and checks the typed password."""
+_FAKE_SUDO = """#!/bin/sh
+printf '%s\\n' "$*" >> "$SUDO_LOG"
+if [ "$1" = "-n" ] && [ "$2" = "-v" ]; then
+    printf 'sudo: a password is required\\n' >&2
+    exit 1
+fi
+if [ "$1" = "-v" ]; then
+    printf '[sudo] password: ' > /dev/tty
+    IFS= read -r password < /dev/tty
+    printf 'password=%s\\n' "$password" >> "$SUDO_LOG"
+    exit 0
+fi
+exit 0
+"""
+
+
+def _run_pty_bootstrap(
+    tmp_path: Path, log: Path, result: Path, script: str
+) -> tuple[int, str]:
+    """Run one bootstrap script through a real PTY and return status and output."""
+    pty = importlib.import_module("pty")
+    stub = tmp_path / "sudo"
+    stub.write_text(_FAKE_SUDO, encoding="utf-8")
+    stub.chmod(0o755)
+    env = dict(os.environ)
+    env.pop(sudo.NONINTERACTIVE_ENV, None)
+    env["PATH"] = f"{tmp_path}:{env.get('PATH', '')}"
+    env["SUDO_LOG"] = str(log)
+    repo = Path(__file__).resolve().parents[3]
+    env["PYTHONPATH"] = str(repo / "src")
+    master, slave = pty.openpty()  # ty: ignore[possibly-missing-attribute] - POSIX-only pty API
+    bootstrap = (
+        "import fcntl\n"
+        "import os\n"
+        "import termios\n"
+        "os.setsid()\n"
+        "fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
+        f"{script}"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", bootstrap],
+        cwd=tmp_path,
+        env=env,
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        close_fds=True,
+    )
+    os.close(slave)
+    output = bytearray()
+    sent = False
+    deadline = time.monotonic() + 10
+    status_code: int | None = None
+    try:
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([master], [], [], 0.05)
+            if ready:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    chunk = b""
+                if chunk:
+                    output.extend(chunk)
+                    if not sent and b"[sudo] password:" in output:
+                        os.write(master, b"secret\n")
+                        sent = True
+            if status_code is None:
+                status_code = process.poll()
+            if status_code is not None and result.exists():
+                break
+        if status_code is None:
+            process.kill()
+            status_code = process.wait()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        os.close(master)
+    return status_code, output.decode("utf-8", errors="replace")
+
+
 def _pinned(tmp_path: Path, sha: str = "SHA") -> versions.Versions:
     """Write the sample POSIX env files and return their parsed pins."""
     text = _PROVISION_FILE.replace(
@@ -74,49 +185,123 @@ def _pinned(tmp_path: Path, sha: str = "SHA") -> versions.Versions:
 def test_macos_mount_is_skipped_when_nix_exists(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A host that already carries ``/nix`` takes no action."""
+    """A host that already carries ``/nix`` takes no action and starts no session."""
     monkeypatch.setattr(posix.sys, "platform", "darwin")
     monkeypatch.setattr(posix, "_nix_mount_present", lambda: True)
     called: list[object] = []
     monkeypatch.setattr(posix.stream, "run", lambda *a, **k: called.append(a))
-    posix.ensure_macos_nix_mount(run=_child())
+    session = _Session()
+    posix.ensure_macos_nix_mount(run=_child(), session=session)
     assert called == []
+    assert session.starts == 0
 
 
 def test_macos_mount_appends_nix_and_stops(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A missing ``/nix`` appends the declaration through sudo, then refuses to continue."""
+    """A missing ``/nix`` verifies a strict ticket and appends through central sudo."""
     monkeypatch.setattr(posix.sys, "platform", "darwin")
     monkeypatch.setattr(posix, "_nix_mount_present", lambda: False)
     monkeypatch.setattr(posix, "_synthetic_conf_declares_nix", lambda: False)
-    monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
-    calls: list[tuple[tuple[str, ...], str | None]] = []
+    monkeypatch.setenv(sudo.NONINTERACTIVE_ENV, "1")
+    monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/custom/sudo")
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
-    def fake_run(argv: tuple[str, ...], **options: str) -> process.Completed:
-        """Record the sudo invocation and its stdin."""
-        calls.append((argv, options.get("input")))
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the verification and the privileged tee invocation."""
+        calls.append((argv, options))
         return _completed()
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
-    with pytest.raises(BootstrapError) as raised:
-        posix.ensure_macos_nix_mount(run=_child())
+    session = sudo.SudoSession(interval=3600)
+    try:
+        with pytest.raises(BootstrapError) as raised:
+            posix.ensure_macos_nix_mount(run=_child(), session=session)
+    finally:
+        session.stop()
+    captured = capsys.readouterr()
     assert raised.value.code == 1
-    assert calls == [(("/usr/bin/sudo", "tee", "-a", "/etc/synthetic.conf"), "nix\n")]
-    assert "Reboot once to materialize /nix" in capsys.readouterr().err
+    assert [call[0] for call in calls] == [
+        ("sudo", "-n", "-v"),
+        ("sudo", "-n", "tee", "-a", "/etc/synthetic.conf"),
+    ]
+    assert calls[1][1]["input"] == "nix\n"
+    assert "/custom/sudo" not in " ".join(calls[1][0])
+    assert "sudo may prompt" not in captured.out + captured.err
+    assert "Adding 'nix' to /etc/synthetic.conf." in captured.out
+    assert "Reboot once to materialize /nix" in captured.err
 
 
-def test_macos_mount_without_sudo_is_a_hard_error(
+def test_macos_mount_strict_without_cached_ticket_fails_before_writing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """No sudo means the declaration cannot be written, which is fatal."""
+    """Strict mode with no cached ticket fails before the tee and names the ticket."""
     monkeypatch.setattr(posix.sys, "platform", "darwin")
     monkeypatch.setattr(posix, "_nix_mount_present", lambda: False)
     monkeypatch.setattr(posix, "_synthetic_conf_declares_nix", lambda: False)
-    monkeypatch.delenv("NUCLEUS_PRIVILEGE_COMMAND", raising=False)
-    with pytest.raises(BootstrapError):
-        posix.ensure_macos_nix_mount(run=_child())
-    assert "sudo is required to write /etc/synthetic.conf" in capsys.readouterr().err
+    monkeypatch.setenv(sudo.NONINTERACTIVE_ENV, "1")
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Fail the hidden ticket check and record every invocation."""
+        del options
+        calls.append(argv)
+        return _completed(status=1, stderr="sudo: a password is required")
+
+    monkeypatch.setattr(posix.stream, "run", fake_run)
+    session = sudo.SudoSession(interval=3600)
+    try:
+        with pytest.raises(BootstrapError):
+            posix.ensure_macos_nix_mount(run=_child(), session=session)
+    finally:
+        session.stop()
+    err = capsys.readouterr().err
+    assert calls == [("sudo", "-n", "-v")]
+    assert "noninteractive mode requires a cached sudo ticket" in err
+    assert "sudo: a password is required" in err
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="stdlib pty and POSIX terminal semantics are unavailable on Windows",
+)
+def test_interactive_bootstrap_prompts_once_across_two_privileged_steps(
+    tmp_path: Path,
+) -> None:
+    """One interactive session prompts once and then uses the strict prefix."""
+    log = tmp_path / "sudo.log"
+    result = tmp_path / "result.txt"
+    script = (
+        "from pathlib import Path\n"
+        "from nucleus.core import sudo\n"
+        "from nucleus_bootstrap import posix, runner\n"
+        'posix.sys.platform = "darwin"\n'
+        "posix._nix_mount_present = lambda: False\n"
+        "posix._synthetic_conf_declares_nix = lambda: False\n"
+        "session = sudo.SudoSession(interval=3600)\n"
+        "run = runner.runner(runner.report(False))\n"
+        "outcomes = []\n"
+        "try:\n"
+        "    for _ in range(2):\n"
+        "        try:\n"
+        "            posix.ensure_macos_nix_mount(run=run, session=session)\n"
+        "        except Exception as error:\n"
+        "            outcomes.append(type(error).__name__)\n"
+        "finally:\n"
+        "    session.stop()\n"
+        f"Path({str(result)!r}).write_text(','.join(outcomes), encoding='utf-8')\n"
+    )
+    status_code, output = _run_pty_bootstrap(tmp_path, log, result, script)
+    assert status_code == 0, output
+    assert result.read_text(encoding="utf-8") == "BootstrapError,BootstrapError"
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert lines == [
+        "-v",
+        "password=secret",
+        "-n tee -a /etc/synthetic.conf",
+        "-n tee -a /etc/synthetic.conf",
+    ]
+    assert output.count("[sudo] password:") == 1
 
 
 def test_install_downloads_verifies_and_runs_the_installer(
@@ -138,9 +323,9 @@ def test_install_downloads_verifies_and_runs_the_installer(
         return _completed()
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
-    assert posix.install_nix(_pinned(tmp_path, sha), run=_child()) == Path(
-        "/nix/bin/nix"
-    )
+    assert posix.install_nix(
+        _pinned(tmp_path, sha), run=_child(), session=_Session()
+    ) == Path("/nix/bin/nix")
     assert calls[0] == (
         "curl",
         "-fsSL",
@@ -175,7 +360,7 @@ def test_install_accepts_an_upper_case_pin(
         return _completed()
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
-    posix.install_nix(_pinned(tmp_path, sha), run=_child())
+    posix.install_nix(_pinned(tmp_path, sha), run=_child(), session=_Session())
     assert calls[1][1] == calls[0][-1]
 
 
@@ -197,8 +382,39 @@ def test_install_rejects_a_checksum_mismatch(
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
     with pytest.raises(BootstrapError):
-        posix.install_nix(_pinned(tmp_path, "deadbeef"), run=_child())
+        posix.install_nix(
+            _pinned(tmp_path, "deadbeef"), run=_child(), session=_Session()
+        )
     assert "Nix installer checksum mismatch" in capsys.readouterr().err
+
+
+def test_install_nix_strict_without_cached_ticket_fails_before_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Strict mode with no cached ticket fails before downloading or starting Nix."""
+    monkeypatch.setenv(sudo.NONINTERACTIVE_ENV, "1")
+    monkeypatch.setattr(posix, "_require_command", lambda name: None)
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Fail the hidden ticket check and record every invocation."""
+        del options
+        calls.append(argv)
+        if argv == ("sudo", "-n", "-v"):
+            return _completed(status=1, stderr="sudo: a password is required")
+        return _completed()
+
+    monkeypatch.setattr(posix.stream, "run", fake_run)
+    session = sudo.SudoSession(interval=3600)
+    try:
+        with pytest.raises(BootstrapError):
+            posix.install_nix(_pinned(tmp_path), run=_child(), session=session)
+    finally:
+        session.stop()
+    err = capsys.readouterr().err
+    assert calls == [("sudo", "-n", "-v")]
+    assert "noninteractive mode requires a cached sudo ticket" in err
+    assert "sudo: a password is required" in err
 
 
 def test_selected_dependencies_lead_with_nix_and_skip_entry_owned_uv(
@@ -291,7 +507,7 @@ def test_run_installs_only_the_missing_dependency_with_status_lines(
     options = posix.Options(
         with_check_deps=False, force_admin=False, apply_arguments=None
     )
-    assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
+    assert posix.run(tmp_path, options, _pinned(tmp_path), _Session()) == 0
     out = capsys.readouterr().out
     assert adds == [("profile", "add", f"{tmp_path}/src#bootstrap-sops")]
     assert "bootstrap: sops 3.11.0 missing; installing" in out
@@ -325,7 +541,7 @@ def test_run_collects_every_broken_probe_before_stopping(
         with_check_deps=False, force_admin=False, apply_arguments=None
     )
     with pytest.raises(BootstrapError):
-        posix.run(tmp_path, options, _pinned(tmp_path))
+        posix.run(tmp_path, options, _pinned(tmp_path), _Session())
     err = capsys.readouterr().err
     assert err.count("version command exited with status 3") == 5
     assert "bootstrap stopped after 5 problems" in err
@@ -355,7 +571,9 @@ def test_run_skips_check_tools_and_modules_without_the_flag(
     options = posix.Options(
         with_check_deps=False, force_admin=False, apply_arguments=None
     )
-    assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
+    session = _Session()
+    assert posix.run(tmp_path, options, _pinned(tmp_path), session) == 0
+    assert session.starts == 0
     assert modules == []
     assert all("bootstrap-pwsh" not in "#".join(arguments) for arguments in adds)
     assert all("bootstrap-yq" not in "#".join(arguments) for arguments in adds)
@@ -413,7 +631,7 @@ def test_run_installs_the_check_packages_and_converges_the_modules(
     options = posix.Options(
         with_check_deps=True, force_admin=False, apply_arguments=None
     )
-    assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
+    assert posix.run(tmp_path, options, _pinned(tmp_path), _Session()) == 0
     added = [arguments[2].rsplit("#", 1)[-1] for arguments in adds]
     assert added == [
         "bootstrap-pwsh",
@@ -456,7 +674,7 @@ def test_run_hands_apply_to_the_launcher_after_the_dependencies(
         force_admin=False,
         apply_arguments=("--no-ai-sync",),
     )
-    assert posix.run(tmp_path, options, _pinned(tmp_path)) == 5
+    assert posix.run(tmp_path, options, _pinned(tmp_path), _Session()) == 5
     assert calls == [(tmp_path, ("--no-ai-sync",))]
     assert "dependencies ready" not in capsys.readouterr().out
 
@@ -493,7 +711,7 @@ def test_run_never_reaches_apply_when_a_dependency_is_missing(
         apply_arguments=(),
     )
     with pytest.raises(BootstrapError):
-        posix.run(tmp_path, options, _pinned(tmp_path))
+        posix.run(tmp_path, options, _pinned(tmp_path), _Session())
 
 
 def test_pwsh_modules_install_only_a_missing_pin(
@@ -507,7 +725,6 @@ def test_pwsh_modules_install_only_a_missing_pin(
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
     )
-    monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
     listings: list[str] = []
     installed: list[tuple[str, ...]] = []
     runners: list[pwsh_module.InstallRunner] = []
@@ -530,7 +747,6 @@ def test_pwsh_modules_install_only_a_missing_pin(
                 core_cli.value(parsed, "pwsh"),
                 core_cli.value(parsed, "module"),
                 core_cli.value(parsed, "version"),
-                core_cli.value(parsed, "privilege-command"),
             )
         )
         return 0
@@ -538,10 +754,12 @@ def test_pwsh_modules_install_only_a_missing_pin(
     monkeypatch.setattr(posix.stream, "run", fake_run)
     monkeypatch.setattr(pwsh_module, "run", fake_install)
     child = _child()
-    posix.provision_pwsh_modules(tmp_path, run=child)
+    session = _Session()
+    posix.provision_pwsh_modules(tmp_path, run=child, session=session)
     out = capsys.readouterr().out
     analyzer = Path("/opt/PSScriptAnalyzer")
-    assert installed == [("/usr/bin/pwsh", "Pester", "5.7.1", "/usr/bin/sudo")]
+    assert installed == [("/usr/bin/pwsh", "Pester", "5.7.1")]
+    assert session.starts == 1
     assert runners == [child]
     assert "bootstrap: Pester 5.7.1 missing; installing" in out
     assert "bootstrap: Pester 5.7.1 installed at" in out
@@ -564,7 +782,6 @@ def test_pwsh_module_install_child_follows_bootstrap_verbose(
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: str(pwsh) if name == "pwsh" else None
     )
-    monkeypatch.setenv("NUCLEUS_PRIVILEGE_COMMAND", "/usr/bin/sudo")
     real_run = stream.run
     script = "print('module-install-marker', flush=True)\n"
     installs: list[dict[str, object]] = []
@@ -579,7 +796,7 @@ def test_pwsh_module_install_child_follows_bootstrap_verbose(
         return real_run((sys.executable, "-c", script), **options)
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
-    posix.provision_pwsh_modules(tmp_path, run=_child(verbose))
+    posix.provision_pwsh_modules(tmp_path, run=_child(verbose), session=_Session())
     assert len(installs) == 1
     install_options = installs[0]
     assert install_options["display"] is stream.Display.LIVE
@@ -616,44 +833,57 @@ def test_pwsh_module_listing_failure_fails_the_run(
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
     with pytest.raises(BootstrapError) as raised:
-        posix.provision_pwsh_modules(tmp_path, run=_child())
+        posix.provision_pwsh_modules(tmp_path, run=_child(), session=_Session())
     assert raised.value.code == 1
     assert "failed to list the PowerShell modules" in capsys.readouterr().err
     assert len(calls) == 1
 
 
-def test_pwsh_module_provisioning_without_sudo_is_a_hard_error(
+def test_pwsh_module_provisioning_missing_ticket_fails_before_the_install(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A pin that needs installing without a privilege command stops the run."""
+    """A strict run without a cached ticket fails before the module install child."""
     _lockfile(tmp_path, '"Pester": "5.7.1"')
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
     )
-    monkeypatch.delenv("NUCLEUS_PRIVILEGE_COMMAND", raising=False)
+    monkeypatch.setenv(sudo.NONINTERACTIVE_ENV, "1")
     calls: list[tuple[str, ...]] = []
 
-    def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
-        """Answer the listing with no installed modules."""
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Answer the listing and fail the hidden ticket check."""
+        del options
         calls.append(argv)
+        if argv == ("sudo", "-n", "-v"):
+            return _completed(status=1, stderr="sudo: a password is required")
         return _completed()
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
-    with pytest.raises(BootstrapError) as raised:
-        posix.provision_pwsh_modules(tmp_path, run=_child())
-    assert raised.value.code == 1
-    assert "sudo is required" in capsys.readouterr().err
+    monkeypatch.setattr(
+        pwsh_module,
+        "run",
+        lambda parsed, *, run: pytest.fail("module command ran without a ticket"),
+    )
+    session = sudo.SudoSession(interval=3600)
+    try:
+        with pytest.raises(BootstrapError):
+            posix.provision_pwsh_modules(tmp_path, run=_child(), session=session)
+    finally:
+        session.stop()
+    err = capsys.readouterr().err
+    assert "noninteractive mode requires a cached sudo ticket" in err
+    assert "sudo: a password is required" in err
+    assert ("sudo", "-n", "-v") in calls
 
 
-def test_pwsh_module_provisioning_without_pins_needs_no_privilege(
+def test_pwsh_module_provisioning_without_pins_never_starts_a_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A lockfile with nothing pinned never demands a privilege command."""
+    """A lockfile with nothing pinned never starts a session or prompts."""
     _lockfile(tmp_path, "")
     monkeypatch.setattr(
         posix.shutil, "which", lambda name: "/usr/bin/pwsh" if name == "pwsh" else None
     )
-    monkeypatch.delenv("NUCLEUS_PRIVILEGE_COMMAND", raising=False)
     calls: list[tuple[str, ...]] = []
 
     def fake_run(argv: tuple[str, ...], **options: bool) -> process.Completed:
@@ -662,8 +892,10 @@ def test_pwsh_module_provisioning_without_pins_needs_no_privilege(
         return _completed()
 
     monkeypatch.setattr(posix.stream, "run", fake_run)
-    posix.provision_pwsh_modules(tmp_path, run=_child())
+    session = _Session()
+    posix.provision_pwsh_modules(tmp_path, run=_child(), session=session)
     assert len(calls) == 1
+    assert session.starts == 0
 
 
 def test_pwsh_module_provisioning_without_pwsh_is_a_hard_error(
@@ -672,7 +904,7 @@ def test_pwsh_module_provisioning_without_pwsh_is_a_hard_error(
     """No ``pwsh`` means the pinned modules cannot converge, which is an error."""
     monkeypatch.setattr(posix.shutil, "which", lambda name: None)
     with pytest.raises(BootstrapError):
-        posix.provision_pwsh_modules(tmp_path, run=_child())
+        posix.provision_pwsh_modules(tmp_path, run=_child(), session=_Session())
     assert "pwsh is required" in capsys.readouterr().err
 
 
@@ -718,7 +950,9 @@ def test_posix_bootstrap_streams_install_child(
     def install() -> None:
         """Run the installer and record the failure it raises."""
         try:
-            posix.install_nix(_pinned(tmp_path, sha), run=_child(True))
+            posix.install_nix(
+                _pinned(tmp_path, sha), run=_child(True), session=_Session()
+            )
         except Exception as error:  # noqa: BLE001 -- asserted below
             errors.append(error)
 
@@ -798,7 +1032,7 @@ def test_profile_add_collision_keeps_nix_output_and_status(
         with_check_deps=False, force_admin=False, apply_arguments=None
     )
     with pytest.raises(BootstrapError) as raised:
-        posix.run(tmp_path, options, _pinned(tmp_path))
+        posix.run(tmp_path, options, _pinned(tmp_path), _Session())
     assert raised.value.code == 3
     captured = capsys.readouterr()
     assert captured.err == ""
@@ -845,7 +1079,7 @@ def test_run_probe_output_follows_verbose(
         apply_arguments=None,
         verbose=verbose,
     )
-    assert posix.run(tmp_path, options, _pinned(tmp_path)) == 0
+    assert posix.run(tmp_path, options, _pinned(tmp_path), _Session()) == 0
     captured = capsys.readouterr()
     combined = captured.out + captured.err
     assert f"bootstrap: sops 99.0.0 ready at {sops}" in captured.out
@@ -895,9 +1129,9 @@ def test_install_hidden_success_hides_installer_output(
         payload,
         "print('installer-marker', flush=True)\nprint('installer-err', flush=True)\n",
     )
-    assert posix.install_nix(_pinned(tmp_path, sha), run=_child()) == Path(
-        "/usr/bin/nix"
-    )
+    assert posix.install_nix(
+        _pinned(tmp_path, sha), run=_child(), session=_Session()
+    ) == Path("/usr/bin/nix")
     captured = capsys.readouterr()
     assert "installer-marker" not in captured.out + captured.err
     assert "installer-err" not in captured.out + captured.err
@@ -916,7 +1150,7 @@ def test_install_hidden_failure_prints_bounded_tail_and_hint(
     )
     _route_installer(tmp_path, monkeypatch, payload, script)
     with pytest.raises(BootstrapError) as raised:
-        posix.install_nix(_pinned(tmp_path, sha), run=_child())
+        posix.install_nix(_pinned(tmp_path, sha), run=_child(), session=_Session())
     assert raised.value.code == 7
     captured = capsys.readouterr()
     err = captured.err
@@ -943,7 +1177,7 @@ def test_install_hidden_failure_byte_caps_the_tail(
         "print('z' * 5000, flush=True)\nraise SystemExit(7)\n",
     )
     with pytest.raises(BootstrapError):
-        posix.install_nix(_pinned(tmp_path, sha), run=_child())
+        posix.install_nix(_pinned(tmp_path, sha), run=_child(), session=_Session())
     err = capsys.readouterr().err
     assert "bootstrap: " + ("z" * 4096) in err
     assert "bootstrap: " + ("z" * 4097) not in err

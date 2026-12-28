@@ -42,6 +42,25 @@ let
   activationScripts = evaluated.system.activationScripts;
   reset = activationScripts.nixosResetServiceHealth;
   resetBody = reset.content or reset;
+  systemdServices = evaluated.systemd.services;
+  systemdUserServices = evaluated.systemd.user.services;
+  gcExecStarts = map (name: systemdServices.${name}.serviceConfig.ExecStart) [
+    "nucleus-log-gc-system"
+    "nucleus-nix-store-gc"
+    "nucleus-gc-weekly"
+  ];
+  gcExpectedExecStarts = [
+    "${nucleusPath}/bin/nucleus logs gc --scope system"
+    "${nucleusPath}/bin/nucleus gc nix-store"
+    "${nucleusPath}/bin/nucleus gc"
+  ];
+  gcEnvironments = map (name: systemdServices.${name}.serviceConfig.Environment) [
+    "nucleus-log-gc-system"
+    "nucleus-nix-store-gc"
+    "nucleus-gc-weekly"
+  ];
+  gcUserExecStart = systemdUserServices."nucleus-log-gc-user".serviceConfig.ExecStart;
+  gcUserEnvironment = systemdUserServices."nucleus-log-gc-user".serviceConfig.Environment;
   bodyTexts = builtins.map (
     name:
     let
@@ -54,6 +73,30 @@ let
 
   tests = [
     (assert' (lib.hasInfix "\"${nucleusPath}/bin/nucleus\" svc reset-health --system" resetBody) "NixOS activation must reset the SYSTEM health store")
+    (assert' (lib.hasInfix "NUCLEUS_NONINTERACTIVE=1 \"${nucleusPath}/bin/nucleus\" svc reset-health --system" resetBody) "NixOS reset activation must mark strict mode")
+    (assert' (lib.hasInfix "NUCLEUS_NONINTERACTIVE=1 \"${nucleusPath}/bin/nucleus\" apply internal nixosLaunchNvim" allText) "NixOS launch-nvim activation must mark strict mode")
+    (assert' (lib.hasInfix "NUCLEUS_NONINTERACTIVE=1 \"${nucleusPath}/bin/nucleus\" apply internal nixosNucleusRootSymlinks" allText) "NixOS root-symlink activation must mark strict mode")
+    (assert' (lib.hasInfix "NUCLEUS_NONINTERACTIVE=1 \"${nucleusPath}/bin/nucleus\" apply internal nixosEnsureLogDirs" allText) "NixOS log-dir activation must mark strict mode")
+    (assert' (lib.hasInfix "NUCLEUS_NONINTERACTIVE=1 \"${nucleusPath}/bin/nucleus\" apply internal nixosVerifyNucleusServices" allText) "NixOS verify activation must mark strict mode")
+    (assert' (
+      (systemdServices."nucleus-service-watchdog".environment.NUCLEUS_NONINTERACTIVE or "") == "1"
+    ) "NixOS system watchdog environment must mark strict mode")
+    (assert' (
+      (systemdUserServices."nucleus-service-watchdog-user".environment.NUCLEUS_NONINTERACTIVE or "")
+      == "1"
+    ) "NixOS user watchdog environment must mark strict mode")
+    (assert' (
+      gcExecStarts == gcExpectedExecStarts
+      && builtins.all (value: !(lib.hasInfix "/usr/bin/env" value)) gcExecStarts
+    ) "NixOS scheduled GC ExecStart commands must be plain nucleus commands")
+    (assert' (
+      gcUserExecStart == "${nucleusPath}/bin/nucleus logs gc --scope user"
+      && !(lib.hasInfix "/usr/bin/env" gcUserExecStart)
+    ) "NixOS user log GC ExecStart must be a plain nucleus command")
+    (assert' (builtins.all (
+      values: builtins.elem "NUCLEUS_NONINTERACTIVE=1" values
+    ) gcEnvironments) "NixOS scheduled GC unit environments must mark strict mode")
+    (assert' (builtins.elem "NUCLEUS_NONINTERACTIVE=1" gcUserEnvironment) "NixOS user log GC unit environment must mark strict mode")
     (assert' (
       builtins.length systemParts == 2
     ) "NixOS system activation must call svc reset-health --system once")

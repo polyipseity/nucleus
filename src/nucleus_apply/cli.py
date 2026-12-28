@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shlex
+import shutil
 import signal
 import sys
 import traceback
@@ -218,14 +219,6 @@ _HEALTH_OPTIONS = (
         negates="store_audit",
         help="Disable the Nix store baseline report.",
         platforms=("posix",),
-    ),
-    Option(
-        long="--sudo-prefix",
-        short=None,
-        dest="sudo_prefix",
-        takes_value=True,
-        help="Internal: carry the parent apply session prefix.",
-        hidden=True,
     ),
 )
 
@@ -622,20 +615,33 @@ def _health_check(
         state.stage = "health"
     preflight.ensure_not_root(report=report, stage="health")
     default_min_free = space.minimum(space.load())
-    health.run(
-        root,
-        min_free_bytes=(
-            int(options.min_free_bytes)
-            if options.min_free_bytes != ""
-            else default_min_free
-        ),
-        secret_health=options.secret_health,
-        log_health=options.log_health,
-        store_audit=options.store_audit,
-        report=report,
-        stage="health",
-        sudo_prefix=options.sudo_prefix,
-    )
+    session: sudo.SudoSession | None = None
+    prefix: tuple[str, ...] = ()
+    if (
+        options.store_audit
+        and platform.system() == "Darwin"
+        and shutil.which("nix") is not None
+    ):
+        session = _sudo_session(report=report, stage="health")
+        prefix = session.prefix
+    try:
+        health.run(
+            root,
+            min_free_bytes=(
+                int(options.min_free_bytes)
+                if options.min_free_bytes != ""
+                else default_min_free
+            ),
+            prefix=prefix,
+            secret_health=options.secret_health,
+            log_health=options.log_health,
+            store_audit=options.store_audit,
+            report=report,
+            stage="health",
+        )
+    finally:
+        if session is not None:
+            session.stop()
     console.done()
     return 0
 
@@ -646,11 +652,11 @@ def _audit_store(*, report: stream.Report | None = None, stage: str = "health") 
     if platform.system() == "Darwin":
         session = _sudo_session(report=report, stage=stage)
         try:
-            store.audit(root, sudo_prefix=session.prefix, report=report, stage=stage)
+            store.audit(root, prefix=session.prefix, report=report, stage=stage)
         finally:
             session.stop()
     else:
-        store.audit(root, sudo_prefix=(), report=report, stage=stage)
+        store.audit(root, prefix=(), report=report, stage=stage)
     console.done()
     return 0
 
@@ -717,7 +723,6 @@ class _HealthOptions:
     log_health: bool = False
     store_audit: bool = False
     verbose: tuple[str, ...] = ()
-    sudo_prefix: tuple[str, ...] | None = None
 
 
 def _apply(
@@ -848,16 +853,27 @@ def _darwin(
     try:
         _set_stage(run, state, "preflight")
         console.say(_PREFLIGHT_MESSAGE, label="preflight")
-        preflight.install_host_keys(run.root, report=report, stage="preflight")
+        preflight.install_host_keys(
+            run.root,
+            prefix=session.prefix,
+            report=report,
+            stage="preflight",
+        )
         _pre_rebuild(
             run,
             options,
-            sudo_prefix=session.prefix,
+            prefix=session.prefix,
             report=report,
             stage="preflight",
         )
         started = preflight.linux_builder(run.root, report=report, stage="preflight")
-        rebuild.install_repo_root(run.root, run.host, report=report, stage="preflight")
+        rebuild.install_repo_root(
+            run.root,
+            run.host,
+            prefix=session.prefix,
+            report=report,
+            stage="preflight",
+        )
         cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
         _set_stage(run, state, "rebuild")
         console.say(_REBUILD_MESSAGE, label="rebuild")
@@ -867,10 +883,18 @@ def _darwin(
             as_root=True,
             app="darwin-rebuild",
             flake="MacBook",
+            prefix=session.prefix,
             report=report,
             stage="rebuild",
         )
-        gates.repair(run.root, run.host, cleared, report=report, stage="rebuild")
+        gates.repair(
+            run.root,
+            run.host,
+            cleared,
+            prefix=session.prefix,
+            report=report,
+            stage="rebuild",
+        )
         _set_stage(run, state, "post-apply")
         console.say(_POST_APPLY_MESSAGE, label="post-apply")
         session.verify(stage="post-apply")
@@ -909,16 +933,25 @@ def _linux(
         try:
             _set_stage(run, state, "preflight")
             console.say(_PREFLIGHT_MESSAGE, label="preflight")
-            preflight.install_host_keys(run.root, report=report, stage="preflight")
+            preflight.install_host_keys(
+                run.root,
+                prefix=session.prefix,
+                report=report,
+                stage="preflight",
+            )
             _pre_rebuild(
                 run,
                 options,
-                sudo_prefix=session.prefix,
+                prefix=session.prefix,
                 report=report,
                 stage="preflight",
             )
             rebuild.install_repo_root(
-                run.root, run.host, report=report, stage="preflight"
+                run.root,
+                run.host,
+                prefix=session.prefix,
+                report=report,
+                stage="preflight",
             )
             cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
             _set_stage(run, state, "rebuild")
@@ -929,10 +962,18 @@ def _linux(
                 as_root=True,
                 app="nixos-rebuild",
                 flake="NixOS",
+                prefix=session.prefix,
                 report=report,
                 stage="rebuild",
             )
-            gates.repair(run.root, run.host, cleared, report=report, stage="rebuild")
+            gates.repair(
+                run.root,
+                run.host,
+                cleared,
+                prefix=session.prefix,
+                report=report,
+                stage="rebuild",
+            )
             _set_stage(run, state, "post-apply")
             console.say(_POST_APPLY_MESSAGE, label="post-apply")
             session.verify(stage="post-apply")
@@ -957,7 +998,7 @@ def _linux(
         _pre_rebuild(
             run,
             options,
-            sudo_prefix=session.prefix,
+            prefix=session.prefix,
             report=report,
             stage="preflight",
         )
@@ -969,10 +1010,18 @@ def _linux(
             as_root=False,
             app="home-manager",
             flake=user,
+            prefix=session.prefix,
             report=report,
             stage="rebuild",
         )
-        gates.repair(run.root, run.host, cleared, report=report, stage="rebuild")
+        gates.repair(
+            run.root,
+            run.host,
+            cleared,
+            prefix=session.prefix,
+            report=report,
+            stage="rebuild",
+        )
         _set_stage(run, state, "post-apply")
         console.say(_POST_APPLY_MESSAGE, label="post-apply")
         session.verify(stage="post-apply")
@@ -994,7 +1043,7 @@ def _pre_rebuild(
     run: _HistoryState,
     options: _Options,
     *,
-    sudo_prefix: tuple[str, ...],
+    prefix: tuple[str, ...],
     report: stream.Report,
     stage: str,
 ) -> None:
@@ -1004,15 +1053,20 @@ def _pre_rebuild(
         enabled=options.health_check,
         store_audit=options.store_audit,
         min_free_bytes=options.min_free_bytes,
-        sudo_prefix=sudo_prefix,
+        prefix=prefix,
         report=report,
         stage=stage,
     )
     rebuild.pre_build(
-        run.root, run.host, options.target_user, report=report, stage=stage
+        run.root,
+        run.host,
+        options.target_user,
+        prefix=prefix,
+        report=report,
+        stage=stage,
     )
-    rebuild.pin_flake_inputs(run.root, report=report, stage=stage)
-    rebuild.pin_devshell(run.root, report=report, stage=stage)
+    rebuild.pin_flake_inputs(run.root, prefix=prefix, report=report, stage=stage)
+    rebuild.pin_devshell(run.root, prefix=prefix, report=report, stage=stage)
 
 
 def _post_rebuild(
@@ -1020,17 +1074,19 @@ def _post_rebuild(
     options: _Options,
     trust: str,
     manual_host: str,
-    sudo_prefix: tuple[str, ...],
+    prefix: tuple[str, ...],
     *,
     report: stream.Report,
     stage: str,
     state: _RunState | None,
 ) -> None:
     """Run the phases that follow the rebuild, ending with the success record."""
-    rebuild.install_repo_root(run.root, run.host, report=report, stage=stage)
+    rebuild.install_repo_root(
+        run.root, run.host, prefix=prefix, report=report, stage=stage
+    )
     terminal.run(env.user_root(), report=report, stage=stage)
     _prek_hooks(run.root, report=report, stage=stage)
-    _caddy_trust(trust, sudo_prefix, report=report, stage=stage)
+    _caddy_trust(trust, prefix, report=report, stage=stage)
     outcome = post_apply.run(
         run.root,
         ai_sync=options.ai_sync,
@@ -1054,16 +1110,13 @@ def _prek_hooks(root: Path, *, report: stream.Report, stage: str) -> None:
 
 def _caddy_trust(
     mode: str,
-    sudo_prefix: tuple[str, ...],
+    prefix: tuple[str, ...],
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
 ) -> None:
     """Trust the local CA, warning rather than failing when it does not take."""
-    if (
-        caddy_trust.run((mode,), sudo_prefix=sudo_prefix, report=report, stage=stage)
-        != 0
-    ):
+    if caddy_trust.run((mode,), sudo_prefix=prefix, report=report, stage=stage) != 0:
         # WHY a warning: apply succeeds without local CA trust.
         console.warn(
             "local CA trust did not take (continuing without failing apply)",
@@ -1078,9 +1131,7 @@ def _sudo_session(
 ) -> sudo.SudoSession:
     """Start the apply's one sudo session, reporting authentication failure."""
     try:
-        return sudo.SudoSession(interactive=sudo.is_interactive()).start(
-            report=report, stage=stage
-        )
+        return sudo.SudoSession().start(report=report, stage=stage)
     except sudo.SudoAuthError as cause:
         console.error(str(cause))
 
@@ -1169,18 +1220,12 @@ def _health_options(parsed: Parsed) -> _HealthOptions:
         secret_health = True
     elif not isinstance(secret_health, bool):
         raise TypeError("secret_health is not a boolean flag")
-    raw_prefix = parsed.values.get("sudo_prefix")
-    sudo_prefix: tuple[str, ...] | None = None
-    if raw_prefix is not None:
-        text = core_cli.value(parsed, "sudo_prefix")
-        sudo_prefix = tuple(shlex.split(text))
     return _HealthOptions(
         min_free_bytes=min_free,
         secret_health=secret_health,
         log_health=core_cli.flag(parsed, "log_health"),
         store_audit=core_cli.flag(parsed, "store_audit"),
         verbose=_verbose_values(parsed, _HEALTH_STAGES),
-        sudo_prefix=sudo_prefix,
     )
 
 

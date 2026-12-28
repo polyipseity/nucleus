@@ -373,6 +373,9 @@ in
               config = {
                 Label = mountUnitName mount;
                 ProgramArguments = commands.rcloneMount ++ mkMountCliArgs mount;
+                EnvironmentVariables = {
+                  NUCLEUS_NONINTERACTIVE = "1";
+                };
                 RunAtLoad = true;
                 # WHY KeepAlive with a throttle instead of in-script retries:
                 #   launchd owns the restart loop here exactly as systemd
@@ -411,6 +414,7 @@ in
                 };
                 Service = {
                   Type = "simple";
+                  Environment = [ "NUCLEUS_NONINTERACTIVE=1" ];
                   # The clean pass force-unmounts a stale entry and recreates the
                   # directory before every start, and a FUSE mount disappears when
                   # its process does, so the unit needs neither a pre-create step
@@ -462,6 +466,7 @@ in
                   "replica-sync"
                 ];
                 EnvironmentVariables = {
+                  NUCLEUS_NONINTERACTIVE = "1";
                   NUCLEUS_REPLICA_ID = replica.id;
                 };
                 StartCalendarInterval = mkScheduledSyncLaunchdCalendar replica.fallbackTimer.interval;
@@ -490,7 +495,10 @@ in
               Service = {
                 Type = "oneshot";
                 ExecStart = "${mkReplicaScheduledSyncCommand replica}";
-                Environment = "NUCLEUS_REPLICA_ID=${replica.id}";
+                Environment = [
+                  "NUCLEUS_NONINTERACTIVE=1"
+                  "NUCLEUS_REPLICA_ID=${replica.id}"
+                ];
               };
               Install = {
                 WantedBy = [ "default.target" ];

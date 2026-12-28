@@ -4,16 +4,14 @@ Each function receives the arguments the DSC handover passes for that step and
 delegates the work to the module named in its body.
 """
 
-import ctypes
 import os
 import shutil
-import sys
 import time
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Protocol, cast
+from typing import cast
 
 from nucleus.core import (
     dev_repos,
@@ -60,6 +58,7 @@ from nucleus_windows import (
     managed_services,
     misc,
     post_apply,
+    privilege,
     pwsh_module_removal,
     qtpass,
     safe_delete_shims,
@@ -236,34 +235,6 @@ def litellm_main(
         stage=stage,
     )
     return 0
-
-
-class _Shell32(Protocol):
-    """The shell32 surface that reports whether the process is elevated."""
-
-    def IsUserAnAdmin(self) -> int:
-        """Return nonzero when the process runs with administrator rights."""
-        ...
-
-
-class _WinDll(Protocol):
-    """The ctypes WinDLL table, narrowed to the shell32 handle."""
-
-    shell32: _Shell32
-
-
-class _Ctypes(Protocol):
-    """The ctypes module on Windows, narrowed to the WinDLL table."""
-
-    windll: _WinDll
-
-
-def _is_elevated() -> bool:
-    """Report whether this process may mutate SYSTEM-owned service health."""
-    if sys.platform == "win32":
-        windll = cast("_Ctypes", ctypes).windll
-        return bool(windll.shell32.IsUserAnAdmin())
-    return context.elevated()
 
 
 def _error(message: str) -> None:
@@ -1997,7 +1968,7 @@ def service_health_main(
         return 2
     instance = parsed.get("--instance")
     if instance is None:
-        if scope == "system" and not _is_elevated():
+        if scope == "system" and not privilege.is_administrator():
             _error(
                 health_cli.elevation_required(
                     ("system/services", "service-health", "--scope", "system")

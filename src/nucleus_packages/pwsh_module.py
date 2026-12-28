@@ -5,10 +5,10 @@ from collections.abc import Sequence
 from typing import Protocol
 
 from nucleus.core import cli as core_cli
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus.core.cli import Parsed
 from nucleus_packages import tools
-from nucleus_packages.spec import optional_value, usage_error
+from nucleus_packages.spec import usage_error
 
 """Public API of this module."""
 __all__ = ("InstallRunner", "run")
@@ -41,8 +41,17 @@ _VERSION_TOKEN = "__REQUIRED_VERSION__"
 """The token the pwsh binary path takes."""
 _PWSH_TOKEN = "__PWSH_BINARY__"
 
-"""The token the resolved privilege command takes, empty when there is none."""
-_PRIVILEGE_TOKEN = "__PRIVILEGE_COMMAND__"
+"""The token the resolved privilege command takes."""
+_PRIVILEGE_COMMAND_TOKEN = "__PRIVILEGE_COMMAND__"
+
+"""The token the strict privilege argument takes."""
+_PRIVILEGE_ARGUMENT_TOKEN = "__PRIVILEGE_ARGUMENT__"
+
+"""The central privilege command this verb executes."""
+_PRIVILEGE_COMMAND = sudo.SUDO_PREFIX[0]
+
+"""The strict option that keeps the privilege command noninteractive."""
+_PRIVILEGE_ARGUMENT = sudo.SUDO_PREFIX[1]
 
 """The program that converges one module.
 
@@ -65,6 +74,7 @@ _PROGRAM = r"""
   #   sudo runs a root environment, where a Nix-packaged pwsh is not resolvable.
   $pwshBinary = '__PWSH_BINARY__'
   $privilegeCommand = '__PRIVILEGE_COMMAND__'
+  $privilegeArgument = '__PRIVILEGE_ARGUMENT__'
   # WHY the removal program travels inside this one: it is handed the version
   #   and path pairs the listing below produced. It runs in its own process
   #   because a copy this process cannot remove is the normal case, and
@@ -96,7 +106,7 @@ $args | Select-Object -Skip 1 | ForEach-Object {
   # WHY the capitalised keywords: the activation tool check reads this file line
   #   by line and only reads a command it can spell in lower case, so a
   #   line-leading try is read as a bare external command. PowerShell keywords
-  #   are case-insensitive. The same reason keeps the guard below on one line.
+  #   are case-insensitive.
   Try { Uninstall-Module -Name $moduleName -RequiredVersion $version -Force -ErrorAction Stop } Catch { Get-ChildItem -LiteralPath $base -Recurse -Force | ForEach-Object { $_.IsReadOnly = $false }; Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction Stop }
   # WHY the guard: the copy shadows the pin until its directory is gone, so a
   #   removal that reported success without deleting anything has to fail here
@@ -131,15 +141,11 @@ $args | Select-Object -Skip 1 | ForEach-Object {
     return
   }
   if ($shadowing.Count -gt 0) {
-    # WHY the guard and its throw share a line: the activation tool check reads
-    #   these files line by line, and a line-leading throw reads to it as a bare
-    #   external command. No other guarded script carries one.
-    if (-not $privilegeCommand) { $failure = 'install-pwsh-module: ' + $moduleName + ' ' + $requiredVersion + ' cannot be converged: ' + ((@($shadowing | ForEach-Object { '' + $_.Version + ' at ' + $_.ModuleBase })) -join '; ') + ' is stale or can shadow the pin and no privilege command was supplied to remove it'; throw $failure }
-    Write-Host ('install-pwsh-module: removing ' + $shadowing.Count + ' stale or shadowing ' + $moduleName + ' version(s) as ' + $privilegeCommand + '...') -ForegroundColor Yellow
+    Write-Host ('install-pwsh-module: removing ' + $shadowing.Count + ' stale or shadowing ' + $moduleName + ' version(s) as ' + $privilegeCommand + ' ' + $privilegeArgument + '...') -ForegroundColor Yellow
     $shadowTargets = @($shadowing | ForEach-Object { '' + $_.Version + '|' + $_.ModuleBase } | Select-Object -Unique)
     # WHY the call operator rather than a pipeline: the targets are arguments to
     #   the child, and a native command takes them the way it takes any argv.
-    & $privilegeCommand $pwshBinary -NoProfile -CommandWithArgs $removalProgram $moduleName @($shadowTargets)
+    & $privilegeCommand $privilegeArgument $pwshBinary -NoProfile -CommandWithArgs $removalProgram $moduleName @($shadowTargets)
     if ($LASTEXITCODE -ne 0) {
       # WHY the owner is read here: PowerShellGet reports "in use or you don't
       #   have the required permissions" for a copy this user cannot remove, and
@@ -184,9 +190,8 @@ $args | Select-Object -Skip 1 | ForEach-Object {
 def run(parsed: Parsed, *, run: InstallRunner) -> int:
     """Install ``<module>`` at ``<version>`` for the current user.
 
-    Positional contract: ``<pwsh> <module> <version> [<privilege-command>]``,
-    where the fourth is a resolved ``sudo`` path or empty and is needed only when
-    a copy has to be removed.
+    Positional contract: ``<pwsh> <module> <version>``. A shadowing copy is
+    removed through the central strict sudo prefix, never a caller path.
 
     WHY the two skips are not failures: a host with no pwsh yet, or a lockfile
     with no pin for this module, has nothing to converge to. Each skip names
@@ -200,7 +205,6 @@ def run(parsed: Parsed, *, run: InstallRunner) -> int:
     pwsh = core_cli.value(parsed, "pwsh")
     module = core_cli.value(parsed, "module")
     version = core_cli.value(parsed, "version")
-    privilege = optional_value(parsed, "privilege-command")
     if not pwsh or not module:
         raise usage_error(parsed, "pwsh and module must not be empty")
     if not tools.executable(pwsh):
@@ -215,7 +219,7 @@ def run(parsed: Parsed, *, run: InstallRunner) -> int:
             "to converge\n"
         )
         return 0
-    program = _fill(module, version, pwsh, privilege)
+    program = _fill(module, version, pwsh)
     completed = run(
         (pwsh, "-NoProfile", "-Command", program),
         display=stream.Display.LIVE,
@@ -225,11 +229,12 @@ def run(parsed: Parsed, *, run: InstallRunner) -> int:
     return completed.returncode
 
 
-def _fill(module: str, version: str, pwsh: str, privilege: str) -> str:
-    """Return the convergence program with its four tokens replaced."""
+def _fill(module: str, version: str, pwsh: str) -> str:
+    """Return the convergence program with every token replaced."""
     return (
         _PROGRAM.replace(_MODULE_TOKEN, module)
         .replace(_VERSION_TOKEN, version)
         .replace(_PWSH_TOKEN, pwsh)
-        .replace(_PRIVILEGE_TOKEN, privilege)
+        .replace(_PRIVILEGE_COMMAND_TOKEN, _PRIVILEGE_COMMAND)
+        .replace(_PRIVILEGE_ARGUMENT_TOKEN, _PRIVILEGE_ARGUMENT)
     )

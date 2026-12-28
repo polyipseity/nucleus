@@ -5,9 +5,8 @@ ends the run with status 1.
 """
 
 import os
-import platform
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -37,12 +36,12 @@ def run(
     root: Path,
     *,
     min_free_bytes: int,
+    prefix: tuple[str, ...],
     secret_health: bool = True,
     log_health: bool = False,
     store_audit: bool = False,
     report: stream.Report | None = None,
     stage: str = "health",
-    sudo_prefix: Sequence[str] | None = None,
 ) -> None:
     """Run every requested pre-flight check in order."""
     _check_disk_space(root, min_free_bytes)
@@ -52,33 +51,7 @@ def run(
     if log_health:
         _check_log_health(root, report=report, stage=stage)
     if store_audit and shutil.which("nix") is not None:
-        _run_store_audit(root, report=report, stage=stage, sudo_prefix=sudo_prefix)
-
-
-def _run_store_audit(
-    root: Path,
-    *,
-    report: stream.Report | None = None,
-    stage: str = "health",
-    sudo_prefix: Sequence[str] | None = None,
-) -> None:
-    """Run the store audit with an immutable prefix, starting a session only standalone."""
-    if sudo_prefix is not None:
-        audit(root, sudo_prefix=sudo_prefix, report=report, stage=stage)
-        return
-    if platform.system() != "Darwin":
-        audit(root, sudo_prefix=(), report=report, stage=stage)
-        return
-    try:
-        session = sudo.SudoSession(interactive=sudo.is_interactive()).start(
-            report=report, stage=stage
-        )
-    except sudo.SudoAuthError as cause:
-        console.error(str(cause))
-    try:
-        audit(root, sudo_prefix=session.prefix, report=report, stage=stage)
-    finally:
-        session.stop()
+        audit(root, prefix=prefix, report=report, stage=stage)
 
 
 def _check_disk_space(root: Path, min_free_bytes: int) -> None:
@@ -130,6 +103,7 @@ def _check_connectivity(
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.BACKGROUND,
             label=_STREAM_LABEL,
+            env=sudo.with_noninteractive_env({}),
             check=False,
             report=report,
             stage=stage,
@@ -161,6 +135,7 @@ def _check_secret_health(
                 display=stream.Display.HIDDEN,
                 reason=stream.HiddenReason.SECRET,
                 label=_STREAM_LABEL,
+                env=sudo.with_noninteractive_env({}),
                 check=False,
                 report=report,
                 stage=stage,

@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import roots
+from nucleus.core import process, roots, stream
 from nucleus.core.activation import (
     ActivationError,
     entry,
@@ -40,6 +40,7 @@ __all__ = (
     "ActivationError",
     "ConsoleUser",
     "asuser",
+    "capture",
     "console_user",
     "create_directory",
     "create_file",
@@ -94,6 +95,17 @@ class ConsoleUser:
 
     uid: str
     name: str
+
+
+def capture(argv: Sequence[str]) -> process.Completed:
+    """Run one probe child hidden and return its captured output."""
+    return stream.run(
+        argv,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.BACKGROUND,
+        label="nucleus: shell",
+        check=False,
+    )
 
 
 def console_user() -> ConsoleUser | None:

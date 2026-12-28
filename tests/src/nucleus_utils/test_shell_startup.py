@@ -1,20 +1,28 @@
 """Tests for the Python handlers behind the minimal zsh startup shim."""
 
+import importlib
 import io
 import os
+import select
+import shlex
+import signal
+import subprocess
 import sys
+import time
 import types
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TextIO
+from typing import NoReturn
 
 import pytest
 
+from nucleus import main as nucleus_main
 from nucleus.core import process, stream
 from nucleus.core.cli import render_help
 from nucleus_utils import shell, shell_startup
 from nucleus_utils.shell_startup import Export, ScrubResult, Unset
 from nucleus_utils.spec import COMMAND_SPEC
+from tests.scripts_support import require_tool
 from tests.src.nucleus_utils.support import invoke_utils
 
 """Public API of this test module (empty)."""
@@ -46,7 +54,6 @@ _EXPECTED_WRAPPERS = (
     "rustc",
     "uv",
     "pi",
-    "pi-unrestricted",
     "npm",
     "npx",
     "node",
@@ -64,7 +71,7 @@ _EXPECTED_WRAPPERS = (
 """Messages blocked commands must print on stderr."""
 _BANNED_EXPECTED: Mapping[str, str] = {
     "npm": (
-        "shell: error: system-wide npm is not used in this environment.\n"
+        "nucleus: shell: error: system-wide npm is not used in this environment.\n"
         "         Use bun equivalents instead:\n"
         "         - bun install     (install packages)\n"
         "         - bun add <pkg>   (add a dependency)\n"
@@ -73,33 +80,33 @@ _BANNED_EXPECTED: Mapping[str, str] = {
         "         Shell shortcuts -n* (bun) also work.\n"
     ),
     "npx": (
-        "shell: error: system-wide npx is not used in this environment.\n"
+        "nucleus: shell: error: system-wide npx is not used in this environment.\n"
         "         Use bun x <cmd> for one-shot package execution instead.\n"
     ),
     "node": (
-        "shell: error: system-wide Node.js is not used in this environment.\n"
+        "nucleus: shell: error: system-wide Node.js is not used in this environment.\n"
         "         Use bun as the JavaScript runtime instead:\n"
         "         - bun <script>   (run a script)\n"
         "         - bun run        (run package.json scripts)\n"
     ),
     "corepack": (
-        "shell: error: corepack is not used in this environment.\n"
+        "nucleus: shell: error: corepack is not used in this environment.\n"
         "         Use bun for package management instead.\n"
     ),
-    "rm": "shell: error: rm is disabled. Use safe-rm or rip2 instead.\n",
-    "del": "shell: error: del is disabled. Use safe-rm or rip2 instead.\n",
-    "rd": "shell: error: rd is disabled. Use safe-rm or rip2 instead.\n",
-    "rmdir": "shell: error: rmdir is disabled. Use safe-rm or rip2 instead.\n",
-    "erase": "shell: error: erase is disabled. Use safe-rm or rip2 instead.\n",
-    "ri": "shell: error: ri is disabled. Use safe-rm or rip2 instead.\n",
-    "unlink": "shell: error: unlink is disabled. Use safe-rm or rip2 instead.\n",
-    "shred": "shell: error: shred is disabled. Use safe-rm or rip2 instead.\n",
+    "rm": "nucleus: shell: error: rm is disabled. Use safe-rm or rip2 instead.\n",
+    "del": "nucleus: shell: error: del is disabled. Use safe-rm or rip2 instead.\n",
+    "rd": "nucleus: shell: error: rd is disabled. Use safe-rm or rip2 instead.\n",
+    "rmdir": "nucleus: shell: error: rmdir is disabled. Use safe-rm or rip2 instead.\n",
+    "erase": "nucleus: shell: error: erase is disabled. Use safe-rm or rip2 instead.\n",
+    "ri": "nucleus: shell: error: ri is disabled. Use safe-rm or rip2 instead.\n",
+    "unlink": "nucleus: shell: error: unlink is disabled. Use safe-rm or rip2 instead.\n",
+    "shred": "nucleus: shell: error: shred is disabled. Use safe-rm or rip2 instead.\n",
 }
 
 """Messages managed dev tools warn when unavailable."""
 _DEV_TOOL_WARNINGS: Mapping[str, str] = {
     "bun": (
-        "shell: warning: managed bun is unavailable right now.\n"
+        "nucleus: shell: warning: managed bun is unavailable right now.\n"
         "         For development, use one of these managed entrypoints:\n"
         "         - Enter a project directory with .envrc "
         "(direnv auto-loads the devShell)\n"
@@ -108,21 +115,21 @@ _DEV_TOOL_WARNINGS: Mapping[str, str] = {
         "         Shell shortcuts -n* (bun) also work inside a devShell.\n"
     ),
     "cargo": (
-        "shell: warning: managed cargo is unavailable right now.\n"
+        "nucleus: shell: warning: managed cargo is unavailable right now.\n"
         "         For Rust development, use one of these managed entrypoints:\n"
         "         - Enter a project directory with .envrc "
         "(direnv auto-loads the devShell)\n"
         "         - Or add a rust-toolchain.toml file to this directory\n"
     ),
     "rustc": (
-        "shell: warning: managed rustc is unavailable right now.\n"
+        "nucleus: shell: warning: managed rustc is unavailable right now.\n"
         "         For Rust development, use one of these managed entrypoints:\n"
         "         - Enter a project directory with .envrc "
         "(direnv auto-loads the devShell)\n"
         "         - Or add a rust-toolchain.toml file to this directory\n"
     ),
     "uv": (
-        "shell: warning: managed uv is unavailable right now.\n"
+        "nucleus: shell: warning: managed uv is unavailable right now.\n"
         "         For Python development, use one of these managed entrypoints:\n"
         "         - Enter a project directory with .envrc "
         "(direnv auto-loads the devShell)\n"
@@ -133,7 +140,7 @@ _DEV_TOOL_WARNINGS: Mapping[str, str] = {
 
 """Exact Python ban message."""
 _PYTHON_BAN = (
-    "shell: error: system-wide Python is banned to prevent accidental modifications.\n"
+    "nucleus: shell: error: system-wide Python is banned to prevent accidental modifications.\n"
     "         Use one of these approaches instead:\n"
     "         - nix develop     (activate project devShell with scoped Python)\n"
     "         - uv run <cmd>    (run Python via uv package manager)\n"
@@ -143,9 +150,10 @@ _PYTHON_BAN = (
 
 """Exact pip ban message."""
 _PIP_BAN = (
-    "shell: error: system-wide pip is banned to prevent breaking system dependencies.\n"
+    "nucleus: shell: error: system-wide pip is banned to prevent breaking system dependencies.\n"
+    "         pip is allowed only with an active virtual environment "
+    "(VIRTUAL_ENV or CONDA_PREFIX).\n"
     "         Use one of these approaches instead:\n"
-    "         - nix develop     (activate project devShell with scoped Python+pip)\n"
     "         - uv pip install  (use uv to manage project dependencies)\n"
     "         - uv venv         (create per-project venv managed by uv)\n"
     "         - ./venv/bin/pip  (use pre-existing project venv)\n"
@@ -153,7 +161,7 @@ _PIP_BAN = (
 
 """Exact error message when srt is absent."""
 _SRT_REQUIRED = (
-    "error: srt (sandbox-runtime) is required but not installed. "
+    "nucleus: shell: error: srt (sandbox-runtime) is required but not installed. "
     "Run 'nucleus apply' to install it.\n"
 )
 
@@ -161,33 +169,48 @@ _SRT_REQUIRED = (
 _NODE_OPTIONS_FLAG = "--network-family-autoselection-attempt-timeout=10000"
 
 
-def _install_spawn(
-    monkeypatch: pytest.MonkeyPatch, *, returncode: int = 0
-) -> list[tuple[tuple[str, ...], Path | None, Mapping[str, str] | None]]:
-    """Patch ``stream.run`` to record spawns and return one status."""
-    calls: list[tuple[tuple[str, ...], Path | None, Mapping[str, str] | None]] = []
+class ExecCalled(Exception):
+    """Raised by the fake ``os.execve`` after recording one exec call."""
 
-    def fake_run(
-        argv: Sequence[str],
-        *,
-        display: stream.Display,
-        label: str,
-        cwd: Path | None = None,
-        env: Mapping[str, str] | None = None,
-        unset_env: Sequence[str] = (),
-        check: bool = False,
-        stdio: stream.Stdio = stream.Stdio.PIPE,
-        out: TextIO | None = None,
-        err: TextIO | None = None,
-    ) -> process.Completed:
-        """Record one spawn and return the configured status."""
-        calls.append((tuple(argv), cwd, env))
-        return process.Completed(
-            argv=tuple(argv), returncode=returncode, stdout="", stderr=""
-        )
+    def __init__(
+        self, path: str, argv: tuple[str, ...], env: Mapping[str, str]
+    ) -> None:
+        """Store the recorded path, argument vector, and environment."""
+        super().__init__(path)
+        self.path = path
+        self.argv = argv
+        self.env = env
 
-    monkeypatch.setattr(shell_startup.stream, "run", fake_run)
+
+def _install_exec(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    raises: BaseException | None = None,
+) -> list[tuple[str, tuple[str, ...], Mapping[str, str]]]:
+    """Patch ``os.execve`` to record calls and raise ``ExecCalled`` or one error."""
+    calls: list[tuple[str, tuple[str, ...], Mapping[str, str]]] = []
+
+    def fake_execve(path: str, argv: Sequence[str], env: Mapping[str, str]) -> NoReturn:
+        """Record one direct exec call and stop the handler."""
+        recorded = (path, tuple(argv), dict(env))
+        calls.append(recorded)
+        if raises is not None:
+            raise raises
+        raise ExecCalled(path, tuple(argv), dict(env))
+
+    monkeypatch.setattr(shell_startup.os, "execve", fake_execve)
     return calls
+
+
+def _expect_exec(
+    monkeypatch: pytest.MonkeyPatch,
+    verb_args: tuple[str, ...],
+) -> tuple[str, tuple[str, ...], Mapping[str, str]]:
+    """Invoke a wrapper and return the recorded direct exec call."""
+    _install_exec(monkeypatch)
+    with pytest.raises(ExecCalled) as raised:
+        invoke_utils(shell, verb_args)
+    return raised.value.path, raised.value.argv, raised.value.env
 
 
 def _patch_which(
@@ -195,7 +218,13 @@ def _patch_which(
 ) -> None:
     """Patch PATH lookups to return the configured executable for each name."""
     monkeypatch.setattr(
-        shell_startup.shutil, "which", lambda name: executables.get(name)
+        shell_startup.shutil,
+        "which",
+        lambda name: (
+            executables.get(name)
+            if name in executables
+            else (name if name.startswith("/") else None)
+        ),
     )
 
 
@@ -222,11 +251,11 @@ def test_scrub_removes_dead_scalar_with_report_and_devshell_remedy() -> None:
     assert result.actions == (Unset("NIX_CC"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
             f"NIX_CC={_DEAD_STORE}/bin/cc"
         ),
         (
-            "those devShell tools are gone; re-enter the devShell "
+            "nucleus: shell: warning: those devShell tools are gone; re-enter the devShell "
             "(direnv reload, or exit and re-enter) to restore them."
         ),
     )
@@ -252,11 +281,11 @@ def test_scrub_scans_past_live_bare_entry_to_later_dead_path() -> None:
     assert result.actions == (Unset("NIX_FLAGS"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
             f"NIX_FLAGS={_DEAD_STORE}/bin/ld"
         ),
         (
-            "those devShell tools are gone; re-enter the devShell "
+            "nucleus: shell: warning: those devShell tools are gone; re-enter the devShell "
             "(direnv reload, or exit and re-enter) to restore them."
         ),
     )
@@ -316,11 +345,11 @@ def test_scrub_scans_past_nix_placeholder_to_later_dead_scalar() -> None:
     assert result.actions == (Unset("NIX_CFLAGS_COMPILE"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
             f"NIX_CFLAGS_COMPILE={_DEAD_STORE}/b"
         ),
         (
-            "those devShell tools are gone; re-enter the devShell "
+            "nucleus: shell: warning: those devShell tools are gone; re-enter the devShell "
             "(direnv reload, or exit and re-enter) to restore them."
         ),
     )
@@ -357,7 +386,7 @@ def test_scrub_filters_path_preserving_order_deduping_and_counting() -> None:
     assert result.actions == (Export("PATH", "/usr/bin:/bin:/usr/local/bin"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
             "PATH (1 of 6 entries)"
         ),
     )
@@ -371,7 +400,7 @@ def test_scrub_preserves_empty_colon_entries_and_non_hash_store_components() -> 
     assert result.actions == (Export("PATH", ":/nix/store/not-a-hash/bin:/usr/bin"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
             "PATH (1 of 4 entries)"
         ),
     )
@@ -396,10 +425,10 @@ def test_scrub_reports_toolchain_remedy_without_devshell_remedy() -> None:
     assert result.actions == (Export("LIBRARY_PATH", "/usr/lib"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
             "LIBRARY_PATH (1 of 2 entries)"
         ),
-        "toolchain paths are stale; run nucleus apply to converge stable symlinks.",
+        "nucleus: shell: warning: toolchain paths are stale; run nucleus apply to converge stable symlinks.",
     )
 
 
@@ -413,14 +442,14 @@ def test_scrub_reports_both_remedies_for_nix_toolchain_scalar() -> None:
     assert result.actions == (Unset("NIX_SSL_CERT_FILE"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
             f"NIX_SSL_CERT_FILE={_DEAD_STORE}/certs/ca.pem"
         ),
         (
-            "those devShell tools are gone; re-enter the devShell "
+            "nucleus: shell: warning: those devShell tools are gone; re-enter the devShell "
             "(direnv reload, or exit and re-enter) to restore them."
         ),
-        "toolchain paths are stale; run nucleus apply to converge stable symlinks.",
+        "nucleus: shell: warning: toolchain paths are stale; run nucleus apply to converge stable symlinks.",
     )
 
 
@@ -441,7 +470,7 @@ def test_scrub_orders_colon_exports_before_scalar_unsets() -> None:
         "ZED",
     ]
     assert result.messages[0] == (
-        "this shell inherited nix store paths that no longer exist; dropped: "
+        "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
         f"PATH (1 of 2 entries), ALPHA={_DEAD_OTHER}/bin/a, "
         f"ZED={_DEAD_OTHER}/bin/z"
     )
@@ -512,7 +541,7 @@ def test_zsh_scrub_env_reads_inherited_environment_as_actions(
     captured = capsys.readouterr()
     assert captured.out == "unset\x00NIX_CC\x00"
     assert captured.err.startswith(
-        "this shell inherited nix store paths that no longer exist; dropped: "
+        "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
     )
 
 
@@ -589,36 +618,39 @@ def test_agent_session_refuses_wrong_argument_count(
     assert capsys.readouterr().err != ""
 
 
-def test_python_with_virtualenv_runs_resolved_binary(
+def test_python_with_virtualenv_execs_resolved_binary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """VIRTUAL_ENV lets python run through its resolved PATH binary."""
+    """VIRTUAL_ENV lets python exec its resolved PATH binary directly."""
     monkeypatch.setenv("VIRTUAL_ENV", "/venv")
     monkeypatch.delenv("CONDA_PREFIX", raising=False)
     _patch_which(monkeypatch, {"python": "/venv/bin/python"})
-    calls = _install_spawn(monkeypatch, returncode=7)
 
-    assert (
-        invoke_utils(shell, ("zsh-run-command", "python", "/default", "-c", "print(1)"))
-        == 7
+    path, argv, env = _expect_exec(
+        monkeypatch,
+        ("zsh-run-command", "python", "/default", "-c", "print(1)"),
     )
-    assert calls == [(("/venv/bin/python", "-c", "print(1)"), None, None)]
+
+    assert path == "/venv/bin/python"
+    assert argv == ("/venv/bin/python", "-c", "print(1)")
+    assert env["VIRTUAL_ENV"] == "/venv"
 
 
-def test_python3_with_conda_runs_resolved_binary(
+def test_python3_with_conda_execs_resolved_binary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """CONDA_PREFIX also activates the scoped Python allowance."""
     monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     monkeypatch.setenv("CONDA_PREFIX", "/conda")
     _patch_which(monkeypatch, {"python3": "/conda/bin/python3"})
-    calls = _install_spawn(monkeypatch)
 
-    assert (
-        invoke_utils(shell, ("zsh-run-command", "python3", "/default", "--version"))
-        == 0
+    path, argv, env = _expect_exec(
+        monkeypatch, ("zsh-run-command", "python3", "/default", "--version")
     )
-    assert calls == [(("/conda/bin/python3", "--version"), None, None)]
+
+    assert path == "/conda/bin/python3"
+    assert argv == ("/conda/bin/python3", "--version")
+    assert env["CONDA_PREFIX"] == "/conda"
 
 
 def test_python_nix_store_path_is_allowed_without_scope(
@@ -629,28 +661,33 @@ def test_python_nix_store_path_is_allowed_without_scope(
     monkeypatch.delenv("CONDA_PREFIX", raising=False)
     store_python = f"{_LIVE_STORE}/bin/python"
     _patch_which(monkeypatch, {"python": store_python})
-    calls = _install_spawn(monkeypatch)
 
-    assert invoke_utils(shell, ("zsh-run-command", "python", "/default", "-V")) == 0
-    assert calls == [((store_python, "-V"), None, None)]
+    path, argv, env = _expect_exec(
+        monkeypatch, ("zsh-run-command", "python", "/default", "-V")
+    )
+
+    assert path == store_python
+    assert argv == (store_python, "-V")
+    assert "VIRTUAL_ENV" not in env
 
 
 def test_python3_falls_back_to_store_python(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A non-store python3 falls back to python's resolution."""
+    """A non-store python3 execs python's store resolution."""
     monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     monkeypatch.delenv("CONDA_PREFIX", raising=False)
     _patch_which(
         monkeypatch,
         {"python3": "/usr/bin/python3", "python": f"{_LIVE_STORE}/bin/python"},
     )
-    calls = _install_spawn(monkeypatch)
 
-    assert (
-        invoke_utils(shell, ("zsh-run-command", "python3", "/default", "-c", "x")) == 0
+    path, argv, _env = _expect_exec(
+        monkeypatch, ("zsh-run-command", "python3", "/default", "-c", "x")
     )
-    assert calls == [((f"{_LIVE_STORE}/bin/python", "-c", "x"), None, None)]
+
+    assert path == f"{_LIVE_STORE}/bin/python"
+    assert argv == (f"{_LIVE_STORE}/bin/python", "-c", "x")
 
 
 def test_python_without_scope_or_store_prints_ban(
@@ -660,7 +697,7 @@ def test_python_without_scope_or_store_prints_ban(
     monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     monkeypatch.delenv("CONDA_PREFIX", raising=False)
     _patch_which(monkeypatch, {"python": "/usr/bin/python"})
-    calls = _install_spawn(monkeypatch)
+    calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", "python", "/default", "-V")) == 1
     assert capsys.readouterr().err == _PYTHON_BAN
@@ -676,7 +713,7 @@ def test_python3_without_scope_or_store_prints_python_ban(
     _patch_which(
         monkeypatch, {"python3": "/usr/bin/python3", "python": "/usr/bin/python"}
     )
-    calls = _install_spawn(monkeypatch)
+    calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", "python3", "/default", "-V")) == 1
     assert capsys.readouterr().err == _PYTHON_BAN
@@ -689,23 +726,26 @@ def test_python_missing_in_scope_reports_127(
     """A scoped python command that is missing reports status 127."""
     monkeypatch.setenv("VIRTUAL_ENV", "/venv")
     _patch_which(monkeypatch, {"python": None})
-    calls = _install_spawn(monkeypatch)
+    calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", "python", "/default", "-V")) == 127
     assert capsys.readouterr().err == "python: command not found\n"
     assert calls == []
 
 
-def test_pip3_scoped_runs_resolved_binary(
+def test_pip3_scoped_execs_resolved_binary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """pip3 under a scope runs its resolved binary."""
+    """pip3 under a scope execs its resolved binary."""
     monkeypatch.setenv("VIRTUAL_ENV", "/venv")
     _patch_which(monkeypatch, {"pip3": "/venv/bin/pip3"})
-    calls = _install_spawn(monkeypatch)
 
-    assert invoke_utils(shell, ("zsh-run-command", "pip3", "/default", "list")) == 0
-    assert calls == [(("/venv/bin/pip3", "list"), None, None)]
+    path, argv, _env = _expect_exec(
+        monkeypatch, ("zsh-run-command", "pip3", "/default", "list")
+    )
+
+    assert path == "/venv/bin/pip3"
+    assert argv == ("/venv/bin/pip3", "list")
 
 
 def test_pip_store_path_is_still_banned_without_scope(
@@ -721,7 +761,7 @@ def test_pip_store_path_is_still_banned_without_scope(
             "pip": f"{_LIVE_STORE}/bin/pip",
         },
     )
-    calls = _install_spawn(monkeypatch)
+    calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", "pip3", "/default", "list")) == 1
     assert capsys.readouterr().err == _PIP_BAN
@@ -731,32 +771,39 @@ def test_pip_store_path_is_still_banned_without_scope(
 def test_managed_dev_tool_uses_direnv_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """DIRENV_DIR passes a PATH dev tool through unchanged."""
+    """DIRENV_DIR execs a PATH dev tool directly."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DIRENV_DIR", "/project/.direnv")
     _patch_which(monkeypatch, {"bun": "/devshell/bin/bun"})
-    calls = _install_spawn(monkeypatch, returncode=4)
 
-    assert invoke_utils(shell, ("zsh-run-command", "bun", "/default", "add", "x")) == 4
-    assert calls == [(("/devshell/bin/bun", "add", "x"), None, None)]
+    path, argv, _env = _expect_exec(
+        monkeypatch, ("zsh-run-command", "bun", "/default", "add", "x")
+    )
+
+    assert path == "/devshell/bin/bun"
+    assert argv == ("/devshell/bin/bun", "add", "x")
 
 
 def test_cargo_uses_rust_toolchain_file_in_cwd(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """cargo with rust-toolchain.toml in the cwd runs the PATH binary."""
+    """cargo with rust-toolchain.toml in the cwd execs the PATH binary."""
     monkeypatch.chdir(tmp_path)
     (tmp_path / "rust-toolchain.toml").write_text(
         '[toolchain]\nchannel = "stable"\n', encoding="utf-8"
     )
     monkeypatch.delenv("DIRENV_DIR", raising=False)
     _patch_which(monkeypatch, {"cargo": "/rust/bin/cargo"})
-    calls = _install_spawn(monkeypatch)
 
-    assert invoke_utils(shell, ("zsh-run-command", "cargo", "/default", "check")) == 0
-    assert calls == [(("/rust/bin/cargo", "check"), None, None)]
+    path, argv, _env = _expect_exec(
+        monkeypatch, ("zsh-run-command", "cargo", "/default", "check")
+    )
+
+    assert path == "/rust/bin/cargo"
+    assert argv == ("/rust/bin/cargo", "check")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX executable-bit fallback")
 def test_managed_dev_tool_falls_back_to_default_bin(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -769,13 +816,13 @@ def test_managed_dev_tool_falls_back_to_default_bin(
     fallback.parent.mkdir(parents=True)
     fallback.write_text("#!/bin/sh\n", encoding="utf-8")
     fallback.chmod(0o755)
-    calls = _install_spawn(monkeypatch, returncode=6)
 
-    assert (
-        invoke_utils(shell, ("zsh-run-command", "uv", str(default_root), "run", "x"))
-        == 6
+    path, argv, _env = _expect_exec(
+        monkeypatch, ("zsh-run-command", "uv", str(default_root), "run", "x")
     )
-    assert calls == [((str(fallback), "run", "x"), None, None)]
+
+    assert path == str(fallback)
+    assert argv == (str(fallback), "run", "x")
 
 
 @pytest.mark.parametrize(
@@ -793,26 +840,39 @@ def test_managed_dev_tool_missing_warns_and_returns_1(
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("DIRENV_DIR", raising=False)
     _patch_which(monkeypatch, {name: None})
-    calls = _install_spawn(monkeypatch)
+    calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", name, str(tmp_path), "arg")) == 1
     assert capsys.readouterr().err == expected
     assert calls == []
 
 
-def test_managed_dev_tool_child_status_127_triggers_warning(
+def test_managed_dev_tool_exec_not_found_warns_and_returns_1(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A 127 child status is treated as unavailable and mapped to warning status."""
+    """A vanished managed dev tool reports not-found and maps to warning status."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("DIRENV_DIR", raising=False)
-    _patch_which(monkeypatch, {"bun": "/dev/bin/bun"})
     monkeypatch.setenv("DIRENV_DIR", "/dev")
-    calls = _install_spawn(monkeypatch, returncode=127)
+    _patch_which(monkeypatch, {"bun": "/dev/bin/bun"})
+    _install_exec(monkeypatch, raises=FileNotFoundError("/dev/bin/bun"))
 
     assert invoke_utils(shell, ("zsh-run-command", "bun", str(tmp_path), "x")) == 1
-    assert capsys.readouterr().err == _DEV_TOOL_WARNINGS["bun"]
-    assert len(calls) == 1
+    assert capsys.readouterr().err == (
+        "/dev/bin/bun: command not found\n" + _DEV_TOOL_WARNINGS["bun"]
+    )
+
+
+def test_managed_dev_tool_exec_permission_returns_126(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unexecutable managed dev tool reports cannot-execute status 126."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DIRENV_DIR", "/dev")
+    _patch_which(monkeypatch, {"bun": "/dev/bin/bun"})
+    _install_exec(monkeypatch, raises=PermissionError("/dev/bin/bun"))
+
+    assert invoke_utils(shell, ("zsh-run-command", "bun", str(tmp_path), "x")) == 126
+    assert capsys.readouterr().err == "/dev/bin/bun: cannot execute\n"
 
 
 @pytest.mark.parametrize(
@@ -823,33 +883,33 @@ def test_pi_wraps_srt_and_forwards_exact_arguments(
     monkeypatch: pytest.MonkeyPatch,
     extra_args: tuple[str, ...],
 ) -> None:
-    """pi runs srt with a -- separator and exact forwarded arguments."""
+    """pi execs srt with a -- separator and exact forwarded arguments."""
     monkeypatch.delenv("NODE_OPTIONS", raising=False)
     _patch_which(monkeypatch, {"srt": "/srt/bin/srt"})
-    calls = _install_spawn(monkeypatch, returncode=7)
 
-    assert invoke_utils(shell, ("zsh-run-command", "pi", "/default", *extra_args)) == 7
-    assert len(calls) == 1
-    argv, cwd, env = calls[0]
+    path, argv, env = _expect_exec(
+        monkeypatch, ("zsh-run-command", "pi", "/default", *extra_args)
+    )
+
+    assert path == "/srt/bin/srt"
     assert argv == ("/srt/bin/srt", "command", "pi", "--", *extra_args)
-    assert cwd is None
-    assert env is not None
     assert env["NODE_OPTIONS"] == _NODE_OPTIONS_FLAG
 
 
 def test_pi_appends_node_options_without_mutating_parent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An existing NODE_OPTIONS is appended in the child only."""
+    """An existing NODE_OPTIONS is appended in the exec environment only."""
     monkeypatch.setenv("NODE_OPTIONS", "--trace-warnings")
     _patch_which(monkeypatch, {"srt": "/srt/bin/srt"})
-    calls = _install_spawn(monkeypatch)
 
-    assert invoke_utils(shell, ("zsh-run-command", "pi", "/default", "--help")) == 0
+    path, argv, env = _expect_exec(
+        monkeypatch, ("zsh-run-command", "pi", "/default", "--help")
+    )
+
     assert os.environ["NODE_OPTIONS"] == "--trace-warnings"
-    argv, _cwd, env = calls[0]
+    assert path == "/srt/bin/srt"
     assert argv == ("/srt/bin/srt", "command", "pi", "--", "--help")
-    assert env is not None
     assert env["NODE_OPTIONS"] == f"--trace-warnings {_NODE_OPTIONS_FLAG}"
 
 
@@ -858,72 +918,100 @@ def test_pi_missing_srt_reports_error_and_returns_1(
 ) -> None:
     """A missing srt prints the expected message and runs nothing."""
     _patch_which(monkeypatch, {"srt": None})
-    calls = _install_spawn(monkeypatch)
+    calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", "pi", "/default", "--help")) == 1
     assert capsys.readouterr().err == _SRT_REQUIRED
     assert calls == []
 
 
-def test_pi_unrestricted_resolves_real_pi_and_forwards_args(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """pi-unrestricted runs the PATH-resolved pi application directly."""
-    _patch_which(monkeypatch, {"pi": "/real/bin/pi"})
-    calls = _install_spawn(monkeypatch, returncode=3)
-
-    assert (
-        invoke_utils(
-            shell,
-            (
-                "zsh-run-command",
-                "pi-unrestricted",
-                "/default",
-                "--help",
-                "--raw",
-            ),
-        )
-        == 3
-    )
-    assert calls == [(("/real/bin/pi", "--help", "--raw"), None, None)]
-
-
-def test_pi_unrestricted_missing_pi_reports_127(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A missing pi reports command-not-found status 127."""
-    _patch_which(monkeypatch, {"pi": None})
-    calls = _install_spawn(monkeypatch)
-
-    assert (
-        invoke_utils(
-            shell, ("zsh-run-command", "pi-unrestricted", "/default", "--help")
-        )
-        == 127
-    )
-    assert capsys.readouterr().err == "pi: command not found\n"
-    assert calls == []
-
-
-def test_spawn_file_not_found_reports_127(
+def test_exec_file_not_found_reports_127(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A vanished resolved executable reports command-not-found status 127."""
-    _patch_which(monkeypatch, {"pi": "/missing/bin/pi"})
+    _patch_which(monkeypatch, {"srt": "/missing/bin/srt"})
+    calls = _install_exec(monkeypatch, raises=FileNotFoundError("/missing/bin/srt"))
 
-    def missing(argv: Sequence[str], **_kwargs: object) -> None:
-        """Raise the error a vanished executable produces."""
-        raise FileNotFoundError(argv[0])
+    assert invoke_utils(shell, ("zsh-run-command", "pi", "/default", "--help")) == 127
+    assert capsys.readouterr().err == "/missing/bin/srt: command not found\n"
+    assert len(calls) == 1
 
-    monkeypatch.setattr(shell_startup.stream, "run", missing)
 
-    assert (
-        invoke_utils(
-            shell, ("zsh-run-command", "pi-unrestricted", "/default", "--help")
+def test_exec_permission_error_reports_126(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A blocked resolved executable reports cannot-execute status 126."""
+    _patch_which(monkeypatch, {"srt": "/blocked/bin/srt"})
+    _install_exec(monkeypatch, raises=PermissionError("/blocked/bin/srt"))
+
+    assert invoke_utils(shell, ("zsh-run-command", "pi", "/default", "--help")) == 126
+    assert capsys.readouterr().err == "/blocked/bin/srt: cannot execute\n"
+
+
+def test_wrapper_direct_exec_does_not_use_stream_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wrapper execs in place and never starts a streamed child process."""
+    monkeypatch.setenv("DIRENV_DIR", "/project/.direnv")
+    _patch_which(monkeypatch, {"uv": "/devshell/bin/uv"})
+    calls = _install_exec(monkeypatch)
+
+    def fail(*_args: object, **_kwargs: object) -> NoReturn:
+        """Fail if a wrapper delegates to the stream runner."""
+        raise AssertionError("wrapper must not spawn a streamed child")
+
+    monkeypatch.setattr(shell_startup.stream, "run", fail)
+
+    with pytest.raises(ExecCalled):
+        invoke_utils(shell, ("zsh-run-command", "uv", "/default", "run", "x"))
+    assert len(calls) == 1
+
+
+def test_nucleus_noninteractive_flag_env_passes_through_wrapper_handoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The top-level --non-interactive flag exports strict mode to the wrapper exec."""
+    monkeypatch.setenv("DIRENV_DIR", "/project/.direnv")
+    monkeypatch.delenv("NUCLEUS_NONINTERACTIVE", raising=False)
+    _patch_which(monkeypatch, {"uv": "/devshell/bin/uv"})
+    calls = _install_exec(monkeypatch)
+
+    with pytest.raises(ExecCalled) as raised:
+        nucleus_main(
+            [
+                "--non-interactive",
+                "utils",
+                "shell",
+                "zsh-run-command",
+                "uv",
+                "/default",
+                "run",
+                "x",
+            ]
         )
-        == 127
+
+    assert raised.value.path == "/devshell/bin/uv"
+    assert raised.value.env["NUCLEUS_NONINTERACTIVE"] == "1"
+    assert len(calls) == 1
+
+
+def test_wrapper_exec_inherits_strict_and_session_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wrapper hands the inherited environment, including strict mode, to execve."""
+    monkeypatch.setenv("DIRENV_DIR", "/project/.direnv")
+    monkeypatch.setenv("NUCLEUS_NONINTERACTIVE", "1")
+    _patch_which(monkeypatch, {"uv": "/devshell/bin/uv"})
+
+    path, argv, env = _expect_exec(
+        monkeypatch, ("zsh-run-command", "uv", "/default", "run", "x")
     )
-    assert capsys.readouterr().err == "/missing/bin/pi: command not found\n"
+
+    assert path == "/devshell/bin/uv"
+    assert argv == ("/devshell/bin/uv", "run", "x")
+    assert env["NUCLEUS_NONINTERACTIVE"] == "1"
+    assert env["DIRENV_DIR"] == "/project/.direnv"
+    assert env["PATH"] == os.environ["PATH"]
 
 
 @pytest.mark.parametrize(
@@ -937,7 +1025,7 @@ def test_banned_wrappers_print_their_message_and_return_1(
     expected: str,
 ) -> None:
     """Every JS and deletion wrapper prints its expected message and returns 1."""
-    calls = _install_spawn(monkeypatch)
+    calls = _install_exec(monkeypatch)
     _patch_which(monkeypatch, {})
 
     assert invoke_utils(shell, ("zsh-run-command", name, "/default", "x")) == 1
@@ -949,12 +1037,13 @@ def test_unknown_wrapper_reports_error_and_returns_1(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An unrecognized wrapper fails loudly rather than silently spawning."""
-    calls = _install_spawn(monkeypatch)
+    calls = _install_exec(monkeypatch)
     _patch_which(monkeypatch, {})
 
     assert invoke_utils(shell, ("zsh-run-command", "ifconfig", "/default")) == 1
     assert (
-        capsys.readouterr().err == "shell: error: unknown wrapper command: ifconfig\n"
+        capsys.readouterr().err
+        == "nucleus: shell: error: unknown wrapper command: ifconfig\n"
     )
     assert calls == []
 
@@ -974,7 +1063,7 @@ def test_zsh_hook_prek_installs_once_per_session(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """prek runs once for a repo with prek.toml and is memoized per session."""
+    """prek runs hidden once for a repo with prek.toml and is memoized per session."""
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "prek.toml").write_text("[repos]\n", encoding="utf-8")
@@ -982,23 +1071,13 @@ def test_zsh_hook_prek_installs_once_per_session(
         shell_startup, "_session_directory", lambda _session: tmp_path / "session"
     )
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
-    calls: list[tuple[tuple[str, ...], Path | None]] = []
+    calls: list[tuple[tuple[str, ...], Path | None, dict[str, object]]] = []
 
-    def fake_run(
-        argv: Sequence[str],
-        *,
-        display: stream.Display,
-        label: str,
-        cwd: Path | None = None,
-        env: Mapping[str, str] | None = None,
-        unset_env: Sequence[str] = (),
-        check: bool = False,
-        stdio: stream.Stdio = stream.Stdio.PIPE,
-        out: TextIO | None = None,
-        err: TextIO | None = None,
-    ) -> process.Completed:
-        """Record git and prek calls and return success."""
-        calls.append((tuple(argv), cwd))
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record git and prek calls with their hidden stream options."""
+        cwd_option = options.get("cwd")
+        assert cwd_option is None or isinstance(cwd_option, Path)
+        calls.append((tuple(argv), cwd_option, options))
         stdout = f"{repo}\n" if argv[0] == "/fake/git" else ""
         return process.Completed(
             argv=tuple(argv), returncode=0, stdout=stdout, stderr=""
@@ -1010,8 +1089,15 @@ def test_zsh_hook_prek_installs_once_per_session(
     assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
 
     prek_calls = [call for call in calls if call[0][0] == "/fake/prek"]
-    assert prek_calls == [(("/fake/prek", "install", "--quiet"), repo)]
+    assert prek_calls == [
+        (("/fake/prek", "install", "--quiet"), repo, prek_calls[0][2])
+    ]
     assert len([call for call in calls if call[0][0] == "/fake/git"]) == 2
+    for _argv, cwd, options in calls:
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["reason"] is stream.HiddenReason.BACKGROUND
+        assert options["label"] == "nucleus: shell"
+        assert cwd in (None, repo)
     assert capsys.readouterr().err == ""
 
 
@@ -1029,10 +1115,12 @@ def test_zsh_hook_prek_failure_reports_once(
     )
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
     calls: list[tuple[str, ...]] = []
+    options_seen: list[dict[str, object]] = []
 
-    def fake_run(argv: Sequence[str], **_options: object) -> process.Completed:
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
         """Record calls and fail the prek install with status 3."""
         calls.append(tuple(argv))
+        options_seen.append(options)
         return process.Completed(
             argv=tuple(argv),
             returncode=0 if argv[0] == "/fake/git" else 3,
@@ -1047,17 +1135,20 @@ def test_zsh_hook_prek_failure_reports_once(
     assert [call for call in calls if call[0] == "/fake/prek"] == [
         ("/fake/prek", "install", "--quiet")
     ]
+    assert all(
+        options.get("display") is stream.Display.HIDDEN for options in options_seen
+    )
     assert capsys.readouterr().err == (
-        f"prek: error: failed to install hooks in {repo} (exit 3)\n"
+        f"nucleus: shell: error: failed to install hooks in {repo} (exit 3)\n"
     )
 
 
-def test_shell_startup_probes_stream_live(
+def test_shell_startup_probes_capture_hidden_without_child_lines(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    """The git probe and prek install announce and stream through live children."""
+    """The git probe and prek install run hidden and emit no child lines."""
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "prek.toml").write_text("[repos]\n", encoding="utf-8")
@@ -1082,41 +1173,29 @@ def test_shell_startup_probes_stream_live(
         *,
         display: stream.Display,
         label: str,
-        cwd: Path | None = None,
-        env: Mapping[str, str] | None = None,
-        unset_env: Sequence[str] = (),
+        reason: stream.HiddenReason | None = None,
         check: bool = False,
-        stdio: stream.Stdio = stream.Stdio.PIPE,
-        out: TextIO | None = None,
-        err: TextIO | None = None,
+        cwd: Path | None = None,
+        **extra: object,
     ) -> process.Completed:
-        """Run a portable stand-in with the live options the hook selected."""
-        calls.append(
-            (
-                tuple(argv),
-                {
-                    "display": display,
-                    "label": label,
-                    "cwd": cwd,
-                    "check": check,
-                    "stdio": stdio,
-                    "out": out,
-                    "err": err,
-                },
-            )
-        )
+        """Run a portable stand-in with the hidden options the hook selected."""
+        assert not extra
+        options: dict[str, object] = {
+            "display": display,
+            "label": label,
+            "reason": reason,
+            "check": check,
+            "cwd": cwd,
+        }
+        calls.append((tuple(argv), options))
         child = probe_code if argv[0] == "/fake/git" else prek_code
         return real_run(
             (sys.executable, "-c", child),
             display=display,
             label=label,
-            cwd=cwd,
-            env=env,
-            unset_env=unset_env,
+            reason=reason,
             check=check,
-            stdio=stdio,
-            out=out,
-            err=err,
+            cwd=cwd,
         )
 
     monkeypatch.setattr(shell_startup.stream, "run", run)
@@ -1125,42 +1204,46 @@ def test_shell_startup_probes_stream_live(
 
     assert [call[0][0] for call in calls] == ["/fake/git", "/fake/prek"]
     probe_options = calls[0][1]
-    assert probe_options["display"] is shell_startup.stream.Display.LIVE
-    assert probe_options["label"] == "shell"
+    assert probe_options["display"] is stream.Display.HIDDEN
+    assert probe_options["reason"] is stream.HiddenReason.BACKGROUND
+    assert probe_options["label"] == "nucleus: shell"
     assert probe_options["check"] is False
-    assert probe_options["out"] is sys.stderr
-    assert probe_options["err"] is sys.stderr
     prek_options = calls[1][1]
-    assert prek_options["display"] is shell_startup.stream.Display.LIVE
-    assert prek_options["label"] == "shell"
+    assert prek_options["display"] is stream.Display.HIDDEN
+    assert prek_options["reason"] is stream.HiddenReason.BACKGROUND
+    assert prek_options["label"] == "nucleus: shell"
     assert prek_options["cwd"] == repo
-    assert prek_options["stdio"] is shell_startup.stream.Stdio.PIPE
+    assert prek_options.get("stdio", stream.Stdio.PIPE) is stream.Stdio.PIPE
     captured = capfd.readouterr()
-    assert "shell: running " in captured.err
-    assert "shell: probe-marker" in captured.err
-    assert "shell: prek-marker" in captured.out
-    assert "shell: prek-err" in captured.err
+    assert captured.out == ""
+    assert captured.err == ""
 
 
-def test_spawn_streams_stderr_live_under_the_shell_label(
-    capfd: pytest.CaptureFixture[str],
+def test_zsh_hook_stays_active_under_strict_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A wrapper child's stderr reaches the console labelled and live."""
-    status = shell_startup._spawn(
-        (
-            sys.executable,
-            "-c",
-            (
-                "import sys; sys.stdout.write('spawn-out\\n'); "
-                "sys.stderr.write('spawn-err\\n')"
-            ),
-        )
+    """Strict non-interactive mode never disables the prek startup hook."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "prek.toml").write_text("[repos]\n", encoding="utf-8")
+    monkeypatch.setenv("NUCLEUS_NONINTERACTIVE", "1")
+    monkeypatch.setattr(
+        shell_startup, "_session_directory", lambda _session: tmp_path / "session"
     )
-    captured = capfd.readouterr()
-    assert status == 0
-    assert "shell: spawn-out\n" in captured.out
-    assert "shell: spawn-err\n" in captured.err
-    assert "shell: running " in captured.err
+    _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Record hook child calls and return success."""
+        calls.append(tuple(argv))
+        return process.Completed(
+            argv=tuple(argv), returncode=0, stdout=f"{repo}\n", stderr=""
+        )
+
+    monkeypatch.setattr(shell_startup.stream, "run", fake_run)
+
+    assert shell_startup.zsh_hook("startup", repo, "session") == 0
+    assert [call[0] for call in calls] == ["/fake/git", "/fake/prek"]
 
 
 def test_zsh_hook_prek_skips_repo_without_config(
@@ -1196,7 +1279,7 @@ def test_zsh_hook_skips_without_git_or_prek(
     monkeypatch.setattr(
         shell_startup, "_session_directory", lambda _session: tmp_path / "session"
     )
-    calls = _install_spawn(monkeypatch)
+    calls = _install_exec(monkeypatch)
 
     _patch_which(monkeypatch, {"git": None, "prek": "/fake/prek"})
     assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
@@ -1246,7 +1329,7 @@ def test_zsh_hook_precmd_does_not_run_prek(
         shell_startup, "_session_directory", lambda _session: tmp_path / "session"
     )
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
-    calls = _install_spawn(monkeypatch)
+    calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-hook", "precmd", str(tmp_path))) == 0
     assert calls == []
@@ -1284,13 +1367,13 @@ def test_shell_dispatch_routes_each_verb(
         record("agent", 2),
     )
     monkeypatch.setattr(shell_startup, "run_zsh_hook", record("hook", 3))
-    monkeypatch.setattr(shell_startup, "run_zsh_mkdir", record("mkdir", 6))
+    monkeypatch.setattr(shell_startup, "run_zsh_mkdir_mark", record("mkdir", 6))
     monkeypatch.setattr(shell_startup, "run_zsh_run_command", record("run", 4))
     monkeypatch.setattr(shell_startup, "run_zsh_scrub_env", record("scrub", 5))
 
     assert invoke_utils(shell, ("zsh-agent-session", "a", "b")) == 2
     assert invoke_utils(shell, ("zsh-hook", "startup", "pwd")) == 3
-    assert invoke_utils(shell, ("zsh-mkdir", "/tmp", "dir")) == 6
+    assert invoke_utils(shell, ("zsh-mkdir-mark", "/tmp", "dir")) == 6
     assert invoke_utils(shell, ("zsh-run-command", "name", "default", "arg")) == 4
     assert invoke_utils(shell, ("zsh-scrub-env",)) == 5
     assert seen == [
@@ -1307,7 +1390,7 @@ def test_usage_lists_all_startup_verbs() -> None:
     for verb in (
         "zsh-agent-session",
         "zsh-hook",
-        "zsh-mkdir",
+        "zsh-mkdir-mark",
         "zsh-run-command",
         "zsh-scrub-env",
     ):
@@ -1354,6 +1437,9 @@ def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:
     assert "add-zsh-hook chpwd _nucleus_zsh_chpwd" in rendered
     assert "_nucleus_zsh_precmd" not in rendered
     assert "zsh-mkdir" not in rendered
+    assert "zsh-mkdir-mark" not in rendered
+    assert 'pi-unrestricted() { command pi "$@"; }' in rendered
+    assert "command nucleus utils shell zsh-run-command pi-unrestricted" not in rendered
     assert 'command nucleus utils shell zsh-hook startup "$PWD"' in rendered
     assert "command nucleus utils shell zsh-agent-session" in rendered
 
@@ -1394,7 +1480,22 @@ def test_shell_module_exports_icloud_config_and_darwin_only_hooks() -> None:
     assert "lib.optionalString pkgs.stdenv.hostPlatform.isDarwin" in text
     assert 'command nucleus utils shell zsh-hook precmd "$PWD"' in text
     assert "add-zsh-hook precmd _nucleus_zsh_precmd" in text
-    assert 'mkdir() { command nucleus utils shell zsh-mkdir "$PWD" "$@"; }' in text
+    direct_mkdir = 'command /bin/mkdir "$@"'
+    mark_call = 'command nucleus utils shell zsh-mkdir-mark "$PWD" "$@"'
+    assert direct_mkdir in text
+    assert mark_call in text
+    assert text.index(direct_mkdir) < text.index(mark_call)
+    assert text.count("zsh-mkdir-mark") == 1
+    assert '"zsh-mkdir"' not in text
+    assert (
+        'if [ "$_nucleus_mkdir_status" -ne 0 ]; then\n                return "$_nucleus_mkdir_status"'
+        in text
+    )
+    assert (
+        "[ -n \"''${NUCLEUS_ICLOUD_EXCLUDED_NAMES:-}\" ] && "
+        "[ -n \"''${NUCLEUS_ICLOUD_MANAGED_ROOTS:-}\" ]"
+    ) in text
+    assert "nucleus: shell: warning: env_litellm_master_key" in text
 
 
 def test_session_directory_uses_runtime_dir_and_uid(
@@ -1433,3 +1534,353 @@ def test_init_zsh_scrub_apply_loop_stays_short() -> None:
     assert len(loop) <= 24
     assert 'unset "$_nucleus_name"' in rendered[start:end]
     assert 'export "$_nucleus_name=$_nucleus_value"' in rendered[start:end]
+
+
+"""The fake PATH executable used to observe wrapper TTY, status, and signal behavior."""
+_FAKE_PTY_TOOL = """#!/bin/sh
+case "${FAKE_PTY_MODE:-tty}" in
+  status)
+    exit "${FAKE_PTY_STATUS:-0}"
+    ;;
+  signal)
+    kill -TERM $$
+    sleep 5
+    exit 0
+    ;;
+esac
+if [ -t 0 ] && [ -t 1 ] && [ -t 2 ]; then
+  printf 'tty=1 strict=%s args=%s\\n' "${NUCLEUS_NONINTERACTIVE:-unset}" "$*"
+  printf 'prompt:' >/dev/tty
+  IFS= read -r line < /dev/tty
+  printf 'read=%s\\n' "$line"
+  exit "${FAKE_PTY_EXIT:-0}"
+fi
+printf 'tty=0\\n'
+exit 9
+"""
+
+
+def _write_fake_pty_tool(tmp_path: Path, name: str) -> None:
+    """Install a fake wrapper executable on the test PATH."""
+    stub = tmp_path / name
+    stub.write_text(_FAKE_PTY_TOOL, encoding="utf-8")
+    stub.chmod(0o755)
+
+
+def _run_wrapper_pty(
+    tmp_path: Path,
+    name: str,
+    arguments: tuple[str, ...],
+    extra_env: Mapping[str, str],
+) -> tuple[int, str]:
+    """Run one shell wrapper through a real PTY and return status and terminal text."""
+    pty_module = importlib.import_module("pty")
+    openpty = pty_module.__dict__["openpty"]
+    env = dict(os.environ)
+    env.pop("NUCLEUS_NONINTERACTIVE", None)
+    env["PATH"] = f"{tmp_path}:{env.get('PATH', '')}"
+    env["PYTHONPATH"] = str(_REPO_ROOT / "src")
+    env.update(extra_env)
+    master, slave = openpty()
+    bootstrap = (
+        "import fcntl\n"
+        "import os\n"
+        "import termios\n"
+        "os.setsid()\n"
+        "fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
+        "from nucleus import Invocation\n"
+        "from nucleus_utils.cli import main\n"
+        f"raise SystemExit(main(Invocation('utils', ('shell', 'zsh-run-command', "
+        f"{name!r}, '/default', *{arguments!r}), frozenset(), {{}})))\n"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", bootstrap],
+        cwd=tmp_path,
+        env=env,
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        close_fds=True,
+    )
+    os.close(slave)
+    output = bytearray()
+    sent = False
+    deadline = time.monotonic() + 10
+    try:
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([master], [], [], 0.05)
+            if ready:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    chunk = b""
+                if chunk:
+                    output.extend(chunk)
+                    if not sent and b"prompt:" in output:
+                        os.write(master, b"typed\n")
+                        sent = True
+            if process.poll() is not None and not ready:
+                break
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        os.close(master)
+    status = process.returncode
+    assert isinstance(status, int)
+    return status, output.decode("utf-8", errors="replace")
+
+
+def _write_fake_nested_uv(tmp_path: Path) -> None:
+    """Install a fake uv that runs a nested Python strict-policy terminal probe."""
+    script = tmp_path / "nested_uv_probe.py"
+    probe = (
+        "import os, sys\n"
+        "from nucleus.core import sudo\n"
+        "print(f'nested-interactive={sudo.is_interactive()}')\n"
+        "print(f'nested-terminal={sudo.controlling_terminal_available()}')\n"
+        "print(f'nested-strict={sudo.noninteractive_requested()}')\n"
+        "sys.exit(int(os.environ['FAKE_NESTED_EXIT']))\n"
+    )
+    script.write_text(
+        "import subprocess\n"
+        "import sys\n"
+        "print('fake-uv-args=' + ' '.join(sys.argv[1:]))\n"
+        f"probe = {probe!r}\n"
+        "completed = subprocess.run((sys.executable, '-c', probe), check=False)\n"
+        "raise SystemExit(completed.returncode)\n",
+        encoding="utf-8",
+    )
+    stub = tmp_path / "uv"
+    stub.write_text(
+        "#!/bin/sh\n"
+        f'exec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY only")
+def test_uv_wrapper_nested_python_policy_sees_controlling_terminal(
+    tmp_path: Path,
+) -> None:
+    """A nested Python process under the uv wrapper sees the inherited controlling TTY."""
+    _write_fake_nested_uv(tmp_path)
+
+    code, terminal = _run_wrapper_pty(
+        tmp_path,
+        "uv",
+        ("run", "x"),
+        {"DIRENV_DIR": "/pty", "FAKE_NESTED_EXIT": "37"},
+    )
+
+    assert code == 37, terminal
+    assert "fake-uv-args=run x" in terminal
+    assert "nested-interactive=True" in terminal
+    assert "nested-terminal=True" in terminal
+    assert "nested-strict=False" in terminal
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY only")
+def test_uv_wrapper_keeps_tty_exit_status_and_strict_env(tmp_path: Path) -> None:
+    """The uv wrapper execs in place, preserving the TTY, status, and strict env."""
+    _write_fake_pty_tool(tmp_path, "uv")
+
+    code, terminal = _run_wrapper_pty(
+        tmp_path,
+        "uv",
+        ("run", "x"),
+        {
+            "NUCLEUS_NONINTERACTIVE": "1",
+            "DIRENV_DIR": "/pty",
+            "FAKE_PTY_EXIT": "42",
+        },
+    )
+
+    assert code == 42, terminal
+    assert "tty=1 strict=1 args=run x" in terminal
+    assert "read=typed" in terminal
+    assert "shell: running" not in terminal
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY only")
+def test_uv_wrapper_signal_status_passes_unchanged(tmp_path: Path) -> None:
+    """A signal terminating the uv wrapper terminal reaches the caller unchanged."""
+    _write_fake_pty_tool(tmp_path, "uv")
+
+    code, _terminal = _run_wrapper_pty(
+        tmp_path,
+        "uv",
+        ("run", "x"),
+        {"DIRENV_DIR": "/pty", "FAKE_PTY_MODE": "signal"},
+    )
+
+    assert code == -int(signal.SIGTERM)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY only")
+def test_pi_wrapper_keeps_tty_and_exit_status(tmp_path: Path) -> None:
+    """The pi wrapper execs srt in place and preserves the TTY and exit status."""
+    _write_fake_pty_tool(tmp_path, "srt")
+
+    code, terminal = _run_wrapper_pty(
+        tmp_path, "pi", ("--help",), {"FAKE_PTY_EXIT": "7"}
+    )
+
+    assert code == 7, terminal
+    assert "tty=1 strict=unset args=command pi -- --help" in terminal
+    assert "read=typed" in terminal
+    assert "shell: running" not in terminal
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX PTY only")
+def test_pi_wrapper_signal_status_passes_unchanged(tmp_path: Path) -> None:
+    """A signal terminating the pi wrapper terminal reaches the caller unchanged."""
+    _write_fake_pty_tool(tmp_path, "srt")
+
+    code, _terminal = _run_wrapper_pty(
+        tmp_path, "pi", ("--help",), {"FAKE_PTY_MODE": "signal"}
+    )
+
+    assert code == -int(signal.SIGTERM)
+
+
+def _default_nix_mkdir_function() -> str:
+    """Return the rendered Darwin mkdir function from the shell module."""
+    text = (_REPO_ROOT / "src/nucleus_utils/shell/default.nix").read_text(
+        encoding="utf-8"
+    )
+    start = text.index("            mkdir() {")
+    end = text.index("\n            }", start) + len("\n            }")
+    rendered = "\n".join(
+        line.removeprefix("            ") for line in text[start:end].splitlines()
+    )
+    return rendered.replace("''${", "${")
+
+
+def _run_default_mkdir(
+    tmp_path: Path,
+    arguments: str,
+    environment_variables: Mapping[str, str],
+    *,
+    mark_status: int = 0,
+) -> tuple[int, list[str], Path]:
+    """Run the rendered Darwin mkdir function in zsh against a fake nucleus."""
+    zsh = require_tool("zsh")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    log = tmp_path / "nucleus.log"
+    fake_nucleus = fake_bin / "nucleus"
+    fake_nucleus.write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >> "$NUCLEUS_MARK_LOG"\nexit {mark_status}\n',
+        encoding="utf-8",
+    )
+    fake_nucleus.chmod(0o755)
+    cwd = tmp_path / "project"
+    cwd.mkdir(exist_ok=True)
+    env = dict(os.environ)
+    env.pop("NUCLEUS_ICLOUD_EXCLUDED_NAMES", None)
+    env.pop("NUCLEUS_ICLOUD_MANAGED_ROOTS", None)
+    env["NUCLEUS_MARK_LOG"] = str(log)
+    env["PATH"] = f"{fake_bin}{os.pathsep}{env.get('PATH', '')}"
+    env.update(environment_variables)
+    script = (
+        f"{_default_nix_mkdir_function()}\n"
+        f"mkdir {arguments}\n"
+        'printf "status=%s\\n" "$?"\n'
+    )
+    completed = subprocess.run(
+        (zsh, "-c", script),
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    status_line = [
+        line for line in completed.stdout.splitlines() if line.startswith("status=")
+    ]
+    assert len(status_line) == 1, completed.stdout
+    status = int(status_line[0].split("=", 1)[1])
+    log_lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    return status, log_lines, cwd
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin zsh mkdir hook only")
+def test_default_mkdir_runs_bin_mkdir_and_marks_once(tmp_path: Path) -> None:
+    """Darwin mkdir creates directly, then invokes zsh-mkdir-mark once."""
+    status, log_lines, cwd = _run_default_mkdir(
+        tmp_path,
+        "-p target",
+        {
+            "NUCLEUS_ICLOUD_EXCLUDED_NAMES": '["target"]',
+            "NUCLEUS_ICLOUD_MANAGED_ROOTS": '["project"]',
+        },
+    )
+    assert status == 0
+    assert (cwd / "target").is_dir()
+    assert log_lines == [f"utils shell zsh-mkdir-mark {cwd} -p target"]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin zsh mkdir hook only")
+def test_default_mkdir_propagates_mark_failure(tmp_path: Path) -> None:
+    """A failing mark helper status becomes the mkdir function's status."""
+    status, log_lines, cwd = _run_default_mkdir(
+        tmp_path,
+        "-p target",
+        {
+            "NUCLEUS_ICLOUD_EXCLUDED_NAMES": '["target"]',
+            "NUCLEUS_ICLOUD_MANAGED_ROOTS": '["project"]',
+        },
+        mark_status=3,
+    )
+    assert status == 3
+    assert (cwd / "target").is_dir()
+    assert log_lines == [f"utils shell zsh-mkdir-mark {cwd} -p target"]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin zsh mkdir hook only")
+def test_default_mkdir_failure_skips_mark_helper(tmp_path: Path) -> None:
+    """A failed /bin/mkdir returns immediately without calling the mark helper."""
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "target").mkdir()
+    status, log_lines, _cwd = _run_default_mkdir(
+        tmp_path,
+        "target",
+        {
+            "NUCLEUS_ICLOUD_EXCLUDED_NAMES": '["target"]',
+            "NUCLEUS_ICLOUD_MANAGED_ROOTS": '["project"]',
+        },
+    )
+    assert status != 0
+    assert log_lines == []
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin zsh mkdir hook only")
+@pytest.mark.parametrize(
+    "environment_variables",
+    [
+        {},
+        {"NUCLEUS_ICLOUD_EXCLUDED_NAMES": '["target"]'},
+        {"NUCLEUS_ICLOUD_MANAGED_ROOTS": '["project"]'},
+        {
+            "NUCLEUS_ICLOUD_EXCLUDED_NAMES": '["target"]',
+            "NUCLEUS_ICLOUD_MANAGED_ROOTS": "",
+        },
+    ],
+)
+def test_default_mkdir_unconfigured_icloud_skips_mark_helper(
+    tmp_path: Path, environment_variables: Mapping[str, str]
+) -> None:
+    """A missing or empty iCloud marker skips the Python mark helper."""
+    status, log_lines, cwd = _run_default_mkdir(
+        tmp_path, "-p target", environment_variables
+    )
+    assert status == 0
+    assert (cwd / "target").is_dir()
+    assert log_lines == []

@@ -205,3 +205,18 @@ def test_the_check_hook_runs_the_shared_checkout_driver(
     cmd, _ = captured[-1]
     assert tuple(cmd) == command_argv(root / "src", "check", "--scoped", "src/a.py")
     assert cmd[2] == command_driver()
+
+
+def test_repo_hook_keeps_nucleus_owned_command_labels() -> None:
+    """The prek repository hook keeps its own check/test labels and error prefix."""
+    source = (
+        Path(__file__)
+        .resolve()
+        .parents[2]
+        .joinpath("scripts", "prek_hooks.py")
+        .read_text(encoding="utf-8")
+    )
+    assert 'label="check"' in source
+    assert 'label="test"' in source
+    assert '"nucleus: shell:' not in source
+    assert "scripts/prek_hooks.py: error:" in source

@@ -16,7 +16,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from nucleus.core import cli as core_cli
-from nucleus.core import nixconf, process, stream
+from nucleus.core import nixconf, process, stream, sudo
 from nucleus_bootstrap import console, handoff, runner, status, versions
 from nucleus_bootstrap.console import BootstrapError
 from nucleus_bootstrap.options import Options
@@ -45,23 +45,29 @@ _NIX_PATH = "nixpkgs=flake:nixpkgs"
 """The version in a pinned Nix installer URL such as ``nix-2.34.6/install``."""
 _NIX_URL_VERSION = re.compile(r"nix-([0-9]+(?:\.[0-9]+)+)/")
 
-"""The environment variable through which the shim supplies a resolved ``sudo``."""
-_PRIVILEGE_ENVIRONMENT = "NUCLEUS_PRIVILEGE_COMMAND"
-
 """The label every bootstrap child line carries."""
 _LABEL = "bootstrap"
+
+
+def _start_session(session: sudo.SudoSession) -> None:
+    """Start the shared session before a privileged step, failing clearly."""
+    try:
+        session.start()
+    except sudo.SudoAuthError as error:
+        console.error(str(error))
 
 
 def run(
     root: Path,
     options: Options,
     pinned: versions.Versions,
+    session: sudo.SudoSession,
 ) -> int:
     """Run the POSIX bootstrap flow and return its exit status."""
     report = runner.report(options.verbose)
     child = runner.runner(report)
     load_environment(pinned)
-    ensure_macos_nix_mount(run=child)
+    ensure_macos_nix_mount(run=child, session=session)
     _add_profile_to_path()
     dependencies = selected_dependencies(pinned, options.with_check_deps)
     problems = status.Problems().with_results(
@@ -72,11 +78,11 @@ def run(
         status.converge(
             dependency,
             status.probe(dependency, run=child),
-            _installer(root, pinned, dependency, run=child),
+            _installer(root, pinned, dependency, run=child, session=session),
             run=child,
         )
     if options.with_check_deps:
-        provision_pwsh_modules(root, run=child)
+        provision_pwsh_modules(root, run=child, session=session)
     if options.apply_arguments is not None:
         return handoff.run(root, options.apply_arguments)
     console.say(
@@ -156,16 +162,20 @@ def selected_dependencies(
     return tuple(dependencies)
 
 
-def install_nix(pinned: versions.Versions, *, run: Runner) -> Path:
+def install_nix(
+    pinned: versions.Versions, *, run: Runner, session: sudo.SudoSession
+) -> Path:
     """Run the pinned official installer and return the installed ``nix``.
 
     The digest is verified unless the file still carries its development
     placeholder. ``curl`` is the only downloader a stock machine is expected
-    to have.
+    to have. The installer's internal sudo needs the same cached ticket, so the
+    shared session verifies it before anything downloads.
     """
     _require_command("curl")
     url = pinned.required("NUCLEUS_NIX_INSTALLER_URL")
     expected = pinned.required("NUCLEUS_NIX_INSTALLER_SHA256")
+    _start_session(session)
     with tempfile.TemporaryDirectory(prefix="nucleus-nix-installer-") as directory:
         installer = Path(directory) / "install"
         downloaded = run(
@@ -203,7 +213,7 @@ def install_nix(pinned: versions.Versions, *, run: Runner) -> Path:
     return Path(found)
 
 
-def ensure_macos_nix_mount(*, run: Runner) -> None:
+def ensure_macos_nix_mount(*, run: Runner, session: sudo.SudoSession) -> None:
     """Declare ``/nix`` in ``/etc/synthetic.conf`` and stop until the reboot.
 
     macOS seals the root volume, so a top-level ``/nix`` cannot be created. It
@@ -214,10 +224,10 @@ def ensure_macos_nix_mount(*, run: Runner) -> None:
         return
     console.say("macOS requires /nix before Nix installation can proceed.")
     if not _synthetic_conf_declares_nix():
-        privilege = _privilege_command("write /etc/synthetic.conf on macOS")
-        console.say("Adding 'nix' to /etc/synthetic.conf (sudo may prompt).")
+        _start_session(session)
+        console.say("Adding 'nix' to /etc/synthetic.conf.")
         completed = run(
-            (privilege, "tee", "-a", "/etc/synthetic.conf"),
+            (*session.prefix, "tee", "-a", "/etc/synthetic.conf"),
             display=stream.Display.LIVE,
             label=_LABEL,
             input="nix\n",
@@ -229,7 +239,9 @@ def ensure_macos_nix_mount(*, run: Runner) -> None:
     console.error(status.NIX_REBOOT_MESSAGE)
 
 
-def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
+def provision_pwsh_modules(
+    root: Path, *, run: Runner, session: sudo.SudoSession
+) -> None:
     """Converge every lockfile-pinned PowerShell module, one status line each.
 
     A pin is either a version string or a ``{version, hash}`` object; only the
@@ -244,15 +256,6 @@ def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
     lockfile = root / "src" / "lockfiles" / "lockfile.json"
     results = status.probe_lockfile_modules(lockfile, _module_listing(pwsh, run))
     status.Problems().with_results(results).report()
-    privilege: list[str] = []
-
-    def privilege_command() -> str:
-        """Resolve the privilege command once, and only when a module installs."""
-        if not privilege:
-            privilege.append(
-                _privilege_command("install the pinned PowerShell modules")
-            )
-        return privilege[0]
 
     def verify(dependency: status.Dependency, _path: Path) -> status.ProbeResult:
         """Re-list the installed modules and report this module's version."""
@@ -269,6 +272,7 @@ def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
             module: status.Dependency = dependency,
         ) -> Path:
             """Install one pinned module and return its placeholder location."""
+            _start_session(session)
             code = pwsh_module.run(
                 core_cli.parse(
                     PACKAGES_SPEC,
@@ -277,7 +281,6 @@ def provision_pwsh_modules(root: Path, *, run: Runner) -> None:
                         pwsh,
                         module.name,
                         module.minimum or "0",
-                        privilege_command(),
                     ),
                 ),
                 run=run,
@@ -322,13 +325,14 @@ def _installer(
     dependency: status.Dependency,
     *,
     run: Runner,
+    session: sudo.SudoSession,
 ) -> Callable[[], Path]:
     """Return the install step for ``dependency``, which returns its binary path."""
 
     def install() -> Path:
         """Install one dependency and return the executable the pin resolves to."""
         if dependency.name == "nix":
-            return install_nix(pinned, run=run)
+            return install_nix(pinned, run=run, session=session)
         run_nix(
             ("profile", "add", f"{root}/src#bootstrap-{dependency.name}"),
             run=run,
@@ -366,23 +370,6 @@ def _platform_scope() -> str:
         f"bootstrap has no dependency scope for platform '{sys.platform}'; "
         "only macOS and Linux are supported"
     )
-
-
-def _privilege_command(purpose: str) -> str:
-    """Return the privilege command the script layer resolved, or abandon the run.
-
-    WHY here and not in this module: privilege escalation belongs to the
-    user-facing script layer, so ``scripts/bootstrap.sh`` resolves ``sudo`` and
-    exports it. This module only consumes the result, and a step that needs one
-    and receives none is a hard error rather than an empty program name.
-    """
-    command = os.environ.get(_PRIVILEGE_ENVIRONMENT)
-    if not bool(command):
-        console.error(
-            f"sudo is required to {purpose}, and no privilege command was supplied "
-            f"in {_PRIVILEGE_ENVIRONMENT}; run scripts/bootstrap.sh, which resolves it"
-        )
-    return command
 
 
 def _activate_nix_profile() -> None:

@@ -5,7 +5,11 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus_svc import cli, context, health_records
+from nucleus.core import sudo
+from nucleus.core.command import command_argv
+from nucleus_svc import cli, context, health_cli, health_records
+
+from .conftest import Runner
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -150,3 +154,30 @@ def test_health_cli_mutations_and_clears_touch_only_the_row_scope_store(
 
     assert _run("clear", "demo-daemon") == 0
     assert system_store.is_blocked("demo-daemon") is False
+
+
+def test_run_elevated_uses_central_strict_prefix_and_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    repo: Path,
+    runner: Runner,
+) -> None:
+    """Elevated re-entry uses ``sudo -n`` and always marks the child strict."""
+    del repo
+    for name in health_cli._FORWARDED_ENV:
+        monkeypatch.delenv(name, raising=False)
+    runner.rule(("sudo", "-n", "env"), code=0)
+    assert health_cli.run_elevated(("reset-health", "--system")) == 0
+    expected = (
+        *sudo.SUDO_PREFIX,
+        "env",
+        f"{sudo.NONINTERACTIVE_ENV}=1",
+        *command_argv(
+            context.repository_root() / "src", "svc", "reset-health", "--system"
+        ),
+    )
+    assert runner.calls == [expected]
+
+
+def test_forwarded_env_includes_the_strict_marker() -> None:
+    """The re-entry environment forwards ``NUCLEUS_NONINTERACTIVE``."""
+    assert sudo.NONINTERACTIVE_ENV in health_cli._FORWARDED_ENV

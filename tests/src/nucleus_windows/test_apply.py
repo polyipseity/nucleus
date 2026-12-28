@@ -1,6 +1,7 @@
 """The Windows apply's command line, preflight, and pinning names."""
 
 import io
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -10,7 +11,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus.core.jsonio import JSON
 from nucleus.dsc import apply as dsc_apply
 from nucleus.dsc import document as dsc_document
@@ -361,6 +362,25 @@ def test_scheduler_watchdog_sets_primary_user_root_before_handover(
     assert watchdog.index(env_line) < watchdog.index("Invoke-NucleusPythonHandover")
 
 
+def test_every_scheduler_handover_sets_strict_mode(tmp_path: Path) -> None:
+    """Every Windows scheduled Python handover runs in strict mode."""
+    source = _ROOT / "src" / "nucleus_windows" / "host" / "system" / "scheduler.dsc.yml"
+    resolved = dsc_apply.apply_configuration(
+        source,
+        repo_root=r"C:\repo",
+        user_root=_PRIMARY_USER_ROOT,
+        temp_dir=tmp_path,
+        run=False,
+    )
+    actions = _scheduler_actions(dsc_document.load(resolved))
+    env_line = "$env:NUCLEUS_NONINTERACTIVE = '1'"
+    assert actions
+    for action in actions:
+        assert "Invoke-NucleusPythonHandover" in action
+        assert env_line in action
+        assert action.index(env_line) < action.index("Invoke-NucleusPythonHandover")
+
+
 def test_nested_powershell_commands_escape_their_literals(tmp_path: Path) -> None:
     """Nested pwsh -Command strings wrap only escaped values in single quotes."""
     host = _ROOT / "src" / "nucleus_windows" / "host"
@@ -684,7 +704,9 @@ def test_apply_threads_one_report_and_phase_stage_into_every_step(
     monkeypatch.setattr(apply_module, "_services", record("services"))
     monkeypatch.setattr(apply_module, "_post_apply", record("post-apply"))
     log = runlog.RunLog(tmp_path / "apply.log", io.StringIO(), io.StringIO())
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
     apply_module._apply(options, log=log)
+    assert os.environ["NUCLEUS_NONINTERACTIVE"] == "1"
     assert [name for name, _report, _stage in calls] == [
         "preflight",
         "identity",
@@ -783,6 +805,7 @@ def test_a_hidden_service_failure_has_one_summary_and_console_only_tail(
 
     _failure_phases(monkeypatch, tmp_path, services=services)
     monkeypatch.setattr(apply_module.service_entries, "run", fail)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
     assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 1
     captured = capsys.readouterr()
     log = next((tmp_path / "logs").glob("apply-*.log"))
@@ -819,6 +842,7 @@ def test_traceback_gating_uses_the_current_stage_report(
         raise RuntimeError("surprise")
 
     _failure_phases(monkeypatch, tmp_path, services=services)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
     assert apply_module.main(Invocation("apply", (verbose,), frozenset(), {})) == 1
     captured = capsys.readouterr()
     assert "rebuild: services: RuntimeError: surprise" in captured.err

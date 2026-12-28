@@ -27,6 +27,18 @@ stream = importlib.import_module("nucleus.core.stream")
 """The shared CLI parser and renderer."""
 cli = importlib.import_module("nucleus.core.cli")
 
+"""The shared strict-mode environment policy."""
+sudo = importlib.import_module("nucleus.core.sudo")
+
+"""The launcher-only flag consumed before apply arguments."""
+_NONINTERACTIVE = "--non-interactive"
+
+"""The help line documenting the launcher-only flag."""
+_NONINTERACTIVE_HELP = (
+    "  --non-interactive  Forbid privilege prompts "
+    "(equivalent to NUCLEUS_NONINTERACTIVE=1).\n"
+)
+
 """The static store driver that dispatches through the checkout's own package."""
 _DRIVER = (
     "import sys; sys.path.insert(0, sys.argv[1]); "
@@ -83,19 +95,36 @@ def _help_text(arguments: Sequence[str]) -> str | None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the checkout's ``nucleus apply`` with ``argv`` and return its exit status."""
-    arguments = tuple(sys.argv[1:] if argv is None else argv)
+    raw = tuple(sys.argv[1:] if argv is None else argv)
+    strict = bool(raw) and raw[0] == _NONINTERACTIVE
+    arguments = raw[1:] if strict else raw
+    if _NONINTERACTIVE in arguments:
+        try:
+            cli.parse(_spec(), arguments)
+        except cli.UsageError as error:
+            return cli.fail_usage(_spec(), error)
+        return cli.fail_usage(
+            _spec(),
+            cli.UsageError(
+                f"unknown option '{_NONINTERACTIVE}'",
+                cli.render_usage(_spec(), command=()),
+            ),
+        )
     help_text = _help_text(arguments)
     if help_text is not None:
-        sys.stdout.write(help_text)
+        sys.stdout.write(help_text + _NONINTERACTIVE_HELP if strict else help_text)
+        sys.stdout.flush()
         return 0
     environment = os.environ.copy()
-    environment.pop("VIRTUAL_ENV", None)
+    if strict:
+        environment = sudo.with_noninteractive_env(environment)
     completed = stream.run(
         _command(arguments),
         display=stream.Display.LIVE,
         label="apply",
         shown_argv=("nucleus", "apply", *arguments),
         env=environment,
+        unset_env=("VIRTUAL_ENV",),
         # WHY inherited console: the nested apply passes the operator's terminal
         # through so interactive sudo prompts keep their tty.
         stdio=stream.Stdio.INHERIT,

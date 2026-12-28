@@ -23,13 +23,14 @@ from typing import Any, cast
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import jsonio, output, stream
+from nucleus.core import jsonio, output, stream, sudo
 from nucleus.core.cli import Parsed, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus_apply import run_status
 from nucleus_svc import log_management
 from nucleus_windows import apply as windows_apply
+from nucleus_windows import privilege
 
 """Public API of this module."""
 __all__ = ("COMMAND_SPEC", "main")
@@ -117,6 +118,15 @@ _CANCELLED = (
 _REFUSED = (
     "This command must not be run as Administrator. Run as a regular user "
     "(elevation is managed internally when needed)."
+)
+
+"""The message the internal parameter document reports outside an Administrator session."""
+_PARAMS_REQUIRES_ADMIN = "The elevated apply parameters require elevation; run from an Administrator session."
+
+"""The message a noninteractive or consoleless UAC relaunch reports."""
+_ELEVATION_UNAVAILABLE = (
+    "Cannot request elevation: an interactive console is required "
+    "(noninteractive mode or no console window attached)."
 )
 
 
@@ -305,10 +315,14 @@ def _verbose_stages(parsed: Parsed) -> tuple[str, ...]:
 def _apply(options: _Options) -> int:
     """Refuse an already-elevated session, re-launch unelevated, or converge elevated."""
     if options.params_json is not None:
+        if not privilege.is_administrator():
+            raise _EntryError(_PARAMS_REQUIRES_ADMIN)
         return _converge(_read_params(options.params_json))
-    if _is_administrator():
+    if privilege.is_administrator():
         _emit(_REFUSED, Level.ERROR)
         return 1
+    if not privilege.is_interactive():
+        raise _EntryError(_ELEVATION_UNAVAILABLE)
     return _relaunch(
         _Values(
             users=options.users,
@@ -429,6 +443,7 @@ def _converge(values: _Values) -> int:
     root = log_management.repo_root()
     os.environ[_REPO_ROOT] = str(root)
     os.environ["NUCLEUS_HOST"] = _HOST
+    os.environ[sudo.NONINTERACTIVE_ENV] = "1"
     _record_machine_repo_root(root)
     return windows_apply.main(
         Invocation(
@@ -463,13 +478,6 @@ def _require_windows() -> None:
     """Refuse a Windows-only call anywhere else, so no branch half-runs off Windows."""
     if sys.platform != "win32":
         raise _EntryError("the Windows apply's privilege contract only runs on Windows")
-
-
-def _is_administrator() -> bool:
-    """Report whether this process already runs elevated."""
-    _require_windows()
-    windll = ctypes.windll  # ty: ignore[possibly-missing-attribute] - Windows-only ctypes attribute
-    return bool(windll.shell32.IsUserAnAdmin())
 
 
 def _elevate(parameters: str) -> int | None:

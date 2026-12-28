@@ -55,3 +55,24 @@ def test_the_system_log_dir_expands_percent_variables(
         },
     )
     assert str(context.system_log_dir(root)) == f"{programdata}\\nucleus\\log"
+
+
+def test_run_as_user_uses_the_central_prefix_and_strict_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Run-as-user prepends ``sudo -n`` and marks the child noninteractive."""
+    monkeypatch.setenv("NIX_CONFIG", "min-free = 0")
+    argv = context.run_as_user("admin", ("nix-env", "-p", "/profile"))
+    assert argv == [
+        "sudo",
+        "-n",
+        "-u",
+        "admin",
+        "-H",
+        "env",
+        "NIX_CONFIG=min-free = 0",
+        "NUCLEUS_NONINTERACTIVE=1",
+        "nix-env",
+        "-p",
+        "/profile",
+    ]

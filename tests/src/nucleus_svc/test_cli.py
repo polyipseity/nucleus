@@ -739,9 +739,12 @@ def test_reset_health_system_nonroot_reenters_same_command_with_sudo_and_env(
         "NUCLEUS_USER_ROOT",
         "NUCLEUS_LOG_DIR",
         "NUCLEUS_SYSTEM_LOG_DIR",
+        "NUCLEUS_NONINTERACTIVE",
     )
     for name in forward:
-        monkeypatch.setenv(name, f"value-{name}")
+        monkeypatch.setenv(
+            name, "1" if name == "NUCLEUS_NONINTERACTIVE" else f"value-{name}"
+        )
     monkeypatch.setattr(cli.sudo, "is_interactive", lambda: False)
     system_store = health_records.HealthStore(scope="system", root=tmp_path / "system")
     system_store.set_blocked("demo-daemon", "crash-loop", "restart-loop")
@@ -800,6 +803,7 @@ def test_system_health_mutation_reenters_same_command_under_sudo(
         "NUCLEUS_USER_ROOT",
         "NUCLEUS_LOG_DIR",
         "NUCLEUS_SYSTEM_LOG_DIR",
+        "NUCLEUS_NONINTERACTIVE",
     ):
         monkeypatch.delenv(name, raising=False)
     system_store = health_records.HealthStore(scope="system", root=tmp_path / "system")
@@ -811,6 +815,7 @@ def test_system_health_mutation_reenters_same_command_under_sudo(
         "sudo",
         "-n",
         "env",
+        "NUCLEUS_NONINTERACTIVE=1",
         *command_argv(repo / "src", "svc", "health", "clear", "demo-daemon"),
     )
     assert runner.calls == [("sudo", "-n", "-v"), expected]

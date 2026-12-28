@@ -651,7 +651,8 @@ def test_bootstrap_ps1_hands_its_argument_vector_to_nucleus_bootstrap() -> None:
     text = _PS_INSTALLER.read_text(encoding="utf-8")
     assert "uv run --locked --project" in text
     assert "nucleus bootstrap" in text
-    assert "@args" in text
+    assert "@forwardedArgs" in text
+    assert "\n$args =" not in text
     assert "from nucleus_bootstrap import main" not in text
 
 
@@ -662,6 +663,26 @@ def test_bootstrap_ps1_does_not_depend_on_python_handover() -> None:
     assert "Find-NucleusPythonInterpreter" not in text
     assert "python3.13" not in text
     assert "python3.12" not in text
+
+
+def test_pwsh_nix_activation_uses_the_central_verb_and_strict_marker() -> None:
+    """Home Manager runs the strict four-argument verb with the Linux wrapper path."""
+    text = (REPO_ROOT / "src/nucleus_utils/pwsh.nix").read_text(encoding="utf-8")
+    assert "sudoCommand" not in text
+    assert "privilege-command" not in text
+    assert "pkgs.sudo" not in text
+    assert (
+        r'sudoPathPrefix = lib.optionalString pkgs.stdenv.hostPlatform.isLinux "PATH=\"/run/wrappers/bin:$PATH\" ";'
+        in text
+    )
+    assert text.count("install-pwsh-module") == 2
+    assert (
+        text.count(
+            '${sudoPathPrefix}NUCLEUS_NONINTERACTIVE=1 "${nucleusApps.nucleus}/bin/nucleus" '
+            "packages install-pwsh-module \\\n"
+        )
+        == 2
+    )
 
 
 def test_macos_packer_bootstraps_with_the_apply_subcommand() -> None:

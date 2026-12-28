@@ -152,7 +152,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     # buildNixIndex: refresh the pinned prebuilt nix-index database on first
     # provision so the database is ready before the daily timer fires.
     buildNixIndex = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      "${nucleusApps.nucleus}/bin/nucleus" packages update-nix-index \
+      NUCLEUS_NONINTERACTIVE=1 "${nucleusApps.nucleus}/bin/nucleus" packages update-nix-index \
         "$HOME/.cache/nix-index" \
         "${pkgs.coreutils}/bin/sha256sum" \
         "${pkgs.jq}/bin/jq" \
@@ -177,6 +177,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     };
     Service = {
       Type = "oneshot";
+      Environment = [ "NUCLEUS_NONINTERACTIVE=1" ];
       ExecStart = "${nucleusApps.nucleus}/bin/nucleus packages update-nix-index ${config.home.homeDirectory}/.cache/nix-index ${pkgs.coreutils}/bin/sha256sum ${pkgs.jq}/bin/jq ${config.home.homeDirectory}/.config/nucleus/src/lockfiles/lockfile.json";
     };
   };
@@ -205,6 +206,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     };
     Service = {
       Type = "oneshot";
+      Environment = [ "NUCLEUS_NONINTERACTIVE=1" ];
       ExecStart = "${nucleusApps.nucleus}/bin/nucleus gc sccache";
     };
   };
@@ -233,7 +235,10 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     };
     Service = {
       Type = "oneshot";
-      Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin" ];
+      Environment = [
+        "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin"
+        "NUCLEUS_NONINTERACTIVE=1"
+      ];
       ExecStart = lib.escapeShellArgs (commands.hermesBackup ++ [ "full" ]);
     };
   };
@@ -260,7 +265,10 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     };
     Service = {
       Type = "oneshot";
-      Environment = [ "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin" ];
+      Environment = [
+        "PATH=${config.home.profileDirectory}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin"
+        "NUCLEUS_NONINTERACTIVE=1"
+      ];
       ExecStart = lib.escapeShellArgs (commands.hermesBackup ++ [ "quick" ]);
     };
   };
