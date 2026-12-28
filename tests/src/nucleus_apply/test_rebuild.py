@@ -3,11 +3,12 @@
 import io
 import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus_apply import nix, rebuild
 from nucleus_apply.console import ApplyError
 
@@ -48,7 +49,11 @@ def test_health_check_forwards_the_default_invocation(
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     rebuild.run_health_check(
-        tmp_path, enabled=True, store_audit=False, min_free_bytes=""
+        tmp_path,
+        enabled=True,
+        store_audit=False,
+        min_free_bytes="",
+        prefix=sudo.SUDO_PREFIX,
     )
     arguments, _ = calls.entries[0]
     assert arguments == (
@@ -67,16 +72,20 @@ def test_health_check_appends_the_requested_options(
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     rebuild.run_health_check(
-        tmp_path, enabled=True, store_audit=True, min_free_bytes="1234"
+        tmp_path,
+        enabled=True,
+        store_audit=True,
+        min_free_bytes="1234",
+        prefix=sudo.SUDO_PREFIX,
     )
     arguments, _ = calls.entries[0]
     assert arguments[-3:] == ("--store-audit", "--min-free-bytes", "1234")
 
 
-def test_health_check_forwards_the_parent_sudo_prefix(
+def test_health_check_passes_the_session_prefix_without_a_forwarded_flag(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The nested health check receives the parent session prefix explicitly."""
+    """The nested health check receives the session prefix and no forwarded flag."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     rebuild.run_health_check(
@@ -84,10 +93,11 @@ def test_health_check_forwards_the_parent_sudo_prefix(
         enabled=True,
         store_audit=True,
         min_free_bytes="",
-        sudo_prefix=("sudo", "-n"),
+        prefix=("priv", "-n"),
     )
-    arguments, _ = calls.entries[0]
-    assert arguments[-2:] == ("--sudo-prefix", "sudo -n")
+    arguments, options = calls.entries[0]
+    assert "--sudo-prefix" not in arguments
+    assert options["prefix"] == ("priv", "-n")
 
 
 def test_health_check_can_be_skipped(
@@ -97,7 +107,11 @@ def test_health_check_can_be_skipped(
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     rebuild.run_health_check(
-        tmp_path, enabled=False, store_audit=True, min_free_bytes="1"
+        tmp_path,
+        enabled=False,
+        store_audit=True,
+        min_free_bytes="1",
+        prefix=sudo.SUDO_PREFIX,
     )
     assert calls.entries == []
 
@@ -118,7 +132,13 @@ def test_health_check_before_pin_evaluates_explicit_checkout_flake(
         return _completed()
 
     monkeypatch.setattr(rebuild.stream, "run", fake)
-    rebuild.run_health_check(root, enabled=True, store_audit=False, min_free_bytes="")
+    rebuild.run_health_check(
+        root,
+        enabled=True,
+        store_audit=False,
+        min_free_bytes="",
+        prefix=sudo.SUDO_PREFIX,
+    )
     eval_argv, eval_options = calls[0]
     assert eval_argv == (
         "nix",
@@ -128,6 +148,9 @@ def test_health_check_before_pin_evaluates_explicit_checkout_flake(
         f"{root / 'src'}#flakeInputs.nixpkgs.outPath",
     )
     assert "cwd" not in eval_options
+    eval_env = eval_options["env"]
+    assert isinstance(eval_env, Mapping)
+    assert eval_env[sudo.NONINTERACTIVE_ENV] == "1"
     assert calls[1][0] == (
         "nix",
         "--option",
@@ -139,6 +162,9 @@ def test_health_check_before_pin_evaluates_explicit_checkout_flake(
         "apply",
         "health-check",
     )
+    child_env = calls[1][1]["env"]
+    assert isinstance(child_env, Mapping)
+    assert child_env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
 @pytest.mark.parametrize(
@@ -159,7 +185,7 @@ def test_pre_build_uses_the_host_system_derivation(
     """Each system host pre-builds the closure activation will build."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
-    rebuild.pre_build(tmp_path, host, "")
+    rebuild.pre_build(tmp_path, host, "", prefix=sudo.SUDO_PREFIX)
     arguments, options = calls.entries[0]
     assert arguments == ("build", "--no-link", f"{tmp_path}/src#{attribute}")
     assert options["as_root"] is as_root
@@ -172,7 +198,7 @@ def test_pre_build_uses_the_target_user_for_home_manager(
     """A non-system host pre-builds the target user's activation package."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
-    rebuild.pre_build(tmp_path, "Unknown", "guest")
+    rebuild.pre_build(tmp_path, "Unknown", "guest", prefix=sudo.SUDO_PREFIX)
     arguments, _ = calls.entries[0]
     assert arguments[-1] == f"{tmp_path}/src#homeConfigurations.guest.activationPackage"
     assert "for guest" in capsys.readouterr().out
@@ -185,7 +211,7 @@ def test_pre_build_failure_propagates_command_failed(
     calls = _Calls([1])
     monkeypatch.setattr(rebuild.nix, "run", calls)
     with pytest.raises(process.CommandFailed) as raised:
-        rebuild.pre_build(tmp_path, "MacBook", "")
+        rebuild.pre_build(tmp_path, "MacBook", "", prefix=sudo.SUDO_PREFIX)
     assert raised.value.completed.returncode == 1
     assert raised.value.completed.argv == ("nix", *calls.entries[0][0])
 
@@ -199,7 +225,7 @@ def test_flake_inputs_pin_exports_the_lock_path(
     monkeypatch.setattr(rebuild, "_FLAKE_INPUTS_PROFILE", profile)
     monkeypatch.setattr(rebuild.nix, "run", _Calls())
     monkeypatch.delenv("NUCLEUS_FLAKE_INPUTS_NIXPKGS", raising=False)
-    rebuild.pin_flake_inputs(tmp_path)
+    rebuild.pin_flake_inputs(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert os.environ["NUCLEUS_FLAKE_INPUTS_NIXPKGS"] == str(profile / "nixpkgs")
 
 
@@ -209,7 +235,7 @@ def test_flake_inputs_failure_warns_and_keeps_going(
     """A failed pin is a warning, because the inputs re-fetch next time."""
     monkeypatch.setattr(rebuild, "_FLAKE_INPUTS_PROFILE", tmp_path / "p")
     monkeypatch.setattr(rebuild.nix, "run", _Calls([1]))
-    rebuild.pin_flake_inputs(tmp_path)
+    rebuild.pin_flake_inputs(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert "flake-inputs: warning: flakeInputs build failed" in capsys.readouterr().err
 
 
@@ -221,7 +247,7 @@ def test_devshell_pin_refuses_an_unknown_platform(
     monkeypatch.setattr(rebuild.platform, "machine", lambda: "mips")
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
-    rebuild.pin_devshell(tmp_path)
+    rebuild.pin_devshell(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert calls.entries == []
     assert "unsupported host 'FreeBSD-mips'" in capsys.readouterr().err
 
@@ -234,7 +260,13 @@ def test_rebuild_passes_the_store_lock_bound(
     monkeypatch.setattr(rebuild.nix, "run", calls)
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "900")
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "45")
-    rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")
+    rebuild.rebuild(
+        tmp_path,
+        as_root=True,
+        app="darwin-rebuild",
+        flake="MacBook",
+        prefix=sudo.SUDO_PREFIX,
+    )
     arguments, options = calls.entries[0]
     assert arguments == (
         "run",
@@ -278,7 +310,13 @@ def test_no_marker_never_triggers_the_lock_watch(
         )
 
     monkeypatch.setattr(rebuild.nix, "run", fake_run)
-    rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")
+    rebuild.rebuild(
+        tmp_path,
+        as_root=True,
+        app="darwin-rebuild",
+        flake="MacBook",
+        prefix=sudo.SUDO_PREFIX,
+    )
 
 
 def test_lock_wait_reports_immediate_notice_and_acquired_line(
@@ -315,7 +353,13 @@ def test_lock_wait_reports_immediate_notice_and_acquired_line(
         )
 
     monkeypatch.setattr(rebuild.nix, "run", fake_run)
-    rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")
+    rebuild.rebuild(
+        tmp_path,
+        as_root=True,
+        app="darwin-rebuild",
+        flake="MacBook",
+        prefix=sudo.SUDO_PREFIX,
+    )
     out = capsys.readouterr().out
     assert (
         "apply: [notice] waiting for the Nix store lock (elapsed 0s, deadline 900s)"
@@ -330,7 +374,13 @@ def test_rebuild_refuses_a_non_numeric_deadline(
     """A malformed deadline ends the run with status 2."""
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "soon")
     with pytest.raises(ApplyError) as raised:
-        rebuild.rebuild(tmp_path, as_root=True, app="darwin-rebuild", flake="MacBook")
+        rebuild.rebuild(
+            tmp_path,
+            as_root=True,
+            app="darwin-rebuild",
+            flake="MacBook",
+            prefix=sudo.SUDO_PREFIX,
+        )
     assert raised.value.code == 2
     assert "store lock deadline must be whole seconds" in capsys.readouterr().err
 
@@ -341,7 +391,13 @@ def test_switch_does_not_bound_the_standalone_rebuild(
     """The standalone Home Manager switch runs without a deadline."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
-    rebuild.switch(tmp_path, as_root=False, app="home-manager", flake="admin")
+    rebuild.switch(
+        tmp_path,
+        as_root=False,
+        app="home-manager",
+        flake="admin",
+        prefix=sudo.SUDO_PREFIX,
+    )
     _, options = calls.entries[0]
     assert "deadline" not in options or options["deadline"] == 0
 
@@ -361,19 +417,18 @@ def test_repo_root_is_recorded_at_the_system_root(
     WHY the ``Path`` form: the expected path is built the same way the module's
     own root is, so the separator is the host's.
     """
-    calls: list[tuple[str, ...]] = []
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
     system_root = Path(directory)
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record the argv the installation ran."""
-        calls.append(argv)
+        calls.append((argv, options))
         return _completed()
 
     monkeypatch.setattr(rebuild.stream, "run", fake)
-    rebuild.install_repo_root(tmp_path, host)
-    assert calls[0] == (
-        "sudo",
-        "-n",
+    rebuild.install_repo_root(tmp_path, host, prefix=sudo.SUDO_PREFIX)
+    assert calls[0][0] == (
+        *sudo.SUDO_PREFIX,
         "-H",
         "install",
         "-d",
@@ -381,7 +436,16 @@ def test_repo_root_is_recorded_at_the_system_root(
         "0755",
         str(system_root),
     )
-    assert calls[1] == ("sudo", "-n", "-H", "tee", str(system_root / "repo-root"))
+    assert calls[1][0] == (
+        *sudo.SUDO_PREFIX,
+        "-H",
+        "tee",
+        str(system_root / "repo-root"),
+    )
+    for _, options in calls:
+        env = options["env"]
+        assert isinstance(env, Mapping)
+        assert env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
 def test_install_repo_root_announces_tee_and_input_bytes(
@@ -396,13 +460,12 @@ def test_install_repo_root_announces_tee_and_input_bytes(
         return _completed()
 
     monkeypatch.setattr(rebuild.stream, "run", fake)
-    rebuild.install_repo_root(tmp_path, "MacBook")
+    rebuild.install_repo_root(tmp_path, "MacBook", prefix=sudo.SUDO_PREFIX)
     system_root = Path("/Library/Application Support/nucleus")
     install_argv, install_options = calls[0]
     tee_argv, tee_options = calls[1]
     assert install_argv == (
-        "sudo",
-        "-n",
+        *sudo.SUDO_PREFIX,
         "-H",
         "install",
         "-d",
@@ -414,8 +477,7 @@ def test_install_repo_root_announces_tee_and_input_bytes(
     assert install_options["label"] == "apply"
     assert install_options["check"] is False
     assert tee_argv == (
-        "sudo",
-        "-n",
+        *sudo.SUDO_PREFIX,
         "-H",
         "tee",
         str(system_root / "repo-root"),
@@ -426,6 +488,10 @@ def test_install_repo_root_announces_tee_and_input_bytes(
     assert tee_options["input"] == f"{tmp_path}\n"
     assert tee_options["shown_input"] == f"{tmp_path}\n"
     assert "PATH" not in str(tee_options["shown_input"])
+    for options in (install_options, tee_options):
+        env = options["env"]
+        assert isinstance(env, Mapping)
+        assert env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
 def test_login_probe_streams_live_to_stderr_with_report(
@@ -450,3 +516,6 @@ def test_login_probe_streams_live_to_stderr_with_report(
     assert calls[0]["err"] is sys.stderr
     assert calls[0]["report"] is report
     assert calls[0]["stage"] == "rebuild"
+    env = calls[0]["env"]
+    assert isinstance(env, Mapping)
+    assert env[sudo.NONINTERACTIVE_ENV] == "1"

@@ -9,7 +9,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from nucleus.core import sops, stream
+from nucleus.core import sops, stream, sudo
 from nucleus.core.command import command_argv
 from nucleus_apply import console, env
 
@@ -77,6 +77,7 @@ def ensure_live_checkout(root: Path, arguments: Sequence[str]) -> None:
 def install_host_keys(
     root: Path,
     *,
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
 ) -> None:
@@ -95,8 +96,7 @@ def install_host_keys(
         )
         completed = stream.run(
             (
-                "sudo",
-                "-n",
+                *prefix,
                 "env",
                 f"PATH={os.environ['PATH']}",
                 "ssh-keygen",
@@ -104,6 +104,7 @@ def install_host_keys(
             ),
             display=stream.Display.LIVE,
             label=_SSH_LABEL,
+            env=sudo.with_noninteractive_env({}),
             check=False,
             report=report,
             stage=stage,
@@ -135,6 +136,7 @@ def linux_builder(
         command_argv(root / "src", "svc", "status", "linux-builder"),
         display=stream.Display.LIVE,
         label="linux-builder",
+        env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,
@@ -145,6 +147,7 @@ def linux_builder(
         command_argv(root / "src", "svc", "start", "linux-builder"),
         display=stream.Display.LIVE,
         label="linux-builder",
+        env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,
@@ -167,6 +170,7 @@ def stop_linux_builder(
         command_argv(root / "src", "svc", "stop", "linux-builder"),
         display=stream.Display.LIVE,
         label="linux-builder",
+        env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,

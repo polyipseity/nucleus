@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import NoReturn, cast
 
-from nucleus.core import jsonio, process, stream
+from nucleus.core import jsonio, process, stream, sudo
 from nucleus.core.command import command_argv
 from nucleus_apply import console, env
 from nucleus_apply.console import ApplyError
@@ -66,17 +66,17 @@ _BUILDER_REMOTE = (
 def audit(
     root: Path,
     *,
-    sudo_prefix: Sequence[str],
+    prefix: Sequence[str],
     report: stream.Report | None = None,
     stage: str = "health",
 ) -> None:
     """Print the whole store baseline report, stopping at the first failed section."""
     _closures(report=report, stage=stage)
-    _generations(sudo_prefix, report=report, stage=stage)
-    _reclaim_hint(sudo_prefix, report=report, stage=stage)
+    _generations(prefix, report=report, stage=stage)
+    _reclaim_hint(prefix, report=report, stage=stage)
     _gc_roots(report=report, stage=stage)
     _stale_results(root)
-    _builder_store(root, sudo_prefix, report=report, stage=stage)
+    _builder_store(root, prefix, report=report, stage=stage)
 
 
 def _closures(*, report: stream.Report | None = None, stage: str = "health") -> None:
@@ -88,6 +88,7 @@ def _closures(*, report: stream.Report | None = None, stage: str = "health") -> 
         ("nix", "path-info", "--json-format", "1", "--json", "--all", "--closure-size"),
         display=stream.Display.LIVE,
         label=_LABEL,
+        env=sudo.with_noninteractive_env({}),
         check=False,
         out=sys.stderr,
         err=sys.stderr,
@@ -175,14 +176,14 @@ def _human_size(size: int) -> str:
 
 
 def _generations(
-    sudo_prefix: Sequence[str],
+    prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
     stage: str = "health",
 ) -> None:
     """Print the system profile's generations and count them."""
     console.say("system profile generations")
-    listing = _capture_generations(sudo_prefix, report=report, stage=stage)
+    listing = _capture_generations(prefix, report=report, stage=stage)
     if listing is None:
         console.error(
             "no system profile listing command available for generation audit"
@@ -193,7 +194,7 @@ def _generations(
 
 
 def _capture_generations(
-    sudo_prefix: Sequence[str],
+    prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
     stage: str = "health",
@@ -203,12 +204,13 @@ def _capture_generations(
         listing = stream.run(
             _privileged(
                 ("darwin-rebuild", "--list-generations"),
-                sudo_prefix,
+                prefix,
                 report=report,
                 stage=stage,
             ),
             display=stream.Display.LIVE,
             label=_LABEL,
+            env=sudo.with_noninteractive_env({}),
             check=False,
             out=sys.stderr,
             err=sys.stderr,
@@ -228,6 +230,7 @@ def _capture_generations(
                     ("nix-env", "-p", profile, "--list-generations"),
                     display=stream.Display.LIVE,
                     label=_LABEL,
+                    env=sudo.with_noninteractive_env({}),
                     check=False,
                     out=sys.stderr,
                     err=sys.stderr,
@@ -240,7 +243,7 @@ def _capture_generations(
 
 
 def _reclaim_hint(
-    sudo_prefix: Sequence[str],
+    prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
     stage: str = "health",
@@ -249,7 +252,7 @@ def _reclaim_hint(
     console.say("generation reclaim hint (intersection retention)")
     keep = _whole(os.environ.get("NUCLEUS_GC_GENERATIONS_KEEP"), 7)
     age = os.environ.get("NUCLEUS_GC_EXPIRY") or "7d"
-    captured = _capture_generations(sudo_prefix, report=report, stage=stage)
+    captured = _capture_generations(prefix, report=report, stage=stage)
     if captured is None:
         console.error(
             "no system profile listing command available for generation audit"
@@ -320,6 +323,7 @@ def _gc_roots(*, report: stream.Report | None = None, stage: str = "health") -> 
         ("nix-store", "--gc", "--print-roots"),
         display=stream.Display.LIVE,
         label=_LABEL,
+        env=sudo.with_noninteractive_env({}),
         check=False,
         out=sys.stderr,
         err=sys.stderr,
@@ -385,7 +389,7 @@ def _results(root: Path) -> list[Path]:
 
 def _builder_store(
     root: Path,
-    sudo_prefix: Sequence[str],
+    prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
     stage: str = "health",
@@ -399,7 +403,7 @@ def _builder_store(
         console.error("ssh unavailable; cannot audit linux-builder store")
     started = _start_builder(root, report=report, stage=stage)
     try:
-        if not _builder_ready(root, sudo_prefix, report=report, stage=stage):
+        if not _builder_ready(root, prefix, report=report, stage=stage):
             raise ApplyError("linux-builder is not ready for the store audit", 1)
         parsed = _parsed(_ssh_store(report=report, stage=stage))
         for path, size in _top(_sizes(parsed), _TOP_BUILDER_CLOSURES):
@@ -442,6 +446,7 @@ def _builder(
         command_argv(root / "src", "svc", action, "linux-builder"),
         display=stream.Display.LIVE,
         label=_LABEL,
+        env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,
@@ -450,7 +455,7 @@ def _builder(
 
 def _builder_ready(
     root: Path,
-    sudo_prefix: Sequence[str],
+    prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
     stage: str = "health",
@@ -462,6 +467,7 @@ def _builder_ready(
         ("launchctl", "print", f"system/{_BUILDER_LABEL}"),
         display=stream.Display.LIVE,
         label=_LABEL,
+        env=sudo.with_noninteractive_env({}),
         check=False,
         out=sys.stderr,
         err=sys.stderr,
@@ -477,12 +483,13 @@ def _builder_ready(
     kicked = stream.run(
         _privileged(
             ("launchctl", "kickstart", "-k", f"system/{_BUILDER_LABEL}"),
-            sudo_prefix,
+            prefix,
             report=report,
             stage=stage,
         ),
         display=stream.Display.LIVE,
         label=_LABEL,
+        env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,
@@ -510,6 +517,7 @@ def _ssh_store(*, report: stream.Report | None = None, stage: str = "health") ->
             ),
             display=stream.Display.LIVE,
             label=_LABEL,
+            env=sudo.with_noninteractive_env({}),
             check=False,
             out=sys.stderr,
             err=sys.stderr,
@@ -529,15 +537,15 @@ def _ssh_store(*, report: stream.Report | None = None, stage: str = "health") ->
 
 def _privileged(
     argv: tuple[str, ...],
-    sudo_prefix: Sequence[str],
+    prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
     stage: str = "health",
 ) -> tuple[str, ...]:
-    """Return ``argv`` prefixed with ``sudo_prefix`` unless already root."""
+    """Return ``argv`` prefixed with ``prefix`` unless already root."""
     if env.is_root(report=report, stage=stage):
         return argv
-    return (*sudo_prefix, *argv)
+    return (*prefix, *argv)
 
 
 def _fail_with_output(message: str) -> NoReturn:

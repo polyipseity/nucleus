@@ -1,11 +1,12 @@
 """Tests for the pre-flight guards and the terminal-context activations."""
 
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus.core.command import command_argv
 from nucleus_apply import env, preflight, terminal
 from nucleus_apply.console import ApplyError
@@ -17,6 +18,13 @@ __all__ = ()
 def _completed(status: int = 0) -> process.Completed:
     """Return a captured result with the given status."""
     return process.Completed(argv=(), returncode=status, stdout="", stderr="")
+
+
+def _assert_strict_env(options: Mapping[str, object]) -> None:
+    """Assert the child carries the noninteractive environment marker."""
+    env = options["env"]
+    assert isinstance(env, Mapping)
+    assert env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
 def test_root_refusal_reports_the_apply_error_line(
@@ -131,7 +139,7 @@ def test_install_host_keys_generates_then_registers(
 
     def generate(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record the spawn and plant the key the generation would create."""
-        del options
+        _assert_strict_env(options)
         seen.append(argv)
         host_key.write_text("key", encoding="utf-8")
         return _completed()
@@ -143,8 +151,10 @@ def test_install_host_keys_generates_then_registers(
         "register_machine_age_key",
         lambda root, **kwargs: registered.append(root),
     )
-    preflight.install_host_keys(tmp_path)
-    assert seen == [("sudo", "-n", "env", "PATH=/usr/bin:/bin", "ssh-keygen", "-A")]
+    preflight.install_host_keys(tmp_path, prefix=sudo.SUDO_PREFIX)
+    assert seen == [
+        (*sudo.SUDO_PREFIX, "env", "PATH=/usr/bin:/bin", "ssh-keygen", "-A")
+    ]
     assert registered == [tmp_path]
     assert "SSH host keys generated successfully." in capsys.readouterr().out
 
@@ -166,7 +176,7 @@ def test_an_existing_host_key_is_not_regenerated(
         "register_machine_age_key",
         lambda root, **kwargs: registered.append(root),
     )
-    preflight.install_host_keys(tmp_path)
+    preflight.install_host_keys(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert seen == []
     assert registered == [tmp_path]
 
@@ -184,7 +194,7 @@ def test_install_host_keys_reports_a_registration_failure(
 
     monkeypatch.setattr(preflight.sops, "register_machine_age_key", refuse)
     with pytest.raises(ApplyError) as raised:
-        preflight.install_host_keys(tmp_path)
+        preflight.install_host_keys(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert raised.value.code == 1
     assert capsys.readouterr().err == "sops: error: ssh-to-age failed\n"
 
@@ -204,7 +214,7 @@ def test_a_failed_generation_ends_the_run(
         lambda root, **kwargs: registered.append(root),
     )
     with pytest.raises(ApplyError) as raised:
-        preflight.install_host_keys(tmp_path)
+        preflight.install_host_keys(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert raised.value.code == 1
     assert registered == []
     assert "SSH: error: ssh-keygen -A failed" in capsys.readouterr().err
@@ -217,7 +227,7 @@ def test_a_generation_that_leaves_no_key_ends_the_run(
     _host_key(tmp_path, monkeypatch, exists=False)
     monkeypatch.setattr(preflight.stream, "run", lambda argv, **options: _completed())
     with pytest.raises(ApplyError) as raised:
-        preflight.install_host_keys(tmp_path)
+        preflight.install_host_keys(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert raised.value.code == 1
     assert "SSH: error: ssh-keygen -A completed but" in capsys.readouterr().err
 
@@ -310,12 +320,11 @@ def test_preflight_host_key_generation_streams_and_fails_loudly(
 
     monkeypatch.setattr(preflight.stream, "run", fail)
     with pytest.raises(ApplyError) as raised:
-        preflight.install_host_keys(tmp_path)
+        preflight.install_host_keys(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert raised.value.code == 1
     argv, options = seen[0]
     assert argv == (
-        "sudo",
-        "-n",
+        *sudo.SUDO_PREFIX,
         "env",
         "PATH=/usr/bin:/bin",
         "ssh-keygen",
@@ -324,6 +333,7 @@ def test_preflight_host_key_generation_streams_and_fails_loudly(
     assert options["display"] is stream.Display.LIVE
     assert options["label"] == "SSH"
     assert options["check"] is False
+    _assert_strict_env(options)
     assert "SSH: error: ssh-keygen -A failed" in capsys.readouterr().err
 
 
@@ -350,6 +360,7 @@ def test_preflight_linux_builder_streams_start_and_stop(
         assert options["display"] is stream.Display.LIVE
         assert options["label"] == "linux-builder"
         assert options["check"] is False
+        _assert_strict_env(options)
 
 
 def test_login_name_matches_id_un() -> None:

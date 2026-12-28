@@ -1,11 +1,12 @@
 """Tests for the read-only Nix store audit."""
 
 import inspect
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus_apply import store
 
 """Public API of this test module (empty)."""
@@ -15,6 +16,13 @@ __all__ = ()
 def _completed(status: int = 0, stdout: str = "") -> process.Completed:
     """Return a captured result with the given status and stdout."""
     return process.Completed(argv=(), returncode=status, stdout=stdout, stderr="")
+
+
+def _assert_strict_env(options: Mapping[str, object]) -> None:
+    """Assert the child carries the noninteractive environment marker."""
+    env = options["env"]
+    assert isinstance(env, Mapping)
+    assert env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
 def test_store_audit_streams_gc_and_restart_operations(
@@ -38,21 +46,22 @@ def test_store_audit_streams_gc_and_restart_operations(
     monkeypatch.setattr(store.env, "is_root", lambda **kwargs: False)
     monkeypatch.setattr(store.stream, "run", fake)
     store._gc_roots()
-    store._builder_ready(tmp_path, ("sudo", "-n"))
+    store._builder_ready(tmp_path, sudo.SUDO_PREFIX)
     gc_argv, gc_options = calls[0]
     assert gc_argv == ("nix-store", "--gc", "--print-roots")
     assert gc_options["display"] is stream.Display.LIVE
     assert gc_options["label"] == "store"
     assert gc_options["check"] is False
+    _assert_strict_env(gc_options)
     for argv, options in calls[1:]:
         assert options["display"] is stream.Display.LIVE
         assert options["label"] == "store"
         assert options["check"] is False
+        _assert_strict_env(options)
     kickstarts = [argv for argv, _ in calls if "kickstart" in argv]
     assert kickstarts == [
         (
-            "sudo",
-            "-n",
+            *sudo.SUDO_PREFIX,
             "launchctl",
             "kickstart",
             "-k",
@@ -91,9 +100,9 @@ def test_generations_listing_uses_the_session_prefix(
         return _completed(0, "1\t2026-01-01 00:00:00\n")
 
     monkeypatch.setattr(store.stream, "run", fake)
-    captured = store._capture_generations(("sudo", "-n"))
+    captured = store._capture_generations(sudo.SUDO_PREFIX)
     assert captured is not None
-    assert seen == [("sudo", "-n", "darwin-rebuild", "--list-generations")]
+    assert seen == [(*sudo.SUDO_PREFIX, "darwin-rebuild", "--list-generations")]
 
 
 def test_audit_has_no_separate_ticket_session() -> None:
@@ -106,7 +115,7 @@ def test_audit_requires_an_explicit_prefix_and_forwards_it(
 ) -> None:
     """Audit has no hidden default and hands its explicit prefix to every section."""
     assert (
-        inspect.signature(store.audit).parameters["sudo_prefix"].default
+        inspect.signature(store.audit).parameters["prefix"].default
         is inspect.Parameter.empty
     )
     calls: list[tuple[str, object]] = []
@@ -134,7 +143,7 @@ def test_audit_requires_an_explicit_prefix_and_forwards_it(
         "_builder_store",
         lambda root, prefix, **k: calls.append(("builder", tuple(prefix))),
     )
-    store.audit(Path("/repo"), sudo_prefix=("priv", "-n"))
+    store.audit(Path("/repo"), prefix=("priv", "-n"))
     assert calls == [
         ("closures", None),
         ("generations", ("priv", "-n")),

@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, process, services, stream
+from nucleus.core import jsonio, process, services, stream, sudo
 from nucleus.core.command import command_argv
 from nucleus_apply import console
 from nucleus_apply.console import ApplyError
@@ -52,6 +52,7 @@ def clear(
             command_argv(root / "src", "svc", "enable", target),
             display=stream.Display.LIVE,
             label=_LABEL,
+            env=sudo.with_noninteractive_env({}),
             check=False,
             report=report,
             stage=stage,
@@ -68,6 +69,7 @@ def repair(
     host: str,
     targets: Sequence[str],
     *,
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> None:
@@ -87,12 +89,13 @@ def repair(
         entry = _entry(registry, host, target)
         if entry is None:
             console.die(f"no registry entry for {target}", label=_LABEL)
-        if not _loaded(entry, target, report=report, stage=stage):
+        if not _loaded(entry, target, prefix=prefix, report=report, stage=stage):
             console.say(f"starting {target} after rebuild", label=_LABEL)
             started = stream.run(
                 command_argv(root / "src", "svc", "start", target),
                 display=stream.Display.LIVE,
                 label=_LABEL,
+                env=sudo.with_noninteractive_env({}),
                 check=False,
                 report=report,
                 stage=stage,
@@ -146,6 +149,7 @@ def _loaded(
     entry: Mapping[str, jsonio.JSON],
     target: str,
     *,
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> bool:
@@ -155,7 +159,9 @@ def _loaded(
     scope = declared_scope if isinstance(declared_scope, str) else "system"
     match svc_type:
         case "macos-launchctl":
-            return _launchd_loaded(entry, target, scope, report=report, stage=stage)
+            return _launchd_loaded(
+                entry, target, scope, prefix=prefix, report=report, stage=stage
+            )
         case "nixos-systemctl":
             return _systemd_loaded(entry, target, scope, report=report, stage=stage)
         case _:
@@ -169,13 +175,14 @@ def _launchd_loaded(
     target: str,
     scope: str,
     *,
+    prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> bool:
     """Return whether launchd knows ``target``, telling absence from a failed probe."""
     if shutil.which("launchctl") is None:
         console.die(f"launchctl is unavailable; cannot probe {target}", label=_LABEL)
-    prefix: tuple[str, ...] = ("sudo", "-n") if scope == "system" else ()
+    effective = prefix if scope == "system" else ()
     domain = entry.get("launchdDomain")
     resolved = _resolve_target(
         scope,
@@ -185,7 +192,7 @@ def _launchd_loaded(
         stage=stage,
     )
     print_probe = _probe(
-        (*prefix, "launchctl", "print", resolved), report=report, stage=stage
+        (*effective, "launchctl", "print", resolved), report=report, stage=stage
     )
     if print_probe.ok:
         return True
@@ -298,6 +305,7 @@ def _probe(
         argv,
         display=stream.Display.LIVE,
         label=_PROBE_LABEL,
+        env=sudo.with_noninteractive_env({}),
         check=False,
         out=sys.stderr,
         err=sys.stderr,

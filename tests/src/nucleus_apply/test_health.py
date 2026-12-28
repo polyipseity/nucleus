@@ -1,12 +1,12 @@
 """Tests for the apply-time health checks."""
 
-from collections.abc import Sequence
+import inspect
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Self
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus_apply import health
 from nucleus_apply.console import ApplyError
 
@@ -45,6 +45,9 @@ def test_health_check_sops_decryption_is_hidden_secret(
     assert options["reason"] is stream.HiddenReason.SECRET
     assert options["label"] == "health"
     assert options["check"] is False
+    env = options["env"]
+    assert isinstance(env, Mapping)
+    assert env[sudo.NONINTERACTIVE_ENV] == "1"
     captured = capsys.readouterr()
     assert plaintext not in captured.out
     assert plaintext not in captured.err
@@ -63,7 +66,7 @@ def test_zero_min_free_disables_only_the_disk_check(
     monkeypatch.setattr(
         health, "_check_secret_health", lambda root, **kwargs: seen.append("secrets")
     )
-    health.run(Path("/repo"), min_free_bytes=0, secret_health=True)
+    health.run(Path("/repo"), min_free_bytes=0, secret_health=True, prefix=())
     assert seen == ["network", "secrets"]
     assert (
         "health: disk space check disabled (--min-free-bytes 0)\n"
@@ -206,40 +209,12 @@ def test_health_connectivity_probes_are_hidden_background_and_report_one_line(
         assert options["reason"] is stream.HiddenReason.BACKGROUND
         assert options["label"] == "health"
         assert options["check"] is False
+        env = options["env"]
+        assert isinstance(env, Mapping)
+        assert env[sudo.NONINTERACTIVE_ENV] == "1"
     out = capsys.readouterr().out
     for target in health._CONNECTIVITY_TARGETS:
         assert f"health: {target}: HTTP 200\n" in out
-
-
-def _stub_sudo(
-    monkeypatch: pytest.MonkeyPatch, events: list[str], failure: str = ""
-) -> None:
-    """Replace the health sudo session with one recording its lifecycle."""
-
-    class _Session:
-        """A fake SudoSession recording start and stop."""
-
-        def __init__(self, *, interval: float = 55.0) -> None:
-            """Keep the constructor contract without touching the host."""
-            del interval
-
-        @property
-        def prefix(self) -> tuple[str, ...]:
-            """Return the noninteractive prefix for the store audit."""
-            return ("sudo", "-n")
-
-        def start(self, **kwargs: object) -> Self:
-            """Record the start or raise the configured authentication failure."""
-            if failure:
-                raise health.sudo.SudoAuthError(failure)
-            events.append("start")
-            return self
-
-        def stop(self) -> None:
-            """Record the session shutdown."""
-            events.append("stop")
-
-    monkeypatch.setattr(health.sudo, "SudoSession", _Session)
 
 
 def _stub_checks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -255,111 +230,83 @@ def _record_audit(
     """Replace the store audit with one recording its root and prefix."""
     seen: list[tuple[Path, tuple[str, ...]]] = []
 
-    def fake_audit(root: Path, *, sudo_prefix: Sequence[str], **kwargs: object) -> None:
+    def fake_audit(root: Path, *, prefix: tuple[str, ...], **kwargs: object) -> None:
         """Record the audit root and the prefix it received."""
-        seen.append((root, tuple(sudo_prefix)))
+        del kwargs
+        seen.append((root, prefix))
 
     monkeypatch.setattr(health, "audit", fake_audit)
     return seen
 
 
-def test_health_explicit_sudo_prefix_is_forwarded_without_a_session(
+def test_health_run_requires_an_explicit_prefix() -> None:
+    """Health.run has no default prefix path."""
+    assert inspect.signature(health.run).parameters["prefix"].default is (
+        inspect.Parameter.empty
+    )
+
+
+def test_health_forwards_the_explicit_prefix_without_a_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An explicit prefix forwards to the audit and never constructs SudoSession."""
     _stub_checks(monkeypatch)
     seen = _record_audit(monkeypatch)
     monkeypatch.setattr(health.shutil, "which", lambda name: "/bin/nix")
-    monkeypatch.setattr(health.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(
         health.sudo,
         "SudoSession",
-        lambda **options: pytest.fail("explicit prefix must not start a session"),
+        lambda **options: pytest.fail("health.run must not start a session"),
     )
     health.run(
         Path("/repo"),
         min_free_bytes=0,
         secret_health=False,
         store_audit=True,
-        sudo_prefix=("sudo", "-n"),
+        prefix=("priv", "-n"),
     )
-    assert seen == [(Path("/repo"), ("sudo", "-n"))]
-
-
-def test_health_store_audit_starts_and_stops_a_session_on_darwin(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A Darwin store audit runs inside one session and passes its prefix."""
-    events: list[str] = []
-    _stub_sudo(monkeypatch, events)
-    _stub_checks(monkeypatch)
-    seen = _record_audit(monkeypatch)
-    monkeypatch.setattr(health.shutil, "which", lambda name: "/bin/nix")
-    monkeypatch.setattr(health.platform, "system", lambda: "Darwin")
-    health.run(Path("/repo"), min_free_bytes=0, secret_health=False, store_audit=True)
-    assert seen == [(Path("/repo"), ("sudo", "-n"))]
-    assert events == ["start", "stop"]
+    assert seen == [(Path("/repo"), ("priv", "-n"))]
 
 
 def test_health_store_audit_skips_the_session_on_non_darwin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A non-Darwin store audit uses an empty prefix without constructing a session."""
+    """A non-Darwin store audit forwards its explicit prefix without a session."""
     _stub_checks(monkeypatch)
     seen = _record_audit(monkeypatch)
     monkeypatch.setattr(health.shutil, "which", lambda name: "/bin/nix")
-    monkeypatch.setattr(health.platform, "system", lambda: "Linux")
     monkeypatch.setattr(
         health.sudo,
         "SudoSession",
-        lambda **options: pytest.fail("non-Darwin audit must not start a session"),
+        lambda **options: pytest.fail("health.run must not start a session"),
     )
-    health.run(Path("/repo"), min_free_bytes=0, secret_health=False, store_audit=True)
-    assert seen == [(Path("/repo"), ())]
+    health.run(
+        Path("/repo"),
+        min_free_bytes=0,
+        secret_health=False,
+        store_audit=True,
+        prefix=sudo.SUDO_PREFIX,
+    )
+    assert seen == [(Path("/repo"), sudo.SUDO_PREFIX)]
 
 
 def test_health_store_audit_skips_the_session_when_audit_will_not_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A Darwin run that cannot find nix neither audits nor starts a session."""
+    """A run that cannot find nix neither audits nor starts a session."""
     _stub_checks(monkeypatch)
     seen = _record_audit(monkeypatch)
     monkeypatch.setattr(health.shutil, "which", lambda name: None)
-    monkeypatch.setattr(health.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(
         health.sudo,
         "SudoSession",
         lambda **options: pytest.fail("a skipped audit must not start a session"),
     )
-    health.run(Path("/repo"), min_free_bytes=0, secret_health=False, store_audit=True)
-    assert seen == []
-
-
-def test_health_store_audit_auth_failure_is_an_apply_error(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """A failed session start reports the normal apply error and skips the audit."""
-    events: list[str] = []
-    _stub_sudo(
-        monkeypatch,
-        events,
-        failure="sudo -v failed with status 1: a password is required",
+    health.run(
+        Path("/repo"),
+        min_free_bytes=0,
+        secret_health=False,
+        store_audit=True,
+        prefix=sudo.SUDO_PREFIX,
     )
-    _stub_checks(monkeypatch)
-    seen = _record_audit(monkeypatch)
-    monkeypatch.setattr(health.shutil, "which", lambda name: "/bin/nix")
-    monkeypatch.setattr(health.platform, "system", lambda: "Darwin")
-    with pytest.raises(ApplyError) as raised:
-        health.run(
-            Path("/repo"), min_free_bytes=0, secret_health=False, store_audit=True
-        )
-    assert raised.value.code == 1
-    assert raised.value.reported is True
-    assert str(raised.value) == "sudo -v failed with status 1: a password is required"
     assert seen == []
-    assert events == []
-    assert (
-        capsys.readouterr().err
-        == "apply: error: sudo -v failed with status 1: a password is required\n"
-    )

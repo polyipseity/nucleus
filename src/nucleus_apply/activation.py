@@ -15,7 +15,7 @@ from types import MappingProxyType
 from typing import cast
 
 from nucleus import Invocation
-from nucleus.core import fs, jsonio, output, roots, stream
+from nucleus.core import fs, jsonio, output, roots, stream, sudo
 from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
@@ -356,6 +356,7 @@ def configure_xcode_select(
         (_XCODE_SELECT, "--switch", str(sdk)),
         display=stream.Display.LIVE,
         label="activation",
+        env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,
@@ -481,6 +482,7 @@ def configure_ssh_access(
         (_DSEDITGROUP, "-o", "delete", "-q", _SSH_ACCESS_GROUP),
         display=stream.Display.LIVE,
         label="activation",
+        env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,
@@ -545,6 +547,7 @@ def configure_monitor_color_profile(
         (_DEFAULTS, "delete", _COLOR_SYNC_DOMAIN),
         display=stream.Display.LIVE,
         label="activation",
+        env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,

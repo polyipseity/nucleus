@@ -7,6 +7,7 @@ touched.
 
 import importlib
 import importlib.util
+import os
 import sys
 import threading
 import time
@@ -16,7 +17,7 @@ from types import ModuleType
 
 import pytest
 
-from nucleus.core import process, space, stream
+from nucleus.core import process, space, stream, sudo
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -175,6 +176,81 @@ def test_main_prints_usage_for_apply_help_without_uv(
     )
     assert output.out == usage
     assert output.err == ""
+    assert captured == []
+
+
+def test_main_leading_noninteractive_is_consumed_and_marks_the_child_env(
+    launcher: ModuleType,
+    captured: list[tuple[tuple[str, ...], Mapping[str, str], Mapping[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The leading flag is removed from apply argv and sets only the child marker."""
+    monkeypatch.setenv("VIRTUAL_ENV", "/stale/venv")
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+
+    assert launcher.main(("--non-interactive", "status", "--json")) == 3
+
+    command, environment, options = captured[-1]
+    root = Path(__file__).resolve().parents[2]
+    assert command == (
+        "uv",
+        "run",
+        "--locked",
+        "--project",
+        str(root),
+        "python",
+        "-c",
+        launcher._DRIVER,
+        str(root / "src"),
+        "apply",
+        "status",
+        "--json",
+    )
+    assert "--non-interactive" not in command
+    assert "VIRTUAL_ENV" not in environment
+    assert environment[sudo.NONINTERACTIVE_ENV] == "1"
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+    assert options["stdio"] is stream.Stdio.INHERIT
+
+
+def test_main_noninteractive_help_prints_usage_and_launcher_line_without_uv(
+    launcher: ModuleType,
+    captured: list[tuple[tuple[str, ...], Mapping[str, str], Mapping[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Launcher help appends its strict-mode line and never mutates the environment."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+
+    assert launcher.main(("--non-interactive", "--help")) == 0
+
+    output = capsys.readouterr()
+    root = Path(__file__).resolve().parents[2]
+    usage = (
+        (root / "src" / "nucleus_apply" / "usage.txt")
+        .read_text(encoding="utf-8")
+        .replace("{min_free_bytes}", str(space.minimum(space.load())))
+    )
+    launcher_line = (
+        "  --non-interactive  Forbid privilege prompts "
+        "(equivalent to NUCLEUS_NONINTERACTIVE=1).\n"
+    )
+    assert output.out == usage + launcher_line
+    assert output.err == ""
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+    assert captured == []
+
+
+def test_main_noninteractive_after_an_apply_argument_exits_usage(
+    launcher: ModuleType,
+    captured: list[tuple[tuple[str, ...], Mapping[str, str], Mapping[str, object]]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The launcher-only flag is accepted only before every apply argument."""
+    assert launcher.main(("status", "--non-interactive")) == 2
+    assert "apply: error: unknown option '--non-interactive'\n" in (
+        capsys.readouterr().err
+    )
     assert captured == []
 
 

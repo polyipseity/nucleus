@@ -5,14 +5,14 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus.core.cli import Parsed
 from nucleus.core.platform_ import Host
 from nucleus_apply import activation, cli
@@ -149,6 +149,10 @@ def _delegate_to_child(
     def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
         """Record the argv and options, then run the scripted child live."""
         observed.append((tuple(argv), options))
+        env = options["env"]
+        if not isinstance(env, Mapping):
+            raise TypeError(f"unexpected env: {env!r}")
+        assert env[sudo.NONINTERACTIVE_ENV] == "1"
         display = options["display"]
         label = options["label"]
         if not isinstance(display, stream.Display):

@@ -2,11 +2,12 @@
 
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio, process, stream
+from nucleus.core import jsonio, process, stream, sudo
 from nucleus.core.command import command_argv
 from nucleus_apply import gates
 from nucleus_apply.console import ApplyError
@@ -18,6 +19,13 @@ __all__ = ()
 def _completed(status: int = 0, stdout: str = "") -> process.Completed:
     """Return a captured result with the given status and stdout."""
     return process.Completed(argv=(), returncode=status, stdout=stdout, stderr="")
+
+
+def _assert_strict_env(options: Mapping[str, object]) -> None:
+    """Assert the child carries the noninteractive environment marker."""
+    env = options["env"]
+    assert isinstance(env, Mapping)
+    assert env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
 def _registry() -> dict[str, jsonio.JSON]:
@@ -184,7 +192,7 @@ def test_launchd_absence_is_a_failed_probe_not_a_crash(
     monkeypatch.setattr(gates, "_session_uid", lambda *a, **k: "501")
     monkeypatch.setattr(gates.stream, "run", lambda *a, **k: _completed(113))
     entry = {"type": "macos-launchctl", "service": "label"}
-    assert gates._launchd_loaded(entry, "label", "user") is False
+    assert gates._launchd_loaded(entry, "label", "user", prefix=()) is False
 
 
 def test_launchd_message_it_could_not_find_the_service(
@@ -201,7 +209,7 @@ def test_launchd_message_it_could_not_find_the_service(
         ),
     )
     entry = {"type": "macos-launchctl", "service": "label"}
-    assert gates._launchd_loaded(entry, "label", "user") is False
+    assert gates._launchd_loaded(entry, "label", "user", prefix=()) is False
 
 
 def test_launchd_reports_an_unexpected_probe_failure(
@@ -219,7 +227,7 @@ def test_launchd_reports_an_unexpected_probe_failure(
     )
     entry = {"type": "macos-launchctl", "service": "label"}
     with pytest.raises(ApplyError):
-        gates._launchd_loaded(entry, "label", "user")
+        gates._launchd_loaded(entry, "label", "user", prefix=())
     assert "launchctl exit 7" in capsys.readouterr().err
 
 
@@ -229,15 +237,19 @@ def test_launchd_system_probe_uses_noninteractive_sudo(
     """A system-scope launchd probe carries the noninteractive sudo prefix."""
     monkeypatch.setattr(gates.shutil, "which", lambda name: "/bin/launchctl")
     monkeypatch.setattr(gates, "_session_uid", lambda *a, **k: "501")
-    seen: list[tuple[str, ...]] = []
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
     monkeypatch.setattr(
         gates.stream,
         "run",
-        lambda argv, **options: seen.append(tuple(argv)) or _completed(0),
+        lambda argv, **options: seen.append((tuple(argv), options)) or _completed(0),
     )
     entry = {"type": "macos-launchctl", "service": "label"}
-    assert gates._launchd_loaded(entry, "label", "system") is True
-    assert seen == [("sudo", "-n", "launchctl", "print", "system/label")]
+    assert (
+        gates._launchd_loaded(entry, "label", "system", prefix=sudo.SUDO_PREFIX) is True
+    )
+    argv, options = seen[0]
+    assert argv == (*sudo.SUDO_PREFIX, "launchctl", "print", "system/label")
+    _assert_strict_env(options)
 
 
 def test_repair_starts_only_the_unloaded_targets(
@@ -256,7 +268,12 @@ def test_repair_starts_only_the_unloaded_targets(
         "run",
         lambda argv, **options: started.append(argv) or _completed(),
     )
-    gates.repair(tmp_path, "MacBook", ("caddy", "cloud-mount@home", "cloud-mount@home"))
+    gates.repair(
+        tmp_path,
+        "MacBook",
+        ("caddy", "cloud-mount@home", "cloud-mount@home"),
+        prefix=sudo.SUDO_PREFIX,
+    )
     assert started == [
         command_argv(tmp_path / "src", "svc", "start", "cloud-mount@home")
     ]
@@ -268,7 +285,7 @@ def test_repair_reports_an_unknown_target(
     """A target no row names is a hard error rather than a silent skip."""
     monkeypatch.setattr(gates, "_registry", lambda root: _registry())
     with pytest.raises(ApplyError):
-        gates.repair(tmp_path, "MacBook", ("mystery",))
+        gates.repair(tmp_path, "MacBook", ("mystery",), prefix=sudo.SUDO_PREFIX)
     assert "enable: error: no registry entry for mystery" in capsys.readouterr().err
 
 
@@ -280,7 +297,7 @@ def test_repair_reports_a_failed_start(
     monkeypatch.setattr(gates, "_loaded", lambda entry, target, **k: False)
     monkeypatch.setattr(gates.stream, "run", lambda argv, **options: _completed(1))
     with pytest.raises(ApplyError):
-        gates.repair(tmp_path, "MacBook", ("caddy",))
+        gates.repair(tmp_path, "MacBook", ("caddy",), prefix=sudo.SUDO_PREFIX)
     assert "could not start caddy after rebuild" in capsys.readouterr().err
 
 
@@ -305,13 +322,19 @@ def test_gates_announce_enable_and_start_actions(
     assert calls[0]["display"] is stream.Display.LIVE
     assert calls[0]["label"] == "enable"
     assert calls[0]["check"] is False
+    env = calls[0]["env"]
+    assert isinstance(env, Mapping)
+    assert env[sudo.NONINTERACTIVE_ENV] == "1"
     monkeypatch.setattr(gates, "_registry", lambda root: _registry())
     monkeypatch.setattr(gates, "_loaded", lambda entry, target, **k: False)
     calls.clear()
-    gates.repair(tmp_path, "MacBook", ("caddy",))
+    gates.repair(tmp_path, "MacBook", ("caddy",), prefix=sudo.SUDO_PREFIX)
     assert calls[0]["display"] is stream.Display.LIVE
     assert calls[0]["label"] == "enable"
     assert calls[0]["check"] is False
+    env = calls[0]["env"]
+    assert isinstance(env, Mapping)
+    assert env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
 def test_gate_probes_stream_live_to_stderr(monkeypatch: pytest.MonkeyPatch) -> None:

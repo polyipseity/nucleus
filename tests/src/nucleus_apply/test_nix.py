@@ -7,7 +7,7 @@ from typing import NoReturn
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, stream, sudo
 from nucleus_apply import env, nix, rebuild
 
 """Public API of this test module (empty)."""
@@ -40,13 +40,22 @@ def test_a_clean_run_is_one_attempt(
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", fake)
-    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False).returncode == 0
+    assert (
+        nix.run(
+            tmp_path,
+            ("build", "./src#probe"),
+            as_root=False,
+            prefix=sudo.SUDO_PREFIX,
+        ).returncode
+        == 0
+    )
     assert len(attempts) == 1
     options = attempts[0]
     assert options["display"] is stream.Display.LIVE
     assert options["label"] == "apply"
     assert isinstance(options["env"], dict)
     assert options["env"]["NIX_PATH"] == "nixpkgs=/nix/store/pinned-nixpkgs"
+    assert options["env"][sudo.NONINTERACTIVE_ENV] == "1"
     assert options["watch"] is None
     assert options["check"] is False
 
@@ -64,7 +73,15 @@ def test_an_unrelated_failure_is_not_retried(
 
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", fake)
-    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False).returncode == 42
+    assert (
+        nix.run(
+            tmp_path,
+            ("build", "./src#probe"),
+            as_root=False,
+            prefix=sudo.SUDO_PREFIX,
+        ).returncode
+        == 42
+    )
     assert len(attempts) == 1
 
 
@@ -90,7 +107,15 @@ def test_the_signature_gets_exactly_one_repair_attempt(
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", fake)
     monkeypatch.setenv("NIX_CONFIG", "max-jobs = 4")
-    assert nix.run(tmp_path, ("build", "./src#probe"), as_root=False).returncode == 0
+    assert (
+        nix.run(
+            tmp_path,
+            ("build", "./src#probe"),
+            as_root=False,
+            prefix=sudo.SUDO_PREFIX,
+        ).returncode
+        == 0
+    )
     assert len(configs) == 2
     assert configs[0] == "max-jobs = 4"
     assert configs[1] == "max-jobs = 4\neval-cache = false"
@@ -108,7 +133,12 @@ def test_a_failed_repair_reports_the_original_status(
     results = iter([first, retry])
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", lambda argv, **options: next(results))
-    returned = nix.run(tmp_path, ("build", "./src#probe"), as_root=False)
+    returned = nix.run(
+        tmp_path,
+        ("build", "./src#probe"),
+        as_root=False,
+        prefix=sudo.SUDO_PREFIX,
+    )
     assert returned is first
     assert returned.returncode == 42
 
@@ -141,7 +171,11 @@ def test_the_watch_reaches_the_runner(
     monkeypatch.setattr(nix.stream, "run", fake)
     assert (
         nix.run(
-            tmp_path, ("build", "./src#probe"), as_root=False, watch=watch
+            tmp_path,
+            ("build", "./src#probe"),
+            as_root=False,
+            prefix=sudo.SUDO_PREFIX,
+            watch=watch,
         ).returncode
         == 0
     )
@@ -153,7 +187,12 @@ def test_the_unprivileged_argv_is_nix_with_the_dirty_warning(
 ) -> None:
     """A user-level invocation passes the arguments through unchanged."""
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
-    assert nix.argv(tmp_path, ("build", "./src#probe"), as_root=False) == (
+    assert nix.argv(
+        tmp_path,
+        ("build", "./src#probe"),
+        as_root=False,
+        prefix=sudo.SUDO_PREFIX,
+    ) == (
         "nix",
         "--option",
         "warn-dirty",
@@ -171,9 +210,14 @@ def test_the_privileged_argv_forwards_the_configuration(
     monkeypatch.setenv("NIX_CONFIG", "max-jobs = 4")
     monkeypatch.setenv("TERM", "xterm-256color")
     argv = nix.argv(
-        tmp_path, ("build", "./src#probe"), as_root=True, config="max-jobs = 4"
+        tmp_path,
+        ("build", "./src#probe"),
+        as_root=True,
+        config="max-jobs = 4",
+        prefix=sudo.SUDO_PREFIX,
     )
-    assert argv[:4] == ("sudo", "-n", "-H", "env")
+    assert argv[:4] == (*sudo.SUDO_PREFIX, "-H", "env")
+    assert f"{sudo.NONINTERACTIVE_ENV}=1" in argv
     assert "NIX_CONFIG=max-jobs = 4" in argv
     assert "NIX_PATH=nixpkgs=/nix/store/pinned-nixpkgs" in argv
     assert "TERM=xterm-256color" in argv
@@ -185,6 +229,21 @@ def test_the_privileged_argv_forwards_the_configuration(
         "build",
         "./src#probe",
     )
+
+
+def test_the_privileged_argv_uses_the_supplied_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The escalated form prepends the prefix it receives rather than a literal."""
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    argv = nix.argv(
+        tmp_path,
+        ("build", "./src#probe"),
+        as_root=True,
+        prefix=("priv", "-n"),
+    )
+    assert argv[:4] == ("priv", "-n", "-H", "env")
+    assert "sudo" not in argv
 
 
 def test_the_pin_environment_wins_over_the_eval(
@@ -233,6 +292,9 @@ def test_a_missing_pin_evaluates_live_and_keeps_parsed_output_on_stderr(
     assert options["err"] is sys.stderr
     assert options["report"] is None
     assert options["stage"] == ""
+    child_env = options["env"]
+    assert isinstance(child_env, Mapping)
+    assert child_env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
 def test_a_missing_pin_eval_failure_reports_the_concrete_error(
@@ -267,7 +329,12 @@ def test_nix_run_returns_completed_and_fatal_caller_raises_command_failed(
     )
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", lambda argv, **options: completed)
-    returned = nix.run(tmp_path, ("build", "./src#probe"), as_root=False)
+    returned = nix.run(
+        tmp_path,
+        ("build", "./src#probe"),
+        as_root=False,
+        prefix=sudo.SUDO_PREFIX,
+    )
     assert returned is completed
     with pytest.raises(process.CommandFailed) as raised:
         rebuild._require(returned)

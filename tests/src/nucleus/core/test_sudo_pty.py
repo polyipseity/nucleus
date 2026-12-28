@@ -332,3 +332,111 @@ def test_reset_health_system_prompts_once_and_reports_child_exit_detail(
     assert lines[:2] == ["-v", "password=secret"]
     assert lines[2].startswith("-n env ")
     assert "reset-health --system" in log_text
+
+
+def _write_apply_launcher_stubs(tmp_path: Path) -> tuple[Path, Path]:
+    """Create fake uv and the nested apply child, returning logs and script paths."""
+    uv = tmp_path / "uv"
+    uv.write_text(
+        "#!/bin/sh\n"
+        'printf \'%s\\n\' "$*" >> "$UV_LOG"\n'
+        'exec "$APPLY_PYTHON" "$APPLY_CHILD_SCRIPT"\n',
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    child = tmp_path / "apply_child.py"
+    child.write_text(
+        "import os\n"
+        "from pathlib import Path\n"
+        "from nucleus_apply import cli\n"
+        "outcome = 'OK'\n"
+        "try:\n"
+        "    session = cli._sudo_session(report=None, stage='health')\n"
+        "    session.stop()\n"
+        "except cli.ApplyError as error:\n"
+        "    outcome = f'ERROR:{error.code}:{error}'\n"
+        "marker = os.environ.get('NUCLEUS_NONINTERACTIVE', '')\n"
+        "Path(os.environ['APPLY_RESULT']).write_text(\n"
+        "    f'{outcome}|marker={marker}', encoding='utf-8'\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    return tmp_path / "uv.log", child
+
+
+def _launcher_script(args: tuple[str, ...]) -> str:
+    """Run scripts/apply.py with piped stdin/stderr over a real PTY."""
+    apply_path = Path(__file__).resolve().parents[4] / "scripts" / "apply.py"
+    return (
+        "import os\n"
+        "import runpy\n"
+        "import sys\n"
+        "_read, _write = os.pipe()\n"
+        "os.dup2(_read, 0)\n"
+        "os.close(_read)\n"
+        "os.close(_write)\n"
+        "_stderr_read, _write = os.pipe()\n"
+        "os.dup2(_write, 2)\n"
+        "os.close(_write)\n"
+        f"sys.argv = [{str(apply_path)!r}, {', '.join(repr(arg) for arg in args)}]\n"
+        f"runpy.run_path({str(apply_path)!r}, run_name='__main__')\n"
+    )
+
+
+@_pty_required
+def test_scripts_apply_interactive_prompts_through_the_controlling_terminal(
+    tmp_path: Path,
+) -> None:
+    """Piped apply stdio still prompts through /dev/tty and passes no strict marker."""
+    log = _write_stub(tmp_path)
+    uv_log, child = _write_apply_launcher_stubs(tmp_path)
+    result = tmp_path / "result.txt"
+    code, terminal = _run_pty_script(
+        tmp_path,
+        log,
+        result,
+        _launcher_script(("status",)),
+        {
+            "APPLY_PYTHON": sys.executable,
+            "APPLY_CHILD_SCRIPT": str(child),
+            "APPLY_RESULT": str(result),
+            "UV_LOG": str(uv_log),
+        },
+    )
+    assert code == 0, terminal
+    assert result.read_text(encoding="utf-8").startswith("OK|marker=")
+    assert terminal.count("[sudo] password:") == 1
+    assert log.read_text(encoding="utf-8").splitlines() == ["-v", "password=secret"]
+    uv_text = uv_log.read_text(encoding="utf-8")
+    assert "apply status" in uv_text
+    assert "--non-interactive" not in uv_text
+
+
+@_pty_required
+def test_scripts_apply_noninteractive_checks_sudo_hidden_and_propagates_marker(
+    tmp_path: Path,
+) -> None:
+    """The launcher flag reaches the nested apply marker and runs sudo -n -v hidden."""
+    log = _write_stub(tmp_path)
+    uv_log, child = _write_apply_launcher_stubs(tmp_path)
+    result = tmp_path / "result.txt"
+    code, terminal = _run_pty_script(
+        tmp_path,
+        log,
+        result,
+        _launcher_script(("--non-interactive", "status")),
+        {
+            "APPLY_PYTHON": sys.executable,
+            "APPLY_CHILD_SCRIPT": str(child),
+            "APPLY_RESULT": str(result),
+            "UV_LOG": str(uv_log),
+        },
+    )
+    assert code == 0, terminal
+    outcome = result.read_text(encoding="utf-8")
+    assert outcome.startswith("ERROR:1:")
+    assert outcome.endswith("|marker=1")
+    assert "sudo -n -v failed with status 1" in outcome
+    assert "[sudo] password:" not in terminal
+    assert log.read_text(encoding="utf-8").splitlines() == ["-n -v"]
+    assert "--non-interactive" not in uv_log.read_text(encoding="utf-8")

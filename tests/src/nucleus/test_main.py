@@ -15,6 +15,7 @@ from nucleus import Invocation, main
 from nucleus.core import cli as core_cli
 from nucleus.core import sudo
 from nucleus.core.cli import CommandSpec, Option, Subcommand
+from nucleus_update import cli as update_cli
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -958,3 +959,35 @@ def test_global_noninteractive_with_unknown_global_flag_exits_two(
     assert recorder.invocations == []
     assert "unknown option '--nope'" in capsys.readouterr().err
     assert sudo.NONINTERACTIVE_ENV not in os.environ
+
+
+def test_global_noninteractive_reaches_update_with_the_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The root flag reaches update with the strict marker in its environment."""
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    record = _Recorder()
+    specs = _live_specs()
+    module = ModuleType("nucleus_update")
+    vars(module)["main"] = record.handle
+    vars(module)["COMMAND_SPEC"] = specs["update"]
+    _install(monkeypatch, (_EntryPoint(name="update", target=module),))
+    assert main(["--non-interactive", "update"]) == 0
+    assert record.invocations == [
+        Invocation(command="update", args=(), flags=frozenset(), values={})
+    ]
+    assert record.noninteractive == ["1"]
+    assert sudo.NONINTERACTIVE_ENV not in os.environ
+
+
+def test_update_rejects_noninteractive_after_the_command(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The update command has no local flag and rejects one after its name."""
+    invocation = Invocation("update", ("--non-interactive",), frozenset(), {})
+    assert update_cli.main(invocation) == 2
+    err = capsys.readouterr().err
+    assert "unknown option '--non-interactive'" in err
+    assert all(
+        option.long != "--non-interactive" for option in update_cli.COMMAND_SPEC.options
+    )
