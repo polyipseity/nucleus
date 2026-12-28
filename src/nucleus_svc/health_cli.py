@@ -17,7 +17,7 @@ import shlex
 from collections.abc import Callable, Mapping, Sequence
 
 from nucleus.core import cli as core_cli
-from nucleus.core import stream
+from nucleus.core import stream, sudo
 from nucleus.core.cli import Option, Positional, Subcommand
 from nucleus.core.command import command_argv
 from nucleus_svc import console, context, health_records, registry
@@ -42,6 +42,7 @@ _FORWARDED_ENV = (
     "NUCLEUS_USER_ROOT",
     "NUCLEUS_LOG_DIR",
     "NUCLEUS_SYSTEM_LOG_DIR",
+    "NUCLEUS_NONINTERACTIVE",
 )
 
 """The health verbs that mutate a record and need elevation for the SYSTEM scope."""
@@ -164,7 +165,7 @@ def mutate(
             raise console.SvcError(
                 f"{elevation_required(command)}; no sudo session is active"
             )
-        return run_elevated(reentry_arguments, sudo_prefix=sudo_prefix)
+        return run_elevated(reentry_arguments)
     return operation(health_records.HealthStore.for_scope(scope))
 
 
@@ -197,16 +198,17 @@ def elevation_required(command: Sequence[str]) -> str:
     return f"{shlex.join(command)} requires elevation"
 
 
-def run_elevated(arguments: Sequence[str], *, sudo_prefix: Sequence[str]) -> int:
-    """Re-enter ``nucleus svc`` with ``arguments`` under ``sudo_prefix``."""
-    forwarded = tuple(
-        f"{name}={os.environ[name]}" for name in _FORWARDED_ENV if name in os.environ
-    )
+def run_elevated(arguments: Sequence[str]) -> int:
+    """Re-enter ``nucleus svc`` strictly under the central ``sudo -n`` prefix."""
+    forwarded = {
+        name: os.environ[name] for name in _FORWARDED_ENV if name in os.environ
+    }
+    marked = sudo.with_noninteractive_env(forwarded)
     source_root = context.repository_root() / "src"
     argv = (
-        *sudo_prefix,
+        *sudo.SUDO_PREFIX,
         "env",
-        *forwarded,
+        *(f"{name}={value}" for name, value in marked.items()),
         *command_argv(source_root, "svc", *arguments),
     )
     shown = shlex.join(("nucleus", "svc", *arguments))

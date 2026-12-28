@@ -244,3 +244,16 @@ def test_hermes_config_main_reports_a_malformed_user_record(tmp_path, capsys):
         == 1
     )
     assert "homeDirectory" in capsys.readouterr().err
+
+
+def test_the_symlink_probe_keeps_the_combined_approved_snippet() -> None:
+    """The combined Developer Mode/Administrator probe stays one PowerShell call."""
+    source = (
+        Path(__file__).resolve().parents[3]
+        / "src"
+        / "nucleus_windows"
+        / "hermes_config.py"
+    ).read_text(encoding="utf-8")
+    assert "WindowsBuiltInRole]::Administrator" in source
+    assert "AllowDevelopmentWithoutDevLicense" in source
+    assert "IsUserAnAdmin" not in source

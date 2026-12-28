@@ -18,6 +18,7 @@ in
 {
   systemd.services.camilladsp = {
     description = "CamillaDSP audio processor with websocket API";
+    environment.NUCLEUS_NONINTERACTIVE = "1";
     after = [
       "network-online.target"
       "sound.target"
@@ -58,6 +59,7 @@ in
   # (src/nucleus/posix/logging.nix); file pairs are the macOS and Windows rule.
   systemd.user.services.camilladsp-heartbeat = {
     description = "CamillaDSP config heartbeat";
+    environment.NUCLEUS_NONINTERACTIVE = "1";
     serviceConfig = {
       Type = "simple";
       Restart = "always";

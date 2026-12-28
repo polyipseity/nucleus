@@ -321,7 +321,7 @@ def test_windows_service_health_requires_explicit_scope_and_clears_only_that_sco
     monkeypatch.setattr(
         service_entries.health_records, "boot_id", lambda **_kwargs: "boot-1"
     )
-    monkeypatch.setattr(service_entries, "_is_elevated", lambda: True)
+    monkeypatch.setattr(service_entries.privilege, "is_administrator", lambda: True)
     user_store = service_entries.health_records.HealthStore(
         scope="user", root=tmp_path / "user"
     )
@@ -364,7 +364,7 @@ def test_windows_service_health_threads_report_and_stage_to_reset_scope(
         seen.append((scope, report, stage))
 
     monkeypatch.setattr(service_entries.health_records, "reset_scope", reset)
-    monkeypatch.setattr(service_entries, "_is_elevated", lambda: True)
+    monkeypatch.setattr(service_entries.privilege, "is_administrator", lambda: True)
     report = stream.Report(frozenset(), tmp_path / "apply.log")
 
     assert (
@@ -393,7 +393,7 @@ def test_windows_service_health_instance_read_rejects_contradicting_scope(
     monkeypatch.setattr(
         service_entries.health_records, "boot_id", lambda **_kwargs: "boot-1"
     )
-    monkeypatch.setattr(service_entries, "_is_elevated", lambda: True)
+    monkeypatch.setattr(service_entries.privilege, "is_administrator", lambda: True)
     monkeypatch.setattr(
         service_entries.context,
         "services_document",
@@ -439,7 +439,7 @@ def test_windows_service_health_refuses_unprivileged_system_mutation(
     monkeypatch.setattr(
         service_entries.health_records, "boot_id", lambda **_kwargs: "boot-1"
     )
-    monkeypatch.setattr(service_entries, "_is_elevated", lambda: False)
+    monkeypatch.setattr(service_entries.privilege, "is_administrator", lambda: False)
     system_store = service_entries.health_records.HealthStore(
         scope="system", root=tmp_path / "system"
     )
@@ -1428,3 +1428,9 @@ def test_misc_hub_entry_reports_a_junction_failure_without_a_traceback(
     captured = capsys.readouterr()
     assert "New-NucleusHub: failed to create junction" in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_service_entries_uses_the_shared_privilege_probe() -> None:
+    """The local elevation helper is gone in favour of nucleus_windows.privilege."""
+    assert not hasattr(service_entries, "_is_elevated")
+    assert not hasattr(service_entries, "_Shell32")

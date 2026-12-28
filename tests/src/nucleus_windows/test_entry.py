@@ -6,7 +6,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import jsonio
+from nucleus.core import jsonio, sudo
 from nucleus.core.cli import Parsed
 from nucleus_windows import entry
 
@@ -249,6 +249,7 @@ def test_an_elevated_session_converges_with_the_document(
         {"users": ["guest user"], "config_files": [], "vm_setup": True},
     )
     seen: list[entry._Values] = []
+    monkeypatch.setattr(entry.privilege, "is_administrator", lambda: True)
     monkeypatch.setattr(
         entry,
         "_converge",
@@ -266,7 +267,8 @@ def test_an_elevated_session_converges_with_the_document(
 
 def test_an_unelevated_session_relaunches(monkeypatch: pytest.MonkeyPatch):
     """A regular user's session re-launches itself and reports what that session said."""
-    monkeypatch.setattr(entry, "_is_administrator", lambda: False)
+    monkeypatch.setattr(entry.privilege, "is_administrator", lambda: False)
+    monkeypatch.setattr(entry.privilege, "is_interactive", lambda: True)
     seen: list[entry._Values] = []
     monkeypatch.setattr(entry, "_relaunch", lambda values: seen.append(values) or 5)
     assert entry.main(_invocation("--user", "admin", "--replica-sync")) == 5
@@ -279,7 +281,8 @@ def test_an_unelevated_session_preserves_verbose_and_min_free(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """The options that only apply parses survive the elevation re-launch."""
-    monkeypatch.setattr(entry, "_is_administrator", lambda: False)
+    monkeypatch.setattr(entry.privilege, "is_administrator", lambda: False)
+    monkeypatch.setattr(entry.privilege, "is_interactive", lambda: True)
     seen: list[entry._Values] = []
     monkeypatch.setattr(entry, "_relaunch", lambda values: seen.append(values) or 0)
     assert entry.main(_invocation("--verbose=rebuild", "--min-free-bytes", "007")) == 0
@@ -290,7 +293,7 @@ def test_an_already_elevated_session_is_refused(
     monkeypatch: pytest.MonkeyPatch, capsys
 ):
     """An elevated apply is refused before any state change, not re-launched."""
-    monkeypatch.setattr(entry, "_is_administrator", lambda: True)
+    monkeypatch.setattr(entry.privilege, "is_administrator", lambda: True)
     monkeypatch.setattr(
         entry, "_relaunch", lambda values: pytest.fail("an elevated session relaunched")
     )
@@ -311,10 +314,12 @@ def test_the_convergence_records_its_environment_before_it_runs(
     )
     monkeypatch.setenv("NUCLEUS_HOST", "stale")
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", "stale")
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
     assert entry._converge(entry._Values(users=("admin",))) == 0
     assert recorded == [tmp_path]
     assert entry.os.environ["NUCLEUS_REPO_ROOT"] == str(tmp_path)
     assert entry.os.environ["NUCLEUS_HOST"] == "Windows"
+    assert entry.os.environ["NUCLEUS_NONINTERACTIVE"] == "1"
     assert seen == [Invocation("apply", ("--user", "admin"), frozenset(), {})]
 
 
@@ -332,3 +337,38 @@ def test_a_new_checkout_is_written_at_machine_scope(
     )
     entry._record_machine_repo_root(tmp_path)
     assert written == [str(tmp_path)]
+
+
+def test_params_json_requires_an_administrator_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """The elevated parameter document is refused outside an Administrator session."""
+    document = tmp_path / "params.json"
+    jsonio.write_atomic(document, {"users": ["admin"]})
+    monkeypatch.setattr(entry.privilege, "is_administrator", lambda: False)
+    monkeypatch.setattr(
+        entry,
+        "_converge",
+        lambda values: pytest.fail("a non-admin session converged params"),
+    )
+    monkeypatch.setattr(
+        entry, "_relaunch", lambda values: pytest.fail("params re-launched UAC")
+    )
+    assert entry.main(_invocation("--params-json", str(document))) == 1
+    error = capsys.readouterr().err
+    assert "Administrator" in error
+    assert "require elevation" in error
+
+
+def test_noninteractive_or_consoleless_relaunch_refuses_clearly(
+    monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """A strict or windowless session reports UAC unavailability and does not relaunch."""
+    monkeypatch.setattr(entry.privilege, "is_administrator", lambda: False)
+    monkeypatch.setattr(entry.privilege, "is_interactive", lambda: False)
+    monkeypatch.setattr(
+        entry, "_relaunch", lambda values: pytest.fail("UAC prompt attempted")
+    )
+    assert entry.main(_invocation()) == 1
+    error = capsys.readouterr().err
+    assert "console" in error.casefold() or "noninteractive" in error.casefold()

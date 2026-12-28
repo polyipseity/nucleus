@@ -101,6 +101,7 @@ in
               "exec ${nixStoreGc}"
             ];
             EnvironmentVariables = {
+              NUCLEUS_NONINTERACTIVE = "1";
               NUCLEUS_GC_EXPIRY = config.modules.gc.expiry;
               NUCLEUS_GC_NIX_EXPIRY = config.modules.gc.nixStoreExpiry;
               NUCLEUS_GC_GENERATIONS_KEEP = toString config.modules.gc.generationsKeep;
@@ -142,6 +143,7 @@ in
               "exec ${logGcSystem}"
             ];
             EnvironmentVariables = {
+              NUCLEUS_NONINTERACTIVE = "1";
               NUCLEUS_LOG_EXPIRY = config.nucleus.logging.rotation.expiry;
             };
             RunAtLoad = false;
@@ -161,6 +163,7 @@ in
               "gc"
             ];
             EnvironmentVariables = {
+              NUCLEUS_NONINTERACTIVE = "1";
               NUCLEUS_GC_EXPIRY = config.modules.gc.expiry;
               NUCLEUS_LOG_EXPIRY = config.nucleus.logging.rotation.expiry;
               NUCLEUS_GC_GENERATIONS_KEEP = toString config.modules.gc.generationsKeep;

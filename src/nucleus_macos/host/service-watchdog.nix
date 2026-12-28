@@ -33,6 +33,7 @@ let
     HOME = "/var/root";
     NIX_SSL_CERT_FILE = resolveValue "NIX_SSL_CERT_FILE";
     NUCLEUS_HOST = resolveValue "NUCLEUS_HOST";
+    NUCLEUS_NONINTERACTIVE = "1";
   };
 in
 {

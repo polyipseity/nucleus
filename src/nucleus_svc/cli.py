@@ -522,9 +522,7 @@ def _run_reset_health(options: _Options, elevated: bool, sudo_available: bool) -
     session = sudo.SudoSession()
     session.start()
     try:
-        return health_cli.run_elevated(
-            ("reset-health", "--system"), sudo_prefix=session.prefix
-        )
+        return health_cli.run_elevated(("reset-health", "--system"))
     finally:
         session.stop()
 

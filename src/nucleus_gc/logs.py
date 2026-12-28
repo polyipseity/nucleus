@@ -1,12 +1,11 @@
 """Log rotation and expiry, delegated to the logs app under each scope."""
 
 import os
-import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, stream
+from nucleus.core import jsonio, stream, sudo
 from nucleus.core.command import command_argv
 from nucleus_gc import console, context
 from nucleus_gc.options import Options
@@ -29,7 +28,7 @@ def rotate_and_expire(
     root: Path,
     options: Options,
     *,
-    sudo_prefix: Sequence[str] = context.SUDO_PREFIX,
+    sudo_prefix: Sequence[str],
 ) -> int:
     """Rotate and expire the USER and SYSTEM logs, returning the last failure."""
     services = root / "src" / "nucleus_svc" / "services.json"
@@ -62,26 +61,30 @@ def rotate_and_expire(
         )
         status = _expire(root, "system", expiry=expiry) or status
         return status
-    if shutil.which("sudo") is not None and not context.is_root():
-        console.say(
-            f"system log dir '{system_dir}' not writable by current user; "
-            "escalating to root"
+    if context.is_root():
+        console.warn(
+            f"system log dir '{system_dir}' not writable and cannot escalate; skipping"
         )
-        return (
-            _escalate(
-                root,
-                max_size=max_size,
-                max_files=max_files,
-                compress=compress,
-                expiry=expiry,
-                sudo_prefix=sudo_prefix,
-            )
-            or status
+        return status
+    if not sudo_prefix:
+        raise console.GcError(
+            f"system log dir '{system_dir}' is not writable and no sudo session is active"
         )
-    console.warn(
-        f"system log dir '{system_dir}' not writable and cannot escalate; skipping"
+    console.say(
+        f"system log dir '{system_dir}' not writable by current user; "
+        "escalating to root"
     )
-    return status
+    return (
+        _escalate(
+            root,
+            max_size=max_size,
+            max_files=max_files,
+            compress=compress,
+            expiry=expiry,
+            sudo_prefix=sudo_prefix,
+        )
+        or status
+    )
 
 
 def _rotate(
@@ -133,6 +136,8 @@ def _escalate(
     return stream.run(
         (
             *sudo_prefix,
+            "env",
+            f"{sudo.NONINTERACTIVE_ENV}=1",
             *command_argv(
                 root / "src",
                 "logs",

@@ -190,6 +190,7 @@ def test_failed_steps_are_summarised_and_exit_nonzero(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Each failing step is named once and the run ends with one error line."""
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
     monkeypatch.setattr(nixgc, "collect_garbage", lambda _expiry: 1)
     monkeypatch.setattr(artifacts, "vm_artifacts", lambda _root, *, dry_run, data: 2)
     monkeypatch.setattr(logs, "rotate_and_expire", lambda _root, _flags, **_kwargs: 3)
@@ -297,6 +298,7 @@ def test_system_expiry_aborts_on_a_nix_env_failure(
     repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A failing system generation expiry ends the run with the child's status."""
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
     system = tmp_path / "system"
     system.write_text("")
     monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (system,))
@@ -322,7 +324,7 @@ def test_root_scheduler_forwards_pre_command_flags_to_the_user_pass(
     invocation = Invocation("gc", DISABLE, frozenset(), {}, prefix=(("dry-run", True),))
     assert cli.main(invocation) == 0
     (dispatch,) = recorded
-    assert dispatch[10:] == command_argv(repo / "src", "gc", "--dry-run", *DISABLE)
+    assert dispatch[11:] == command_argv(repo / "src", "gc", "--dry-run", *DISABLE)
 
 
 def test_root_scheduler_forwards_its_flags_to_the_user_pass(
@@ -342,7 +344,7 @@ def test_root_scheduler_forwards_its_flags_to_the_user_pass(
     arguments = (*DISABLE, "--dry-run")
     assert _run(*arguments) == 0
     (dispatch,) = recorded
-    assert dispatch[:10] == (
+    assert dispatch[:11] == (
         "sudo",
         "-n",
         "-u",
@@ -353,8 +355,9 @@ def test_root_scheduler_forwards_its_flags_to_the_user_pass(
         f"NUCLEUS_REPO_ROOT={repo}",
         f"REPO_ROOT={repo}",
         "NIX_CONFIG=experimental-features = nix-command flakes\nmin-free = 0",
+        "NUCLEUS_NONINTERACTIVE=1",
     )
-    assert dispatch[10:] == command_argv(repo / "src", "gc", *arguments)
+    assert dispatch[11:] == command_argv(repo / "src", "gc", *arguments)
 
 
 def test_dispatched_pass_keeps_a_spaced_argument_whole(
@@ -370,7 +373,7 @@ def test_dispatched_pass_keeps_a_spaced_argument_whole(
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(cli.stream, "run", run)
-    assert cli._dispatch_user(repo, ("--note", "two words")) == 0
+    assert cli._dispatch_user(repo, ("--note", "two words"), ("sudo", "-n")) == 0
     assert recorded[0][-2:] == ("--note", "two words")
 
 

@@ -23,7 +23,7 @@ from typing import cast
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import output, process, space, stream, users
+from nucleus.core import output, process, space, stream, sudo, users
 from nucleus.core.cli import CommandSpec, Option, Parsed, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
@@ -660,6 +660,7 @@ def _apply(
     state: _RunState | None = None,
 ) -> None:
     """Run every phase in order, recording the outcome in the apply history."""
+    os.environ[sudo.NONINTERACTIVE_ENV] = "1"
     root = log_management.repo_root()
     os.environ["NUCLEUS_REPO_ROOT"] = str(root)
     os.environ["NUCLEUS_HOST"] = _HOST

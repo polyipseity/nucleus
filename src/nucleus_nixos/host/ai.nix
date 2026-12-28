@@ -49,6 +49,7 @@ in
     path = [ pkgs.litellm ];
     environment = {
       LITELLM_LOG_CONFIG = litellmLogConfig;
+      NUCLEUS_NONINTERACTIVE = "1";
       PYTHONPATH = "${config.users.users.${username}.home}/.local/share/nucleus";
     };
     serviceConfig = {

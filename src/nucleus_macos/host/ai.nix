@@ -97,6 +97,7 @@ in
       # accept connections before starting. Ticks match the keyfile poll
       # timeout, which covers the boot-time race with local.redis.
       EnvironmentVariables = litellmEnv // {
+        NUCLEUS_NONINTERACTIVE = "1";
         LITELLM_REDIS_POLL_TICKS = "60";
         LITELLM_REDIS_HOST = redisCfg.host;
         LITELLM_REDIS_PORT = toString redisCfg.port;

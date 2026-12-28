@@ -78,7 +78,7 @@ in
   # not expand ${userHome} or ~.  The target comes from the home-manager profile
   # directory, so no username is hardcoded (matching useUserPackages = true).
   system.activationScripts.nixosLaunchNvim = lib.mkAfter ''
-    "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosLaunchNvim "${pathsJsonFile}"
+    NUCLEUS_NONINTERACTIVE=1 "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosLaunchNvim "${pathsJsonFile}"
   '';
 
   # nixosNucleusRootSymlinks
@@ -89,14 +89,14 @@ in
   # root paths only.  All nucleus config lives in the USER root
   # (~/.local/share/nucleus), with no legacy config location.
   system.activationScripts.nixosNucleusRootSymlinks = lib.mkBefore ''
-    "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosNucleusRootSymlinks "${pathsJsonFile}"
+    NUCLEUS_NONINTERACTIVE=1 "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosNucleusRootSymlinks "${pathsJsonFile}"
   '';
 
   # nixosResetServiceHealth
   # Clear the SYSTEM health store as root after the root symlinks resolve.  The
   # command runs as root and calls the shared reset operation with no sudo.
   system.activationScripts.nixosResetServiceHealth = lib.mkAfter ''
-    "${nucleusApps.nucleus}/bin/nucleus" svc reset-health --system
+    NUCLEUS_NONINTERACTIVE=1 "${nucleusApps.nucleus}/bin/nucleus" svc reset-health --system
   '';
 
   # nixosEnsureLogDirs
@@ -108,7 +108,7 @@ in
   # /var/lib/nucleus/logs/) and StateDirectory creates under /var/lib/ but cannot
   # make nested paths like nucleus/logs/<subdir>.
   system.activationScripts.nixosEnsureLogDirs = lib.mkAfter ''
-    "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosEnsureLogDirs "${pathsJsonFile}"
+    NUCLEUS_NONINTERACTIVE=1 "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosEnsureLogDirs "${pathsJsonFile}"
   '';
 
   # System-scope service watchdog for stuck nucleus services, internal 300s sleep
@@ -117,6 +117,7 @@ in
   systemd.services."nucleus-service-watchdog" = {
     description = "Nucleus service watchdog — restart stuck services";
     environment.NUCLEUS_SERVICES_JSON = "${servicesJson}";
+    environment.NUCLEUS_NONINTERACTIVE = "1";
     script = "exec ${nucleusApps.nucleus}/bin/nucleus svc daemon watchdog --scope system";
     serviceConfig = {
       Restart = "always";
@@ -130,6 +131,7 @@ in
   systemd.user.services."nucleus-service-watchdog-user" = {
     description = "Nucleus user service watchdog — restart stuck user services";
     environment.NUCLEUS_SERVICES_JSON = "${servicesJson}";
+    environment.NUCLEUS_NONINTERACTIVE = "1";
     serviceConfig = {
       Type = "simple";
       Restart = "always";
@@ -146,6 +148,7 @@ in
       Type = "oneshot";
       ExecStart = "${logGcSystem}";
       Environment = [
+        "NUCLEUS_NONINTERACTIVE=1"
         "NUCLEUS_LOG_EXPIRY=${config.nucleus.logging.rotation.expiry}"
       ];
     };
@@ -167,6 +170,7 @@ in
       Type = "oneshot";
       ExecStart = "${logGcUser}";
       Environment = [
+        "NUCLEUS_NONINTERACTIVE=1"
         "NUCLEUS_LOG_EXPIRY=${config.nucleus.logging.rotation.expiry}"
       ];
     };
@@ -188,6 +192,7 @@ in
       Type = "oneshot";
       ExecStart = "${nixStoreGc}";
       Environment = [
+        "NUCLEUS_NONINTERACTIVE=1"
         "NUCLEUS_GC_EXPIRY=${config.modules.gc.expiry}"
         "NUCLEUS_GC_NIX_EXPIRY=${config.modules.gc.nixStoreExpiry}"
         "NUCLEUS_GC_GENERATIONS_KEEP=${toString config.modules.gc.generationsKeep}"
@@ -212,6 +217,7 @@ in
       Type = "oneshot";
       ExecStart = "${gcWeekly}";
       Environment = [
+        "NUCLEUS_NONINTERACTIVE=1"
         "NUCLEUS_GC_EXPIRY=${config.modules.gc.expiry}"
         "NUCLEUS_LOG_EXPIRY=${config.nucleus.logging.rotation.expiry}"
         "NUCLEUS_GC_GENERATIONS_KEEP=${toString config.modules.gc.generationsKeep}"
@@ -234,6 +240,6 @@ in
   # that fails to start should not block activation, but the warning surfaces it
   # for post-apply investigation.
   system.activationScripts.nixosVerifyNucleusServices = lib.mkAfter ''
-    "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosVerifyNucleusServices "${pathsJsonFile}"
+    NUCLEUS_NONINTERACTIVE=1 "${nucleusApps.nucleus}/bin/nucleus" apply internal nixosVerifyNucleusServices "${pathsJsonFile}"
   '';
 }
