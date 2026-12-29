@@ -10,10 +10,12 @@ host without a Nix build.
 The flake's ``pythonModules`` list is a separate contract: ``nucleus_nixos`` is
 also bundled by ``src/nucleus_nixos/host/desktop.nix`` through ``script-tree.nix``.
 
-Every ``script-tree.nix`` call site is a third contract: it copies only the
-packages it names, so a copied package whose modules import another repository
-package must name that package too, or the store bundle raises
-``ModuleNotFoundError`` on the host that runs it.
+Every ``pythonModules`` list is a third contract: each ``script-tree.nix`` call
+site copies only the packages it names inline, and the call site that passes
+``inherit pythonModules`` copies exactly the flake's own list, so a copied
+package whose modules import another repository package must name that package
+too, or the store bundle raises ``ModuleNotFoundError`` on the host that runs
+it.
 """
 
 import re
@@ -87,24 +89,62 @@ _BUNDLE_SITE = re.compile(
 """A quoted package name inside a `pythonModules` list."""
 _BUNDLE_NAME = re.compile(r'"([A-Za-z0-9_]+)"')
 
-"""A top-level import of another in-repository package."""
+"""A direct import of another in-repository package, at module level or nested."""
 _PACKAGE_IMPORT = re.compile(
     r"^[ \t]*(?:from[ \t]+(nucleus[A-Za-z0-9_]*)|import[ \t]+(nucleus[A-Za-z0-9_]*))",
     re.MULTILINE,
 )
 
+"""The flake-level `pythonModules` list that call sites inherit."""
+_FLAKE_BUNDLE_SITE = re.compile(
+    r"^\s*pythonModules\s*=\s*\[(.*?)\]\s*;", re.DOTALL | re.MULTILINE
+)
+
+
+def _quoted_names(list_body: str) -> tuple[str, ...]:
+    """Return the quoted package names in one `pythonModules` list body."""
+    # WHY the cast: _BUNDLE_NAME has one capture group, so findall yields plain strings.
+    return cast("tuple[str, ...]", tuple(_BUNDLE_NAME.findall(list_body)))
+
 
 def _declared_bundle_sites() -> Iterator[tuple[Path, tuple[str, ...]]]:
-    """Yield each script-tree call site and the packages it declares."""
+    """Yield each `pythonModules` list with the file that declares it.
+
+    Every `script-tree.nix` call site names its list inline except the one that
+    passes `inherit pythonModules`; that one copies the flake's own list, so the
+    flake list is a bundle site too.
+    """
     for path in sorted(_REPO_ROOT.glob("src/**/*.nix")):
         text = path.read_text(encoding="utf-8")
         for match in _BUNDLE_SITE.finditer(text):
-            names = cast("tuple[str, ...]", tuple(_BUNDLE_NAME.findall(match.group(1))))
-            yield path, names
+            yield path, _quoted_names(match.group(1))
+    flake = _SRC / "flake.nix"
+    for match in _FLAKE_BUNDLE_SITE.finditer(flake.read_text(encoding="utf-8")):
+        yield flake, _quoted_names(match.group(1))
+
+
+def _import_closure(
+    graph: Mapping[str, frozenset[str]], declared: tuple[str, ...], site: str
+) -> frozenset[str]:
+    """Return every package reachable from ``declared``, naming ``site`` on a gap."""
+    reached: set[str] = set(declared)
+    pending = list(declared)
+    while pending:
+        package = pending.pop()
+        imported = graph.get(package)
+        if imported is None:
+            raise AssertionError(
+                f"{site}: declares {package}, which is not a nucleus package under src/"
+            )
+        for dependency in imported:
+            if dependency not in reached:
+                reached.add(dependency)
+                pending.append(dependency)
+    return frozenset(reached)
 
 
 def _package_imports() -> Mapping[str, frozenset[str]]:
-    """Return the in-repository packages each package imports at top level."""
+    """Return the in-repository packages each package imports directly."""
     graph: dict[str, frozenset[str]] = {}
     for directory in sorted((_REPO_ROOT / "src").glob("nucleus*")):
         if not directory.is_dir():
@@ -124,17 +164,11 @@ def test_script_tree_bundles_are_import_closed() -> None:
     assert sites, "no script-tree call site found"
     missing_by_site: list[str] = []
     for path, declared in sites:
-        reached = set(declared)
-        pending = list(declared)
-        while pending:
-            for dependency in graph[pending.pop()]:
-                if dependency not in reached:
-                    reached.add(dependency)
-                    pending.append(dependency)
-        missing = reached - set(declared)
+        site = str(path.relative_to(_REPO_ROOT))
+        missing = _import_closure(graph, declared, site) - set(declared)
         if missing:
             missing_by_site.append(
-                f"{path.relative_to(_REPO_ROOT)}: declares {sorted(declared)}"
+                f"{site}: declares {sorted(declared)}"
                 f" but its modules import {sorted(missing)}"
             )
     assert not missing_by_site, "\n".join(missing_by_site)
