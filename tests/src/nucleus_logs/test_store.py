@@ -36,6 +36,14 @@ def test_list_names_skips_archives_and_a_missing_root(tmp_path: Path) -> None:
     assert store.list_names(tmp_path / "missing") == ()
 
 
+def test_append_flags_request_binary_mode_when_platform_offers_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows append opens stay binary so newline bytes remain LF."""
+    monkeypatch.setattr(store.os, "O_BINARY", 0x8000, raising=False)
+    assert store._append_flags() & 0x8000
+
+
 def test_archive_paths_order_newest_first(tmp_path: Path) -> None:
     """``.1`` is the newest archive, so it comes last in the oldest-first order."""
     for name in ("app.10.log", "app.2.log", "app.1.log.gz", "app.log"):

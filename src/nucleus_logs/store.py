@@ -83,7 +83,7 @@ def append_line(directory: Path, name: str, line: str) -> None:
     payload = line.encode("utf-8", errors="backslashreplace") + b"\n"
     fs.ensure_dir(directory)
     path = live_path(directory, name)
-    descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    descriptor = os.open(path, _append_flags(), 0o644)
     try:
         _lock(descriptor)
         try:
@@ -96,6 +96,14 @@ def append_line(directory: Path, name: str, line: str) -> None:
         raise console.LogsError(
             f"short write to '{path}': {written} of {len(payload)} bytes"
         )
+
+
+def _append_flags() -> int:
+    """Return binary append flags so Windows keeps exact LF log newlines."""
+    binary = getattr(os, "O_BINARY", 0)
+    if not isinstance(binary, int):
+        raise TypeError("os.O_BINARY must be an integer")
+    return os.O_WRONLY | os.O_APPEND | os.O_CREAT | binary
 
 
 def _lock(descriptor: int) -> None:
