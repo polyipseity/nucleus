@@ -155,12 +155,17 @@ let
   );
 
   # WHY pythonModules: the activation steps live in src/nucleus_macos and
-  # import nucleus_macos and nucleus.core from the bundle's own src/ tree, so
-  # both packages are copied beside the scripts.
+  # import from the bundle's own src/ tree, so every package their import
+  # closure reaches is copied beside the scripts; the list stays import-closed
+  # (tests/test_package_registration.py).
   activationBundle = pkgs.callPackage ../../nucleus/config/script-tree.nix {
     pythonModules = [
       "nucleus"
+      "nucleus_cloud"
+      "nucleus_integrations"
+      "nucleus_logs"
       "nucleus_macos"
+      "nucleus_svc"
     ];
   };
 

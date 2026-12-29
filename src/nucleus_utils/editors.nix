@@ -200,6 +200,11 @@ let
   activationBundle = pkgs.callPackage ../nucleus/config/script-tree.nix {
     pythonModules = [
       "nucleus"
+      "nucleus_cloud"
+      "nucleus_integrations"
+      "nucleus_logs"
+      "nucleus_macos"
+      "nucleus_svc"
       "nucleus_utils"
     ];
   };

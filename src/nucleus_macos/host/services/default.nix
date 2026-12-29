@@ -9,12 +9,17 @@
 # correctly. Same convention on NixOS and Windows.
 { lib, pkgs, ... }:
 let
-  # WHY pythonModules: the services step imports nucleus_macos and nucleus.core
-  # from the bundle's own src/ tree, so both packages are copied beside it.
+  # WHY pythonModules: the services step imports from the bundle's own src/
+  # tree, so every package its import closure reaches is copied beside it; the
+  # list stays import-closed (tests/test_package_registration.py).
   activationBundle = pkgs.callPackage ../../../nucleus/config/script-tree.nix {
     pythonModules = [
       "nucleus"
+      "nucleus_cloud"
+      "nucleus_integrations"
+      "nucleus_logs"
       "nucleus_macos"
+      "nucleus_svc"
     ];
   };
   # Generate a plist <dict> from an attribute set of booleans.
