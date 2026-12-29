@@ -94,21 +94,25 @@ def test_every_command_spec_has_help_and_error_contract(
     assert "usage: nucleus " in captured.err, (module_name, captured.err)
 
 
-@pytest.mark.parametrize(
-    ("module_name", "spec_name"),
-    tuple((module.__name__, spec.name) for module, spec in _specs()),
+"""Every command whose bare invocation must render its root help."""
+_HELP_WHEN_BARE = tuple(
+    module.__name__ for module, spec in _specs() if spec.default_action is None
 )
+
+
+def test_command_contract_covers_commands_without_default_action() -> None:
+    """At least one command keeps the bare-invocation help contract under test."""
+    assert _HELP_WHEN_BARE
+
+
+@pytest.mark.parametrize("module_name", _HELP_WHEN_BARE)
 def test_command_without_default_action_shows_help_when_bare(
     module_name: str,
-    spec_name: str,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A command with no default action renders its root help instead of running."""
-    del spec_name
     module = importlib.import_module(module_name)
     spec = module.COMMAND_SPEC
-    if spec.default_action is not None:
-        pytest.skip("default action runs work rather than displaying help")
     code = module.main(Invocation("command", (), frozenset(), {}))
     captured = capsys.readouterr()
     assert code == 0, (module_name, captured.err)
