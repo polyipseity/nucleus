@@ -10,6 +10,7 @@ import pytest
 
 from nucleus.core import process, stream
 from nucleus.core.jsonio import JSON
+from nucleus_logs.console import LogsError
 from nucleus_utils.harness import contract, request_approval, send_notification
 from tests.src.nucleus_utils.support import point_home
 
@@ -132,6 +133,26 @@ def test_no_sources_answers_ask(home: Path, capsys: pytest.CaptureFixture[str]) 
     assert document["decision"] == "ask"
     assert document["source"] == "none"
     assert document["reason"] == "no approval sources enabled"
+
+
+def test_a_rejected_audit_record_still_prints_the_document_and_warns(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A record the audit log rejects must warn, not fail the approval hook."""
+    _config(home, {"sources": []})
+
+    def reject(*_args: object, **_kwargs: object) -> None:
+        """Refuse the record the way the schema-backed writer does."""
+        raise LogsError("approval events do not carry filter or rule")
+
+    monkeypatch.setattr(request_approval.harness_audit, "record", reject)
+
+    assert _approval(("pi", "bash", "rm x"), "") == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["decision"] == "ask"
+    assert "could not write the harness audit log" in captured.err
 
 
 def test_disabled_notifications_answer_ask(

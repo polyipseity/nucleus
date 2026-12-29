@@ -1,0 +1,2 @@
+{"$schema":"urn:nucleus:schemas:event:shell.git-hook-installation:v1","kind":"attempt","message":"installed hooks","outcome":"installed","repo":"/repo","timestamp":"2026-12-29T00:00:00Z"}
+{"$schema":"urn:nucleus:schemas:event:shell.git-hook-installation:v1","kind":"skip","reason":"already-checked","repo":"/repo","timestamp":"2026-12-29T00:00:00Z"}

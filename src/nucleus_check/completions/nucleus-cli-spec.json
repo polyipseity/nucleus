@@ -1431,14 +1431,10 @@
                   "takesValue": false
                 },
                 {
-                  "choices": [
-                    "event",
-                    "label"
-                  ],
                   "description": "Keep events whose kind matches.",
                   "long": "--kind",
                   "takesValue": true,
-                  "valueType": "enum"
+                  "valueType": "string"
                 },
                 {
                   "description": "Keep events at or after an ISO-8601 timestamp.",
@@ -1841,14 +1837,10 @@
               "takesValue": false
             },
             {
-              "choices": [
-                "event",
-                "label"
-              ],
               "description": "Keep events whose kind matches.",
               "long": "--kind",
               "takesValue": true,
-              "valueType": "enum"
+              "valueType": "string"
             },
             {
               "description": "Keep events at or after an ISO-8601 timestamp.",

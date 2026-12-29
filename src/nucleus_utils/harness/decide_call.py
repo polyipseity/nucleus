@@ -26,6 +26,7 @@ from typing import cast
 
 from nucleus.core import stream
 from nucleus.core.jsonio import JSON, loads
+from nucleus_logs.console import LogsError
 from nucleus_svc import console, context
 from nucleus_utils import harness_audit, sandbox
 from nucleus_utils.harness import request_approval
@@ -365,7 +366,7 @@ def _audit(
             text=harness_audit.summary(description),
             payload_digest=harness_audit.digest(payload),
         )
-    except (OSError, ValueError, console.SvcError) as cause:
+    except (OSError, ValueError, console.SvcError, LogsError) as cause:
         _warn(f"could not write the harness audit log ({cause})")
 
 

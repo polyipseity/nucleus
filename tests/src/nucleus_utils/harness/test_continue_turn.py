@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus_logs.console import LogsError
 from nucleus_utils.harness import continue_turn
 
 """Public API of this test module (empty)."""
@@ -185,3 +186,29 @@ def test_pi_and_opencode_receive_no_document(
 
     assert _turn(("pi",), "") == 0
     assert capsys.readouterr().out == ""
+
+
+def test_a_rejected_audit_record_still_warns_and_exits_zero(
+    roots: Path,
+    wired: list[tuple[str, bool]],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A record the audit log rejects must warn, not fail the stop hook."""
+    config = roots / "home" / ".local" / "state" / "nucleus" / "config.json"
+    config.write_text(
+        json.dumps({"harness-drive": {"enable": False}}), encoding="utf-8"
+    )
+    _queue(roots, "cursor", "1-a.json", "keep going")
+
+    def reject(*_args: object, **_kwargs: object) -> None:
+        """Refuse the record the way the schema-backed writer does."""
+        raise LogsError("notify events omit summary text")
+
+    monkeypatch.setattr(continue_turn.harness_audit, "record", reject)
+    monkeypatch.setattr("nucleus_svc.context.log_dir", lambda: roots / "logs")
+
+    assert _turn(("cursor",), "") == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {}
+    assert "could not write the harness audit log" in captured.err

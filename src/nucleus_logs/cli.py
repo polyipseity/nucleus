@@ -123,10 +123,8 @@ _KIND = Option(
     short=None,
     dest="kind",
     takes_value=True,
-    choices=("event", "label"),
     help="Keep events whose kind matches.",
     metavar="KIND",
-    value_type="enum",
 )
 
 """The ``--harness`` option: Keep events whose harness matches."""
@@ -193,7 +191,7 @@ _LOG_POSITIONAL = Positional(
 COMMAND_SPEC = CommandSpec(
     name="logs",
     summary="Append, rotate, query, and label nucleus logs.",
-    description="Append, inspect, rotate, and expire nucleus JSONL event logs.",
+    description="Append, inspect, rotate, and expire nucleus plain and structured event logs.",
     options=(_LIST_LOGS, _SCOPE, _HELP_OPTION),
     subcommands=(
         Subcommand(
@@ -389,6 +387,11 @@ def _run(action: str, parsed: Options) -> int:
             )
         case "show":
             store.validate_name(parsed.name)
+            if not parsed.name.endswith(".events") and (parsed.kind or parsed.harness):
+                raise core_cli.UsageError(
+                    "--kind and --harness apply only to .events logs",
+                    core_cli.render_usage(COMMAND_SPEC, command=("show",)),
+                )
             events.show(
                 context.scope_dir(parsed.scope),
                 parsed.name,

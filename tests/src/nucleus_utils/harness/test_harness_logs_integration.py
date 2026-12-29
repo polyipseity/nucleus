@@ -58,9 +58,9 @@ def _write_config(home: Path, config: Mapping[str, object]) -> None:
 
 
 def _reset_audit(log_dir: Path) -> Path:
-    """Create an empty ``harness.log`` for one scenario and return its path."""
+    """Create an empty ``harness.events.log`` for one scenario and return its path."""
     log_dir.mkdir(parents=True, exist_ok=True)
-    audit = log_dir / "harness.log"
+    audit = log_dir / "harness.events.log"
     audit.write_text("", encoding="utf-8")
     return audit
 
@@ -202,7 +202,7 @@ def _run_approval(env: Mapping[str, str], user_root: Path) -> _ApprovalResult:
         if process.poll() is not None:
             break
         time.sleep(0.1)
-    audit = Path(env["NUCLEUS_LOG_DIR"]) / "harness.log"
+    audit = Path(env["NUCLEUS_LOG_DIR"]) / "harness.events.log"
     if request is None:
         if process.poll() is None:
             process.kill()
@@ -292,7 +292,7 @@ def test_approval_writes_one_event_with_its_source(
     """One approval decision writes exactly one event with its source."""
     assert len(_events_of(approval_result.audit, "approval")) == 1
     assert _only_field(approval_result.audit, "approval", "decision") == "allow"
-    assert _only_field(approval_result.audit, "approval", "source") == "hermes"
+    assert _only_field(approval_result.audit, "approval", "source") == "approval"
     assert _only_field(approval_result.audit, "approval", "filter") is None
     assert _only_field(approval_result.audit, "approval", "rule") is None
 
@@ -337,12 +337,16 @@ def test_filter_verdict_writes_its_identity_and_allow_included(
         deny.get("latency_ms"), bool
     ), deny
     assert isinstance(deny.get("digest"), str) and deny.get("digest"), deny
-    assert isinstance(deny.get("ts"), str) and deny.get("ts"), deny
+    assert isinstance(deny.get("timestamp"), str) and deny.get("timestamp"), deny
+    assert "ts" not in deny, deny
+    assert deny.get("$schema"), deny
     assert isinstance(allow.get("latency_ms"), (int, float)) and not isinstance(
         allow.get("latency_ms"), bool
     ), allow
     assert isinstance(allow.get("digest"), str) and allow.get("digest"), allow
-    assert isinstance(allow.get("ts"), str) and allow.get("ts"), allow
+    assert isinstance(allow.get("timestamp"), str) and allow.get("timestamp"), allow
+    assert "ts" not in allow, allow
+    assert allow.get("$schema"), allow
 
 
 def test_filter_runs_write_exactly_two_events(filter_result: _FilterResult) -> None:
@@ -374,7 +378,7 @@ def test_review_label_is_visible_through_logs_show(tmp_path: Path) -> None:
         env=env,
     )
     assert labeled.returncode == 0, labeled.stdout + labeled.stderr
-    shown = nucleus_command("logs", ("show", "harness", "--json"), env=env)
+    shown = nucleus_command("logs", ("show", "harness.events", "--json"), env=env)
     assert shown.returncode == 0, shown.stdout + shown.stderr
     rows = _json_array(shown.stdout)
     found = any(

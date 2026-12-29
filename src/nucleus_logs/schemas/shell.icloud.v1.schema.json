@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nucleus:schemas:event:shell.icloud:v1",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:shell.icloud:v1"
+        },
+        "kind": {
+          "const": "target"
+        },
+        "message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "changed",
+            "unchanged",
+            "error"
+          ]
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "timestamp": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "path",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:shell.icloud:v1"
+        },
+        "kind": {
+          "const": "scan"
+        },
+        "phase": {
+          "const": "start"
+        },
+        "roots": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timestamp": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "phase",
+        "roots"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:shell.icloud:v1"
+        },
+        "changed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "errors": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "const": "scan"
+        },
+        "phase": {
+          "const": "end"
+        },
+        "roots": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scanned": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timestamp": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "unchanged": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "phase",
+        "roots",
+        "scanned",
+        "changed",
+        "unchanged",
+        "errors"
+      ],
+      "type": "object"
+    }
+  ]
+}

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core.jsonio import JSON, loads
+from nucleus_logs.console import LogsError
 from nucleus_utils import harness_audit
 
 """Public API of this module."""
@@ -72,7 +73,7 @@ def run(harness: str, payload: str) -> int:
 
     queue = _user_root() / _QUEUE / harness
     if not _enabled(config, "harness-drive"):
-        _drop(queue, started)
+        _drop(harness, queue, started)
         _print_empty(harness)
         return 0
 
@@ -219,7 +220,7 @@ def _prompt_text(path: Path) -> str:
     return text if isinstance(text, str) else ""
 
 
-def _drop(queue: Path, started: int) -> None:
+def _drop(harness: str, queue: Path, started: int) -> None:
     """Discard every queued prompt, because a prompt queued while driving is off
     can never be delivered and delivering it later would be worse than dropping it.
     """
@@ -232,7 +233,7 @@ def _drop(queue: Path, started: int) -> None:
         if _discard(path):
             dropped += 1
     if dropped:
-        _audit("notify", "", f"dropped {dropped} queued prompt(s)", started)
+        _audit(harness, "notify", "dropped", started)
         _warn(f"harness-drive is disabled: dropped {dropped} queued prompt(s)")
 
 
@@ -248,7 +249,7 @@ def _discard(path: Path) -> bool:
     return True
 
 
-def _audit(kind: str, decision: str, text: str, started: int) -> None:
+def _audit(harness: str, kind: str, decision: str, started: int) -> None:
     """Record one drive-side event, warning rather than failing when it cannot."""
     from nucleus_svc import (  # noqa: PLC0415 # WHY: optional at import time.
         console,
@@ -259,11 +260,11 @@ def _audit(kind: str, decision: str, text: str, started: int) -> None:
         harness_audit.record(
             context.log_dir(),
             kind=kind,
+            harness=harness,
             decision=decision,
             latency_ms=harness_audit.now_ms() - started,
-            text=harness_audit.summary(text),
         )
-    except (OSError, ValueError, console.SvcError) as cause:
+    except (OSError, ValueError, console.SvcError, LogsError) as cause:
         _warn(f"could not write the harness audit log ({cause})")
 
 

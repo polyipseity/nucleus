@@ -6,13 +6,20 @@ followed by a digit would land in that history namespace, which is why
 :func:`validate_name` refuses it.
 """
 
+import importlib
+import os
 import re
+import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
+from nucleus.core import fs
 from nucleus_logs import console
 
 """Public API of this module."""
 __all__ = (
+    "append_line",
     "archive_paths",
     "is_archive_shaped",
     "list_names",
@@ -28,6 +35,12 @@ _ARCHIVE_MARKER = re.compile(r"\.[0-9]")
 
 """The leading digits of an archive's sequence number."""
 _SEQUENCE = re.compile(r"[0-9]+")
+
+"""The lock mode that waits for the byte range, as ``msvcrt.LK_LOCK`` defines it."""
+_LK_LOCK = 1
+
+"""The lock mode that releases it, as ``msvcrt.LK_UNLCK`` defines it."""
+_LK_UNLCK = 0
 
 
 def validate_name(name: str) -> None:
@@ -56,6 +69,71 @@ def is_archive_shaped(base: str) -> bool:
 def live_path(directory: Path, name: str) -> Path:
     """Return the live file for an already validated log name."""
     return directory / f"{name}.log"
+
+
+def append_line(directory: Path, name: str, line: str) -> None:
+    """Append one complete ``line`` plus newline to the live log in one write.
+
+    Raises:
+        console.LogsError: When the name is invalid or the write is short.
+    """
+    validate_name(name)
+    payload = line.encode() + b"\n"
+    fs.ensure_dir(directory)
+    path = live_path(directory, name)
+    descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        _lock(descriptor)
+        try:
+            written = os.write(descriptor, payload)
+        finally:
+            _unlock(descriptor)
+    finally:
+        os.close(descriptor)
+    if written != len(payload):
+        raise console.LogsError(
+            f"short write to '{path}': {written} of {len(payload)} bytes"
+        )
+
+
+def _lock(descriptor: int) -> None:
+    """Serialize this append against every other one on Windows.
+
+    WHY: ``O_APPEND`` makes one ``write`` atomic on POSIX, but the Windows C
+    runtime seeks to the end before each write, so two appenders that opened the
+    file at the same offset overwrite each other and events are lost. A lock on
+    the file itself serializes them; Windows allows locking past the end of the
+    file, every appender here locks the same first byte, and the POSIX hosts
+    need nothing because their append already is atomic.
+    """
+    if sys.platform == "win32":
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        _msvcrt_locking()(descriptor, _LK_LOCK, 1)
+
+
+def _unlock(descriptor: int) -> None:
+    """Release the append lock ``_lock`` took, where one was taken.
+
+    WHY the seek: ``msvcrt.locking`` locks relative to the current position, and
+    the write left it at the end, so releasing the same first byte needs the
+    position put back first. An unlock of a range that is not held raises.
+    """
+    if sys.platform == "win32":
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        _msvcrt_locking()(descriptor, _LK_UNLCK, 1)
+
+
+def _msvcrt_locking() -> Callable[[int, int, int], object]:
+    """Return ``msvcrt.locking``, which only the Windows runtime provides.
+
+    WHY the cast: the standard module is Windows-only, so no POSIX typeshed
+    describes its locking member, which locks a byte range on a descriptor.
+    """
+    module = importlib.import_module("msvcrt")
+    return cast(
+        "Callable[[int, int, int], object]",
+        module.locking,  # ty: ignore[possibly-missing-attribute] - Windows-only API
+    )
 
 
 def list_names(directory: Path) -> tuple[str, ...]:

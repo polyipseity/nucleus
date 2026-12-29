@@ -64,6 +64,6 @@ Proof the local Hermes profile with `hermes model`, `hermes chat -q "Reply with 
 
 Proof the gateway with `hermes --profile gateway gateway status`. Send one real Telegram message and one real Discord message from approved accounts, and publish one message to the private ntfy topic. Keep the replies in Telegram and Discord and the delivered ntfy message. Pair unknown senders with `hermes --profile gateway pairing list`, `hermes --profile gateway pairing approve telegram <request-id or code>`, `hermes --profile gateway pairing approve discord <request-id or code>`, then `hermes --profile gateway pairing list` again for pairing state.
 
-Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus logs show harness --json`.
+Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus logs show harness.events --json`.
 
 Cursor ignores remote prompts on Windows (upstream bug), so drive Cursor sessions from macOS or NixOS. The rules behind those switches and the `/harness` commands are in `.agents/instructions/agents-and-skills.instructions.md`.

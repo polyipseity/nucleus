@@ -254,11 +254,12 @@ def test_send_notification_protocol_stays_clean(
     assert "CHILD-PROTOCOL-SENTINEL" not in captured.out
     assert "CHILD-PROTOCOL-SENTINEL" not in captured.err
     assert "CHILD-DIAGNOSTIC" in captured.err
-    audit_text = (logs / "harness.log").read_text(encoding="utf-8")
+    audit_text = (logs / "harness.events.log").read_text(encoding="utf-8")
     assert "CHILD-PROTOCOL-SENTINEL" not in audit_text
     assert "approval body" not in audit_text
     audit_row = json.loads(audit_text)
-    assert audit_row["summary"] is None
+    assert "summary" not in audit_row
+    assert all(value is not None for value in audit_row.values())
     assert audit_row["decision"] == "delivered"
     assert len(audit_row["digest"]) == 16
     assert len(calls) == 1

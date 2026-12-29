@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nucleus:schemas:event:shell.git-hook-installation:v1",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:shell.git-hook-installation:v1"
+        },
+        "kind": {
+          "const": "attempt"
+        },
+        "message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "installed",
+            "error"
+          ]
+        },
+        "repo": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "timestamp": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "repo",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:shell.git-hook-installation:v1"
+        },
+        "kind": {
+          "const": "skip"
+        },
+        "reason": {
+          "enum": [
+            "no-config",
+            "missing-prek",
+            "missing-git",
+            "already-checked",
+            "in-progress"
+          ]
+        },
+        "repo": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "timestamp": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "repo",
+        "reason"
+      ],
+      "type": "object"
+    }
+  ]
+}

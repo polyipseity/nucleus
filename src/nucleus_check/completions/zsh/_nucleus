@@ -478,7 +478,7 @@ _nucleus_gc() {
                     '--scope[Log root to operate on.]:scope:(user system)' \
                     '--harness[Keep events whose harness matches.]:harness:(claude codex cursor opencode pi vscode)' \
                     '--json[Emit one JSON document instead of text.]' \
-                    '--kind[Keep events whose kind matches.]:kind:(event label)' \
+                    '--kind[Keep events whose kind matches.]:kind:' \
                     '--since[Keep events at or after an ISO-8601 timestamp.]:since:' \
                     '1:log-name:->log_names'
                   ;;
@@ -596,7 +596,7 @@ _nucleus_logs() {
             '--scope[Log root to operate on.]:scope:(user system)' \
             '--harness[Keep events whose harness matches.]:harness:(claude codex cursor opencode pi vscode)' \
             '--json[Emit one JSON document instead of text.]' \
-            '--kind[Keep events whose kind matches.]:kind:(event label)' \
+            '--kind[Keep events whose kind matches.]:kind:' \
             '--since[Keep events at or after an ISO-8601 timestamp.]:since:' \
             '1:log-name:->log_names'
           ;;
