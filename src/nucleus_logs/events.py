@@ -1,9 +1,9 @@
-"""Schema-backed activity event logs: appending, reading, and counting.
+"""Schema-backed event logs and plain activity logs: append, read, and count.
 
 A live log is either a structured ``.events`` log, decoded through
-:mod:`nucleus_logs.activity`, or a plain activity log decoded as exact F1 lines.
-Every malformed line fails the read with ``<path>:<line>: <reason>``; no parser
-branch silently skips it.
+:mod:`nucleus_logs.activity`, or a plain activity log decoded as exact F1 lines;
+both are appended, listed, read, and counted here. Every malformed line fails the
+read with ``<path>:<line>: <reason>``; no parser branch silently skips it.
 """
 
 import gzip

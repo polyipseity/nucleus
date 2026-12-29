@@ -6,9 +6,10 @@ line with the caller's label, writes complete lines atomically, and still
 returns the raw captured streams as :class:`nucleus.core.process.Completed`.
 ``Display.LIVE`` forwards child output immediately and unbuffered while
 ``Display.HIDDEN`` stays silent and requires a :class:`HiddenReason`. A
-:class:`Report` gates console visibility by stage and
-appends every non-secret line to the run log while that stage is hidden. A :class:`LockWatch` starts only when the configured marker line
-appears, reports its elapsed time, and expires the whole child tree when the
+:class:`Report` gates console visibility by stage and appends every non-secret
+line to the run log while that stage is hidden. A :class:`LockWatch` starts only
+when the configured marker line appears, reports its elapsed time, and expires
+the whole child tree when the
 watched wait exceeds its deadline; prompts stay unbuffered, and expiry stops
 pump forwarding before terminating the child so termination output is never
 forwarded before or after the expiry callback.
