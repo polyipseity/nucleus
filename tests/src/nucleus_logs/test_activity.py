@@ -650,6 +650,19 @@ def test_cli_readers_reject_a_malformed_plain_log(
     assert f"{path}:1: malformed timestamp" in captured.err
 
 
+def test_cli_tail_reports_two_malformed_plain_lines(
+    capsys: pytest.CaptureFixture[str], logs_dir: Path
+) -> None:
+    """A plain log with two malformed lines reports both diagnostics with empty stdout."""
+    path = logs_dir / "shell-iCloud.log"
+    path.write_bytes(b"first bad\nsecond bad\n")
+    assert _invoke(["tail", "shell-iCloud"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"{path}:1: malformed timestamp" in captured.err
+    assert f"{path}:2: malformed timestamp" in captured.err
+
+
 def test_cli_renders_harness_variants_with_schema_columns_and_json_without_nulls(
     capsys: pytest.CaptureFixture[str], logs_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

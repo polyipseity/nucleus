@@ -167,12 +167,17 @@ def tail(directory: Path, name: str, *, count: str) -> None:
         return
     limit = _count(count)
     lines = _lines(_read_stream(path))
+    diagnostics: list[str] = []
     if _is_event_log(name):
-        records = _decode_event_lines(name, path, lines)
+        records = _decode_event_lines(name, path, lines, diagnostics)
+        if diagnostics:
+            raise console.LogsError("\n".join(diagnostics))
         for record in _window(records, limit):
             sys.stdout.write(_render_event(record))
         return
-    pairs = _decode_plain_lines(name, path, lines)
+    pairs = _decode_plain_lines(name, path, lines, diagnostics)
+    if diagnostics:
+        raise console.LogsError("\n".join(diagnostics))
     for line, _record in _window(pairs, limit):
         sys.stdout.write(line + "\n")
 
@@ -184,9 +189,11 @@ def stats(directory: Path, *, name: str, as_json: bool) -> None:
     for path in _live_logs(directory, name):
         base = path.name.removesuffix(".log")
         data = path.read_bytes()
-        lines = _lines(data.decode("utf-8", errors="replace"))
-        decoded = _decode_file_lines(base, path, lines, diagnostics)
-        last_ts = decoded[-1].timestamp if decoded else ""
+        last_ts = ""
+        if _is_activity_log(base):
+            lines = _lines(data.decode("utf-8", errors="replace"))
+            decoded = _decode_file_lines(base, path, lines, diagnostics)
+            last_ts = decoded[-1].timestamp if decoded else ""
         rows.append(
             Row(
                 name=base,
@@ -280,6 +287,14 @@ def _event_bytes(line: str) -> int:
 def _is_event_log(name: str) -> bool:
     """Return whether ``name`` is a structured event log identity."""
     return name.endswith(_EVENT_SUFFIX)
+
+
+def _is_activity_log(name: str) -> bool:
+    """Return whether ``name`` is a registered activity log identity."""
+    return (
+        schemas.expected_schema_for_log(name) is not None
+        or schemas.integration_for_log(name) is not None
+    )
 
 
 def _paths(directory: Path, name: str) -> tuple[Path, ...]:

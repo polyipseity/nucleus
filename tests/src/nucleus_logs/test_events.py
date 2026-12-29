@@ -510,6 +510,27 @@ def test_tail_validates_lines_outside_the_window(
     assert f"{path}:1: not valid JSON" in capsys.readouterr().err
 
 
+def test_tail_collects_every_malformed_line(
+    capsys: pytest.CaptureFixture[str], logs_dir: Path
+) -> None:
+    """Two malformed lines, including one outside the window, all report with empty stdout."""
+    path = logs_dir / "harness.events.log"
+    text = (
+        "not json\n"
+        + json.dumps(_filter("two"), sort_keys=True, separators=(",", ":"))
+        + "\n"
+        "still not json\n"
+        + json.dumps(_filter("three"), sort_keys=True, separators=(",", ":"))
+        + "\n"
+    )
+    path.write_bytes(text.encode("utf-8"))
+    assert _invoke(["tail", "harness.events", "--lines", "1"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"{path}:1: not valid JSON" in captured.err
+    assert f"{path}:3: not valid JSON" in captured.err
+
+
 def test_tail_reports_a_missing_log(
     capsys: pytest.CaptureFixture[str], logs_dir: Path
 ) -> None:
@@ -564,6 +585,31 @@ def test_stats_json_reports_numbers_and_a_null_timestamp(
             "log": "harness.events",
             "events": 0,
             "bytes": 0,
+            "archives": 0,
+            "last_ts": None,
+        }
+    ]
+
+
+def test_stats_counts_a_non_activity_log_without_decoding_it(
+    capsys: pytest.CaptureFixture[str], logs_dir: Path
+) -> None:
+    """A live apply run log beside an activity log counts with no timestamp and no failure."""
+    _seed(logs_dir, "harness.events", _filter("one", timestamp="2024-01-01T00:00:00Z"))
+    plain = "apply run started\nnot an activity line\n"
+    (logs_dir / "apply-20261229T000000Z.log").write_bytes(plain.encode("utf-8"))
+    assert _invoke(["stats"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[1] == f"apply-20261229T000000Z\t2\t{len(plain)}\t0\t"
+    assert out[2].split("\t")[0] == "harness.events"
+    assert out[2].endswith("\t2024-01-01T00:00:00Z")
+    assert _invoke(["stats", "--log", "apply-20261229T000000Z", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload == [
+        {
+            "log": "apply-20261229T000000Z",
+            "events": 2,
+            "bytes": len(plain),
             "archives": 0,
             "last_ts": None,
         }

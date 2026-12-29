@@ -194,7 +194,10 @@ class GitHookAttempt(_Record):
 
 @dataclass(frozen=True, slots=True)
 class GitHookSkip(_Record):
-    """One git hook installation skipped before any attempt."""
+    """One git hook installation skipped before any attempt.
+
+    ``repo`` holds the probed working directory when git is unavailable.
+    """
 
     timestamp: str
     repo: str
