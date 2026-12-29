@@ -123,7 +123,7 @@ in
             export NUCLEUS_ICLOUD_EXCLUDED_NAMES=${lib.escapeShellArg (builtins.toJSON iCloudExcludedDirNames)}
             export NUCLEUS_ICLOUD_MANAGED_ROOTS=${lib.escapeShellArg (builtins.toJSON iCloudManagedRoots)}
             _nucleus_zsh_precmd() {
-              command nucleus utils shell zsh-hook precmd "$PWD"
+              command nucleus utils shell hook precmd "$PWD"
             }
             add-zsh-hook precmd _nucleus_zsh_precmd
             mkdir() {
@@ -274,6 +274,7 @@ in
       if [ -n "$_nucleus_litellm_master_key" ]; then
         export LITELLM_MASTER_KEY="$_nucleus_litellm_master_key"
       else
+        command nucleus utils shell log shell warning 'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'
         printf '%s\n' 'nucleus: shell: warning: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2
       fi
       unset _nucleus_litellm_master_key

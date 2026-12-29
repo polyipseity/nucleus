@@ -3,11 +3,13 @@
 import io
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
 from nucleus.core import process, stream
 from nucleus.core.cli import render_help
+from nucleus_logs import activity, schemas
 from nucleus_utils import shell
 from nucleus_utils.spec import COMMAND_SPEC
 from tests.src.nucleus_utils.support import invoke_utils
@@ -101,6 +103,99 @@ def test_the_verb_refuses_arguments(capsys: pytest.CaptureFixture[str]) -> None:
 def test_usage_lists_the_verb() -> None:
     """The help text names the verb a direnv hook calls."""
     assert "filter-nix-dev-env" in render_help(COMMAND_SPEC, command=("shell",))
+
+
+def test_usage_lists_hook_and_log_without_the_removed_verb() -> None:
+    """The shell usage names the renamed hook verb and the log verb."""
+    help_text = render_help(COMMAND_SPEC, command=("shell",))
+    assert "hook" in help_text
+    assert "log" in help_text
+    assert "zsh-hook" not in help_text
+
+
+@pytest.mark.parametrize("event", ("startup", "chpwd", "precmd"))
+def test_hook_forwards_each_event_to_the_handler(
+    event: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hook verb accepts the three startup events and forwards the directory."""
+    calls: list[tuple[str, str]] = []
+
+    def fake_hook(selected: str, pwd: str) -> int:
+        """Record the event and directory and succeed."""
+        calls.append((selected, pwd))
+        return 0
+
+    monkeypatch.setattr(shell.shell_startup, "run_zsh_hook", fake_hook)
+    assert invoke_utils(shell, ("hook", event, "/work")) == 0
+    assert calls == [(event, "/work")]
+
+
+def test_hook_refuses_the_removed_verb_and_invalid_arguments(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The old zsh-hook verb and bad hook arguments are usage errors."""
+    assert invoke_utils(shell, ("zsh-hook", "startup", "/tmp")) == 2
+    assert capsys.readouterr().err != ""
+    assert invoke_utils(shell, ("hook", "bogus", "/tmp")) == 2
+    assert capsys.readouterr().err != ""
+    assert invoke_utils(shell, ("hook", "chpwd")) == 2
+    assert capsys.readouterr().err != ""
+
+
+@pytest.mark.parametrize(
+    "integration",
+    sorted(schemas.PLAIN_LOG_INTEGRATIONS.values()),
+)
+@pytest.mark.parametrize("level", ("notice", "warning", "error"))
+def test_log_writes_one_plain_line_and_prints_nothing(
+    integration: str,
+    level: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The log verb appends one plain line and writes no terminal output."""
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(tmp_path))
+
+    assert invoke_utils(shell, ("log", integration, level, "hello", "world")) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    log_name = schemas.plain_log_for_integration(integration)
+    assert log_name is not None
+    path = tmp_path / f"{log_name}.log"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    record = activity.decode_plain(log_name, lines[0], path=str(path), line_number=1)
+    assert record.integration == integration
+    assert record.level == level
+    assert record.message == "hello world"
+
+
+@pytest.mark.parametrize(
+    "args",
+    (
+        ("log", "mystery", "notice", "hello"),
+        ("log", "shell", "debug", "hello"),
+        ("log", "shell", "notice"),
+        ("log", "shell"),
+        ("log",),
+    ),
+)
+def test_log_refuses_invalid_arguments(
+    args: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An invalid integration, level, or missing argument is a usage error."""
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(tmp_path))
+
+    assert invoke_utils(shell, args) == 2
+
+    assert capsys.readouterr().err != ""
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_run_nix_uses_the_live_runner(

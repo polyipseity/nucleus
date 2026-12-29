@@ -200,6 +200,7 @@ def test_icloud_exclusions_sets_xattr(
 ) -> None:
     """A matching directory is tagged and its children are not scanned."""
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(tmp_path / "logs"))
     root = tmp_path / "Library/Mobile Documents/root"
     tagged = root / "skip"
     tagged.mkdir(parents=True)
@@ -210,7 +211,8 @@ def test_icloud_exclusions_sets_xattr(
     roots = json.dumps(["Library/Mobile Documents/root"])
     assert icloud_exclusions.run(("jq", "find", document, roots)) == 0
     assert recorded.calls == [
-        (_support.XATTR, "-w", "com.apple.fileprovider.ignore#P", "1", str(tagged))
+        (_support.XATTR, "-p", "com.apple.fileprovider.ignore#P", str(tagged)),
+        (_support.XATTR, "-w", "com.apple.fileprovider.ignore#P", "1", str(tagged)),
     ]
 
 

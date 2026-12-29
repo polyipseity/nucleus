@@ -1,8 +1,10 @@
 """Tests for the Python handlers behind the minimal zsh startup shim."""
 
+import hashlib
 import importlib
 import io
 import os
+import re
 import select
 import shlex
 import signal
@@ -10,15 +12,16 @@ import subprocess
 import sys
 import time
 import types
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import NoReturn
+from typing import Literal, NoReturn
 
 import pytest
 
 from nucleus import main as nucleus_main
 from nucleus.core import process, stream
 from nucleus.core.cli import render_help
+from nucleus_logs import activity
 from nucleus_utils import shell, shell_startup
 from nucleus_utils.shell_startup import Export, ScrubResult, Unset
 from nucleus_utils.spec import COMMAND_SPEC
@@ -30,6 +33,64 @@ __all__ = ()
 
 """Repository root inferred from this test module's path."""
 _REPO_ROOT = Path(__file__).resolve().parents[3]
+
+"""The temporary log root name each test points ``NUCLEUS_LOG_DIR`` at."""
+_LOG_DIR = "logs"
+
+"""The plain shell log identity and file name."""
+_SHELL_PLAIN_IDENTITY = "shell-shell"
+_SHELL_PLAIN_LOG = "shell-shell.log"
+
+"""The git hook plain and event log identities and file names."""
+_GIT_HOOK_PLAIN_IDENTITY = "shell-git-hook-installation"
+_GIT_HOOK_PLAIN_LOG = "shell-git-hook-installation.log"
+_GIT_HOOK_EVENT_IDENTITY = "shell-git-hook-installation.events"
+_GIT_HOOK_EVENT_LOG = "shell-git-hook-installation.events.log"
+
+"""Runs of newlines normalized to one space in plain and terminal lines."""
+_NEWLINE_RUN = re.compile(r"[\r\n]+")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_logs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Point the USER activity log root at the test's temporary directory."""
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(tmp_path / _LOG_DIR))
+
+
+def _terminal(expected: str) -> str:
+    """Return the single-line terminal form of a multiline expectation."""
+    return _NEWLINE_RUN.sub(" ", expected.rstrip("\n")) + "\n"
+
+
+def _plain_records(
+    tmp_path: Path, identity: str, log_name: str
+) -> list[activity.PlainRecord]:
+    """Decode every plain activity line written under ``log_name``."""
+    path = tmp_path / _LOG_DIR / log_name
+    if not path.exists():
+        return []
+    return [
+        activity.decode_plain(identity, line, path=str(path), line_number=index)
+        for index, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        )
+    ]
+
+
+def _event_records(
+    tmp_path: Path, identity: str, log_name: str
+) -> list[activity.ActivityRecord]:
+    """Decode every structured activity line written under ``log_name``."""
+    path = tmp_path / _LOG_DIR / log_name
+    if not path.exists():
+        return []
+    return [
+        activity.decode_line(identity, line, path=str(path), line_number=index)
+        for index, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        )
+    ]
+
 
 """A dead Nix store path with a valid 32-character hash."""
 _DEAD_STORE = "/nix/store/" + "0" * 32 + "-dead"
@@ -228,6 +289,47 @@ def _patch_which(
     )
 
 
+def _repo_with_prek_config(tmp_path: Path) -> Path:
+    """Create a repository directory that opted into prek hooks."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "prek.toml").write_text("[repos]\n", encoding="utf-8")
+    return repo
+
+
+def _session_key(repo: Path) -> str:
+    """Return the hook session key for ``repo``."""
+    return hashlib.sha256(
+        str(repo).encode("utf-8", errors="surrogateescape")
+    ).hexdigest()
+
+
+def _hook_run(
+    repo: Path,
+    *,
+    prek_returncode: int = 0,
+    probe_returncode: int = 0,
+    probe_stdout: str | None = None,
+) -> Callable[..., process.Completed]:
+    """Return a fake ``stream.run`` reporting the repository probe and install status."""
+
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Record hook child calls and answer as git or prek."""
+        argv_tuple = tuple(argv)
+        if argv_tuple[0] == "/fake/git":
+            return process.Completed(
+                argv=argv_tuple,
+                returncode=probe_returncode,
+                stdout=(f"{repo}\n" if probe_stdout is None else probe_stdout),
+                stderr="",
+            )
+        return process.Completed(
+            argv=argv_tuple, returncode=prek_returncode, stdout="", stderr=""
+        )
+
+    return run
+
+
 def _render_init_zsh() -> str:
     """Render init.zsh with sample token values matching default.nix."""
     text = (_REPO_ROOT / "src/nucleus_utils/shell/init.zsh").read_text(encoding="utf-8")
@@ -251,11 +353,11 @@ def test_scrub_removes_dead_scalar_with_report_and_devshell_remedy() -> None:
     assert result.actions == (Unset("NIX_CC"),)
     assert result.messages == (
         (
-            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist; dropped: "
             f"NIX_CC={_DEAD_STORE}/bin/cc"
         ),
         (
-            "nucleus: shell: warning: those devShell tools are gone; re-enter the devShell "
+            "those devShell tools are gone; re-enter the devShell "
             "(direnv reload, or exit and re-enter) to restore them."
         ),
     )
@@ -281,11 +383,11 @@ def test_scrub_scans_past_live_bare_entry_to_later_dead_path() -> None:
     assert result.actions == (Unset("NIX_FLAGS"),)
     assert result.messages == (
         (
-            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist; dropped: "
             f"NIX_FLAGS={_DEAD_STORE}/bin/ld"
         ),
         (
-            "nucleus: shell: warning: those devShell tools are gone; re-enter the devShell "
+            "those devShell tools are gone; re-enter the devShell "
             "(direnv reload, or exit and re-enter) to restore them."
         ),
     )
@@ -345,11 +447,11 @@ def test_scrub_scans_past_nix_placeholder_to_later_dead_scalar() -> None:
     assert result.actions == (Unset("NIX_CFLAGS_COMPILE"),)
     assert result.messages == (
         (
-            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist; dropped: "
             f"NIX_CFLAGS_COMPILE={_DEAD_STORE}/b"
         ),
         (
-            "nucleus: shell: warning: those devShell tools are gone; re-enter the devShell "
+            "those devShell tools are gone; re-enter the devShell "
             "(direnv reload, or exit and re-enter) to restore them."
         ),
     )
@@ -386,7 +488,7 @@ def test_scrub_filters_path_preserving_order_deduping_and_counting() -> None:
     assert result.actions == (Export("PATH", "/usr/bin:/bin:/usr/local/bin"),)
     assert result.messages == (
         (
-            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist; dropped: "
             "PATH (1 of 6 entries)"
         ),
     )
@@ -400,7 +502,7 @@ def test_scrub_preserves_empty_colon_entries_and_non_hash_store_components() -> 
     assert result.actions == (Export("PATH", ":/nix/store/not-a-hash/bin:/usr/bin"),)
     assert result.messages == (
         (
-            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist; dropped: "
             "PATH (1 of 4 entries)"
         ),
     )
@@ -425,10 +527,10 @@ def test_scrub_reports_toolchain_remedy_without_devshell_remedy() -> None:
     assert result.actions == (Export("LIBRARY_PATH", "/usr/lib"),)
     assert result.messages == (
         (
-            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist; dropped: "
             "LIBRARY_PATH (1 of 2 entries)"
         ),
-        "nucleus: shell: warning: toolchain paths are stale; run nucleus apply to converge stable symlinks.",
+        "toolchain paths are stale; run nucleus apply to converge stable symlinks.",
     )
 
 
@@ -442,14 +544,14 @@ def test_scrub_reports_both_remedies_for_nix_toolchain_scalar() -> None:
     assert result.actions == (Unset("NIX_SSL_CERT_FILE"),)
     assert result.messages == (
         (
-            "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist; dropped: "
             f"NIX_SSL_CERT_FILE={_DEAD_STORE}/certs/ca.pem"
         ),
         (
-            "nucleus: shell: warning: those devShell tools are gone; re-enter the devShell "
+            "those devShell tools are gone; re-enter the devShell "
             "(direnv reload, or exit and re-enter) to restore them."
         ),
-        "nucleus: shell: warning: toolchain paths are stale; run nucleus apply to converge stable symlinks.",
+        "toolchain paths are stale; run nucleus apply to converge stable symlinks.",
     )
 
 
@@ -470,7 +572,7 @@ def test_scrub_orders_colon_exports_before_scalar_unsets() -> None:
         "ZED",
     ]
     assert result.messages[0] == (
-        "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
+        "this shell inherited nix store paths that no longer exist; dropped: "
         f"PATH (1 of 2 entries), ALPHA={_DEAD_OTHER}/bin/a, "
         f"ZED={_DEAD_OTHER}/bin/z"
     )
@@ -502,7 +604,7 @@ def test_zsh_scrub_env_writes_actions_and_reports(
     assert invoke_utils(shell, ("zsh-scrub-env",)) == 0
     captured = capsys.readouterr()
     assert captured.out == "export\x00PATH\x00/usr/bin\x00"
-    assert captured.err == "report line\n"
+    assert captured.err == "nucleus: shell: warning: report line\n"
 
 
 def test_zsh_scrub_env_prints_nothing_when_clean(
@@ -535,7 +637,14 @@ def test_zsh_scrub_env_reads_inherited_environment_as_actions(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The command reads os.environ through the default path check."""
-    monkeypatch.setattr(shell_startup.os, "environ", {"NIX_CC": f"{_DEAD_STORE}/cc"})
+    monkeypatch.setattr(
+        shell_startup.os,
+        "environ",
+        {
+            "NUCLEUS_LOG_DIR": os.environ["NUCLEUS_LOG_DIR"],
+            "NIX_CC": f"{_DEAD_STORE}/cc",
+        },
+    )
 
     assert invoke_utils(shell, ("zsh-scrub-env",)) == 0
     captured = capsys.readouterr()
@@ -700,7 +809,7 @@ def test_python_without_scope_or_store_prints_ban(
     calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", "python", "/default", "-V")) == 1
-    assert capsys.readouterr().err == _PYTHON_BAN
+    assert capsys.readouterr().err == _terminal(_PYTHON_BAN)
     assert calls == []
 
 
@@ -716,7 +825,7 @@ def test_python3_without_scope_or_store_prints_python_ban(
     calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", "python3", "/default", "-V")) == 1
-    assert capsys.readouterr().err == _PYTHON_BAN
+    assert capsys.readouterr().err == _terminal(_PYTHON_BAN)
     assert calls == []
 
 
@@ -764,7 +873,7 @@ def test_pip_store_path_is_still_banned_without_scope(
     calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", "pip3", "/default", "list")) == 1
-    assert capsys.readouterr().err == _PIP_BAN
+    assert capsys.readouterr().err == _terminal(_PIP_BAN)
     assert calls == []
 
 
@@ -843,7 +952,7 @@ def test_managed_dev_tool_missing_warns_and_returns_1(
     calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", name, str(tmp_path), "arg")) == 1
-    assert capsys.readouterr().err == expected
+    assert capsys.readouterr().err == _terminal(expected)
     assert calls == []
 
 
@@ -858,7 +967,7 @@ def test_managed_dev_tool_exec_not_found_warns_and_returns_1(
 
     assert invoke_utils(shell, ("zsh-run-command", "bun", str(tmp_path), "x")) == 1
     assert capsys.readouterr().err == (
-        "/dev/bin/bun: command not found\n" + _DEV_TOOL_WARNINGS["bun"]
+        "/dev/bin/bun: command not found\n" + _terminal(_DEV_TOOL_WARNINGS["bun"])
     )
 
 
@@ -921,7 +1030,7 @@ def test_pi_missing_srt_reports_error_and_returns_1(
     calls = _install_exec(monkeypatch)
 
     assert invoke_utils(shell, ("zsh-run-command", "pi", "/default", "--help")) == 1
-    assert capsys.readouterr().err == _SRT_REQUIRED
+    assert capsys.readouterr().err == _terminal(_SRT_REQUIRED)
     assert calls == []
 
 
@@ -1029,7 +1138,7 @@ def test_banned_wrappers_print_their_message_and_return_1(
     _patch_which(monkeypatch, {})
 
     assert invoke_utils(shell, ("zsh-run-command", name, "/default", "x")) == 1
-    assert capsys.readouterr().err == expected
+    assert capsys.readouterr().err == _terminal(expected)
     assert calls == []
 
 
@@ -1056,6 +1165,304 @@ def test_zsh_run_command_refuses_missing_arguments(
     assert capsys.readouterr().err != ""
     assert invoke_utils(shell, ("zsh-run-command", "python")) == 2
     assert capsys.readouterr().err != ""
+
+
+def test_shell_wrapper_ban_logs_plain_error_without_structured_events(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A banned wrapper prints its error and appends one plain shell line only."""
+    _patch_which(monkeypatch, {})
+    calls = _install_exec(monkeypatch)
+
+    assert invoke_utils(shell, ("zsh-run-command", "npm", "/default", "x")) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == _terminal(_BANNED_EXPECTED["npm"])
+    assert calls == []
+    records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
+    assert [record.level for record in records] == ["error"]
+    assert records[0].message == _NEWLINE_RUN.sub(
+        " ",
+        _BANNED_EXPECTED["npm"].removeprefix("nucleus: shell: error: ").rstrip("\n"),
+    )
+    assert list((tmp_path / _LOG_DIR).glob("*events*")) == []
+
+
+def test_shell_wrapper_dev_tool_warning_logs_plain_warning(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing managed dev tool prints its warning and appends one plain line."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("DIRENV_DIR", raising=False)
+    _patch_which(monkeypatch, {"bun": None})
+    calls = _install_exec(monkeypatch)
+
+    assert invoke_utils(shell, ("zsh-run-command", "bun", str(tmp_path), "arg")) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == _terminal(_DEV_TOOL_WARNINGS["bun"])
+    assert calls == []
+    records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
+    assert [record.level for record in records] == ["warning"]
+    assert records[0].message == _NEWLINE_RUN.sub(
+        " ",
+        _DEV_TOOL_WARNINGS["bun"]
+        .removeprefix("nucleus: shell: warning: ")
+        .rstrip("\n"),
+    )
+    assert list((tmp_path / _LOG_DIR).glob("*events*")) == []
+
+
+def test_shell_diagnostic_notice_writes_stdout_and_plain_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A notice diagnostic goes to stdout and appends its plain notice line."""
+    shell_startup._diagnostic("notice", "something changed")
+
+    captured = capsys.readouterr()
+    assert captured.out == "nucleus: shell: something changed\n"
+    assert captured.err == ""
+    records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
+    assert [(record.level, record.message) for record in records] == [
+        ("notice", "something changed")
+    ]
+
+
+def test_shell_scrub_env_logs_each_warning_plain_line(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each scrub-env warning prints to stderr and appends a plain warning line."""
+    monkeypatch.setattr(
+        shell_startup.os,
+        "environ",
+        {
+            "NUCLEUS_LOG_DIR": os.environ["NUCLEUS_LOG_DIR"],
+            "PATH": f"{_DEAD_STORE}/bin:/usr/bin",
+        },
+    )
+
+    assert invoke_utils(shell, ("zsh-scrub-env",)) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == "export\x00PATH\x00/usr/bin\x00"
+    message = (
+        "this shell inherited nix store paths that no longer exist; "
+        "dropped: PATH (1 of 2 entries)"
+    )
+    assert captured.err == f"nucleus: shell: warning: {message}\n"
+    records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
+    assert [(record.level, record.message) for record in records] == [
+        ("warning", message)
+    ]
+
+
+@pytest.mark.parametrize("event", ["startup", "chpwd"])
+def test_git_hook_install_logs_attempt_plain_and_prints_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    event: str,
+) -> None:
+    """A successful install logs an attempt, a plain line, and a notice."""
+    repo = _repo_with_prek_config(tmp_path)
+    monkeypatch.setattr(
+        shell_startup, "_session_directory", lambda _session: tmp_path / "session"
+    )
+    _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
+    monkeypatch.setattr(shell_startup.stream, "run", _hook_run(repo))
+
+    assert shell_startup.zsh_hook(event, repo, "session") == 0
+
+    captured = capsys.readouterr()
+    message = f"installed hooks in {repo}"
+    assert captured.out == f"nucleus: git-hook-installation: {message}\n"
+    assert captured.err == ""
+    events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
+    assert events == [
+        activity.GitHookAttempt(
+            timestamp=events[0].timestamp,
+            repo=str(repo),
+            outcome="installed",
+            message=message,
+        )
+    ]
+    plain = _plain_records(tmp_path, _GIT_HOOK_PLAIN_IDENTITY, _GIT_HOOK_PLAIN_LOG)
+    assert [(record.level, record.message) for record in plain] == [("notice", message)]
+
+
+def test_git_hook_missing_prek_logs_skip_and_warns_without_prek_child(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A repo opting into prek warns and logs missing-prek without running prek."""
+    repo = _repo_with_prek_config(tmp_path)
+    monkeypatch.setattr(
+        shell_startup, "_session_directory", lambda _session: tmp_path / "session"
+    )
+    _patch_which(monkeypatch, {"git": "/fake/git", "prek": None})
+    calls: list[tuple[str, ...]] = []
+    fake_run = _hook_run(repo)
+
+    def record_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record child argv and delegate to the fake hook run."""
+        calls.append(tuple(argv))
+        return fake_run(argv, **options)
+
+    monkeypatch.setattr(shell_startup.stream, "run", record_run)
+
+    assert shell_startup.zsh_hook("startup", repo, "session") == 0
+
+    captured = capsys.readouterr()
+    message = f"prek binary not found; skipped hook installation for {repo}"
+    assert captured.out == ""
+    assert captured.err == f"nucleus: git-hook-installation: warning: {message}\n"
+    assert calls == [("/fake/git", "-C", str(repo), "rev-parse", "--show-toplevel")]
+    events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
+    assert events == [
+        activity.GitHookSkip(
+            timestamp=events[0].timestamp,
+            repo=str(repo),
+            reason="missing-prek",
+        )
+    ]
+    plain = _plain_records(tmp_path, _GIT_HOOK_PLAIN_IDENTITY, _GIT_HOOK_PLAIN_LOG)
+    assert [(record.level, record.message) for record in plain] == [
+        ("warning", message)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "reason", "message_template"),
+    [
+        (
+            "prek-in-progress",
+            "in-progress",
+            "hooks install already in progress in {repo}",
+        ),
+        ("prek-checked", "already-checked", "hooks already checked in {repo}"),
+    ],
+)
+def test_git_hook_session_marker_logs_skip_silently(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    prefix: str,
+    reason: Literal["in-progress", "already-checked"],
+    message_template: str,
+) -> None:
+    """An in-progress or checked marker logs a skip record and stays silent."""
+    repo = _repo_with_prek_config(tmp_path)
+    session_dir = tmp_path / "session"
+    session_dir.mkdir()
+    (session_dir / f"{prefix}-{_session_key(repo)}").touch()
+    monkeypatch.setattr(
+        shell_startup, "_session_directory", lambda _session: session_dir
+    )
+    _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
+    calls: list[tuple[str, ...]] = []
+    fake_run = _hook_run(repo)
+
+    def record_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record child argv and delegate to the fake hook run."""
+        calls.append(tuple(argv))
+        return fake_run(argv, **options)
+
+    monkeypatch.setattr(shell_startup.stream, "run", record_run)
+
+    assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    assert calls == [("/fake/git", "-C", str(repo), "rev-parse", "--show-toplevel")]
+    events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
+    assert events == [
+        activity.GitHookSkip(
+            timestamp=events[0].timestamp,
+            repo=str(repo),
+            reason=reason,
+        )
+    ]
+    plain = _plain_records(tmp_path, _GIT_HOOK_PLAIN_IDENTITY, _GIT_HOOK_PLAIN_LOG)
+    assert [(record.level, record.message) for record in plain] == [
+        ("notice", message_template.format(repo=repo))
+    ]
+
+
+@pytest.mark.parametrize(("probe_returncode", "probe_stdout"), [(0, ""), (1, "")])
+def test_git_hook_outside_repo_or_probe_failure_never_runs_prek(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    probe_returncode: int,
+    probe_stdout: str,
+) -> None:
+    """A failed or empty git probe emits no record and never runs prek."""
+    monkeypatch.setattr(
+        shell_startup, "_session_directory", lambda _session: tmp_path / "session"
+    )
+    _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
+    calls: list[tuple[str, ...]] = []
+    fake_run = _hook_run(
+        tmp_path, probe_returncode=probe_returncode, probe_stdout=probe_stdout
+    )
+
+    def record_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record child argv and delegate to the fake hook run."""
+        calls.append(tuple(argv))
+        return fake_run(argv, **options)
+
+    monkeypatch.setattr(shell_startup.stream, "run", record_run)
+
+    assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    assert calls == [("/fake/git", "-C", str(tmp_path), "rev-parse", "--show-toplevel")]
+    assert _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG) == []
+    assert _plain_records(tmp_path, _GIT_HOOK_PLAIN_IDENTITY, _GIT_HOOK_PLAIN_LOG) == []
+
+
+def test_git_hook_failure_logs_attempt_error_and_plain_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed install logs an error attempt and prints an error diagnostic."""
+    repo = _repo_with_prek_config(tmp_path)
+    monkeypatch.setattr(
+        shell_startup, "_session_directory", lambda _session: tmp_path / "session"
+    )
+    _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
+    monkeypatch.setattr(shell_startup.stream, "run", _hook_run(repo, prek_returncode=3))
+
+    assert shell_startup.zsh_hook("startup", repo, "session") == 0
+
+    captured = capsys.readouterr()
+    message = f"failed to install hooks in {repo} (exit 3)"
+    assert captured.out == ""
+    assert captured.err == f"nucleus: git-hook-installation: error: {message}\n"
+    events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
+    assert events == [
+        activity.GitHookAttempt(
+            timestamp=events[0].timestamp,
+            repo=str(repo),
+            outcome="error",
+            message=message,
+        )
+    ]
+    plain = _plain_records(tmp_path, _GIT_HOOK_PLAIN_IDENTITY, _GIT_HOOK_PLAIN_LOG)
+    assert [(record.level, record.message) for record in plain] == [("error", message)]
 
 
 def test_zsh_hook_prek_installs_once_per_session(
@@ -1096,7 +1503,7 @@ def test_zsh_hook_prek_installs_once_per_session(
     for _argv, cwd, options in calls:
         assert options["display"] is stream.Display.HIDDEN
         assert options["reason"] is stream.HiddenReason.BACKGROUND
-        assert options["label"] == "nucleus: shell"
+        assert options["label"] == "nucleus: git-hook-installation"
         assert cwd in (None, repo)
     assert capsys.readouterr().err == ""
 
@@ -1139,7 +1546,7 @@ def test_zsh_hook_prek_failure_reports_once(
         options.get("display") is stream.Display.HIDDEN for options in options_seen
     )
     assert capsys.readouterr().err == (
-        f"nucleus: shell: error: failed to install hooks in {repo} (exit 3)\n"
+        f"nucleus: git-hook-installation: error: failed to install hooks in {repo} (exit 3)\n"
     )
 
 
@@ -1206,16 +1613,18 @@ def test_shell_startup_probes_capture_hidden_without_child_lines(
     probe_options = calls[0][1]
     assert probe_options["display"] is stream.Display.HIDDEN
     assert probe_options["reason"] is stream.HiddenReason.BACKGROUND
-    assert probe_options["label"] == "nucleus: shell"
+    assert probe_options["label"] == "nucleus: git-hook-installation"
     assert probe_options["check"] is False
     prek_options = calls[1][1]
     assert prek_options["display"] is stream.Display.HIDDEN
     assert prek_options["reason"] is stream.HiddenReason.BACKGROUND
-    assert prek_options["label"] == "nucleus: shell"
+    assert prek_options["label"] == "nucleus: git-hook-installation"
     assert prek_options["cwd"] == repo
     assert prek_options.get("stdio", stream.Stdio.PIPE) is stream.Stdio.PIPE
     captured = capfd.readouterr()
-    assert captured.out == ""
+    assert (
+        captured.out == f"nucleus: git-hook-installation: installed hooks in {repo}\n"
+    )
     assert captured.err == ""
 
 
@@ -1247,9 +1656,11 @@ def test_zsh_hook_stays_active_under_strict_environment(
 
 
 def test_zsh_hook_prek_skips_repo_without_config(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A git repo without prek.toml never runs prek."""
+    """A git repo without prek.toml never runs prek and logs a silent no-config skip."""
     repo = tmp_path / "repo"
     repo.mkdir()
     monkeypatch.setattr(
@@ -1270,12 +1681,63 @@ def test_zsh_hook_prek_skips_repo_without_config(
     assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
     assert len(calls) == 1
     assert calls[0][0] == "/fake/git"
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
+    assert events == [
+        activity.GitHookSkip(
+            timestamp=events[0].timestamp, repo=str(repo), reason="no-config"
+        )
+    ]
+    plain = _plain_records(tmp_path, _GIT_HOOK_PLAIN_IDENTITY, _GIT_HOOK_PLAIN_LOG)
+    assert [(record.level, record.message) for record in plain] == [
+        ("notice", f"no prek.toml in {repo}; skipped hook installation")
+    ]
+
+
+def test_git_hook_missing_git_logs_skip_without_probe_or_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Absent git logs a terminal-silent missing-git skip for the probed directory."""
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    _patch_which(monkeypatch, {"git": None, "prek": "/fake/prek"})
+    calls: list[tuple[str, ...]] = []
+
+    def record_run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Record child argv, which missing git must never invoke."""
+        calls.append(tuple(argv))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(shell_startup.stream, "run", record_run)
+
+    assert shell_startup.zsh_hook("chpwd", workdir, "session") == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    assert calls == []
+    events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
+    assert events == [
+        activity.GitHookSkip(
+            timestamp=events[0].timestamp, repo=str(workdir), reason="missing-git"
+        )
+    ]
+    plain = _plain_records(tmp_path, _GIT_HOOK_PLAIN_IDENTITY, _GIT_HOOK_PLAIN_LOG)
+    assert [(record.level, record.message) for record in plain] == [
+        ("notice", f"git binary not found; skipped hook installation for {workdir}")
+    ]
 
 
 def test_zsh_hook_skips_without_git_or_prek(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Missing git or prek short-circuits before any child process starts."""
+    """Missing git never probes, and missing prek never runs prek."""
     monkeypatch.setattr(
         shell_startup, "_session_directory", lambda _session: tmp_path / "session"
     )
@@ -1283,9 +1745,25 @@ def test_zsh_hook_skips_without_git_or_prek(
 
     _patch_which(monkeypatch, {"git": None, "prek": "/fake/prek"})
     assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
-    _patch_which(monkeypatch, {"git": "/fake/git", "prek": None})
-    assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
     assert calls == []
+    repo = _repo_with_prek_config(tmp_path)
+    _patch_which(monkeypatch, {"git": "/fake/git", "prek": None})
+    recorded: list[tuple[str, ...]] = []
+    fake_run = _hook_run(repo)
+
+    def record_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record child argv and delegate to the fake hook run."""
+        recorded.append(tuple(argv))
+        return fake_run(argv, **options)
+
+    monkeypatch.setattr(shell_startup.stream, "run", record_run)
+    assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
+    assert recorded == [
+        ("/fake/git", "-C", str(tmp_path), "rev-parse", "--show-toplevel")
+    ]
+    assert capsys.readouterr().err.startswith(
+        "nucleus: git-hook-installation: warning: "
+    )
 
 
 def test_zsh_hook_skips_when_git_probe_fails_or_is_empty(
@@ -1331,7 +1809,7 @@ def test_zsh_hook_precmd_does_not_run_prek(
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
     calls = _install_exec(monkeypatch)
 
-    assert invoke_utils(shell, ("zsh-hook", "precmd", str(tmp_path))) == 0
+    assert invoke_utils(shell, ("hook", "precmd", str(tmp_path))) == 0
     assert calls == []
 
 
@@ -1339,9 +1817,9 @@ def test_zsh_hook_refuses_bad_event_and_arguments(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Unknown events and missing arguments print the `shell` verb usage."""
-    assert invoke_utils(shell, ("zsh-hook", "bogus", "/tmp")) == 2
+    assert invoke_utils(shell, ("hook", "bogus", "/tmp")) == 2
     assert capsys.readouterr().err != ""
-    assert invoke_utils(shell, ("zsh-hook", "chpwd")) == 2
+    assert invoke_utils(shell, ("hook", "chpwd")) == 2
     assert capsys.readouterr().err != ""
 
 
@@ -1372,7 +1850,7 @@ def test_shell_dispatch_routes_each_verb(
     monkeypatch.setattr(shell_startup, "run_zsh_scrub_env", record("scrub", 5))
 
     assert invoke_utils(shell, ("zsh-agent-session", "a", "b")) == 2
-    assert invoke_utils(shell, ("zsh-hook", "startup", "pwd")) == 3
+    assert invoke_utils(shell, ("hook", "startup", "pwd")) == 3
     assert invoke_utils(shell, ("zsh-mkdir-mark", "/tmp", "dir")) == 6
     assert invoke_utils(shell, ("zsh-run-command", "name", "default", "arg")) == 4
     assert invoke_utils(shell, ("zsh-scrub-env",)) == 5
@@ -1388,8 +1866,8 @@ def test_shell_dispatch_routes_each_verb(
 def test_usage_lists_all_startup_verbs() -> None:
     """The `shell` usage text documents every wrapper and startup verb."""
     for verb in (
+        "hook",
         "zsh-agent-session",
-        "zsh-hook",
         "zsh-mkdir-mark",
         "zsh-run-command",
         "zsh-scrub-env",
@@ -1402,7 +1880,7 @@ def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:
     raw = (_REPO_ROOT / "src/nucleus_utils/shell/init.zsh").read_text(encoding="utf-8")
     assert "__MACOS_ICLOUD_HOOKS__" in raw
     assert raw.index("__MACOS_ICLOUD_HOOKS__") < raw.index(
-        'command nucleus utils shell zsh-hook startup "$PWD"'
+        'command nucleus utils shell hook startup "$PWD"'
     )
     assert "__AGENT_ENV_VAR_CHECKS__" not in raw
     assert "__AGENT_DEVIN_PATH__" not in raw
@@ -1440,7 +1918,7 @@ def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:
     assert "zsh-mkdir-mark" not in rendered
     assert 'pi-unrestricted() { command pi "$@"; }' in rendered
     assert "command nucleus utils shell zsh-run-command pi-unrestricted" not in rendered
-    assert 'command nucleus utils shell zsh-hook startup "$PWD"' in rendered
+    assert 'command nucleus utils shell hook startup "$PWD"' in rendered
     assert "command nucleus utils shell zsh-agent-session" in rendered
 
     trampoline_lines = [
@@ -1478,7 +1956,7 @@ def test_shell_module_exports_icloud_config_and_darwin_only_hooks() -> None:
     assert "export NUCLEUS_ICLOUD_EXCLUDED_NAMES=" in text
     assert "export NUCLEUS_ICLOUD_MANAGED_ROOTS=" in text
     assert "lib.optionalString pkgs.stdenv.hostPlatform.isDarwin" in text
-    assert 'command nucleus utils shell zsh-hook precmd "$PWD"' in text
+    assert 'command nucleus utils shell hook precmd "$PWD"' in text
     assert "add-zsh-hook precmd _nucleus_zsh_precmd" in text
     direct_mkdir = 'command /bin/mkdir "$@"'
     mark_call = 'command nucleus utils shell zsh-mkdir-mark "$PWD" "$@"'
@@ -1495,7 +1973,17 @@ def test_shell_module_exports_icloud_config_and_darwin_only_hooks() -> None:
         "[ -n \"''${NUCLEUS_ICLOUD_EXCLUDED_NAMES:-}\" ] && "
         "[ -n \"''${NUCLEUS_ICLOUD_MANAGED_ROOTS:-}\" ]"
     ) in text
-    assert "nucleus: shell: warning: env_litellm_master_key" in text
+    log_call = (
+        "command nucleus utils shell log shell warning "
+        "'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'"
+    )
+    print_call = (
+        "printf '%s\\n' 'nucleus: shell: warning: "
+        "env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2"
+    )
+    assert log_call in text
+    assert print_call in text
+    assert text.index(log_call) < text.index(print_call)
 
 
 def test_session_directory_uses_runtime_dir_and_uid(
@@ -1514,7 +2002,14 @@ def test_scrub_env_writes_surrogate_paths_as_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Unencodable path bytes survive the action protocol and report."""
-    monkeypatch.setattr(shell_startup.os, "environ", {"PATH": f"{_DEAD_STORE}:\udcff"})
+    monkeypatch.setattr(
+        shell_startup.os,
+        "environ",
+        {
+            "NUCLEUS_LOG_DIR": os.environ["NUCLEUS_LOG_DIR"],
+            "PATH": f"{_DEAD_STORE}:\udcff",
+        },
+    )
     stdout = types.SimpleNamespace(buffer=io.BytesIO())
     stderr = types.SimpleNamespace(buffer=io.BytesIO())
     monkeypatch.setattr(shell_startup.sys, "stdout", stdout)
@@ -1523,6 +2018,46 @@ def test_scrub_env_writes_surrogate_paths_as_bytes(
     assert shell_startup.run_zsh_scrub_env() == 0
     assert stdout.buffer.getvalue() == b"export\x00PATH\x00\xff\x00"
     assert b"PATH (1 of 2 entries)" in stderr.buffer.getvalue()
+
+
+def test_scrub_env_surrogate_scalar_logs_valid_utf8_and_reaches_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A dead scalar carrying a surrogate logs escaped UTF-8 and prints raw bytes."""
+    monkeypatch.setattr(
+        shell_startup.os,
+        "environ",
+        {
+            "NUCLEUS_LOG_DIR": os.environ["NUCLEUS_LOG_DIR"],
+            "CUSTOM_VALUE": f"{_DEAD_STORE}\udcff",
+        },
+    )
+    stdout = types.SimpleNamespace(buffer=io.BytesIO())
+    stderr = types.SimpleNamespace(buffer=io.BytesIO())
+    monkeypatch.setattr(shell_startup.sys, "stdout", stdout)
+    monkeypatch.setattr(shell_startup.sys, "stderr", stderr)
+
+    assert shell_startup.run_zsh_scrub_env() == 0
+
+    assert stdout.buffer.getvalue() == b"unset\x00CUSTOM_VALUE\x00"
+    terminal_message = (
+        "this shell inherited nix store paths that no longer exist; "
+        f"dropped: CUSTOM_VALUE={_DEAD_STORE}\udcff"
+    )
+    assert stderr.buffer.getvalue() == (
+        f"nucleus: shell: warning: {terminal_message}\n".encode(
+            "utf-8", errors="surrogateescape"
+        )
+    )
+    records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
+    log_message = (
+        "this shell inherited nix store paths that no longer exist; "
+        f"dropped: CUSTOM_VALUE={_DEAD_STORE}\\udcff"
+    )
+    assert [(record.level, record.message) for record in records] == [
+        ("warning", log_message)
+    ]
 
 
 def test_init_zsh_scrub_apply_loop_stays_short() -> None:

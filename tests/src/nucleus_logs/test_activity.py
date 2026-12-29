@@ -303,6 +303,68 @@ def test_append_plain_normalizes_newlines(
     )
 
 
+def test_append_event_escapes_surrogates_and_stays_decodable(
+    tmp_path: Path,
+) -> None:
+    """Surrogate event path and message are escaped before serialization."""
+    record = activity.ICloudTarget(
+        timestamp=NOW, path="/x/\ud800", outcome="error", message="failed \udcff"
+    )
+    line = activity._event_line("shell-iCloud.events", record)
+    activity.append_event("shell-iCloud.events", record, directory=tmp_path)
+    path = tmp_path / "shell-iCloud.events.log"
+    assert path.read_bytes() == f"{line}\n".encode()
+    decoded = activity.decode_line(
+        "shell-iCloud.events", line, path=str(path), line_number=1
+    )
+    assert decoded == activity.ICloudTarget(
+        timestamp=NOW,
+        path="/x/\\ud800",
+        outcome="error",
+        message="failed \\udcff",
+    )
+
+
+def test_append_plain_escapes_surrogates_and_decode_plain_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A surrogate message becomes escaped valid UTF-8 that decodes back."""
+    monkeypatch.setattr(activity, "_now", lambda: NOW)
+    activity.append_plain("shell", "warning", "stale path \udcff", directory=tmp_path)
+    path = tmp_path / "shell-shell.log"
+    assert path.read_bytes() == (
+        f"{NOW} nucleus: shell: warning: stale path \\udcff\n".encode()
+    )
+    record = activity.decode_plain(
+        "shell-shell",
+        path.read_text(encoding="utf-8").rstrip("\n"),
+        path=str(path),
+        line_number=1,
+    )
+    assert record == activity.PlainRecord(
+        timestamp=NOW,
+        integration="shell",
+        level="warning",
+        message="stale path \\udcff",
+    )
+
+
+def test_reporter_terminal_and_log_escape_surrogates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A surrogate warning renders escaped and leaves valid UTF-8 logs."""
+    monkeypatch.setattr(activity, "_now", lambda: NOW)
+    activity.Reporter("shell", directory=tmp_path).warning("stale path \udcff")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "nucleus: shell: warning: stale path \\udcff\n"
+    assert (tmp_path / "shell-shell.log").read_bytes() == (
+        f"{NOW} nucleus: shell: warning: stale path \\udcff\n".encode()
+    )
+
+
 def test_append_plain_refuses_an_unknown_integration(tmp_path: Path) -> None:
     """An integration outside the declared identities has no plain log."""
     with pytest.raises(console.LogsError, match="unknown integration"):

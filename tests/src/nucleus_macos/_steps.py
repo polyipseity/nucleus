@@ -47,6 +47,7 @@ def record(
         return subprocess.CompletedProcess(list(call), 0, "", "")
 
     monkeypatch.setattr(_support, "run", fake)
+    monkeypatch.setattr(_support, "capture", fake)
     return recorded
 
 

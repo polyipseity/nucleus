@@ -20,10 +20,11 @@ from pathlib import Path
 
 from nucleus.core import cli as core_cli
 from nucleus.core import nix, output, process, repo, roots, stream
-from nucleus.core.cli import Parsed
+from nucleus.core.cli import Parsed, UsageError, render_usage
 from nucleus.core.platform_ import current_host
+from nucleus_logs import activity, schemas
 from nucleus_utils import shell_startup
-from nucleus_utils.spec import require_action
+from nucleus_utils.spec import COMMAND_SPEC, require_action
 
 """Public API of this module."""
 __all__ = ("filter_nix_dev_env", "run")
@@ -43,6 +44,13 @@ _LABEL_VARIABLE = "NUCLEUS_OUTPUT_LABEL"
 
 """The label this command writes under when no script named itself."""
 _OWN_LABEL = "utils"
+
+"""The levels ``shell log`` accepts, mapped to the typed level each names."""
+_LOG_LEVELS: dict[str, activity.Level] = {
+    "notice": "notice",
+    "warning": "warning",
+    "error": "error",
+}
 
 
 def filter_nix_dev_env(text: str) -> str:
@@ -70,13 +78,14 @@ def run(parsed: Parsed) -> int:
         (
             "command-label",
             "filter-nix-dev-env",
+            "hook",
+            "log",
             "print-usage",
             "repo-root",
             "require-command",
             "run-nix",
             "user-root",
             "zsh-agent-session",
-            "zsh-hook",
             "zsh-mkdir-mark",
             "zsh-run-command",
             "zsh-scrub-env",
@@ -90,6 +99,16 @@ def run(parsed: Parsed) -> int:
             return 0
         case "filter-nix-dev-env":
             return _filter_nix_dev_env()
+        case "hook":
+            return shell_startup.run_zsh_hook(
+                core_cli.value(parsed, "event"), core_cli.value(parsed, "pwd")
+            )
+        case "log":
+            return _log(
+                core_cli.value(parsed, "integration"),
+                core_cli.value(parsed, "level"),
+                " ".join(core_cli.values(parsed, "message")),
+            )
         case "print-usage":
             name = core_cli.value(parsed, "name")
             options = (
@@ -121,10 +140,6 @@ def run(parsed: Parsed) -> int:
                 core_cli.value(parsed, "env-var-names"),
                 core_cli.value(parsed, "devin-path"),
             )
-        case "zsh-hook":
-            return shell_startup.run_zsh_hook(
-                core_cli.value(parsed, "event"), core_cli.value(parsed, "pwd")
-            )
         case "zsh-mkdir-mark":
             args = core_cli.values(parsed, "args") if "args" in parsed.values else ()
             return shell_startup.run_zsh_mkdir_mark(core_cli.value(parsed, "cwd"), args)
@@ -150,6 +165,25 @@ def _filter_nix_dev_env() -> int:
     filtered = filter_nix_dev_env(text)
     sys.stdout.buffer.write(filtered.encode("utf-8", errors="surrogateescape"))
     return 0
+
+
+def _log(integration: str, level: str, message: str) -> int:
+    """Append one plain activity line for ``integration`` without terminal output."""
+    if integration not in schemas.PLAIN_LOG_INTEGRATIONS.values():
+        raise _log_usage_error(
+            "integration must be one of: "
+            + ", ".join(sorted(schemas.PLAIN_LOG_INTEGRATIONS.values()))
+        )
+    typed_level = _LOG_LEVELS.get(level)
+    if typed_level is None:
+        raise _log_usage_error("level must be one of: " + ", ".join(_LOG_LEVELS))
+    activity.append_plain(integration, typed_level, message)
+    return 0
+
+
+def _log_usage_error(message: str) -> UsageError:
+    """Build one usage error for the ``shell log`` verb."""
+    return UsageError(message, render_usage(COMMAND_SPEC, command=("shell", "log")))
 
 
 def _repo_root(script_dir: Path | None) -> int:

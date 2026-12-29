@@ -118,32 +118,30 @@ def test_powershell_profile_diagnostics_use_shell_namespace() -> None:
         if line.lstrip().startswith("Write-Warning")
         and not line.lstrip().startswith('Write-Warning "         ')
     ]
-    assert warning_lines
-    for line in warning_lines:
-        assert line.startswith('Write-Warning "nucleus: shell: warning:'), line
+    assert warning_lines == ['Write-Warning "nucleus: shell: warning: $Message"']
     error_lines = [
         line.strip()
         for line in text.splitlines()
         if line.lstrip().startswith("Write-Error")
     ]
-    assert error_lines
-    for line in error_lines:
-        assert line.startswith('Write-Error "nucleus: shell: error:'), line
-    assert (
-        'Write-Warning "nucleus: shell: warning: failed to install hooks in $repoRoot'
-        in text
+    assert error_lines == [
+        'Write-Error "nucleus: shell: error: $Message" -ErrorAction Stop'
+    ]
+    assert "function Write-NucleusShellLog" in text
+    assert "nucleus utils shell log shell $Level $Message" in text
+    assert "failed to install hooks in" not in text
+    env_log = (
+        "Write-NucleusShellLog -Level 'warning' -Message "
+        "'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'"
     )
-    assert (
+    env_print = (
         "[Console]::Error.WriteLine('nucleus: shell: warning: "
-        "env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported')" in text
+        "env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported')"
     )
-    assert (
-        'Write-Error "nucleus: shell: error: srt (sandbox-runtime) is required' in text
-    )
-    assert (
-        "Write-Error \"nucleus: shell: error: pi is not installed. Run 'nucleus apply'"
-        in text
-    )
+    assert env_log in text
+    assert text.index(env_log) < text.index(env_print)
+    assert 'Write-NucleusShellError "srt (sandbox-runtime) is required' in text
+    assert "Write-NucleusShellError \"pi is not installed. Run 'nucleus apply'" in text
     assert "throw 'nucleus: shell: error: nucleus command not found" in text
     assert 'throw "nucleus: shell: error: cannot determine' in text
     assert 'throw "nucleus: shell: error: Ghostscript CLI not found' in text
@@ -160,17 +158,17 @@ def test_powershell_pip_diagnostic_mentions_only_environment_allowance() -> None
     assert "nix develop" not in block
     assert "(VIRTUAL_ENV or CONDA_PREFIX)" in block
     assert (
-        'Write-Warning "nucleus: shell: warning: system-wide pip is banned to prevent '
+        'Write-NucleusShellWarning "system-wide pip is banned to prevent '
         'breaking system dependencies."' in block
     )
 
 
-def test_powershell_profile_hooks_capture_children_and_keep_confirm_semantics() -> None:
-    """Hooks capture child output silently and keep confirm and shell-prefix semantics."""
+def test_powershell_profile_hooks_delegate_to_the_shared_shell_hook() -> None:
+    """The profile prompt hook delegates to the generic verb without its own installer."""
     text = _PROFILE.read_text(encoding="utf-8")
     assert "$ConfirmPreference = 'None'" in text
-    assert (
-        "$repoRootOutput = & git -C (Get-Location).Path rev-parse --show-toplevel 2>&1"
-        in text
-    )
-    assert "$null = & prek install --quiet *>&1" in text
+    assert "nucleus utils shell hook chpwd $Directory" in text
+    assert "Invoke-NucleusHookIfNeeded" in text
+    assert "Invoke-PrekHookInstallIfNeeded" not in text
+    assert "prek install" not in text
+    assert "rev-parse --show-toplevel" not in text

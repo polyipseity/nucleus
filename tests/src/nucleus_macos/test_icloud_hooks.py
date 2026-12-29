@@ -1,5 +1,6 @@
 """Behavioural tests for the Python iCloud zsh hooks."""
 
+import json
 import os
 import subprocess
 import sys
@@ -8,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import process, stream
+from nucleus_logs import activity
 from nucleus_macos import _support, icloud_exclusions, icloud_hooks
 from nucleus_utils import shell, shell_startup
 from tests.src.nucleus_utils.support import invoke_utils
@@ -17,6 +20,63 @@ __all__ = ()
 
 """The managed root relative path used by hook tests."""
 _MANAGED_ROOT = "Library/Mobile Documents/root"
+
+"""The temporary log root name each test points ``NUCLEUS_LOG_DIR`` at."""
+_LOG_DIR = "logs"
+
+"""The plain iCloud log file name."""
+_PLAIN_LOG = "shell-iCloud.log"
+
+"""The plain iCloud log identity."""
+_PLAIN_IDENTITY = "shell-iCloud"
+
+"""The structured iCloud event log file name."""
+_EVENT_LOG = "shell-iCloud.events.log"
+
+"""The structured iCloud event log identity."""
+_EVENT_IDENTITY = "shell-iCloud.events"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_logs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Point the USER activity log root at the test's temporary directory."""
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(tmp_path / _LOG_DIR))
+
+
+def _plain_records(tmp_path: Path) -> list[activity.PlainRecord]:
+    """Decode every plain iCloud activity line written by the test."""
+    path = tmp_path / _LOG_DIR / _PLAIN_LOG
+    if not path.exists():
+        return []
+    return [
+        activity.decode_plain(_PLAIN_IDENTITY, line, path=str(path), line_number=index)
+        for index, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        )
+    ]
+
+
+def _event_records(tmp_path: Path) -> list[activity.ActivityRecord]:
+    """Decode every structured iCloud event line written by the test."""
+    path = tmp_path / _LOG_DIR / _EVENT_LOG
+    if not path.exists():
+        return []
+    return [
+        activity.decode_line(_EVENT_IDENTITY, line, path=str(path), line_number=index)
+        for index, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        )
+    ]
+
+
+def _scan_records(tmp_path: Path) -> list[activity.ICloudScan]:
+    """Decode every structured iCloud event line as a scan record."""
+    records: list[activity.ICloudScan] = []
+    for record in _event_records(tmp_path):
+        if not isinstance(record, activity.ICloudScan):
+            raise TypeError(f"expected an iCloud scan, got {type(record).__name__}")
+        records.append(record)
+    return records
 
 
 def _config(
@@ -31,6 +91,32 @@ def _config(
 
 
 def _xattr_runner(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    marks: Mapping[Path, str] | None = None,
+    write_status: int = 0,
+) -> list[tuple[str, ...]]:
+    """Replace ``_support.capture`` with an xattr recorder and return its call log."""
+    calls: list[tuple[str, ...]] = []
+    existing = {} if marks is None else dict(marks)
+
+    def fake(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Record one xattr call and answer probe or write deterministically."""
+        call = tuple(argv)
+        calls.append(call)
+        if len(call) == 4 and call[1] == "-p":
+            value = existing.get(Path(call[3]), "")
+            status = 0 if value else 1
+            return subprocess.CompletedProcess(list(call), status, value, "")
+        if len(call) == 5 and call[1] == "-w":
+            return subprocess.CompletedProcess(list(call), write_status, "", "")
+        raise AssertionError(f"unexpected call: {call}")
+
+    monkeypatch.setattr(_support, "capture", fake)
+    return calls
+
+
+def _run_runner(
     monkeypatch: pytest.MonkeyPatch,
     *,
     marks: Mapping[Path, str] | None = None,
@@ -189,7 +275,7 @@ def test_mark_path_normalizes_parent_segments_before_probing(
 def test_mark_path_skips_an_existing_mark_of_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An existing value of one needs no write and produces no output."""
+    """An existing value of one writes only the unchanged plain and event records."""
     home = tmp_path
     config = _config()
     target = home / _MANAGED_ROOT / "node_modules"
@@ -199,29 +285,35 @@ def test_mark_path_skips_an_existing_mark_of_one(
     icloud_hooks.mark_path(target, config, home)
 
     assert calls == [(_support.XATTR, "-p", icloud_exclusions.ATTRIBUTE, str(target))]
-    assert capsys.readouterr().err == ""
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    records = _plain_records(tmp_path)
+    assert [(record.level, record.message) for record in records] == [
+        ("notice", f"unchanged {target}")
+    ]
+    events = _event_records(tmp_path)
+    assert events == [
+        activity.ICloudTarget(
+            timestamp=events[0].timestamp,
+            path=str(target),
+            outcome="unchanged",
+            message=f"unchanged {target}",
+        )
+    ]
 
 
-@pytest.mark.parametrize(
-    ("write_status", "expected"),
-    [
-        (0, "nucleus: shell: iCloud exclusion marked {target}\n"),
-        (1, "nucleus: shell: error: failed to mark iCloud exclusion for {target}\n"),
-    ],
-)
-def test_mark_path_reports_mark_success_and_failure(
+def test_mark_path_changed_prints_and_logs_target(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    write_status: int,
-    expected: str,
 ) -> None:
-    """A write result prints the exact marked or failure line on stderr."""
+    """A successful write prints the marked notice and logs plain plus target records."""
     home = tmp_path
     config = _config()
     target = home / _MANAGED_ROOT / "node_modules"
     target.mkdir(parents=True)
-    calls = _xattr_runner(monkeypatch, write_status=write_status)
+    calls = _xattr_runner(monkeypatch)
 
     icloud_hooks.mark_path(target, config, home)
 
@@ -230,7 +322,61 @@ def test_mark_path_reports_mark_success_and_failure(
         (_support.XATTR, "-p", attribute, str(target)),
         (_support.XATTR, "-w", attribute, "1", str(target)),
     ]
-    assert capsys.readouterr().err == expected.format(target=target)
+    captured = capsys.readouterr()
+    assert captured.out == f"nucleus: iCloud: marked {target}\n"
+    assert captured.err == ""
+    records = _plain_records(tmp_path)
+    assert [(record.level, record.message) for record in records] == [
+        ("notice", f"marked {target}")
+    ]
+    events = _event_records(tmp_path)
+    assert events == [
+        activity.ICloudTarget(
+            timestamp=events[0].timestamp,
+            path=str(target),
+            outcome="changed",
+            message=f"marked {target}",
+        )
+    ]
+
+
+def test_mark_path_failure_prints_and_logs_error_event(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed write prints an iCloud error and appends the error event."""
+    home = tmp_path
+    config = _config()
+    target = home / _MANAGED_ROOT / "node_modules"
+    target.mkdir(parents=True)
+    calls = _xattr_runner(monkeypatch, write_status=1)
+
+    icloud_hooks.mark_path(target, config, home)
+
+    attribute = icloud_exclusions.ATTRIBUTE
+    assert calls == [
+        (_support.XATTR, "-p", attribute, str(target)),
+        (_support.XATTR, "-w", attribute, "1", str(target)),
+    ]
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        f"nucleus: iCloud: error: failed to mark iCloud exclusion for {target}\n"
+    )
+    records = _plain_records(tmp_path)
+    assert [(record.level, record.message) for record in records] == [
+        ("error", f"failed to mark iCloud exclusion for {target}")
+    ]
+    events = _event_records(tmp_path)
+    assert events == [
+        activity.ICloudTarget(
+            timestamp=events[0].timestamp,
+            path=str(target),
+            outcome="error",
+            message=f"failed to mark iCloud exclusion for {target}",
+        )
+    ]
 
 
 def test_recursive_scan_prunes_matched_directories(
@@ -257,6 +403,97 @@ def test_recursive_scan_prunes_matched_directories(
     assert written == {str(outer), str(deep)}
     assert len(calls) == 4
     assert all(call[0] == _support.XATTR and call[2] == attribute for call in calls)
+
+
+def test_recursive_scan_records_scan_events_and_plain_target_outcomes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Recursive scans log scan start/end events and target outcomes without target events."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT
+    changed = root / "project/new/node_modules"
+    unchanged = root / "project/old/node_modules"
+    for path in (changed, unchanged):
+        path.mkdir(parents=True)
+    _xattr_runner(monkeypatch, marks={unchanged: "1"})
+
+    icloud_hooks.scan_recursive(root, config, home)
+
+    captured = capsys.readouterr()
+    assert captured.out == f"nucleus: iCloud: marked {changed}\n"
+    assert captured.err == ""
+    records = _plain_records(tmp_path)
+    assert {(record.level, record.message) for record in records} == {
+        ("notice", f"marked {changed}"),
+        ("notice", f"unchanged {unchanged}"),
+    }
+    events = _scan_records(tmp_path)
+    assert len(events) == 2
+    assert [event.phase for event in events] == ["start", "end"]
+    assert events[0].roots == 1
+    assert events[1].roots == 1
+    assert events[1].scanned == 2
+    assert events[1].changed == 1
+    assert events[1].unchanged == 1
+    assert events[1].errors == 0
+
+
+def test_recursive_scan_counts_target_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed recursive mark still records the target error and end error count."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT
+    target = root / "project/node_modules"
+    target.mkdir(parents=True)
+    _xattr_runner(monkeypatch, write_status=1)
+
+    icloud_hooks.scan_recursive(root, config, home)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        f"nucleus: iCloud: error: failed to mark iCloud exclusion for {target}\n"
+    )
+    records = _plain_records(tmp_path)
+    assert [(record.level, record.message) for record in records] == [
+        ("error", f"failed to mark iCloud exclusion for {target}")
+    ]
+    events = _scan_records(tmp_path)
+    assert [event.phase for event in events] == ["start", "end"]
+    assert events[1].scanned == 1
+    assert events[1].errors == 1
+    assert events[1].changed == 0
+
+
+def test_immediate_scan_records_target_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Immediate scans record target events and no scan start/end events."""
+    home = tmp_path
+    config = _config()
+    root = home / _MANAGED_ROOT
+    target = root / "node_modules"
+    target.mkdir(parents=True)
+    _xattr_runner(monkeypatch)
+
+    icloud_hooks.scan_immediate(root, config, home)
+
+    events = _event_records(tmp_path)
+    assert events == [
+        activity.ICloudTarget(
+            timestamp=events[0].timestamp,
+            path=str(target),
+            outcome="changed",
+            message=f"marked {target}",
+        )
+    ]
 
 
 def test_recursive_scan_marks_matching_root_and_prunes_it(
@@ -298,6 +535,9 @@ def test_recursive_scan_does_not_follow_directory_symlinks(
     icloud_hooks.scan_recursive(root_link, config, home)
 
     assert calls == []
+    events = _scan_records(tmp_path)
+    assert [event.phase for event in events] == ["start", "end"]
+    assert events[1].scanned == 0
 
 
 def test_immediate_scan_checks_pwd_and_depth_one_only(
@@ -435,7 +675,7 @@ def test_run_mkdir_mark_with_malformed_config_reports_error_and_returns_success(
     assert status == 0
     assert calls == []
     assert capsys.readouterr().err.startswith(
-        f"nucleus: shell: error: {icloud_hooks.EXCLUDED_NAMES_VARIABLE}: invalid JSON"
+        f"nucleus: iCloud: error: {icloud_hooks.EXCLUDED_NAMES_VARIABLE}: invalid JSON"
     )
 
 
@@ -494,7 +734,7 @@ def test_run_hook_malformed_config_reports_error_and_returns_zero(
     assert icloud_hooks.run_hook(event, target, environment=environment, home=home) == 0
     assert calls == []
     assert capsys.readouterr().err.startswith(
-        f"nucleus: shell: error: {icloud_hooks.MANAGED_ROOTS_VARIABLE}: invalid JSON"
+        f"nucleus: iCloud: error: {icloud_hooks.MANAGED_ROOTS_VARIABLE}: invalid JSON"
     )
 
 
@@ -503,7 +743,7 @@ def test_zsh_hook_verb_runs_icloud_scan_for_each_event(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The nucleus utils shell zsh-hook verb reaches the iCloud scans."""
+    """The nucleus utils shell hook verb reaches the iCloud scans."""
     home = tmp_path
     root = home / _MANAGED_ROOT
     target = root / "node_modules"
@@ -517,7 +757,7 @@ def test_zsh_hook_verb_runs_icloud_scan_for_each_event(
 
     for event in ("startup", "chpwd", "precmd"):
         calls.clear()
-        assert invoke_utils(shell, ("zsh-hook", event, str(root))) == 0
+        assert invoke_utils(shell, ("hook", event, str(root))) == 0
         assert calls == [
             (_support.XATTR, "-p", attribute, str(target)),
             (_support.XATTR, "-w", attribute, "1", str(target)),
@@ -557,6 +797,138 @@ def test_zsh_mkdir_verb_is_removed(capsys: pytest.CaptureFixture[str]) -> None:
     """The retired zsh-mkdir verb is rejected as an unknown command."""
     assert invoke_utils(shell, ("zsh-mkdir", "/tmp", "-p", "node_modules")) == 2
     assert capsys.readouterr().err != ""
+
+
+def test_activation_scan_records_scan_events_and_plain_target_outcomes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The activation scan logs scan start/end events and plain target outcomes only."""
+    home = tmp_path
+    root = home / _MANAGED_ROOT
+    changed = root / "a/skip"
+    unchanged = root / "b/skip"
+    for path in (changed, unchanged):
+        path.mkdir(parents=True)
+    monkeypatch.setattr(_support, "home", lambda: home)
+    _run_runner(monkeypatch, marks={unchanged: "1"})
+
+    status = icloud_exclusions.run(
+        ("jq", "find", json.dumps(["skip"]), json.dumps([_MANAGED_ROOT]))
+    )
+
+    assert status == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith(
+        f"{icloud_exclusions.NAME}: iCloud exclusion applied to 1 directories in "
+    )
+    assert captured.err == ""
+    records = _plain_records(tmp_path)
+    assert {(record.level, record.message) for record in records} == {
+        ("notice", f"marked {changed}"),
+        ("notice", f"unchanged {unchanged}"),
+    }
+    events = _scan_records(tmp_path)
+    assert len(events) == 2
+    assert [event.phase for event in events] == ["start", "end"]
+    assert events[0].roots == 1
+    assert events[1].roots == 1
+    assert events[1].scanned == 2
+    assert events[1].changed == 1
+    assert events[1].unchanged == 1
+    assert events[1].errors == 0
+
+
+def test_activation_scan_is_silent_when_nothing_changed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An already marked activation scan writes no terminal summary."""
+    home = tmp_path
+    root = home / _MANAGED_ROOT
+    unchanged = root / "b/skip"
+    unchanged.mkdir(parents=True)
+    monkeypatch.setattr(_support, "home", lambda: home)
+    _run_runner(monkeypatch, marks={unchanged: "1"})
+
+    status = icloud_exclusions.run(
+        ("jq", "find", json.dumps(["skip"]), json.dumps([_MANAGED_ROOT]))
+    )
+
+    assert status == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+    records = _plain_records(tmp_path)
+    assert [(record.level, record.message) for record in records] == [
+        ("notice", f"unchanged {unchanged}")
+    ]
+    events = _scan_records(tmp_path)
+    assert [event.phase for event in events] == ["start", "end"]
+    assert events[1].changed == 0
+    assert events[1].unchanged == 1
+    assert events[1].errors == 0
+
+
+def test_activation_scan_failure_hard_fails_with_icloud_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed activation xattr write reports an iCloud error and fails the step."""
+    home = tmp_path
+    root = home / _MANAGED_ROOT
+    target = root / "a/skip"
+    target.mkdir(parents=True)
+    monkeypatch.setattr(_support, "home", lambda: home)
+    _run_runner(monkeypatch, write_status=1)
+
+    with pytest.raises(_support.ActivationError):
+        icloud_exclusions.run(
+            ("jq", "find", json.dumps(["skip"]), json.dumps([_MANAGED_ROOT]))
+        )
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        f"nucleus: iCloud: error: failed to mark iCloud exclusion for {target}\n"
+    )
+    records = _plain_records(tmp_path)
+    assert [(record.level, record.message) for record in records] == [
+        ("error", f"failed to mark iCloud exclusion for {target}")
+    ]
+    events = _scan_records(tmp_path)
+    assert [event.phase for event in events] == ["start", "end"]
+    assert events[1].scanned == 1
+    assert events[1].changed == 0
+    assert events[1].errors == 1
+
+
+def test_support_capture_hides_xattr_children_without_running_trace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """xattr capture runs hidden with a background reason while normal runs stay live."""
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one stream invocation and report success."""
+        calls.append((tuple(argv), options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(_support.stream, "run", fake)
+
+    assert _support.capture((_support.XATTR, "-p", "a", "/x")).returncode == 0
+    assert calls[0][1] == {
+        "display": stream.Display.HIDDEN,
+        "reason": stream.HiddenReason.BACKGROUND,
+        "label": "nucleus: iCloud",
+        "check": False,
+    }
+    assert _support.run(("/bin/echo",)).returncode == 0
+    assert calls[1][1]["display"] is stream.Display.LIVE
+    assert calls[1][1]["label"] == "echo"
 
 
 def test_support_capture_runs_children_silently(

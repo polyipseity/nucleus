@@ -3,7 +3,7 @@
 Every step lives in its own module and exposes ``run(argv) -> int``. The host
 entry point calls the package with ``python -m nucleus_macos <module>``, so this
 file owns the macOS-specific helpers; the shared process runner and F1 output
-grammar come from ``nucleus.core.activation``.
+grammar come from ``nucleus.core.activation``; :func:`capture` keeps iCloud xattr children hidden.
 """
 
 import os
@@ -88,6 +88,9 @@ ACTIVATE_SETTINGS = (
     "/Resources/activateSettings"
 )
 
+"""The terminal label for hidden iCloud xattr children."""
+_ICLOUD_LABEL = "nucleus: iCloud"
+
 
 @dataclass(frozen=True)
 class ConsoleUser:
@@ -98,12 +101,12 @@ class ConsoleUser:
 
 
 def capture(argv: Sequence[str]) -> process.Completed:
-    """Run one probe child hidden and return its captured output."""
+    """Run one iCloud probe child hidden and return its captured output."""
     return stream.run(
         argv,
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.BACKGROUND,
-        label="nucleus: shell",
+        label=_ICLOUD_LABEL,
         check=False,
     )
 

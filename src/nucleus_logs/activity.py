@@ -693,7 +693,7 @@ def _event_line(log_name: str, record: ActivityRecord) -> str:
         raise console.LogsError(
             f"schema '{record.SCHEMA_ID}' does not belong to log '{log_name}'"
         )
-    mapping = record.to_mapping()
+    mapping = _safe_mapping(record.to_mapping())
     _decode_mapping(expected, mapping, log_name)
     line = _serialize(mapping)
     _check_size(line)
@@ -925,13 +925,13 @@ def _mapping(schema_id: str, values: Mapping[str, str | int | None]) -> dict[str
 
 def _plain_line(timestamp: str, integration: str, level: Level, message: str) -> str:
     """Return the exact plain log line for one integration message."""
-    text = _normalize(message)
+    text = _normalize(_safe_text(message))
     return f"{timestamp} nucleus: {integration}: {_level_word(level)}{text}"
 
 
 def _terminal_line(integration: str, level: Level, message: str) -> str:
     """Return the terminal line, which carries no timestamp."""
-    text = _normalize(message)
+    text = _normalize(_safe_text(message))
     return f"nucleus: {integration}: {_level_word(level)}{text}"
 
 
@@ -957,6 +957,19 @@ def _emit_terminal(integration: str, level: Level, message: str) -> None:
 def _normalize(message: str) -> str:
     """Collapse newline runs into one space so a message stays one line."""
     return _NEWLINE_RUN.sub(" ", message)
+
+
+def _safe_text(text: str) -> str:
+    """Return UTF-8 safe text, escaping lone surrogates to backslash sequences."""
+    return text.encode("utf-8", errors="backslashreplace").decode("utf-8")
+
+
+def _safe_mapping(mapping: Mapping[str, JSON]) -> dict[str, JSON]:
+    """Return ``mapping`` with every string value made valid UTF-8."""
+    return {
+        key: _safe_text(value) if isinstance(value, str) else value
+        for key, value in mapping.items()
+    }
 
 
 def _root(directory: Path | None) -> Path:
@@ -989,7 +1002,7 @@ def _serialize(mapping: Mapping[str, JSON]) -> str:
 
 def _check_size(line: str) -> None:
     """Refuse a line whose write would reach the page limit once its newline is added."""
-    size = len(line.encode())
+    size = len(line.encode("utf-8", errors="backslashreplace"))
     if size + 1 >= MAX_EVENT_BYTES:
         raise console.LogsError(
             f"event is {size} bytes; a line plus its newline must stay under "

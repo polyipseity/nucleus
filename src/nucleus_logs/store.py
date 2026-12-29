@@ -74,11 +74,13 @@ def live_path(directory: Path, name: str) -> Path:
 def append_line(directory: Path, name: str, line: str) -> None:
     """Append one complete ``line`` plus newline to the live log in one write.
 
+    Lone surrogates are escaped so the appended bytes stay valid UTF-8.
+
     Raises:
         console.LogsError: When the name is invalid or the write is short.
     """
     validate_name(name)
-    payload = line.encode() + b"\n"
+    payload = line.encode("utf-8", errors="backslashreplace") + b"\n"
     fs.ensure_dir(directory)
     path = live_path(directory, name)
     descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)

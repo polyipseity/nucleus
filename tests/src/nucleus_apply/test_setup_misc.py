@@ -5,9 +5,36 @@ from pathlib import Path
 import pytest
 
 from nucleus_apply import setup_misc
+from nucleus_logs import activity
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
+
+"""The temporary log root name each test points ``NUCLEUS_LOG_DIR`` at."""
+_LOG_DIR = "logs"
+
+"""The git hook plain log identity and file name."""
+_PLAIN_IDENTITY = "shell-git-hook-installation"
+_PLAIN_LOG = "shell-git-hook-installation.log"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_logs(monkeypatch, tmp_path):
+    """Point the USER activity log root at the test's temporary directory."""
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(tmp_path / _LOG_DIR))
+
+
+def _plain_records(tmp_path):
+    """Decode every plain activity line written to the git hook log."""
+    path = tmp_path / _LOG_DIR / _PLAIN_LOG
+    if not path.exists():
+        return []
+    return [
+        activity.decode_plain(_PLAIN_IDENTITY, line, path=str(path), line_number=index)
+        for index, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        )
+    ]
 
 
 def _exists(present):
@@ -66,7 +93,7 @@ def test_prek_skips_a_repository_without_the_marker(tmp_path):
     )
 
 
-def test_prek_installs_the_hooks(tmp_path):
+def test_prek_installs_the_hooks(tmp_path, capsys):
     """The declared repository runs ``install --quiet`` from its root."""
     marker = tmp_path / "prek.toml"
     marker.write_text("")
@@ -81,6 +108,12 @@ def test_prek_installs_the_hooks(tmp_path):
         tmp_path, executable="C:/prek.exe", exists=_exists({tmp_path, marker}), run=run
     )
     assert calls == [("C:/prek.exe", ("install", "--quiet"), str(tmp_path))]
+    captured = capsys.readouterr()
+    message = f"installed the Git hooks declared by {marker}"
+    assert captured.out == f"nucleus: git-hook-installation: {message}\n"
+    assert captured.err == ""
+    plain = _plain_records(tmp_path)
+    assert [(record.level, record.message) for record in plain] == [("notice", message)]
 
 
 def test_a_missing_repository_is_an_error(tmp_path):
