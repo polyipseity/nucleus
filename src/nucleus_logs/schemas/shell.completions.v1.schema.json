@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nucleus:schemas:event:shell.completions:v1",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:shell.completions:v1"
+        },
+        "kind": {
+          "const": "generation"
+        },
+        "message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "changed",
+            "unchanged",
+            "warning",
+            "error"
+          ]
+        },
+        "target": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "timestamp": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "tool": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "target",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:shell.completions:v1"
+        },
+        "kind": {
+          "const": "deployment"
+        },
+        "message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "changed",
+            "unchanged",
+            "warning",
+            "error"
+          ]
+        },
+        "target": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "timestamp": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "target",
+        "outcome"
+      ],
+      "type": "object"
+    }
+  ]
+}

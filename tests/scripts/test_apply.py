@@ -94,7 +94,6 @@ def test_main_runs_the_checkout_apply_through_locked_uv(
     assert options == {
         "display": stream.Display.LIVE,
         "label": "apply",
-        "shown_argv": ("nucleus", "apply", "status", "--json"),
         "env": environment,
         "unset_env": ("VIRTUAL_ENV",),
         "stdio": stream.Stdio.INHERIT,
@@ -177,6 +176,10 @@ def test_main_prints_usage_for_apply_help_without_uv(
     )
     assert output.out == usage
     assert output.err == ""
+    if not command:
+        assert "Stream child lines live; --verbose alone selects all stages." in (
+            output.out
+        )
     assert captured == []
 
 
@@ -316,7 +319,6 @@ def test_scripts_apply_and_prek_child_output_streams(
                 (sys.executable, "-c", script),
                 display=options["display"],
                 label=options["label"],
-                shown_argv=tuple(command),
                 cwd=options.get("cwd"),
                 env=options.get("env"),
                 check=False,
@@ -369,7 +371,7 @@ def test_scripts_apply_and_prek_child_output_streams(
     )
     assert applied == [4]
     assert "apply: apply-marker" in apply_output
-    assert "apply: running" in apply_error
+    assert "apply: apply-marker-error" in apply_error
 
     checked, check_output, check_error = phase(
         "check-marker",
@@ -377,4 +379,4 @@ def test_scripts_apply_and_prek_child_output_streams(
     )
     assert checked == [4]
     assert "check: check-marker" in check_output
-    assert "check: running" in check_error
+    assert "check: check-marker-error" in check_error

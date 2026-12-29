@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nucleus:schemas:event:harness:v1",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:harness:v1"
+        },
+        "decision": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "digest": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "filter": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "harness": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "const": "filter"
+        },
+        "latency_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rule": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "filter",
+            "none"
+          ]
+        },
+        "summary": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "id",
+        "harness",
+        "decision",
+        "source"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:harness:v1"
+        },
+        "decision": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "digest": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "harness": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "const": "approval"
+        },
+        "latency_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "enum": [
+            "approval",
+            "none"
+          ]
+        },
+        "summary": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "id",
+        "harness",
+        "decision",
+        "source"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:harness:v1"
+        },
+        "decision": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "digest": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "harness": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "const": "notify"
+        },
+        "latency_ms": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "id",
+        "harness",
+        "decision"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "$schema": {
+          "const": "urn:nucleus:schemas:event:harness:v1"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "const": "label"
+        },
+        "note": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "label",
+            "none"
+          ]
+        },
+        "timestamp": {
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "correct",
+            "false-allow",
+            "false-deny"
+          ]
+        }
+      },
+      "required": [
+        "$schema",
+        "timestamp",
+        "kind",
+        "id",
+        "verdict",
+        "source"
+      ],
+      "type": "object"
+    }
+  ]
+}

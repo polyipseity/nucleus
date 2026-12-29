@@ -200,6 +200,7 @@ def test_icloud_exclusions_sets_xattr(
 ) -> None:
     """A matching directory is tagged and its children are not scanned."""
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(tmp_path / "logs"))
     root = tmp_path / "Library/Mobile Documents/root"
     tagged = root / "skip"
     tagged.mkdir(parents=True)
@@ -210,7 +211,8 @@ def test_icloud_exclusions_sets_xattr(
     roots = json.dumps(["Library/Mobile Documents/root"])
     assert icloud_exclusions.run(("jq", "find", document, roots)) == 0
     assert recorded.calls == [
-        (_support.XATTR, "-w", "com.apple.fileprovider.ignore#P", "1", str(tagged))
+        (_support.XATTR, "-p", "com.apple.fileprovider.ignore#P", str(tagged)),
+        (_support.XATTR, "-w", "com.apple.fileprovider.ignore#P", "1", str(tagged)),
     ]
 
 
@@ -682,7 +684,7 @@ def test_charge_limit_grandchild_does_not_hang_return(
 def test_ntfs3g_gui_env_rosetta_commands_stream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """NTFS, GUI environment, and Rosetta children all stream live with labels."""
+    """NTFS, GUI environment, and Rosetta children stream live with labels."""
     log = tmp_path / "build.log"
     assert (
         build_ntfs3g._exec(
@@ -694,13 +696,13 @@ def test_ntfs3g_gui_env_rosetta_commands_stream(
         == 0
     )
     captured = capsys.readouterr()
-    assert "ntfs-3g: running" in captured.err
+    assert captured.err == ""
     assert "ntfs-3g: stage-marker\n" in captured.out
     assert log.read_text(encoding="utf-8") == "ntfs-3g: stage-marker\n"
 
     assert gui_env.run_all_vars("echo gui-env-marker") is None
     captured = capsys.readouterr()
-    assert "gui-env: running" in captured.err
+    assert captured.err == ""
     assert "gui-env: gui-env-marker\n" in captured.out
 
     softwareupdate = tmp_path / "softwareupdate"
@@ -718,5 +720,5 @@ def test_ntfs3g_gui_env_rosetta_commands_stream(
     )
     assert install_rosetta.run(()) == 0
     captured = capsys.readouterr()
-    assert f"rosetta: running {softwareupdate}" in captured.err
+    assert captured.err == ""
     assert "rosetta: rosetta-marker\n" in captured.out

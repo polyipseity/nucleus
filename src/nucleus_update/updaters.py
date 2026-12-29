@@ -640,13 +640,7 @@ def tart_images(state: State) -> None:
             _GHCR_ACCEPTS[2],
             _GHCR_MANIFEST.format(repo=repo),
         )
-        shown_manifest_argv = tuple(
-            "Authorization: Bearer <redacted>"
-            if argument == authorization
-            else argument
-            for argument in manifest_argv
-        )
-        headers = _run(manifest_argv, shown_argv=shown_manifest_argv).stdout
+        headers = _run(manifest_argv).stdout
         new_digest = _content_digest(headers)
         if not new_digest:
             console.warn(f"could not fetch digest for {old_image}, skipping")
@@ -762,7 +756,6 @@ def _run(
     argv: Sequence[str],
     *,
     env: Mapping[str, str] | None = None,
-    shown_argv: Sequence[str] | None = None,
     hidden: stream.HiddenReason | None = None,
 ) -> process.Completed:
     """Run one probe live and return its captured streams without raising."""
@@ -772,7 +765,6 @@ def _run(
         label=_LABEL,
         reason=hidden,
         env=env,
-        shown_argv=shown_argv,
         check=False,
         out=sys.stderr,
         err=sys.stderr,

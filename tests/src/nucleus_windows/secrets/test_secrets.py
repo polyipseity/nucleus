@@ -1515,7 +1515,7 @@ def test_a_materialized_tree_passes_every_check(
     _verify(paths)
     assert [command[1] for command in calls if "-l" in command] == ["-l"]
     assert capsys.readouterr().out == (
-        "verification: running post-apply secret verification...\n"
+        "verification: post-apply secret verification\n"
         "verification: [1/5] checking secret materialization...\n"
         "verification: [1/5] materialization sanity: OK\n"
         "verification: [2/5] checking GPG key presence...\n"

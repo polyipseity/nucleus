@@ -69,10 +69,10 @@ autoload -Uz add-zsh-hook
 # macOS iCloud hook setup is substituted here by the shell module.
 __MACOS_ICLOUD_HOOKS__
 _nucleus_zsh_chpwd() {
-  command nucleus utils shell zsh-hook chpwd "$PWD"
+  command nucleus utils shell hook chpwd "$PWD"
 }
 add-zsh-hook chpwd _nucleus_zsh_chpwd
-command nucleus utils shell zsh-hook startup "$PWD"
+command nucleus utils shell hook startup "$PWD"
 
 # System-install-only tools and shell bans. Each wrapper forwards its arguments
 # to the shared Python dispatcher.

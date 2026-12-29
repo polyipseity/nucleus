@@ -36,9 +36,8 @@ def _python(code: str, *extra: str) -> tuple[str, ...]:
     WHY the reconfigure: Windows Python translates ``\\n`` to ``\\r\\n`` on text
     stdout and stderr, and these tests compare the child's text to literal LF, so
     the child turns its own newline translation off before running ``code``.
-    WHY exec: the announcement tests split the running line on newlines, so the
-    wrapper stays one line and ``exec`` accepts code that begins with a compound
-    statement such as ``for``.
+    WHY exec: the wrapper stays one line and ``exec`` accepts code that
+    begins with a compound statement such as ``for``.
     """
     prefix = (
         "import sys; sys.stdout.reconfigure(newline='\\n'); "
@@ -169,6 +168,54 @@ def test_live_line_reaches_console_before_child_exits(tmp_path: Path) -> None:
     assert result[0].stdout == "token\n"
 
 
+def test_live_partial_write_flushes_completed_line_before_exit(
+    tmp_path: Path,
+) -> None:
+    """A line assembled from partial writes reaches the console before exit."""
+    ready = tmp_path / "ready"
+    gate = tmp_path / "gate"
+    child = _python(
+        "import pathlib, sys, time; "
+        "sys.stdout.write('to'); sys.stdout.flush(); time.sleep(0.05); "
+        "sys.stdout.write('ken'); print(flush=True); "
+        f"pathlib.Path({str(ready)!r}).write_text('ok', encoding='utf-8'); "
+        "deadline = time.monotonic() + 5\n"
+        f"while not pathlib.Path({str(gate)!r}).exists() "
+        "and time.monotonic() < deadline: time.sleep(0.01)"
+    )
+    out, err = io.StringIO(), io.StringIO()
+    result: list[process.Completed] = []
+    runner = threading.Thread(
+        target=lambda: result.append(
+            stream.run(
+                child,
+                display=stream.Display.LIVE,
+                label="test",
+                out=out,
+                err=err,
+            )
+        )
+    )
+    runner.start()
+    try:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if "test: token\n" in out.getvalue() and ready.exists():
+                break
+            time.sleep(0.01)
+        assert out.getvalue() == "test: token\n"
+        assert err.getvalue() == ""
+        assert runner.is_alive()
+        assert result == []
+        gate.write_text("release", encoding="utf-8")
+    finally:
+        if runner.is_alive():
+            gate.write_text("release", encoding="utf-8")
+        runner.join(timeout=5)
+    assert not runner.is_alive()
+    assert result[0].stdout == "token\n"
+
+
 def test_live_prefixes_every_forwarded_line_and_keeps_completed_raw() -> None:
     """Each live line carries the label while Completed keeps the raw child text."""
     argv = _python(
@@ -179,9 +226,7 @@ def test_live_prefixes_every_forwarded_line_and_keeps_completed_raw() -> None:
         argv, display=stream.Display.LIVE, label="test", out=out, err=err
     )
     assert out.getvalue() == "test: one\ntest: two\n"
-    err_lines = err.getvalue().splitlines()
-    assert err_lines[0].startswith("test: running ")
-    assert err_lines[1:] == ["test: bad"]
+    assert err.getvalue() == "test: bad\n"
     assert completed.stdout == "one\ntwo\n"
     assert completed.stderr == "bad\n"
 
@@ -271,32 +316,28 @@ def test_live_forwards_stdout_and_stderr_to_separate_sinks() -> None:
         argv, display=stream.Display.LIVE, label="test", out=out, err=err
     )
     assert out.getvalue() == "test: out\n"
-    err_lines = err.getvalue().splitlines()
-    assert err_lines[0].startswith("test: running ")
-    assert err_lines[1:] == ["test: bad"]
+    assert err.getvalue() == "test: bad\n"
     assert completed.stdout == "out\n"
     assert completed.stderr == "bad\n"
 
 
-def test_announcement_precedes_child_output_and_names_argv_and_input() -> None:
-    """The announcement names the command and input byte count before any output."""
-    argv = _python("import sys; sys.stdin.read(); sys.stdout.write('x\\n')")
-    shared = io.StringIO()
+def test_live_argv_and_stdin_emit_only_labeled_child_output() -> None:
+    """A live child with argv and stdin emits only its labeled output."""
+    argv = _python("import sys; sys.stdin.read(); print('x')")
+    out, err = io.StringIO(), io.StringIO()
     completed = stream.run(
         argv,
         display=stream.Display.LIVE,
         label="test",
         input="payload",
-        out=shared,
-        err=shared,
+        out=out,
+        err=err,
     )
-    text = shared.getvalue()
-    running = f"test: running {shlex.join(argv)}\n"
-    stdin = "test: stdin 7 bytes\n"
-    assert running in text
-    assert stdin in text
-    assert text.index(running) < text.index("test: x\n")
-    assert text.index(stdin) < text.index("test: x\n")
+    assert out.getvalue() == "test: x\n"
+    assert err.getvalue() == ""
+    combined = out.getvalue() + err.getvalue()
+    assert "test: running" not in combined
+    assert "test: stdin" not in combined
     assert completed.stdout == "x\n"
 
 
@@ -331,27 +372,23 @@ def test_hidden_reason_is_required() -> None:
         )
 
 
-def test_shown_argv_redacts_real_argv_and_shown_input_shows_safe_input() -> None:
-    """The announcement replaces the real argv and input with safe previews."""
-    argv = _python("pass", "--secret-token-xyz")
-    shown_argv = ("nix", "build", "<redacted>")
-    shown_input = "<hidden-input>"
+def test_live_never_prints_secret_argv_or_input() -> None:
+    """A live child's argv and input never appear in console output."""
+    argv = _python("import sys; sys.stdin.read()", "--secret-token-xyz")
     out, err = io.StringIO(), io.StringIO()
     stream.run(
         argv,
         display=stream.Display.LIVE,
         label="test",
-        shown_argv=shown_argv,
-        shown_input=shown_input,
         input="hunter2-secret",
         out=out,
         err=err,
     )
-    announcement = err.getvalue()
-    assert shlex.join(shown_argv) in announcement
-    assert "secret-token-xyz" not in announcement
-    assert repr(shown_input) in announcement
-    assert "hunter2-secret" not in announcement
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+    combined = out.getvalue() + err.getvalue()
+    assert "secret-token-xyz" not in combined
+    assert "hunter2-secret" not in combined
 
 
 def test_live_sets_pythonunbuffered_for_python_children() -> None:
@@ -821,10 +858,10 @@ def test_lock_watch_rejects_negative_deadline() -> None:
         )
 
 
-def test_stdio_inherit_announces_without_capturing(
+def test_stdio_inherit_prints_directly_without_capturing(
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    """An inherited child prints directly while the announcement still appears."""
+    """An inherited child prints directly without capture or announcement."""
     out, err = io.StringIO(), io.StringIO()
     completed = stream.run(
         _python("import sys; sys.stdout.write('direct\\n')"),
@@ -834,7 +871,7 @@ def test_stdio_inherit_announces_without_capturing(
         out=out,
         err=err,
     )
-    assert err.getvalue().startswith("test: running ")
+    assert err.getvalue() == ""
     assert out.getvalue() == ""
     assert capfd.readouterr().out == "direct\n"
     assert completed.stdout == ""
@@ -868,7 +905,7 @@ def test_a_real_invalid_utf8_child_is_replaced_without_crashing() -> None:
     assert completed.returncode == 0
     assert completed.stdout == "bad \ufffd byte\n"
     assert out.getvalue() == "test: bad \ufffd byte\n"
-    assert err.getvalue().startswith("test: running ")
+    assert err.getvalue() == ""
 
 
 def test_forward_text_leaves_a_sink_without_an_encoding_alone() -> None:
@@ -958,6 +995,7 @@ def test_report_shows_only_selected_stage_and_logs_all(tmp_path: Path) -> None:
         err=err,
     )
     assert out.getvalue() == "apply: shown\n"
+    assert err.getvalue() == ""
     assert "hidden" not in out.getvalue()
     assert "hidden" not in err.getvalue()
     assert log_path.read_text(encoding="utf-8") == ("apply: shown\napply: hidden\n")
@@ -1374,23 +1412,6 @@ def test_log_open_failure_leaves_no_child_running(tmp_path: Path) -> None:
     assert not marker.exists()
 
 
-def test_empty_shown_argv_is_honored() -> None:
-    """An empty shown argv displays nothing instead of falling back to the real argv."""
-    argv = _python("print('out')", "--secret-token-xyz")
-    out, err = io.StringIO(), io.StringIO()
-    stream.run(
-        argv,
-        display=stream.Display.LIVE,
-        label="test",
-        shown_argv=(),
-        out=out,
-        err=err,
-    )
-    assert err.getvalue() == "test: running \n"
-    assert "secret-token-xyz" not in err.getvalue()
-    assert out.getvalue() == "test: out\n"
-
-
 def test_report_log_is_flushed_before_child_returns(tmp_path: Path) -> None:
     """A hidden child's line reaches the report log while the child still waits."""
     ready = tmp_path / "ready"
@@ -1452,11 +1473,13 @@ def test_force_color_bolds_stream_label_and_preserves_plain_when_redirected(
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(sys, "stdout", io.StringIO())
     monkeypatch.setattr(sys, "stderr", io.StringIO())
-    argv = _python("import sys; sys.stdout.write('token\\n')")
+    argv = _python(
+        "import sys; sys.stdout.write('token\\n'); sys.stderr.write('warn\\n')"
+    )
     out, err = io.StringIO(), io.StringIO()
     stream.run(argv, display=stream.Display.LIVE, label="test", out=out, err=err)
     assert out.getvalue() == "test: token\n"
-    assert err.getvalue() == f"test: running {shlex.join(argv)}\n"
+    assert err.getvalue() == "test: warn\n"
     monkeypatch.setenv("FORCE_COLOR", "1")
     colour_out, colour_err = io.StringIO(), io.StringIO()
     stream.run(
@@ -1467,7 +1490,7 @@ def test_force_color_bolds_stream_label_and_preserves_plain_when_redirected(
         err=colour_err,
     )
     assert colour_out.getvalue() == "\x1b[1mtest\x1b[0m: token\n"
-    assert colour_err.getvalue().startswith("\x1b[1mtest\x1b[0m: running ")
+    assert colour_err.getvalue() == "\x1b[1mtest\x1b[0m: warn\n"
 
 
 def test_no_color_strips_all_sgr_from_stream_and_activation_lines(
@@ -1534,9 +1557,7 @@ def test_redirected_stderr_stays_plain_when_stdout_is_a_terminal(
     stream.run(argv, display=stream.Display.LIVE, label="test")
     assert "\x1b[" in terminal.getvalue()
     errors = redirect.getvalue()
-    assert errors.startswith("test: running ")
-    assert "test: warning: careful\n" in errors
-    assert "test: ordinary\n" in errors
+    assert errors == "test: warning: careful\ntest: ordinary\n"
     assert "\x1b[" not in errors
 
 
@@ -1559,7 +1580,7 @@ def test_redirected_stdout_stays_plain_when_stderr_is_a_terminal(
     assert out_text == "test: error: boom\ntest: ordinary\n"
     assert "\x1b[" not in out_text
     err_text = terminal.getvalue()
-    assert err_text.startswith("\x1b[1mtest\x1b[0m: running ")
+    assert err_text.startswith("\x1b[1mtest\x1b[0m: ")
     assert "warning" in err_text
     assert "\x1b[" in err_text
 

@@ -156,7 +156,7 @@ def test_enabling_with_the_binary_registers_it(
 
 
 def test_a_running_task_is_restarted_after_reregistration(
-    tasks: _Tasks, tmp_path: Path
+    tasks: _Tasks, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Reregistering kills the live instance, so a running task restarts."""
     binary = tmp_path / ".local" / "bin" / "camilladsp.exe"
@@ -184,6 +184,9 @@ def test_a_running_task_is_restarted_after_reregistration(
         ),
         ("restart", "NucleusCamillaDSP"),
     ]
+    out = capsys.readouterr().out
+    assert "restarted scheduled task 'NucleusCamillaDSP'" in out
+    assert "restarted running" not in out
 
 
 def test_the_gui_enable_path_delegates_registration(

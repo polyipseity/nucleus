@@ -244,7 +244,6 @@ def install_repo_root(
             label="apply",
             env=sudo.with_noninteractive_env({}),
             input=f"{root}\n",
-            shown_input=f"{root}\n",
             check=False,
             report=report,
             stage=stage,

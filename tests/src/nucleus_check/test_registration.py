@@ -29,6 +29,7 @@ def test_registration_returns_the_ported_steps_in_number_order() -> None:
         12,
         13,
         15,
+        16,
     )
 
 

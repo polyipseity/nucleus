@@ -49,7 +49,9 @@ def test_an_empty_manifest_is_removed(tmp_path: pathlib.Path) -> None:
 
 
 def test_each_listed_command_runs(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Every non-comment line runs, and the manifest is removed afterwards."""
     manifest = tmp_path / "nucleus" / "terminal-activations.list"
@@ -66,6 +68,9 @@ def test_each_listed_command_runs(
     assert system_misc.terminal_activations(tmp_path) == ("first", "second")
     assert [argv[-1] for argv in launched] == ["first", "second"]
     assert not manifest.exists()
+    out = capsys.readouterr().out
+    assert "nucleus-system: 2 terminal-context activation(s)\n" in out
+    assert "running" not in out
 
 
 def test_a_failing_activation_is_a_warning_not_an_error(

@@ -17,6 +17,7 @@ from nucleus_check.checks import (
     code_formatting,
     completions_fresh,
     lockfile_validation,
+    log_event_schemas,
     nix_flake_eval,
     powershell_lint,
     python_lint,
@@ -71,6 +72,13 @@ _STEPS: tuple[tuple[int, str, Mode, StepFn, tuple[str, ...]], ...] = (
         (),
     ),
     (15, "App auto-start registry validation", Mode.FULL, app_registry.run, ()),
+    (
+        16,
+        "Log event schema validation",
+        Mode.FULL,
+        log_event_schemas.run,
+        (),
+    ),
 )
 
 

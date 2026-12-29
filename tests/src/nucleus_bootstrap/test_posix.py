@@ -809,10 +809,9 @@ def test_pwsh_module_install_child_follows_bootstrap_verbose(
     captured = capsys.readouterr()
     combined = captured.out + captured.err
     if visible:
-        assert "install-pwsh-module: running" in captured.err
         assert "install-pwsh-module: module-install-marker" in combined
     else:
-        assert "install-pwsh-module: running" not in combined
+        assert "install-pwsh-module:" not in combined
         assert "module-install-marker" not in combined
 
 
@@ -938,9 +937,7 @@ def test_posix_bootstrap_streams_install_child(
             return process.Completed(
                 argv=tuple(command), returncode=0, stdout="", stderr=""
             )
-        forwarded = dict(options)
-        forwarded["shown_argv"] = tuple(command)
-        return real_run((sys.executable, "-c", script), **forwarded)
+        return real_run((sys.executable, "-c", script), **options)
 
     monkeypatch.setattr(posix.shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(posix.stream, "run", fake_run)
@@ -972,7 +969,7 @@ def test_posix_bootstrap_streams_install_child(
         assert thread.is_alive()
         assert ready.exists()
         assert "posix-marker" in output
-        assert "bootstrap: running sh" in error
+        assert "bootstrap: running" not in error
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():
@@ -1084,11 +1081,9 @@ def test_run_probe_output_follows_verbose(
     combined = captured.out + captured.err
     assert f"bootstrap: sops 99.0.0 ready at {sops}" in captured.out
     if visible:
-        assert "bootstrap: running" in captured.err
         assert "bootstrap: probe-marker" in combined
         assert "bootstrap: probe-stderr" in combined
     else:
-        assert "bootstrap: running" not in captured.err
         assert "probe-marker" not in combined
         assert "probe-stderr" not in combined
 
@@ -1107,9 +1102,7 @@ def _route_installer(
         if command[0] == "curl":
             Path(command[command.index("-o") + 1]).write_bytes(payload)
             return _completed()
-        forwarded = dict(options)
-        forwarded["shown_argv"] = tuple(command)
-        return real_run((sys.executable, "-c", script), **forwarded)
+        return real_run((sys.executable, "-c", script), **options)
 
     monkeypatch.setattr(posix.shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(posix, "_activate_nix_profile", lambda: None)

@@ -74,7 +74,7 @@ _nucleus_apply() {
     '--store-audit[Run the Nix store baseline report during health checks.]' \
     '--min-free-bytes[Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).]:min free bytes:' \
     '--user[Target this user for a standalone Home Manager rebuild.]:user:' \
-    '--verbose[Stream announcements and child lines live; --verbose alone selects all stages.]:verbose:' \
+    '--verbose[Stream child lines live; --verbose alone selects all stages.]:verbose:' \
     '1:subcommand:->subcmd' \
     '*::arg:->args'
 
@@ -103,7 +103,7 @@ _nucleus_apply() {
             '--store-audit[Run the Nix store baseline report during health checks.]' \
             '--min-free-bytes[Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).]:min free bytes:' \
             '--user[Target this user for a standalone Home Manager rebuild.]:user:' \
-            '--verbose[Stream announcements and child lines live; --verbose alone selects all stages.]:verbose:'
+            '--verbose[Stream child lines live; --verbose alone selects all stages.]:verbose:'
           ;;
         record)
           _arguments \
@@ -118,7 +118,7 @@ _nucleus_apply() {
         health-check)
           _arguments \
             '--min-free-bytes[Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).]:min free bytes:' \
-            '--verbose[Stream announcements and child lines live; --verbose alone selects all stages.]:verbose:' \
+            '--verbose[Stream child lines live; --verbose alone selects all stages.]:verbose:' \
             '--secret-health[Enable secret decryption checks.]' \
             '--no-secret-health[Disable secret decryption checks.]' \
             '--log-health[Enable log health checks.]' \
@@ -478,7 +478,7 @@ _nucleus_gc() {
                     '--scope[Log root to operate on.]:scope:(user system)' \
                     '--harness[Keep events whose harness matches.]:harness:(claude codex cursor opencode pi vscode)' \
                     '--json[Emit one JSON document instead of text.]' \
-                    '--kind[Keep events whose kind matches.]:kind:(event label)' \
+                    '--kind[Keep events whose kind matches.]:kind:' \
                     '--since[Keep events at or after an ISO-8601 timestamp.]:since:' \
                     '1:log-name:->log_names'
                   ;;
@@ -596,7 +596,7 @@ _nucleus_logs() {
             '--scope[Log root to operate on.]:scope:(user system)' \
             '--harness[Keep events whose harness matches.]:harness:(claude codex cursor opencode pi vscode)' \
             '--json[Emit one JSON document instead of text.]' \
-            '--kind[Keep events whose kind matches.]:kind:(event label)' \
+            '--kind[Keep events whose kind matches.]:kind:' \
             '--since[Keep events at or after an ISO-8601 timestamp.]:since:' \
             '1:log-name:->log_names'
           ;;
@@ -1467,13 +1467,14 @@ _nucleus_utils() {
               _subcmds=(
                 'command-label:Print the F1 label a script path implies.'
                 'filter-nix-dev-env:Filter Nix dev environment output.'
+                'hook:Run the shell hook for one event.'
+                'log:Append one plain activity log line.'
                 'print-usage:Print one usage line.'
                 'repo-root:Print the live checkout path.'
                 'require-command:Require every named command on PATH.'
                 'run-nix:Run one command and stream its output.'
                 'user-root:Print the USER data root.'
                 'zsh-agent-session:Check whether any named variable or devin path exists.'
-                'zsh-hook:Run the zsh hook for one event.'
                 'zsh-mkdir-mark:Mark iCloud exclusions for created directories.'
                 'zsh-run-command:Run a wrapper command.'
                 'zsh-scrub-env:Write NUL-delimited unset and export actions.'
@@ -1489,6 +1490,17 @@ _nucleus_utils() {
                 filter-nix-dev-env)
                   _arguments \
                     '*: :'
+                  ;;
+                hook)
+                  _arguments \
+                    '1:event:(chpwd precmd startup)' \
+                    '2:pwd:'
+                  ;;
+                log)
+                  _arguments \
+                    '1:integration:(completions git-hook-installation iCloud shell)' \
+                    '2:level:(notice warning error)' \
+                    '*:message:'
                   ;;
                 print-usage)
                   _arguments \
@@ -1517,11 +1529,6 @@ _nucleus_utils() {
                   _arguments \
                     '1:env-var-names:' \
                     '2:devin-path:'
-                  ;;
-                zsh-hook)
-                  _arguments \
-                    '1:event:(chpwd precmd startup)' \
-                    '2:pwd:'
                   ;;
                 zsh-mkdir-mark)
                   _arguments \

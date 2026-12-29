@@ -126,7 +126,7 @@ def test_dsc_engine_invocation_streams_live(
     monkeypatch: pytest.MonkeyPatch,
     found_engine: None,
 ) -> None:
-    """The engine invocation shows its label and marker before the child exits."""
+    """The engine invocation forwards its child marker under the label before it exits."""
     document = tmp_path / "packages.dsc.yml"
     gate = tmp_path / "dsc-gate"
     ready = tmp_path / "dsc.ready"
@@ -196,5 +196,5 @@ def test_dsc_engine_invocation_streams_live(
     assert outcome[0].ok
     assert outcome[0].stdout == marker + "\n"
     assert f"dsc: {marker}\n" in out_buf.getvalue()
-    assert err_buf.getvalue().startswith("dsc: running ")
-    assert "dsc: " in err_buf.getvalue()
+    assert "dsc: running" not in out_buf.getvalue()
+    assert err_buf.getvalue() == ""

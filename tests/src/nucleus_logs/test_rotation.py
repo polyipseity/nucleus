@@ -433,10 +433,10 @@ def test_rotate_writes_through_a_symlinked_log_root(
     assert live.read_bytes() == b""
 
 
-def test_log_rotation_announces_work(
+def test_log_rotation_streams_work(
     capsys: pytest.CaptureFixture[str], logs_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A rotating gzip child announces its label and streams live."""
+    """A rotating gzip child streams its output under its label."""
     live = _write(logs_dir, "app.log", 2048)
     real_run = rotation.stream.run
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
@@ -482,7 +482,7 @@ def test_log_rotation_announces_work(
         )
     ]
     captured = capsys.readouterr()
-    assert "logs: running " in captured.err
+    assert "logs: running" not in captured.err
     assert "logs: gzip-progress" in captured.out
     assert "logs: gzip-note" in captured.err
     assert (logs_dir / "app.1.log.gz").is_file()

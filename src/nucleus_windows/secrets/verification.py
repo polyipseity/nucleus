@@ -185,7 +185,7 @@ def verify_secrets(
     ``secrets_dir`` and ``repo_root`` locate the SOPS files. Only the last check
     is advisory, because a first bootstrap may not have registered the host key.
     """
-    _emit("running post-apply secret verification...", None)
+    _emit("post-apply secret verification", None)
 
     home = _home(username, report=report, stage=stage)
     if home is None:

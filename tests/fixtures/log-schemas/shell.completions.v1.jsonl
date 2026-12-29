@@ -1,0 +1,2 @@
+{"$schema":"urn:nucleus:schemas:event:shell.completions:v1","kind":"generation","outcome":"changed","target":"zsh","timestamp":"2026-12-29T00:00:00Z","tool":"generate"}
+{"$schema":"urn:nucleus:schemas:event:shell.completions:v1","kind":"deployment","message":"installed","outcome":"unchanged","target":"zsh","timestamp":"2026-12-29T00:00:00Z"}

@@ -494,7 +494,7 @@ def _stages(
                 stage=stage,
             ):
                 return code
-        _status(log, "running autotools...")
+        _status(log, "autotools...")
         for argv in _AUTOTOOLS:
             if code := _exec(
                 argv, tree, environment, LOG_FILE, report=report, stage=stage

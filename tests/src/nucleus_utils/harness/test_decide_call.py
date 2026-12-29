@@ -245,7 +245,7 @@ def test_harness_decision_stdout_remains_json_only(
     assert "CHILD-PROTOCOL-BODY" not in captured.out
     assert "CHILD-PROTOCOL-BODY" not in captured.err
     assert "CHILD-DIAGNOSTIC" in captured.err
-    assert "CHILD-PROTOCOL-BODY" not in (logs / "harness.log").read_text(
+    assert "CHILD-PROTOCOL-BODY" not in (logs / "harness.events.log").read_text(
         encoding="utf-8"
     )
     assert len(calls) == 1

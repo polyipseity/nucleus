@@ -147,12 +147,9 @@ def _lines(capsys: pytest.CaptureFixture[str]) -> tuple[list[str], list[str]]:
     return captured.out.splitlines(), captured.err.splitlines()
 
 
-def _assert_live_announcements(err: list[str]) -> None:
-    """Assert stderr carries only the live child's command and cwd announcements."""
-    label = "check[10 Completions freshness (generated files match)]"
-    assert len(err) == 2
-    assert err[0].startswith(f"{label}: running ")
-    assert err[1].startswith(f"{label}: cwd ")
+def _assert_quiet_live_child(err: list[str]) -> None:
+    """Assert the live completion check child leaves stderr free of announcements."""
+    assert err == []
 
 
 def _app(entries: tuple[JSON, ...], index: int) -> Mapping[str, JSON]:
@@ -172,7 +169,7 @@ def test_a_fresh_tree_passes(
     assert completions_fresh.run(context, ()) == 0
 
     out, err = _lines(capsys)
-    _assert_live_announcements(err)
+    _assert_quiet_live_child(err)
     assert (
         "check[10 Completions freshness (generated files match)]: nucleus app manifest matches its flake derivation."
         in out
@@ -428,7 +425,7 @@ def test_spec_commands_are_independent_of_the_manifest(
 
     assert completions_fresh.run(_context(root), ()) == 0
     _, err = _lines(capsys)
-    _assert_live_announcements(err)
+    _assert_quiet_live_child(err)
 
 
 def test_a_missing_zsh_file_is_reported(

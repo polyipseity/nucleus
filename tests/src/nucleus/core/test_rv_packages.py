@@ -339,7 +339,7 @@ def test_rv_commands_stream(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The rv sync announces its label and streams both markers before exit."""
+    """The rv sync streams both markers under its label before exit."""
     _library(monkeypatch, tmp_path)
     ready = tmp_path / "ready"
     gate = tmp_path / "gate"
@@ -383,7 +383,7 @@ def test_rv_commands_stream(
         assert thread.is_alive()
         assert ready.exists()
         assert "rv-marker" in output
-        assert "rv-packages: running" in error
+        assert "rv-packages: running" not in error
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():

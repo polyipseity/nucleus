@@ -28,7 +28,7 @@ def test_package_tools_stream_installs(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A package tool child announces its label, streams both streams, and returns."""
+    """A package tool child streams both streams under its label and returns."""
     ready = tmp_path / "ready"
     gate = tmp_path / "gate"
     binary = tmp_path / "rustup"
@@ -67,7 +67,7 @@ def test_package_tools_stream_installs(
         assert thread.is_alive()
         assert ready.exists()
         assert "install-marker" in output
-        assert "rustup: running" in error
+        assert "rustup: running" not in error
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():

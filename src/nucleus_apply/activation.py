@@ -238,7 +238,7 @@ def run(hook: str, paths: Path, *, label: str = "activation") -> int:
     """Run ``hook``'s steps in order, stopping at the first non-zero exit code.
 
     ``paths`` is the JSON document the activation trampoline passed. Each step
-    is announced through ``label`` before it runs. An unknown hook is a hard
+    reports its name through ``label`` before it runs. An unknown hook is a hard
     error naming the hook and the known hooks, never a silent success.
     """
     steps = _HOOKS.get(hook)
@@ -252,7 +252,7 @@ def run(hook: str, paths: Path, *, label: str = "activation") -> int:
         _error(f"cannot read activation paths {paths}: {error}")
         return 1
     for name in steps:
-        macos_support.say(label, f"running {name}...")
+        macos_support.say(label, name)
         step = _STEPS[name]
         try:
             code = step(resolved)

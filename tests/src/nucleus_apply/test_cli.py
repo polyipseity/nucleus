@@ -77,6 +77,7 @@ def test_help_prints_the_caller_facing_text(capsys: pytest.CaptureFixture[str]) 
     assert out == _USAGE
     assert "--verbose" in out
     assert "[<STAGE[,STAGE...]>]..." in out
+    assert "Stream child lines live; --verbose alone selects all stages." in out
 
 
 def test_help_text_matches_the_shared_resource(
@@ -940,15 +941,16 @@ def test_apply_phase_announcements(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Each long apply phase announces itself under its own label before running."""
+    """Each long apply phase marks its stage under its own label in order."""
     root = empty_history.parent / "repo"
     _stub_darwin(monkeypatch, root, empty_history)
     assert cli.main(_invocation()) == 0
     out = capsys.readouterr().out
     preflight_at = out.index("preflight: checking pre-flight prerequisites...")
     rebuild_at = out.index("rebuild: switching host configuration...")
-    post_apply_at = out.index("post-apply: running post-apply steps...")
+    post_apply_at = out.index("post-apply: applying post-apply steps")
     assert preflight_at < rebuild_at < post_apply_at
+    assert "running" not in out
 
 
 def test_apply_announces_phases_and_rebuild_argv(
@@ -1103,6 +1105,8 @@ def test_default_apply_hides_child_output_and_logs_each_line_once(
     assert "apply: preflight-child" not in captured.out
     assert "apply: rebuild-child" not in captured.out
     assert "apply: running" not in captured.err
+    assert "post-apply: applying post-apply steps" in captured.out
+    assert "running" not in captured.out + captured.err
     report = reports[0]
     assert isinstance(report, stream.Report)
     assert _report_log(report).parent == logs
@@ -1120,6 +1124,9 @@ def test_verbose_all_stages_streams_every_child_live_and_logs_once(
     captured = capsys.readouterr()
     assert "apply: preflight-child" in captured.out
     assert "apply: rebuild-child" in captured.out
+    combined = captured.out + captured.err
+    assert sys.executable not in combined
+    assert "print('preflight-child')" not in combined
     report = reports[0]
     assert isinstance(report, stream.Report)
     content = _report_log(report).read_text(encoding="utf-8")
@@ -1845,6 +1852,9 @@ _TEST_DYNAMIC_ALLOWLIST = {
     ("nucleus_windows.user_state", "_import_windows", "import_module"): (
         "fixed winreg platform module import"
     ),
+    ("nucleus_logs.store", "_msvcrt_locking", "import_module"): (
+        "Windows-only msvcrt locking import in the shared append lock"
+    ),
 }
 
 
@@ -2079,8 +2089,8 @@ def test_default_apply_hides_root_id_child_line_and_logs_it_once(
     _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
     assert cli.main(_invocation()) == 0
     captured = capsys.readouterr()
-    assert "env: running id -u" not in captured.err
-    assert "env: running id -u" not in captured.out
+    assert "env: " not in captured.err
+    assert "env: " not in captured.out
     report = reports[0]
     assert isinstance(report, stream.Report)
     content = _report_log(report).read_text(encoding="utf-8")

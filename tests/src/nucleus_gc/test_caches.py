@@ -236,7 +236,9 @@ def test_scoop_reports_an_absent_install_without_running_anything(
 
 
 def test_scoop_runs_the_shim_cleanup_and_returns_its_status(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The shim directory joins PATH so the command resolves its own helpers."""
     shims = tmp_path / "scoop" / "shims"
@@ -266,5 +268,9 @@ def test_scoop_runs_the_shim_cleanup_and_returns_its_status(
 
     monkeypatch.setattr(caches.stream, "run", _run)
     assert caches.scoop() == 0
+    captured = capsys.readouterr()
+    assert "gc: cleaning scoop cache...\n" in captured.out
+    assert "gc: running" not in captured.out
+    assert captured.err == ""
     assert recorded[0][0] == (str(shims / "scoop.cmd"), "cleanup", "*")
     assert recorded[0][1]["PATH"].startswith(str(shims))

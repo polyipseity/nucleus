@@ -63,14 +63,14 @@ _COMMAND = "apply"
 """The exit code for a caller mistake, which retrying correctly can fix."""
 _USAGE_EXIT = 2
 
-"""The phase announcement the pre-flight portion opens with."""
+"""The phase status line the pre-flight portion opens with."""
 _PREFLIGHT_MESSAGE = "checking pre-flight prerequisites..."
 
-"""The phase announcement the rebuild portion opens with."""
+"""The phase status line the rebuild portion opens with."""
 _REBUILD_MESSAGE = "switching host configuration..."
 
-"""The phase announcement the post-apply portion opens with."""
-_POST_APPLY_MESSAGE = "running post-apply steps..."
+"""The phase status line the post-apply portion opens with."""
+_POST_APPLY_MESSAGE = "applying post-apply steps"
 
 """The status a SIGINT reports."""
 _SIGINT_STATUS = 130
@@ -166,10 +166,7 @@ _APPLY_OPTIONS = (
         takes_value=True,
         repeatable=True,
         optional_value=True,
-        help=(
-            "Stream announcements and child lines live; --verbose alone "
-            "selects all stages."
-        ),
+        help="Stream child lines live; --verbose alone selects all stages.",
         metavar="STAGE[,STAGE...]",
     ),
 )

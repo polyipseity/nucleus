@@ -49,7 +49,11 @@ def test_absent_scripts_do_not_skip_a_step(
     ]
     out = capsys.readouterr().out
     assert "not found at" not in out
+    assert "ai: post-apply AI model sync" in out
+    assert "nucleus vm: post-apply VM config refresh (sync)" in out
+    assert "gc: post-apply garbage collection" in out
     assert "replica-sync: skipping post-apply replica sync" in out
+    assert "running" not in out
 
 
 def test_a_failed_step_warns_and_names_its_phase(
@@ -67,7 +71,11 @@ def test_a_failed_step_warns_and_names_its_phase(
     assert "gc: warning: nucleus gc exited with an error" in err
 
 
-def test_steps_run_in_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_steps_run_in_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """Each step runs once, in the declared order."""
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     recorded: list[tuple[str, ...]] = []
@@ -86,10 +94,18 @@ def test_steps_run_in_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         command_argv(tmp_path / "src", "vm", "sync"),
         command_argv(tmp_path / "src", "gc"),
     ]
+    out = capsys.readouterr().out
+    assert "ai: post-apply AI model sync" in out
+    assert "replica-sync: post-apply replica sync" in out
+    assert "nucleus vm: post-apply VM config refresh (sync)" in out
+    assert "gc: post-apply garbage collection" in out
+    assert "running" not in out
 
 
 def test_vm_setup_replaces_the_sync_step(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``--vm-setup`` provisions the VMs and skips the config refresh."""
     seen: list[tuple[str, ...]] = []
@@ -101,6 +117,9 @@ def test_vm_setup_replaces_the_sync_step(
         command_argv(tmp_path / "src", "vm", "setup", "--accept-gsi-license"),
         command_argv(tmp_path / "src", "gc"),
     ]
+    out = capsys.readouterr().out
+    assert "nucleus vm: post-apply VM provisioning (setup)" in out
+    assert "running" not in out
 
 
 def test_disabled_syncs_report_their_flags(

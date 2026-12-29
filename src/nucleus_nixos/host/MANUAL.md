@@ -62,7 +62,7 @@ Proof the local Hermes profile with `hermes model`, `hermes chat -q "Reply with 
 
 Proof the gateway with `systemctl --user status hermes-agent` and `hermes --profile gateway gateway status`. Send one real Telegram message and one real Discord message from approved accounts, and publish one message to the private ntfy topic. Keep the replies in Telegram and Discord and the delivered ntfy message. Pair unknown senders with `hermes --profile gateway pairing list`, `hermes --profile gateway pairing approve telegram <request-id or code>`, `hermes --profile gateway pairing approve discord <request-id or code>`, then `hermes --profile gateway pairing list` again for pairing state.
 
-Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus logs show harness --json`.
+Proof a harness approval: trigger a tool call that reaches the gate, run `/harness status` in a Hermes session, answer with `/harness approve <id>` or `/harness deny <id>`, keep the decision output, and read the event with `nucleus logs show harness.events --json`.
 
 If apply fails on `/nix`, collect evidence before choosing a fix: `nucleus apply diagnostics <output-file>`. Keep the written decision on the store-lock holder. Nothing reclaims the store automatically.
 

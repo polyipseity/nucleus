@@ -15,6 +15,7 @@ from pathlib import Path
 
 from nucleus.core import output
 from nucleus.core.output import Level
+from nucleus_logs import activity
 
 """Public API of this module."""
 __all__ = ("SetupError", "dev_directory", "prek_hook")
@@ -22,8 +23,11 @@ __all__ = ("SetupError", "dev_directory", "prek_hook")
 """The command the dev-root step reports under."""
 _DEV_COMMAND = "provision-devdirectory"
 
-"""The command the prek step reports under."""
-_PREK_COMMAND = "prek"
+"""The display command the git hook installation step reports under."""
+_GIT_HOOK_COMMAND = "nucleus: git-hook-installation"
+
+"""The integration whose plain activity log receives the installation outcome."""
+_GIT_HOOK_INTEGRATION = "git-hook-installation"
 
 """The repository marker that opts a checkout into prek."""
 _PREK_CONFIG = "prek.toml"
@@ -92,7 +96,9 @@ def prek_hook(
     result = run(resolved, ("install", "--quiet"), repository)
     if not result.ok:
         raise SetupError(f"prek install failed with exit code {result.returncode}")
-    _report(_PREK_COMMAND, f"installed the Git hooks declared by {config}")
+    message = f"installed the Git hooks declared by {config}"
+    activity.append_plain(_GIT_HOOK_INTEGRATION, "notice", message)
+    _report(_GIT_HOOK_COMMAND, message)
     return True
 
 

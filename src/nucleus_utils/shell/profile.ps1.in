@@ -75,6 +75,41 @@ function Test-NucleusAgentSession {
   return $false
 }
 
+# Shell diagnostics: append the plain shell log line and keep the profile's
+# terminal warning/error output. The command is absent before the first apply.
+function Write-NucleusShellLog {
+  param(
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('notice', 'warning', 'error')]
+    [string]$Level,
+
+    [Parameter(Mandatory = $true)]
+    [string]$Message
+  )
+  # check-suppress:suppression_doc: presence guard -- nucleus is absent before the first apply
+  if (Get-Command nucleus -ErrorAction SilentlyContinue) {
+    nucleus utils shell log shell $Level $Message
+  }
+}
+
+function Write-NucleusShellWarning {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$Message
+  )
+  Write-NucleusShellLog -Level 'warning' -Message $Message
+  Write-Warning "nucleus: shell: warning: $Message"
+}
+
+function Write-NucleusShellError {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$Message
+  )
+  Write-NucleusShellLog -Level 'error' -Message $Message
+  Write-Error "nucleus: shell: error: $Message" -ErrorAction Stop
+}
+
 # LiteLLM master key for env-ref clients (hermes key_env, opencode/cursor {env:...}, codex env_key).
 # sops-nix materialises the keyfile on POSIX; Windows apply materialises it under ProgramData.
 $litellmMasterKeyFile = if ($IsWindows) {
@@ -87,6 +122,7 @@ if (Test-Path -LiteralPath $litellmMasterKeyFile -PathType Leaf) {
   if (-not [string]::IsNullOrEmpty($litellmMasterKey)) {
     $env:LITELLM_MASTER_KEY = $litellmMasterKey
   } else {
+    Write-NucleusShellLog -Level 'warning' -Message 'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'
     [Console]::Error.WriteLine('nucleus: shell: warning: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported')
   }
 }
@@ -315,99 +351,42 @@ if ([Environment]::UserInteractive -and -not (Test-NucleusAgentSession) -and (Ge
   . ([ScriptBlock]::Create((& pay-respects pwsh --alias | Out-String)))
 }
 
-# prek: install repository-local Git hooks automatically the first time a
-# shell session enters a repo that opted into prek via prek.toml.
-# `prek install --quiet` is idempotent and self-healing (it always rewrites the
-# managed shims), so we run it at most once per session per repo and cache
-# both success and failure to avoid per-prompt retries.
-$script:__nucleusPrekCheckedDirs = @{}
-$script:__nucleusPrekCheckedRepos = @{}
-$script:__nucleusPrekInstallInProgress = $false
-function Invoke-PrekHookInstallIfNeeded {
-  # WHY the directory memo comes first: `prompt` calls this on every command a
-  # user types, so everything above the memo (two Get-Command probes and a git
-  # child) would be paid per keystroke. zsh hooks chpwd instead; PowerShell has
-  # no such hook, so the memo is keyed on the directory and a directory is
-  # probed once. The repo memo below still keeps `prek install` to once per
-  # repository across directories.
-  $directory = (Get-Location).Path
-  if ($script:__nucleusPrekCheckedDirs.ContainsKey($directory)) {
+# git-hook-installation: install repository-local Git hooks through the shared
+# Python hook so every host runs one implementation. `prompt` calls this on
+# every command; memoize only directories already checked in this PowerShell
+# session, while the Python hook memoizes repositories.
+$script:__nucleusHookCheckedDirs = @{}
+function Invoke-NucleusHookIfNeeded {
+  $Directory = (Get-Location).Path
+  if ($script:__nucleusHookCheckedDirs.ContainsKey($Directory)) {
     return
   }
-  $script:__nucleusPrekCheckedDirs[$directory] = $true
-  # Get-Command is a presence probe here; absence is expected on unmanaged
-  # shells, and the function returns immediately after the check.
-  # check-suppress:suppression_doc: tool-availability guard -- git may not be installed
-  if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    return
-  }
-  # check-suppress:suppression_doc: tool-availability guard -- prek may not be installed
-  if (-not (Get-Command prek -ErrorAction SilentlyContinue)) {
-    return
-  }
-
-  # git rev-parse is a repo-membership probe; capture expected stderr from
-  # non-repository directories and branch on the exit status and output.
-  $repoRootOutput = & git -C (Get-Location).Path rev-parse --show-toplevel 2>&1
-  if ($LASTEXITCODE -ne 0) {
-    return
-  }
-  $repoRoot = ($repoRootOutput | Out-String).Trim()
-  if ([string]::IsNullOrWhiteSpace($repoRoot)) {
-    return
-  }
-
-  $prekConfigPath = Join-Path $repoRoot "prek.toml"
-  if (-not (Test-Path -Path $prekConfigPath -PathType Leaf)) {
-    return
-  }
-  if ($script:__nucleusPrekInstallInProgress) {
-    return
-  }
-  if ($script:__nucleusPrekCheckedRepos.ContainsKey($repoRoot)) {
-    return
-  }
-
-  $script:__nucleusPrekInstallInProgress = $true
-  Push-Location $repoRoot
-  try {
-    # check-suppress:suppression_doc: prek install output is captured so hook installation stays silent; exit status is checked.
-    $null = & prek install --quiet *>&1
-    if ($LASTEXITCODE -ne 0) {
-      throw "prek install failed with exit code $LASTEXITCODE"
-    }
-
-    $script:__nucleusPrekCheckedRepos[$repoRoot] = $true
-  }
-  catch {
-    Write-Warning "nucleus: shell: warning: failed to install hooks in $repoRoot — $($_.Exception.Message)"
-    $script:__nucleusPrekCheckedRepos[$repoRoot] = $true
-  }
-  finally {
-    $script:__nucleusPrekInstallInProgress = $false
-    Pop-Location
+  $script:__nucleusHookCheckedDirs[$Directory] = $true
+  # check-suppress:suppression_doc: presence guard -- nucleus is absent before the first apply
+  if (Get-Command nucleus -ErrorAction SilentlyContinue) {
+    nucleus utils shell hook chpwd $Directory
   }
 }
 
-if (-not $script:__nucleusPrekPromptWrapped) {
-  $script:__nucleusPrekPromptWrapped = $true
-  $script:__nucleusPrekPreviousPrompt = if (Test-Path Function:\prompt) {
+if (-not $script:__nucleusHookPromptWrapped) {
+  $script:__nucleusHookPromptWrapped = $true
+  $script:__nucleusHookPreviousPrompt = if (Test-Path Function:\prompt) {
     (Get-Command prompt -CommandType Function).ScriptBlock
   } else {
     $null
   }
 
   function global:prompt {
-    Invoke-PrekHookInstallIfNeeded
-    if ($null -ne $script:__nucleusPrekPreviousPrompt) {
-      & $script:__nucleusPrekPreviousPrompt
+    Invoke-NucleusHookIfNeeded
+    if ($null -ne $script:__nucleusHookPreviousPrompt) {
+      & $script:__nucleusHookPreviousPrompt
     } else {
       "PS $(Get-Location)> "
     }
   }
 }
 
-Invoke-PrekHookInstallIfNeeded
+Invoke-NucleusHookIfNeeded
 
 # check-suppress:suppression_doc: tool-availability guard -- fzf may not be installed
 if ((Get-Command fzf -ErrorAction SilentlyContinue) -and (Get-Module -ListAvailable -Name PSReadLine)) {
@@ -534,6 +513,7 @@ function Invoke-NucleusGhostscript {
     & gswin32c @Args
     return
   }
+  Write-NucleusShellLog -Level 'error' -Message "Ghostscript CLI not found. Expected one of: gs, gswin64c, gswin32c"
   throw "nucleus: shell: error: Ghostscript CLI not found. Expected one of: gs, gswin64c, gswin32c"
 }
 
@@ -617,7 +597,7 @@ function python {
       return
     }
   }
-  Write-Warning "nucleus: shell: warning: system-wide Python is banned to prevent accidental modifications."
+  Write-NucleusShellWarning "system-wide Python is banned to prevent accidental modifications."
   Write-Warning "         Use one of these approaches instead:"
   Write-Warning "         - nix develop     (activate project devShell with scoped Python)"
   Write-Warning "         - uv run <cmd>    (run Python via uv package manager)"
@@ -636,7 +616,7 @@ function pip {
   if (Invoke-NucleusPythonScopedTool -ToolName "pip" @Args) {
     return
   }
-  Write-Warning "nucleus: shell: warning: system-wide pip is banned to prevent breaking system dependencies."
+  Write-NucleusShellWarning "system-wide pip is banned to prevent breaking system dependencies."
   Write-Warning "         pip is allowed only with an active virtual environment (VIRTUAL_ENV or CONDA_PREFIX)."
   Write-Warning "         Use one of these approaches instead:"
   Write-Warning "         - uv pip install  (use uv to manage project dependencies)"
@@ -653,7 +633,7 @@ function pip3 {
 }
 
 function npm {
-  Write-Warning "nucleus: shell: warning: system-wide npm is not used in this environment."
+  Write-NucleusShellWarning "system-wide npm is not used in this environment."
   Write-Warning "         Use bun equivalents instead:"
   Write-Warning "         - bun install     (install packages)"
   Write-Warning "         - bun add <pkg>   (add a dependency)"
@@ -663,7 +643,7 @@ function npm {
   return 1
 }
 function npx {
-  Write-Warning "nucleus: shell: warning: system-wide npx is not used in this environment."
+  Write-NucleusShellWarning "system-wide npx is not used in this environment."
   Write-Warning "         Use bun x <cmd> for one-shot package execution instead."
   return 1
 }
@@ -671,14 +651,14 @@ function node {
   # check-suppress:SuppressMessageAttribute: PSAvoidOverwritingBuiltInCmdlets -- intentional: shadows native node; warns to use bun equivalents
   [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '')]
   param()
-  Write-Warning "nucleus: shell: warning: system-wide Node.js is not used in this environment."
+  Write-NucleusShellWarning "system-wide Node.js is not used in this environment."
   Write-Warning "         Use bun as the JavaScript runtime instead:"
   Write-Warning "         - bun <script>   (run a script)"
   Write-Warning "         - bun run        (run package.json scripts)"
   return 1
 }
 function corepack {
-  Write-Warning "nucleus: shell: warning: corepack is not used in this environment."
+  Write-NucleusShellWarning "corepack is not used in this environment."
   Write-Warning "         Use bun for package management instead."
   return 1
 }
@@ -733,7 +713,7 @@ function bun {
   if (Invoke-NucleusManagedDevTool -ToolName "bun" -FallbackBinDirectory $fallbackBinDirectory @Args) {
     return
   }
-  Write-Warning "nucleus: shell: warning: managed bun is unavailable right now."
+  Write-NucleusShellWarning "managed bun is unavailable right now."
   Write-Warning "         For development, use one of these managed entrypoints:"
   Write-Warning "         - Enter a project directory with .envrc (direnv auto-loads the devShell)"
   Write-Warning "         - Or use the user-scoped default toolchain installed by nucleus apply"
@@ -745,7 +725,7 @@ function cargo {
   if (Invoke-NucleusManagedDevTool -ToolName "cargo" -FallbackBinDirectory $fallbackBinDirectory @Args) {
     return
   }
-  Write-Warning "nucleus: shell: warning: managed cargo is unavailable right now."
+  Write-NucleusShellWarning "managed cargo is unavailable right now."
   Write-Warning "         For Rust development, use one of these managed entrypoints:"
   Write-Warning "         - Enter a project directory with .envrc (direnv auto-loads the devShell)"
   Write-Warning "         - Or add a rust-toolchain.toml file to this directory"
@@ -756,7 +736,7 @@ function rustc {
   if (Invoke-NucleusManagedDevTool -ToolName "rustc" -FallbackBinDirectory $fallbackBinDirectory @Args) {
     return
   }
-  Write-Warning "nucleus: shell: warning: managed rustc is unavailable right now."
+  Write-NucleusShellWarning "managed rustc is unavailable right now."
   Write-Warning "         For Rust development, use one of these managed entrypoints:"
   Write-Warning "         - Enter a project directory with .envrc (direnv auto-loads the devShell)"
   Write-Warning "         - Or add a rust-toolchain.toml file to this directory"
@@ -767,7 +747,7 @@ function uv {
   if (Invoke-NucleusManagedDevTool -ToolName "uv" -FallbackBinDirectory $fallbackBinDirectory @Args) {
     return
   }
-  Write-Warning "nucleus: shell: warning: managed uv is unavailable right now."
+  Write-NucleusShellWarning "managed uv is unavailable right now."
   Write-Warning "         For Python development, use one of these managed entrypoints:"
   Write-Warning "         - Enter a project directory with .envrc (direnv auto-loads the devShell)"
   Write-Warning "         - Or use the user-scoped default toolchain installed by nucleus apply"
@@ -777,7 +757,7 @@ function uv {
 function pi {
   # check-suppress:suppression_doc: probe whether srt is installed; throws when absent
   if (-not (Get-Command srt -ErrorAction SilentlyContinue)) {
-    Write-Error "nucleus: shell: error: srt (sandbox-runtime) is required but not installed. Run 'nucleus apply' to install it." -ErrorAction Stop
+    Write-NucleusShellError "srt (sandbox-runtime) is required but not installed. Run 'nucleus apply' to install it."
   }
   # WHY: srt parses its own options (-h, -V, -d, -s, -c, --control-fd) wherever
   #      they appear, so without "--" a plain `pi --help` prints srt's help and
@@ -816,7 +796,7 @@ function pi-unrestricted {
   # check-suppress:suppression_doc: probe whether pi is installed; throws when absent
   $piApplication = Get-Command pi -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $piApplication) {
-    Write-Error "nucleus: shell: error: pi is not installed. Run 'nucleus apply' to install it." -ErrorAction Stop
+    Write-NucleusShellError "pi is not installed. Run 'nucleus apply' to install it."
   }
   & $piApplication.Source @args
 }

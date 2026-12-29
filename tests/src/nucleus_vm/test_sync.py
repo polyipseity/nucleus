@@ -199,7 +199,7 @@ def test_vm_build_and_sync_stream_output(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The build probe and sync child announce and stream before exit."""
+    """The build probe and sync child stream their output before exit."""
     monkeypatch.setenv("NUCLEUS_TEST_SECRET", "must-not-appear")
     real_run = stream.run
 
@@ -233,14 +233,12 @@ def test_vm_build_and_sync_stream_output(
                     (sys.executable, "-c", script),
                     display=options["display"],
                     label=options["label"],
-                    shown_argv=tuple(command),
                     check=False,
                 )
             return real_run(
                 (sys.executable, "-c", script),
                 display=options["display"],
                 label=options["label"],
-                shown_argv=tuple(command),
                 check=False,
                 out=options.get("out"),
                 err=options.get("err"),
@@ -296,11 +294,11 @@ def test_vm_build_and_sync_stream_output(
         "build-marker", lambda: build._tart_names()
     )
     assert built
-    assert "vm: running tart list" in build_error
+    assert "vm: running" not in build_error
     assert build_options[0][0] == ("tart", "list")
     synced, _, sync_error, sync_options = phase(
         "sync-marker", lambda: sync._virsh("list")
     )
     assert synced == [True]
-    assert "vm: running virsh list" in sync_error
+    assert "vm: running" not in sync_error
     assert sync_options[0][0] == ("virsh", "list")

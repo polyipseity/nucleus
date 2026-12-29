@@ -49,20 +49,33 @@ def _run(
     return incomplete, runner.calls
 
 
-def test_the_default_run_skips_the_two_opt_in_steps(tmp_path: pathlib.Path) -> None:
+def test_the_default_run_skips_the_two_opt_in_steps(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Replica sync and VM setup are opt-in, so a plain apply refreshes configs."""
     incomplete, calls = _run(tmp_path)
     assert calls == ["svc", "ai", "vm-sync"]
     assert incomplete == ("replica-sync",)
+    out = capsys.readouterr().out
+    assert "ai: post-apply AI model sync" in out
+    assert "vm-sync: post-apply VM config refresh" in out
+    assert "gc: post-apply garbage collection" in out
+    assert "running" not in out
 
 
-def test_every_opted_in_step_runs(tmp_path: pathlib.Path) -> None:
+def test_every_opted_in_step_runs(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Asking for the replica sync and VM setup runs them instead of the refresh."""
     incomplete, calls = _run(
         tmp_path, options=post_apply.Options(replica_sync=True, vm_setup=True)
     )
     assert calls == ["svc", "ai", "replica-sync", "vm-setup"]
     assert incomplete == ()
+    out = capsys.readouterr().out
+    assert "replica-sync: post-apply replica sync" in out
+    assert "vm-setup: post-apply VM provisioning (setup)" in out
+    assert "running" not in out
 
 
 def test_missing_programs_skip_their_steps(tmp_path: pathlib.Path) -> None:

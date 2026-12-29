@@ -614,6 +614,7 @@ def test_help_prints_the_usage_and_exits_zero(
     out = capsys.readouterr().out
     assert out == core_cli.render_help(apply_module.COMMAND_SPEC)
     assert "--verbose" in out and "[<STAGE[,STAGE...]>]..." in out
+    assert "Stream child lines live; --verbose alone selects all stages." in out
 
 
 def test_unknown_argument_reports_a_usage_error_and_usage_text(

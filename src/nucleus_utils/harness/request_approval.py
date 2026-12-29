@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import TextIO, cast
 
 from nucleus.core.jsonio import JSON, loads
+from nucleus_logs.console import LogsError
 from nucleus_svc import console, context
 from nucleus_utils import harness_audit
 from nucleus_utils.harness import send_notification
@@ -549,18 +550,22 @@ def _audit(
     recoverable.
     """
     text = f"{tool}: {summary}" if tool else summary
+    source = "none" if decision.source == "none" else "approval"
+    # WHY the placeholder: an invocation with no harness still gets one audit row,
+    # and the approved schema requires a nonempty harness string.
+    recorded_harness = harness or "unknown"
     try:
         harness_audit.record(
             context.log_dir(),
             kind="approval",
-            harness=harness,
+            harness=recorded_harness,
             decision=decision.decision,
-            source=decision.source,
+            source=source,
             latency_ms=harness_audit.now_ms() - started,
             text=harness_audit.summary(text),
             payload_digest=harness_audit.digest(f"{tool}\t{summary}"),
         )
-    except (OSError, ValueError, console.SvcError) as cause:
+    except (OSError, ValueError, console.SvcError, LogsError) as cause:
         _warn(f"could not write the harness audit log ({cause})")
 
 

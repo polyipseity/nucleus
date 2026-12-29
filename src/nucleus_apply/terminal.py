@@ -33,9 +33,7 @@ def run(
     if not pending:
         manifest.unlink()
         return
-    console.say(
-        f"running {len(pending)} terminal-context activation(s)...", label=_LABEL
-    )
+    console.say(f"{len(pending)} terminal-context activation(s)", label=_LABEL)
     for line in lines:
         if not line or line.startswith("#"):
             continue

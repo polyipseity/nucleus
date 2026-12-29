@@ -11,6 +11,7 @@ from nucleus.core.cli import (
     UsageError,
     render_usage,
 )
+from nucleus_logs import schemas
 
 """Public API of this module."""
 __all__ = ("COMMAND_SPEC", "require_action")
@@ -672,6 +673,12 @@ _SYMLINKS = _verb(
     ),
 )
 
+"""The integration names ``shell log`` accepts."""
+_LOG_INTEGRATIONS = tuple(sorted(schemas.PLAIN_LOG_INTEGRATIONS.values()))
+
+"""The plain line levels ``shell log`` accepts."""
+_LOG_LEVELS = ("notice", "warning", "error")
+
 """The shell fact and filter verb."""
 _SHELL = _verb(
     "shell",
@@ -683,6 +690,35 @@ _SHELL = _verb(
             positionals=(_pos("script-path", "Script path."),),
         ),
         _verb("filter-nix-dev-env", "Filter Nix dev environment output."),
+        _verb(
+            "hook",
+            "Run the shell hook for one event.",
+            positionals=(
+                _pos(
+                    "event",
+                    "Hook event.",
+                    choices=("chpwd", "precmd", "startup"),
+                ),
+                _pos("pwd", "Working directory."),
+            ),
+        ),
+        _verb(
+            "log",
+            "Append one plain activity log line.",
+            positionals=(
+                _pos(
+                    "integration",
+                    "Integration name.",
+                    choices=_LOG_INTEGRATIONS,
+                ),
+                _pos(
+                    "level",
+                    "Message level.",
+                    choices=_LOG_LEVELS,
+                ),
+                _pos("message", "Message words.", variadic=True),
+            ),
+        ),
         _verb(
             "print-usage",
             "Print one usage line.",
@@ -719,18 +755,6 @@ _SHELL = _verb(
                     ("env-var-names", "Environment variable names.", True, False),
                     ("devin-path", "Devin path.", True, False),
                 )
-            ),
-        ),
-        _verb(
-            "zsh-hook",
-            "Run the zsh hook for one event.",
-            positionals=(
-                _pos(
-                    "event",
-                    "Hook event.",
-                    choices=("chpwd", "precmd", "startup"),
-                ),
-                _pos("pwd", "Working directory."),
             ),
         ),
         _verb(

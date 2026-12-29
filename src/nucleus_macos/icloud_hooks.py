@@ -8,11 +8,12 @@ probe and write so no policy lives in zsh.
 
 import json
 import os
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
+from nucleus_logs import activity
 from nucleus_macos import _support, icloud_exclusions
 
 """Public API of this module."""
@@ -37,8 +38,11 @@ EXCLUDED_NAMES_VARIABLE = "NUCLEUS_ICLOUD_EXCLUDED_NAMES"
 """Environment variable carrying the JSON array of managed roots relative to home."""
 MANAGED_ROOTS_VARIABLE = "NUCLEUS_ICLOUD_MANAGED_ROOTS"
 
-"""Prefix for messages the interactive hooks write on stderr."""
-_MESSAGE_PREFIX = "nucleus: shell"
+"""The iCloud activity integration name."""
+_INTEGRATION = "iCloud"
+
+"""The structured iCloud activity event log identity."""
+_EVENT_LOG = "shell-iCloud.events"
 
 
 class ConfigError(Exception):
@@ -104,14 +108,37 @@ def is_managed_path(path: Path, config: Config, home: Path) -> bool:
     return any(normalized.is_relative_to(root) for root in _root_paths(config, home))
 
 
-def _write_message(message: str) -> None:
-    """Write one status line for the interactive hook."""
-    sys.stderr.write(f"{_MESSAGE_PREFIX}: {message}\n")
+def _reporter() -> activity.Reporter:
+    """Return the iCloud reporter with its structured event log."""
+    return activity.Reporter(_INTEGRATION, _EVENT_LOG)
 
 
-def _report_error(message: str) -> None:
-    """Write one error line for the interactive hook."""
-    sys.stderr.write(f"{_MESSAGE_PREFIX}: error: {message}\n")
+def _plain_reporter() -> activity.Reporter:
+    """Return the iCloud reporter that writes only plain log lines."""
+    return activity.Reporter(_INTEGRATION)
+
+
+def _mark_target(
+    path: Path, reporter: activity.Reporter
+) -> Literal["changed", "unchanged", "error"]:
+    """Mark one eligible directory and report its plain and target outcome."""
+    attribute = icloud_exclusions.ATTRIBUTE
+    probe = _support.capture((_support.XATTR, "-p", attribute, str(path)))
+    if probe.stdout.strip() == "1":
+        message = f"unchanged {path}"
+        record = reporter.target(str(path), "unchanged", message=message)
+        reporter.record(record, message=message, show=False)
+        return "unchanged"
+    written = _support.capture((_support.XATTR, "-w", attribute, "1", str(path)))
+    if written.returncode == 0:
+        message = f"marked {path}"
+        record = reporter.target(str(path), "changed", message=message)
+        reporter.record(record, message=message, show=True)
+        return "changed"
+    message = f"failed to mark iCloud exclusion for {path}"
+    record = reporter.target(str(path), "error", message=message)
+    reporter.record(record, message=message, show=True)
+    return "error"
 
 
 def mark_path(path: Path, config: Config, home: Path) -> None:
@@ -121,15 +148,7 @@ def mark_path(path: Path, config: Config, home: Path) -> None:
         return
     if normalized.name not in config.excluded_names:
         return
-    attribute = icloud_exclusions.ATTRIBUTE
-    probe = _support.capture((_support.XATTR, "-p", attribute, str(normalized)))
-    if probe.stdout.strip() == "1":
-        return
-    written = _support.capture((_support.XATTR, "-w", attribute, "1", str(normalized)))
-    if written.returncode == 0:
-        _write_message(f"iCloud exclusion marked {normalized}")
-    else:
-        _report_error(f"failed to mark iCloud exclusion for {normalized}")
+    _mark_target(normalized, _reporter())
 
 
 def _child_directories(directory: Path) -> tuple[Path, ...]:
@@ -166,13 +185,36 @@ def scan_recursive(root: Path, config: Config, home: Path) -> None:
         or not normalized.is_dir()
     ):
         return
+    scan_reporter = _reporter()
+    activity.append_event(_EVENT_LOG, scan_reporter.scan("start", roots=1))
+    plain = _plain_reporter()
+    changed = 0
+    unchanged = 0
+    errors = 0
     stack: list[Path] = [normalized]
     while stack:
         directory = stack.pop()
-        mark_path(directory, config, home)
         if directory.name in config.excluded_names:
+            outcome = _mark_target(directory, plain)
+            if outcome == "changed":
+                changed += 1
+            elif outcome == "unchanged":
+                unchanged += 1
+            else:
+                errors += 1
             continue
         stack.extend(_child_directories(directory))
+    activity.append_event(
+        _EVENT_LOG,
+        scan_reporter.scan(
+            "end",
+            roots=1,
+            scanned=changed + unchanged + errors,
+            changed=changed,
+            unchanged=unchanged,
+            errors=errors,
+        ),
+    )
 
 
 def scan_immediate(root: Path, config: Config, home: Path) -> None:
@@ -196,7 +238,7 @@ def _hook_config(environment: Mapping[str, str] | None) -> Config | None:
     try:
         return load_config(environment)
     except ConfigError as cause:
-        _report_error(str(cause))
+        _reporter().error(str(cause))
         return None
 
 

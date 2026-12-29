@@ -1218,9 +1218,9 @@ def test_hook_announces_each_step_in_order(
     )
     assert activation.run("example", _activate_paths_file(tmp_path)) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "activation: running first...",
+        "activation: first",
         "step-first",
-        "activation: running second...",
+        "activation: second",
         "step-second",
     ]
 
@@ -1245,7 +1245,7 @@ def test_internal_hook_announces_its_label(
         {},
     )
     assert cli.main(invocation) == 0
-    assert capsys.readouterr().out == "activation: running noop...\n"
+    assert capsys.readouterr().out == "activation: noop\n"
 
 
 def test_xcode_select_streams_output_and_failure(
@@ -1282,7 +1282,7 @@ def test_xcode_select_streams_output_and_failure(
         _wait_for_sink(out, "activation: selected\n", ready)
         _wait_for_sink(err, "activation: denied\n", ready)
         assert thread.is_alive()
-        assert err.getvalue().startswith("activation: running ")
+        assert err.getvalue() == "activation: denied\n"
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():
@@ -1379,7 +1379,7 @@ def test_defaults_color_sync_streams_output(
     try:
         _wait_for_sink(out, "activation: cache-cleared\n", ready)
         assert thread.is_alive()
-        assert err.getvalue().startswith("activation: running ")
+        assert err.getvalue() == ""
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():

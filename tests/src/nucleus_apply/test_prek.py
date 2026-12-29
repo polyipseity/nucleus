@@ -7,9 +7,38 @@ import pytest
 from nucleus.core import process, stream
 from nucleus_apply import prek
 from nucleus_apply.console import ApplyError
+from nucleus_logs import activity
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The temporary log root name each test points ``NUCLEUS_LOG_DIR`` at."""
+_LOG_DIR = "logs"
+
+"""The git hook plain log identity."""
+_PLAIN_IDENTITY = "shell-git-hook-installation"
+
+"""The git hook plain log file name."""
+_PLAIN_LOG = "shell-git-hook-installation.log"
+
+
+@pytest.fixture(autouse=True)
+def _isolated_logs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Point the USER activity log root at the test's temporary directory."""
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(tmp_path / _LOG_DIR))
+
+
+def _plain_records(tmp_path: Path) -> list[activity.PlainRecord]:
+    """Decode every plain activity line written to the git hook log."""
+    path = tmp_path / _LOG_DIR / _PLAIN_LOG
+    if not path.exists():
+        return []
+    return [
+        activity.decode_plain(_PLAIN_IDENTITY, line, path=str(path), line_number=index)
+        for index, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        )
+    ]
 
 
 def test_a_checkout_without_prek_toml_installs_nothing(
@@ -36,8 +65,13 @@ def test_a_missing_prek_warns_and_skips(
     monkeypatch.setattr(prek.shutil, "which", lambda _name: None)
     prek.install_hooks(tmp_path)
     captured = capsys.readouterr()
-    assert "prek binary not found" in captured.err
-    assert str(tmp_path) in captured.err
+    message = f"prek binary not found; skipping hook installation for {tmp_path}"
+    assert captured.out == ""
+    assert captured.err == f"nucleus: git-hook-installation: warning: {message}\n"
+    plain = _plain_records(tmp_path)
+    assert [(record.level, record.message) for record in plain] == [
+        ("warning", message)
+    ]
 
 
 def test_a_failing_prek_install_is_an_error(
@@ -54,7 +88,12 @@ def test_a_failing_prek_install_is_an_error(
     monkeypatch.setattr(prek.stream, "run", _fail)
     with pytest.raises(ApplyError):
         prek.install_hooks(tmp_path)
-    assert "failed to install hooks" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    message = f"failed to install hooks in {tmp_path}"
+    assert captured.out == ""
+    assert captured.err == f"nucleus: git-hook-installation: error: {message}\n"
+    plain = _plain_records(tmp_path)
+    assert [(record.level, record.message) for record in plain] == [("error", message)]
 
 
 def test_the_install_runs_in_the_checkout(
@@ -79,7 +118,7 @@ def test_the_install_runs_in_the_checkout(
 def test_prek_install_is_visible(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The hook installer streams live under the prek label in the checkout."""
+    """The hook installer streams live under the git-hook-installation label."""
     (tmp_path / "prek.toml").write_text("", encoding="utf-8")
     monkeypatch.setattr(prek.shutil, "which", lambda _name: "/usr/bin/prek")
     calls: list[dict[str, object]] = []
@@ -93,6 +132,6 @@ def test_prek_install_is_visible(
     monkeypatch.setattr(prek.stream, "run", fake)
     prek.install_hooks(tmp_path)
     assert calls[0]["display"] is stream.Display.LIVE
-    assert calls[0]["label"] == "prek"
+    assert calls[0]["label"] == "nucleus: git-hook-installation"
     assert calls[0]["cwd"] == tmp_path
     assert calls[0]["check"] is False

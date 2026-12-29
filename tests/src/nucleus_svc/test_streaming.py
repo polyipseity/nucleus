@@ -46,8 +46,6 @@ class _RunOptions(TypedDict, total=False):
     display: stream.Display
     label: str
     reason: stream.HiddenReason | None
-    shown_argv: Sequence[str] | None
-    shown_input: str | None
     cwd: Path | None
     env: Mapping[str, str] | None
     unset_env: Sequence[str]
@@ -147,10 +145,10 @@ def _run_gated(
     return outcome[0]
 
 
-def test_daemon_actions_announce_inputs_and_stream(
+def test_daemon_actions_stream_child_output(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Caddy names its command before running, and rclone tee-merges to its log."""
+    """Caddy streams its child output, and rclone tee-merges to its log."""
     out_buf, err_buf = _buffers(monkeypatch)
     monkeypatch.setattr(daemons.context, "user_root", lambda: tmp_path)
     monkeypatch.setenv("XDG_CONFIG_HOME", "before")

@@ -675,7 +675,7 @@ def test_the_step_table_leaves_no_registration_loop_globals() -> None:
 
 
 def test_the_table_declares_the_scope_each_step_runs_in() -> None:
-    """Steps 04 through 07 read their input; 08, 10, and 15 read the whole tree."""
+    """Steps 04 through 07 read their input; 08, 10, 15, and 16 read the whole tree."""
     modes = {step.number: step.mode for step in checks.registered()}
 
     assert modes == {
@@ -692,6 +692,7 @@ def test_the_table_declares_the_scope_each_step_runs_in() -> None:
         12: Mode.ANY,
         13: Mode.ANY,
         15: Mode.FULL,
+        16: Mode.FULL,
     }
 
 

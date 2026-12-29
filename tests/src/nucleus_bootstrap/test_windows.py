@@ -683,9 +683,7 @@ def test_windows_bootstrap_streams_child(
     def fake_run(command, **options):
         """Run the tool install through a real child process."""
         observed.append((tuple(command), dict(options)))
-        forwarded = dict(options)
-        forwarded["shown_argv"] = tuple(command)
-        return real_run((sys.executable, "-c", script), **forwarded)
+        return real_run((sys.executable, "-c", script), **options)
 
     monkeypatch.setattr(windows.shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(windows.stream, "run", fake_run)
@@ -715,7 +713,7 @@ def test_windows_bootstrap_streams_child(
         assert thread.is_alive()
         assert ready.exists()
         assert "windows-marker" in output
-        assert "bootstrap: running uv tool install yamllint==1.37.1" in error
+        assert "bootstrap: running" not in error
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():
@@ -1068,10 +1066,9 @@ def test_pwsh_module_install_child_follows_bootstrap_verbose(
     captured = capsys.readouterr()
     combined = captured.out + captured.err
     if visible:
-        assert "install-pwsh-module: running" in captured.err
         assert "install-pwsh-module: module-install-marker" in combined
     else:
-        assert "install-pwsh-module: running" not in combined
+        assert "install-pwsh-module:" not in combined
         assert "module-install-marker" not in combined
 
 
@@ -1160,11 +1157,9 @@ def test_run_probe_output_follows_verbose(
     combined = captured.out + captured.err
     assert "bootstrap: sops 99.0.0 ready at" in captured.out
     if visible:
-        assert "bootstrap: running" in captured.err
         assert "bootstrap: probe-marker" in combined
         assert "bootstrap: probe-stderr" in combined
     else:
-        assert "bootstrap: running" not in captured.err
         assert "probe-marker" not in combined
         assert "probe-stderr" not in combined
 

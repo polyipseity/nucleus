@@ -448,10 +448,10 @@ def test_repo_root_is_recorded_at_the_system_root(
         assert env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
-def test_install_repo_root_announces_tee_and_input_bytes(
+def test_install_repo_root_passes_only_repo_path_to_tee(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The tee announcement carries only the repo path as input, not the environment."""
+    """The tee input carries only the repo path, not the environment."""
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
@@ -486,8 +486,7 @@ def test_install_repo_root_announces_tee_and_input_bytes(
     assert tee_options["label"] == "apply"
     assert tee_options["check"] is False
     assert tee_options["input"] == f"{tmp_path}\n"
-    assert tee_options["shown_input"] == f"{tmp_path}\n"
-    assert "PATH" not in str(tee_options["shown_input"])
+    assert "shown_input" not in tee_options
     for options in (install_options, tee_options):
         env = options["env"]
         assert isinstance(env, Mapping)

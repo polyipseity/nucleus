@@ -160,7 +160,7 @@
           "valueType": "string"
         },
         {
-          "description": "Stream announcements and child lines live; --verbose alone selects all stages.",
+          "description": "Stream child lines live; --verbose alone selects all stages.",
           "long": "--verbose",
           "repeatable": true,
           "takesValue": true,
@@ -269,7 +269,7 @@
               "valueType": "string"
             },
             {
-              "description": "Stream announcements and child lines live; --verbose alone selects all stages.",
+              "description": "Stream child lines live; --verbose alone selects all stages.",
               "long": "--verbose",
               "repeatable": true,
               "takesValue": true,
@@ -345,7 +345,7 @@
               "valueType": "bytes"
             },
             {
-              "description": "Stream announcements and child lines live; --verbose alone selects all stages.",
+              "description": "Stream child lines live; --verbose alone selects all stages.",
               "long": "--verbose",
               "platforms": [
                 "posix"
@@ -1431,14 +1431,10 @@
                   "takesValue": false
                 },
                 {
-                  "choices": [
-                    "event",
-                    "label"
-                  ],
                   "description": "Keep events whose kind matches.",
                   "long": "--kind",
                   "takesValue": true,
-                  "valueType": "enum"
+                  "valueType": "string"
                 },
                 {
                   "description": "Keep events at or after an ISO-8601 timestamp.",
@@ -1841,14 +1837,10 @@
               "takesValue": false
             },
             {
-              "choices": [
-                "event",
-                "label"
-              ],
               "description": "Keep events whose kind matches.",
               "long": "--kind",
               "takesValue": true,
-              "valueType": "enum"
+              "valueType": "string"
             },
             {
               "description": "Keep events at or after an ISO-8601 timestamp.",
@@ -4177,6 +4169,66 @@
               "positionals": []
             },
             {
+              "description": "Run the shell hook for one event.",
+              "flags": [],
+              "name": "hook",
+              "positionals": [
+                {
+                  "choices": [
+                    "chpwd",
+                    "precmd",
+                    "startup"
+                  ],
+                  "description": "Hook event.",
+                  "name": "event",
+                  "required": true,
+                  "variadic": false
+                },
+                {
+                  "description": "Working directory.",
+                  "name": "pwd",
+                  "required": true,
+                  "variadic": false
+                }
+              ]
+            },
+            {
+              "description": "Append one plain activity log line.",
+              "flags": [],
+              "name": "log",
+              "positionals": [
+                {
+                  "choices": [
+                    "completions",
+                    "git-hook-installation",
+                    "iCloud",
+                    "shell"
+                  ],
+                  "description": "Integration name.",
+                  "name": "integration",
+                  "required": true,
+                  "variadic": false
+                },
+                {
+                  "choices": [
+                    "notice",
+                    "warning",
+                    "error"
+                  ],
+                  "description": "Message level.",
+                  "name": "level",
+                  "required": true,
+                  "variadic": false
+                },
+                {
+                  "description": "Message words.",
+                  "name": "message",
+                  "required": true,
+                  "variadic": true
+                }
+              ]
+            },
+            {
               "description": "Print one usage line.",
               "flags": [],
               "name": "print-usage",
@@ -4266,30 +4318,6 @@
                 {
                   "description": "Devin path.",
                   "name": "devin-path",
-                  "required": true,
-                  "variadic": false
-                }
-              ]
-            },
-            {
-              "description": "Run the zsh hook for one event.",
-              "flags": [],
-              "name": "zsh-hook",
-              "positionals": [
-                {
-                  "choices": [
-                    "chpwd",
-                    "precmd",
-                    "startup"
-                  ],
-                  "description": "Hook event.",
-                  "name": "event",
-                  "required": true,
-                  "variadic": false
-                },
-                {
-                  "description": "Working directory.",
-                  "name": "pwd",
                   "required": true,
                   "variadic": false
                 }

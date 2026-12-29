@@ -1,16 +1,11 @@
-"""The prompt hook installer's directory memo, repository memo, and opt-out.
+"""The PowerShell profile prompt hook memoizes checked directories per session.
 
-The profile's ``Invoke-PrekHookInstallIfNeeded`` runs on every prompt, so the
-suite pins that the directory probe, the repository install, and the missing
-``prek.toml`` opt-out each keep their observable child-process counts.
+The profile's ``Invoke-NucleusHookIfNeeded`` calls the shared ``nucleus utils
+shell hook`` verb, so zsh and PowerShell share one Git hook implementation.
 """
 
 import json
-from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
-
-import pytest
 
 from tests.scripts_support import REPO_ROOT, capture, require_tool
 
@@ -18,7 +13,7 @@ from tests.scripts_support import REPO_ROOT, capture, require_tool
 __all__ = ()
 
 """The managed profile template containing the function under test."""
-_PROFILE = REPO_ROOT / "src/nucleus_utils/shell/profile.ps1.in"
+_PROFILE = REPO_ROOT / "src" / "nucleus_utils" / "shell" / "profile.ps1.in"
 
 
 def _ps_quote(value: str) -> str:
@@ -27,14 +22,11 @@ def _ps_quote(value: str) -> str:
 
 
 def _build_case_script(scratch: Path) -> str:
-    """Return a PowerShell harness that runs all four install cases."""
-    repo_with_config = scratch / "with-config"
-    repo_without_config = scratch / "without-config"
+    """Return a PowerShell harness running the prompt hook memoization cases."""
     first_dir = scratch / "first"
     second_dir = scratch / "second"
-    for directory in (repo_with_config, repo_without_config, first_dir, second_dir):
+    for directory in (first_dir, second_dir):
         directory.mkdir(parents=True)
-    (repo_with_config / "prek.toml").write_text("", encoding="utf-8")
     return (
         "Set-StrictMode -Version Latest\n"
         "$ErrorActionPreference = 'Stop'\n"
@@ -47,139 +39,47 @@ def _build_case_script(scratch: Path) -> str:
         "}\n"
         "$fn = $ast.FindAll({ param($n) "
         "$n -is [System.Management.Automation.Language.FunctionDefinitionAst] "
-        "-and $n.Name -eq 'Invoke-PrekHookInstallIfNeeded' }, $true) "
+        "-and $n.Name -eq 'Invoke-NucleusHookIfNeeded' }, $true) "
         "| Select-Object -First 1\n"
-        "if (-not $fn) { throw 'Invoke-PrekHookInstallIfNeeded not found in profile.ps1.in' }\n"
+        "if (-not $fn) { throw 'Invoke-NucleusHookIfNeeded not found in profile.ps1.in' }\n"
         ". ([scriptblock]::Create($fn.Extent.Text))\n"
-        "function global:git { $script:gitCalls++; $global:LASTEXITCODE = 0; return $script:FakeRepo }\n"
-        "function global:prek { $script:prekCalls++; Write-Output 'prek-stdout-marker'; Write-Warning 'prek-warning-marker'; $global:LASTEXITCODE = 0 }\n"
-        "function Initialize-PrekCase([string]$Repo) {\n"
-        "  $script:gitCalls = 0\n"
-        "  $script:prekCalls = 0\n"
-        "  $script:FakeRepo = $Repo\n"
-        "  $script:__nucleusPrekCheckedDirs = @{}\n"
-        "  $script:__nucleusPrekCheckedRepos = @{}\n"
-        "  $script:__nucleusPrekInstallInProgress = $false\n"
-        "}\n"
-        f"$repoWithConfig = {_ps_quote(str(repo_with_config))}\n"
-        f"$repoWithoutConfig = {_ps_quote(str(repo_without_config))}\n"
+        "$script:__nucleusHookCheckedDirs = @{}\n"
+        "$script:calls = @()\n"
         f"$firstDir = {_ps_quote(str(first_dir))}\n"
         f"$secondDir = {_ps_quote(str(second_dir))}\n"
-        "$results = [ordered]@{}\n"
-        "function Record-Count([string]$Name, [int]$Actual) { $results[$Name] = $Actual }\n"
         "$originalLocation = Get-Location\n"
         "try {\n"
-        "  Initialize-PrekCase $repoWithConfig\n"
         "  Set-Location $firstDir\n"
-        "  Invoke-PrekHookInstallIfNeeded\n"
-        "  Invoke-PrekHookInstallIfNeeded\n"
-        "  Record-Count 'same directory twice probes git once' $script:gitCalls\n"
-        "  Record-Count 'same directory twice installs once' $script:prekCalls\n"
-        "  Invoke-PrekHookInstallIfNeeded\n"
+        "  function global:nucleus { param([Parameter(ValueFromRemainingArguments = $true)]"
+        "[string[]]$CommandArgs) $script:calls += ($CommandArgs -join '|') }\n"
+        "  Invoke-NucleusHookIfNeeded\n"
+        "  Invoke-NucleusHookIfNeeded\n"
         "  Set-Location $secondDir\n"
-        "  Invoke-PrekHookInstallIfNeeded\n"
-        "  Record-Count 'a second directory probes git again' $script:gitCalls\n"
-        "  Record-Count 'a second directory does not reinstall' $script:prekCalls\n"
-        "  Initialize-PrekCase $repoWithoutConfig\n"
-        "  Set-Location $firstDir\n"
-        "  Invoke-PrekHookInstallIfNeeded\n"
-        "  Invoke-PrekHookInstallIfNeeded\n"
-        "  Record-Count 'a repository without prek.toml probes git once' $script:gitCalls\n"
-        "  Record-Count 'a repository without prek.toml never installs' $script:prekCalls\n"
-        "  Initialize-PrekCase $repoWithConfig\n"
-        "  $env:NUCLEUS_NONINTERACTIVE = '1'\n"
-        "  Set-Location $firstDir\n"
-        "  Invoke-PrekHookInstallIfNeeded\n"
-        "  Record-Count 'strict mode still probes git' $script:gitCalls\n"
-        "  Record-Count 'strict mode still installs' $script:prekCalls\n"
-        "  Remove-Item Env:NUCLEUS_NONINTERACTIVE\n"
-        "  Initialize-PrekCase $repoWithConfig\n"
-        "  Remove-Item -Path 'function:git' -Force\n"
-        "  Set-Location $firstDir\n"
-        "  Invoke-PrekHookInstallIfNeeded\n"
-        "  Invoke-PrekHookInstallIfNeeded\n"
-        "  Record-Count 'an absent git never probes' $script:gitCalls\n"
-        "  Record-Count 'an absent git never installs' $script:prekCalls\n"
+        "  Invoke-NucleusHookIfNeeded\n"
+        "  Invoke-NucleusHookIfNeeded\n"
         "} finally {\n"
         "  Set-Location $originalLocation\n"
-        "  if (Test-Path Function:\\prek) { Remove-Item -Path 'function:prek' -Force }\n"
-        "  if (Test-Path Function:\\git) { Remove-Item -Path 'function:git' -Force }\n"
+        "  if (Test-Path Function:\\nucleus) { Remove-Item -Path 'function:nucleus' -Force }\n"
         "}\n"
-        "$results | ConvertTo-Json -Compress\n"
+        "$script:calls | ConvertTo-Json -Compress\n"
     )
 
 
-@pytest.fixture(scope="module")
-def prek_counts(tmp_path_factory: pytest.TempPathFactory) -> Mapping[str, int]:
-    """Run the PowerShell prompt-hook cases once and return their counts."""
+def test_hook_prompt_memoizes_directories_and_calls_generic_hook(
+    tmp_path: Path,
+) -> None:
+    """A directory already checked stays silent while a new directory calls the hook."""
     pwsh = require_tool("pwsh")
-    scratch = tmp_path_factory.mktemp("prek-prompt")
-    script_path = scratch / "cases.ps1"
-    script_path.write_text(_build_case_script(scratch), encoding="utf-8")
+    script_path = tmp_path / "cases.ps1"
+    script_path.write_text(_build_case_script(tmp_path), encoding="utf-8")
     completed = capture(
         (pwsh, "-NoProfile", "-NonInteractive", "-File", str(script_path)),
-        cwd=scratch,
+        cwd=tmp_path,
     )
-    output = completed.stdout + completed.stderr
-    assert completed.returncode == 0, output
-    assert "prek-stdout-marker" not in output
-    assert "prek-warning-marker" not in output
+    assert completed.returncode == 0, completed.stdout + completed.stderr
     parsed: object = json.loads(completed.stdout)
-    assert isinstance(parsed, Mapping), output
-    typed = cast("Mapping[str, object]", parsed)
-    assert all(isinstance(value, int) for value in typed.values()), output
-    return cast("Mapping[str, int]", typed)
-
-
-def test_same_directory_probes_git_once(prek_counts: Mapping[str, int]) -> None:
-    """The directory memo prevents a second git probe in the same directory."""
-    assert prek_counts["same directory twice probes git once"] == 1
-
-
-def test_same_directory_installs_once(prek_counts: Mapping[str, int]) -> None:
-    """Two prompts in one directory install hooks only once."""
-    assert prek_counts["same directory twice installs once"] == 1
-
-
-def test_second_directory_probes_git_again(prek_counts: Mapping[str, int]) -> None:
-    """A new directory performs its own repository-membership probe."""
-    assert prek_counts["a second directory probes git again"] == 2
-
-
-def test_second_directory_does_not_reinstall(prek_counts: Mapping[str, int]) -> None:
-    """The repository memo keeps installation to one run across directories."""
-    assert prek_counts["a second directory does not reinstall"] == 1
-
-
-def test_repository_without_prek_toml_probes_once(
-    prek_counts: Mapping[str, int],
-) -> None:
-    """A missing ``prek.toml`` still memoises the directory probe."""
-    assert prek_counts["a repository without prek.toml probes git once"] == 1
-
-
-def test_repository_without_prek_toml_never_installs(
-    prek_counts: Mapping[str, int],
-) -> None:
-    """A missing ``prek.toml`` opts the repository out of installation."""
-    assert prek_counts["a repository without prek.toml never installs"] == 0
-
-
-def test_absent_git_never_probes(prek_counts: Mapping[str, int]) -> None:
-    """A missing git short-circuits before the repository probe."""
-    assert prek_counts["an absent git never probes"] == 0
-
-
-def test_absent_git_never_installs(prek_counts: Mapping[str, int]) -> None:
-    """A missing git never invokes ``prek install``."""
-    assert prek_counts["an absent git never installs"] == 0
-
-
-def test_strict_mode_still_probes_git(prek_counts: Mapping[str, int]) -> None:
-    """Strict non-interactive mode keeps the prek hook directory probe active."""
-    assert prek_counts["strict mode still probes git"] == 1
-
-
-def test_strict_mode_still_installs(prek_counts: Mapping[str, int]) -> None:
-    """Strict non-interactive mode keeps the prek startup hook active."""
-    assert prek_counts["strict mode still installs"] == 1
+    assert isinstance(parsed, list), completed.stdout
+    assert parsed == [
+        f"utils|shell|hook|chpwd|{tmp_path / 'first'}",
+        f"utils|shell|hook|chpwd|{tmp_path / 'second'}",
+    ]

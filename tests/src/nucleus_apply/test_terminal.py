@@ -21,7 +21,9 @@ __all__ = ()
     reason="the phase feeds each line to bash, which this host does not have",
 )
 def test_terminal_run_forwards_child_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A manifest command's line reaches the console while the child is still running."""
     gate = tmp_path / "release"
@@ -72,3 +74,6 @@ def test_terminal_run_forwards_child_output(
         runner.join(timeout=5)
     assert not runner.is_alive()
     assert not manifest.exists()
+    captured = capsys.readouterr()
+    assert "terminal-activations: 1 terminal-context activation(s)\n" in captured.out
+    assert "running" not in captured.out

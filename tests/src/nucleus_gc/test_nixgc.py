@@ -487,7 +487,8 @@ def test_duperemove_dry_run_reports_instead_of_running(
             ("/bin/duperemove", "-dr", f"--hashfile={hashfile}", str(store))
         ]
         assert hashfile.parent.is_dir()
-        assert out == f"duperemove: running duperemove on {store}\n"
+        assert out == f"duperemove: deduplicating {store}\n"
+        assert "running" not in out
     else:
         assert recorded == []
         assert out == (

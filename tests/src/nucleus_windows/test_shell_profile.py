@@ -1,13 +1,19 @@
 """The managed block in the PowerShell profile and the PSSA settings link."""
 
+import json
 import re
+import sys
 from pathlib import Path
 
+from nucleus_logs import activity
 from nucleus_windows import shell_profile
-from tests.scripts_support import capture, require_tool
+from tests.scripts_support import capture, environment, require_tool
 
 """Public API of this module."""
 __all__: tuple[str, ...] = ()
+
+"""Repository root inferred from this test module's path."""
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 """The shared profile the block is spliced from."""
 _SHARED = (
@@ -22,6 +28,15 @@ _REAL_SHARED_PROFILE = (
 
 """The line that registers the nucleus command completer."""
 _COMPLETER_MARKER = "Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {"
+
+"""The Python source the profile's nucleus shim runs in behavior tests."""
+_LAUNCHER_SOURCE = (
+    "import sys\n"
+    "from nucleus import Invocation\n"
+    "from nucleus_utils.cli import main\n"
+    "args = tuple(sys.argv[1:])\n"
+    "raise SystemExit(main(Invocation(args[0], args[1:], frozenset(), {})))\n"
+)
 
 """The stub completion environment the PowerShell behavior tests inject."""
 _COMPLETER_PREAMBLE = """
@@ -178,6 +193,197 @@ def test_the_real_shared_template_clears_posix_tokens_and_substitutes_windows_to
     assert '$bunBinDir = Join-Path $env:USERPROFILE ".bun\\bin"' in body
     assert '$cargoBinDir = Join-Path $env:USERPROFILE ".cargo\\bin"' in body
     assert r'$llvmBinDir = "C:\LLVM\bin"' in body
+
+
+def test_shared_profile_delegates_git_hooks_to_the_generic_verb() -> None:
+    """The profile calls the shared hook verb and owns no prek installer."""
+    text = _REAL_SHARED_PROFILE.read_text(encoding="utf-8")
+    assert "nucleus utils shell hook chpwd $Directory" in text
+    assert "Invoke-NucleusHookIfNeeded" in text
+    assert "Invoke-PrekHookInstallIfNeeded" not in text
+    assert "__nucleusPrek" not in text
+    assert "prek install" not in text
+    assert "rev-parse --show-toplevel" not in text
+    assert "Get-Command prek" not in text
+
+
+def test_shared_profile_warnings_route_through_shell_log() -> None:
+    """Profile diagnostics log through ``nucleus utils shell log``."""
+    text = _REAL_SHARED_PROFILE.read_text(encoding="utf-8")
+    assert "function Write-NucleusShellLog" in text
+    assert "nucleus utils shell log shell $Level $Message" in text
+    prefixed_warnings = [
+        line.strip()
+        for line in text.splitlines()
+        if line.lstrip().startswith('Write-Warning "nucleus: shell:')
+    ]
+    assert prefixed_warnings == ['Write-Warning "nucleus: shell: warning: $Message"']
+    prefixed_errors = [
+        line.strip()
+        for line in text.splitlines()
+        if line.lstrip().startswith('Write-Error "nucleus: shell:')
+    ]
+    assert prefixed_errors == [
+        'Write-Error "nucleus: shell: error: $Message" -ErrorAction Stop'
+    ]
+    assert "Write-NucleusShellLog -Level 'warning' -Message $Message" in text
+    assert "Write-NucleusShellLog -Level 'error' -Message $Message" in text
+    for prefix in (
+        'Write-NucleusShellWarning "system-wide Python is banned',
+        'Write-NucleusShellWarning "system-wide pip is banned',
+        'Write-NucleusShellWarning "system-wide npm is not used',
+        'Write-NucleusShellWarning "system-wide npx is not used',
+        'Write-NucleusShellWarning "system-wide Node.js is not used',
+        'Write-NucleusShellWarning "corepack is not used',
+        'Write-NucleusShellWarning "managed bun is unavailable',
+        'Write-NucleusShellWarning "managed cargo is unavailable',
+        'Write-NucleusShellWarning "managed rustc is unavailable',
+        'Write-NucleusShellWarning "managed uv is unavailable',
+        'Write-NucleusShellError "srt (sandbox-runtime) is required',
+        'Write-NucleusShellError "pi is not installed',
+    ):
+        assert prefix in text, prefix
+    env_log = (
+        "Write-NucleusShellLog -Level 'warning' -Message "
+        "'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'"
+    )
+    env_print = (
+        "[Console]::Error.WriteLine('nucleus: shell: warning: "
+        "env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported')"
+    )
+    assert env_log in text
+    assert text.index(env_log) < text.index(env_print)
+    ghostscript_log = (
+        "Write-NucleusShellLog -Level 'error' -Message \"Ghostscript CLI not found. "
+        'Expected one of: gs, gswin64c, gswin32c"'
+    )
+    ghostscript_throw = (
+        'throw "nucleus: shell: error: Ghostscript CLI not found. '
+        'Expected one of: gs, gswin64c, gswin32c"'
+    )
+    assert ghostscript_log in text
+    assert text.index(ghostscript_log) < text.index(ghostscript_throw)
+
+
+def _ps_quote(value: str) -> str:
+    """Return ``value`` as a single-quoted PowerShell string."""
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _profile_function_header(profile: Path) -> str:
+    """Return the PowerShell preamble that parses the profile AST."""
+    return (
+        "Set-StrictMode -Version Latest\n"
+        "$ErrorActionPreference = 'Stop'\n"
+        f"$profilePath = {_ps_quote(str(profile))}\n"
+        "$tokens = $null; $errors = $null\n"
+        "$ast = [System.Management.Automation.Language.Parser]::ParseFile("
+        "$profilePath, [ref]$tokens, [ref]$errors)\n"
+        "if ($errors.Count -gt 0) { throw ("
+        "$errors | ForEach-Object Message | Join-String -Separator '; ') }\n"
+    )
+
+
+def test_profile_hook_verb_memoizes_directories_and_calls_generic_hook(
+    tmp_path: Path,
+) -> None:
+    """The profile hook calls the generic verb once per new directory."""
+    pwsh = require_tool("pwsh")
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    script = (
+        _profile_function_header(_REAL_SHARED_PROFILE)
+        + "$fn = $ast.FindAll({ param($n) "
+        "$n -is [System.Management.Automation.Language.FunctionDefinitionAst] "
+        "-and $n.Name -eq 'Invoke-NucleusHookIfNeeded' }, $true) "
+        "| Select-Object -First 1\n"
+        "if (-not $fn) { throw 'Invoke-NucleusHookIfNeeded not found in profile.ps1.in' }\n"
+        ". ([scriptblock]::Create($fn.Extent.Text))\n"
+        "$script:__nucleusHookCheckedDirs = @{}\n"
+        "$script:calls = @()\n"
+        "function global:nucleus { param("
+        "[Parameter(ValueFromRemainingArguments = $true)][string[]]$CommandArgs) "
+        "$script:calls += ($CommandArgs -join '|') }\n"
+        f"$first = {_ps_quote(str(first))}\n"
+        f"$second = {_ps_quote(str(second))}\n"
+        "Set-Location $first\n"
+        "Invoke-NucleusHookIfNeeded\n"
+        "Invoke-NucleusHookIfNeeded\n"
+        "Set-Location $second\n"
+        "Invoke-NucleusHookIfNeeded\n"
+        "Invoke-NucleusHookIfNeeded\n"
+        "$script:calls | ConvertTo-Json -Compress\n"
+    )
+    script_path = tmp_path / "hook-case.ps1"
+    script_path.write_text(script, encoding="utf-8")
+    completed = capture(
+        (pwsh, "-NoProfile", "-NonInteractive", "-File", str(script_path)),
+        cwd=tmp_path,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert json.loads(completed.stdout) == [
+        f"utils|shell|hook|chpwd|{first}",
+        f"utils|shell|hook|chpwd|{second}",
+    ]
+
+
+def test_profile_warning_and_error_helpers_log_plain_shell_lines(
+    tmp_path: Path,
+) -> None:
+    """Profile warning and error helpers write plain shell log lines."""
+    pwsh = require_tool("pwsh")
+    launcher = tmp_path / "launcher.py"
+    launcher.write_text(_LAUNCHER_SOURCE, encoding="utf-8")
+    script = (
+        _profile_function_header(_REAL_SHARED_PROFILE)
+        + "$names = @('Write-NucleusShellLog', 'Write-NucleusShellWarning', "
+        "'Write-NucleusShellError')\n"
+        "$defs = $ast.FindAll({ param($n) "
+        "$n -is [System.Management.Automation.Language.FunctionDefinitionAst] "
+        "-and $names -contains $n.Name }, $true)\n"
+        "if ($defs.Count -ne 3) { throw 'shell log helpers not found in profile.ps1.in' }\n"
+        "foreach ($fn in $defs) { . ([scriptblock]::Create($fn.Extent.Text)) }\n"
+        f"$python = {_ps_quote(sys.executable)}\n"
+        f"$launcher = {_ps_quote(str(launcher))}\n"
+        "function global:nucleus { param("
+        "[Parameter(ValueFromRemainingArguments = $true)][string[]]$CommandArgs) "
+        "& $python $launcher @CommandArgs }\n"
+        "Write-NucleusShellWarning 'system-wide Python is banned.'\n"
+        "$caught = $false\n"
+        "try { Write-NucleusShellError 'nucleus command failed' } catch { $caught = $true }\n"
+        'Write-Output "error-caught=$caught"\n'
+    )
+    script_path = tmp_path / "log-case.ps1"
+    script_path.write_text(script, encoding="utf-8")
+    log_dir = tmp_path / "logs"
+    completed = capture(
+        (pwsh, "-NoProfile", "-NonInteractive", "-File", str(script_path)),
+        cwd=tmp_path,
+        env=environment(
+            NUCLEUS_LOG_DIR=str(log_dir),
+            NUCLEUS_REPO_ROOT=None,
+            PYTHONPATH=str(_REPO_ROOT / "src"),
+            VIRTUAL_ENV=None,
+            CONDA_PREFIX=None,
+        ),
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    output = completed.stdout + completed.stderr
+    assert "error-caught=True" in output
+    assert "nucleus: shell: warning: system-wide Python is banned." in output
+    path = log_dir / "shell-shell.log"
+    records = [
+        activity.decode_plain("shell-shell", line, path=str(path), line_number=index)
+        for index, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        )
+    ]
+    assert [(record.level, record.message) for record in records] == [
+        ("warning", "system-wide Python is banned."),
+        ("error", "nucleus command failed"),
+    ]
 
 
 def test_enabled_writes_the_block_and_deploys_the_link(tmp_path):

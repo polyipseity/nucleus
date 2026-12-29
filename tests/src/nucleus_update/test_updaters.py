@@ -559,7 +559,6 @@ def test_updater_install_commands_are_live_and_redact_secrets(
             (sys.executable, "-c", script),
             display=options["display"],
             label=options["label"],
-            shown_argv=options.get("shown_argv"),
             check=False,
             out=options.get("out"),
             err=options.get("err"),
@@ -603,7 +602,7 @@ def test_updater_install_commands_are_live_and_redact_secrets(
         assert thread.is_alive(), (error, errors, ready.exists())
         assert ready.exists()
         assert "manifest-marker" in error
-        assert "update: running curl" in error
+        assert "update: running" not in error
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():
@@ -615,16 +614,14 @@ def test_updater_install_commands_are_live_and_redact_secrets(
     assert not thread.is_alive()
     assert errors == []
     assert "update: manifest-marker" in error
-    assert "Authorization: Bearer <redacted>" in error
+    assert "Authorization" not in error
     assert secret not in output
     assert secret not in error
     token_options = observed[0][1]
     assert token_options["display"] is stream.Display.HIDDEN
     assert token_options["reason"] is stream.HiddenReason.SECRET
     assert observed[1][1]["display"] is stream.Display.LIVE
-    shown = observed[1][1]["shown_argv"]
-    assert isinstance(shown, tuple)
-    assert secret not in " ".join(shown)
+    assert "shown_argv" not in observed[1][1]
     entry = _object(
         _object(_object(state.document["vm-setup"])["tart-images"])["sequoia"]
     )

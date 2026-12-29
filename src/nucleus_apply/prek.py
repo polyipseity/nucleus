@@ -9,12 +9,16 @@ from pathlib import Path
 
 from nucleus.core import stream
 from nucleus_apply import console
+from nucleus_logs import activity
 
 """Public API of this module."""
 __all__ = ("install_hooks",)
 
-"""The label every line from this step carries."""
-_LABEL = "prek"
+"""The display label every line from this step carries."""
+_LABEL = "nucleus: git-hook-installation"
+
+"""The integration whose plain activity log receives outcome diagnostics."""
+_INTEGRATION = "git-hook-installation"
 
 
 def install_hooks(
@@ -36,10 +40,9 @@ def install_hooks(
         return
     executable = shutil.which("prek")
     if executable is None:
-        console.warn(
-            f"prek binary not found; skipping hook installation for {root}",
-            label=_LABEL,
-        )
+        message = f"prek binary not found; skipping hook installation for {root}"
+        activity.append_plain(_INTEGRATION, "warning", message)
+        console.warn(message, label=_LABEL)
         return
     completed = stream.run(
         (executable, "install", "--quiet"),
@@ -51,4 +54,6 @@ def install_hooks(
         stage=stage,
     )
     if not completed.ok:
-        console.error(f"failed to install hooks in {root}", label=_LABEL)
+        message = f"failed to install hooks in {root}"
+        activity.append_plain(_INTEGRATION, "error", message)
+        console.error(message, label=_LABEL)

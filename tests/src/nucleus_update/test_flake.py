@@ -412,7 +412,6 @@ def test_update_build_forwards_before_exit(
             (sys.executable, "-c", script),
             display=options["display"],
             label=options["label"],
-            shown_argv=tuple(command),
             env=options.get("env"),
             check=False,
         )
@@ -442,7 +441,7 @@ def test_update_build_forwards_before_exit(
         assert thread.is_alive()
         assert ready.exists()
         assert "build-marker" in output
-        assert "update: running nix" in error
+        assert "update: running" not in error
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():

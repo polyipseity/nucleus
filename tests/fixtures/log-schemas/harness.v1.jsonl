@@ -1,0 +1,4 @@
+{"$schema":"urn:nucleus:schemas:event:harness:v1","decision":"allow","digest":"0123456789abcdef","filter":"safe-delete","harness":"pi","id":"f0000001","kind":"filter","latency_ms":12,"rule":"read-only","source":"filter","summary":"ls -la","timestamp":"2026-12-29T00:00:00Z"}
+{"$schema":"urn:nucleus:schemas:event:harness:v1","decision":"allow","digest":"fedcba9876543210","harness":"pi","id":"a0000002","kind":"approval","latency_ms":34,"source":"approval","summary":"bash: rm -rf build","timestamp":"2026-12-29T00:00:00Z"}
+{"$schema":"urn:nucleus:schemas:event:harness:v1","decision":"delivered","digest":"aaaaaaaaaaaaaaaa","harness":"pi","id":"n0000003","kind":"notify","latency_ms":5,"timestamp":"2026-12-29T00:00:00Z"}
+{"$schema":"urn:nucleus:schemas:event:harness:v1","id":"l0000004","kind":"label","note":"reviewed","source":"label","timestamp":"2026-12-29T00:00:00Z","verdict":"false-allow"}

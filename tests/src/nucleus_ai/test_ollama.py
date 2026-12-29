@@ -27,7 +27,7 @@ _ENVIRONMENT = context.Environment(
 def test_ollama_streams_generation_wait(
     tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    """An inherited Ollama child announces its label while its output streams."""
+    """An inherited Ollama child streams its output before it exits."""
     ready = tmp_path / "pull.ready"
     gate = tmp_path / "pull.gate"
     code = (
@@ -57,14 +57,13 @@ def test_ollama_streams_generation_wait(
             stderr += captured.err
             if (
                 ready.exists()
-                and "ai: running " in stderr
                 and "pull-start" in stdout
                 and "host=127.0.0.1:11434" in stdout
             ):
                 break
             time.sleep(0.02)
         assert thread.is_alive(), "the wait returned before the child was released"
-        assert "ai: running " in stderr
+        assert "ai: running" not in stderr
         assert "pull-start" in stdout
         assert "host=127.0.0.1:11434" in stdout
         assert "pull-end" not in stdout
@@ -78,7 +77,7 @@ def test_ollama_streams_generation_wait(
     assert result == [0]
     assert "pull-end" in stdout
     assert "pull-note" in stderr
-    assert "ai: running " in stderr
+    assert "ai: running" not in stderr
 
 
 def test_ollama_list_streams_live_to_stderr_and_parses_stdout_apart(
@@ -105,7 +104,7 @@ def test_ollama_list_streams_live_to_stderr_and_parses_stdout_apart(
 
     captured = capfd.readouterr()
     assert captured.out == ""
-    assert "ai: running " in captured.err
+    assert "ai: running" not in captured.err
     assert "ai: NAME ID SIZE MODIFIED" in captured.err
     assert "ai: gemma4:latest abc 1 GB now" in captured.err
     assert "ai: list-note" in captured.err

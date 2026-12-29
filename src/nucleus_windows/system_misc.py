@@ -77,7 +77,7 @@ def terminal_activations(
     manifest.unlink()
     if not lines:
         return ()
-    _emit(_COMMAND, f"running {len(lines)} terminal-context activation(s)...")
+    _emit(_COMMAND, f"{len(lines)} terminal-context activation(s)")
     for line in lines:
         _emit(_COMMAND, line)
         completed = stream.run(

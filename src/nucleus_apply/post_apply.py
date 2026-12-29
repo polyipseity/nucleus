@@ -62,7 +62,7 @@ class _Steps:
                 "ollama not found in PATH; skipping post-apply model sync", label="ai"
             )
             return
-        console.say("running post-apply AI model sync...", label="ai")
+        console.say("post-apply AI model sync", label="ai")
         if not self._logged(self._command("ai", "sync"), report=self.report):
             console.warn(
                 "nucleus ai sync exited with an error; model sync incomplete "
@@ -86,7 +86,7 @@ class _Steps:
                 label="replica-sync",
             )
             return
-        console.say("running post-apply replica sync...", label="replica-sync")
+        console.say("post-apply replica sync", label="replica-sync")
         if not self._logged(self._command("cloud", "sync"), report=self.report):
             console.warn(
                 "nucleus cloud sync exited with an error; replica sync incomplete "
@@ -98,9 +98,7 @@ class _Steps:
     def vm(self, *, setup: bool, sync: bool) -> None:
         """Provision the VMs, or refresh their shared config after a successful rebuild."""
         if setup:
-            console.say(
-                "running post-apply VM provisioning (setup)...", label="nucleus vm"
-            )
+            console.say("post-apply VM provisioning (setup)", label="nucleus vm")
             if not self._logged(
                 self._command("vm", "setup", "--accept-gsi-license"), report=self.report
             ):
@@ -117,9 +115,7 @@ class _Steps:
                 label="nucleus vm",
             )
             return
-        console.say(
-            "running post-apply VM config refresh (sync)...", label="nucleus vm"
-        )
+        console.say("post-apply VM config refresh (sync)", label="nucleus vm")
         if not self._logged(self._command("vm", "sync"), report=self.report):
             console.warn(
                 "nucleus vm sync exited with an error; VM sync incomplete "
@@ -130,7 +126,7 @@ class _Steps:
 
     def gc(self) -> None:
         """Collect caches and generations so a rebuild does not leave them to pile up."""
-        console.say("running post-apply garbage collection...", label="gc")
+        console.say("post-apply garbage collection", label="gc")
         if not self._logged(self._command("gc"), report=self.report):
             console.warn(
                 "nucleus gc exited with an error; GC incomplete "

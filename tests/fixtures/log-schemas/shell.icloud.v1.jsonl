@@ -1,0 +1,3 @@
+{"$schema":"urn:nucleus:schemas:event:shell.icloud:v1","kind":"target","message":"marked /x","outcome":"changed","path":"/x","timestamp":"2026-12-29T00:00:00Z"}
+{"$schema":"urn:nucleus:schemas:event:shell.icloud:v1","kind":"scan","phase":"start","roots":2,"timestamp":"2026-12-29T00:00:00Z"}
+{"$schema":"urn:nucleus:schemas:event:shell.icloud:v1","changed":3,"errors":0,"kind":"scan","phase":"end","roots":2,"scanned":10,"timestamp":"2026-12-29T00:00:00Z","unchanged":7}

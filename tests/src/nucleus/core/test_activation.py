@@ -147,8 +147,7 @@ def test_core_activation_run_returns_completed_and_streams(
     label = Path(sys.executable).name
     captured = capsys.readouterr()
     assert captured.out == f"{label}: value\n"
-    assert f"{label}: running " in captured.err
-    assert f"{label}: problem\n" in captured.err
+    assert captured.err == f"{label}: problem\n"
 
 
 def test_core_activation_writers_flush_under_a_pipe(tmp_path: Path) -> None:

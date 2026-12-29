@@ -19,5 +19,5 @@ options:
       --store-audit                              Run the Nix store baseline report during health checks.
       --min-free-bytes  <BYTES>                  Forward the minimum free-bytes threshold to apply-time health checks (default: {min_free_bytes}).
       --user            <NAME>                   Target this user for a standalone Home Manager rebuild.
-      --verbose         [<STAGE[,STAGE...]>]...  Stream announcements and child lines live; --verbose alone selects all stages.
+      --verbose         [<STAGE[,STAGE...]>]...  Stream child lines live; --verbose alone selects all stages.
   -h, --help                                     Show help.

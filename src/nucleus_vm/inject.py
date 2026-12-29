@@ -46,26 +46,14 @@ def run(options: Options) -> int:
     return 0
 
 
-def _execute(
-    argv: Sequence[str], *, shown_argv: Sequence[str] | None = None
-) -> process.Completed:
+def _execute(argv: Sequence[str]) -> process.Completed:
     """Run one external command and return its captured result."""
     return stream.run(
         argv,
         display=stream.Display.LIVE,
         label=_LABEL,
-        shown_argv=shown_argv,
         check=False,
     )
-
-
-def _shown(argv: Sequence[str]) -> tuple[str, ...]:
-    """Mask the Windows guest password in the command announcement."""
-    shown: list[str] = []
-    for argument in argv:
-        prefix, separator, _ = argument.partition(":password:")
-        shown.append(f"{prefix}{separator}<redacted>" if separator else argument)
-    return tuple(shown)
 
 
 def _targets(resolved: context.Context, options: Options) -> tuple[manifest.Vm, ...]:
@@ -358,7 +346,7 @@ def _inject_windows(
         Path(key_file).write_text(credentials.ssh_public_key, encoding="utf-8")
         argv += ["--ssh-inject", f"user:{credentials.username}:file:{key_file}"]
     try:
-        if not _execute(argv, shown_argv=_shown(argv)).ok:
+        if not _execute(argv).ok:
             console.error(f"virt-customize failed for Windows data disk {target}")
     finally:
         if key_file:

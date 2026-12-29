@@ -1,13 +1,13 @@
 """The single observed-child runner, with live visibility, capture, and lock watches.
 
 ``nucleus.core.stream.run`` is the one engine for every child process: it
-announces the command and its input before spawn, prefixes every forwarded
-message line with the caller's label, writes complete lines atomically, and
-still returns the raw captured streams as :class:`nucleus.core.process.Completed`.
-``Display.LIVE`` shows the child while ``Display.HIDDEN`` stays silent and
-requires a :class:`HiddenReason`. A :class:`Report` gates console visibility by
-stage and appends every non-secret line to the run log while that stage is
-hidden. A :class:`LockWatch` starts only when the configured marker line
+forwards child output immediately and unbuffered, prefixes every forwarded
+line with the caller's label, writes complete lines atomically, and still
+returns the raw captured streams as :class:`nucleus.core.process.Completed`.
+``Display.LIVE`` forwards child output immediately and unbuffered while
+``Display.HIDDEN`` stays silent and requires a :class:`HiddenReason`. A
+:class:`Report` gates console visibility by stage and
+appends every non-secret line to the run log while that stage is hidden. A :class:`LockWatch` starts only when the configured marker line
 appears, reports its elapsed time, and expires the whole child tree when the
 watched wait exceeds its deadline; prompts stay unbuffered, and expiry stops
 pump forwarding before terminating the child so termination output is never
@@ -65,12 +65,12 @@ _TAIL_LINES = 20
 """The most UTF-8 bytes a hidden failure tail may carry."""
 _TAIL_BYTES = 4096
 
-"""The one process-wide lock that keeps forwarded lines and announcements atomic."""
+"""The one process-wide lock that keeps forwarded lines atomic."""
 _LOCK = threading.Lock()
 
 
 class Display(StrEnum):
-    """Whether a child's inputs and output are shown or hidden."""
+    """Whether a child's output forwards immediately and unbuffered or stays hidden."""
 
     LIVE = "live"
     HIDDEN = "hidden"
@@ -132,7 +132,7 @@ class Report:
     """A guidance line printed after the bounded hidden-failure tail when set."""
 
     def shows(self, stage: str) -> bool:
-        """Return whether ``stage`` streams announcements and child output live."""
+        """Return whether ``stage`` streams child output live."""
         return stage in self.verbose_stages
 
     @classmethod
@@ -170,8 +170,6 @@ def run(
     display: Display,
     label: str,
     reason: HiddenReason | None = None,
-    shown_argv: Sequence[str] | None = None,
-    shown_input: str | None = None,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
     unset_env: Sequence[str] = (),
@@ -187,7 +185,7 @@ def run(
     stage: str = "",
     report: Report | None = None,
 ) -> process.Completed:
-    """Run one child with live visibility and optional marker-watched expiry."""
+    """Run one child, forwarding LIVE child output immediately and unbuffered."""
     if not argv:
         raise ValueError("argv must not be empty")
     command = tuple(argv)
@@ -205,7 +203,6 @@ def run(
         if watch.interval <= 0:
             raise ValueError("lock watch interval must be positive")
 
-    displayed = command if shown_argv is None else tuple(shown_argv)
     encoded_input = None if input is None else input.encode("utf-8")
     out_sink = out if out is not None else sys.stdout
     err_sink = err if err is not None else sys.stderr
@@ -225,17 +222,6 @@ def run(
         and not secret
         else None
     )
-
-    if shown:
-        announcements = [f"running {shlex.join(displayed)}"]
-        if cwd is not None:
-            announcements.append(f"cwd {cwd}")
-        if shown_input is not None:
-            announcements.append(f"stdin {shown_input!r}")
-        elif encoded_input is not None:
-            announcements.append(f"stdin {len(encoded_input)} bytes")
-        for message in announcements:
-            _announce(err_sink, label, message, err_paint)
 
     child_env = dict(os.environ)
     if env is not None:
@@ -320,7 +306,6 @@ def run(
         return _supervise(
             child,
             command=command,
-            displayed=displayed,
             label=label,
             show_console=shown,
             out_sink=out_sink,
@@ -372,7 +357,6 @@ def _supervise(
     child: subprocess.Popen[bytes],
     *,
     command: tuple[str, ...],
-    displayed: tuple[str, ...],
     label: str,
     show_console: bool,
     out_sink: TextIO,
@@ -522,7 +506,7 @@ def _supervise(
         if tail is not None and not completed.ok:
             _emit_failure_tail(
                 label=label,
-                displayed=displayed,
+                command=command,
                 status=returncode,
                 tail=tail.text(),
                 log_path=report_log_path,
@@ -817,17 +801,10 @@ def _destination_palette(paint: output.Palette, *, stderr: bool) -> output.Palet
     return output.Palette(stdout_enabled=enabled, stderr_enabled=enabled)
 
 
-def _announce(sink: TextIO, label: str, message: str, paint: output.Palette) -> None:
-    """Write one prefixed announcement line atomically and flush it."""
-    text = f"{output.format_message(label, message, paint=paint)}\n"
-    with _LOCK:
-        forward_text(sink, text)
-
-
 def _emit_failure_tail(
     *,
     label: str,
-    displayed: tuple[str, ...],
+    command: tuple[str, ...],
     status: int,
     tail: str,
     log_path: Path | None,
@@ -837,7 +814,7 @@ def _emit_failure_tail(
     err_sink: TextIO,
 ) -> None:
     """Report one hidden child's failure with its bounded tail and optional hint."""
-    summary = f"hidden child failed with status {status}: {shlex.join(displayed)}"
+    summary = f"hidden child failed with status {status}: {shlex.join(command)}"
     if log_path is not None:
         summary = f"{summary}; log: {log_path}"
     lines: list[str] = []

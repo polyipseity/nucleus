@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import BinaryIO, TextIO, cast
 
 from nucleus.core import stream
+from nucleus_logs import activity
 from nucleus_macos import icloud_hooks
 
 """Public API of this module."""
@@ -205,80 +206,85 @@ _UNTOUCHABLE_SCALARS = frozenset(
 )
 
 """Report prefix for stale store-path messages."""
-_STALE_PREFIX = "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
+_STALE_PREFIX = "this shell inherited nix store paths that no longer exist; dropped: "
 
-"""Remedy printed when a dead path belongs to the devShell."""
+"""Remedy reported when a dead path belongs to the devShell."""
 _DEVSHELL_REMEDY = (
-    "nucleus: shell: warning: those devShell tools are gone; re-enter the devShell "
+    "those devShell tools are gone; re-enter the devShell "
     "(direnv reload, or exit and re-enter) to restore them."
 )
 
-"""Remedy printed when a dead path belongs to a managed toolchain variable."""
-_TOOLCHAIN_REMEDY = "nucleus: shell: warning: toolchain paths are stale; run nucleus apply to converge stable symlinks."
+"""Remedy reported when a dead path belongs to a managed toolchain variable."""
+_TOOLCHAIN_REMEDY = (
+    "toolchain paths are stale; run nucleus apply to converge stable symlinks."
+)
 
-"""Error printed when system-wide Python is invoked outside a scope."""
+"""Error reported when system-wide Python is invoked outside a scope."""
 _PYTHON_BAN = (
-    "nucleus: shell: error: system-wide Python is banned to prevent accidental modifications.\n"
+    "system-wide Python is banned to prevent accidental modifications.\n"
     "         Use one of these approaches instead:\n"
     "         - nix develop     (activate project devShell with scoped Python)\n"
     "         - uv run <cmd>    (run Python via uv package manager)\n"
     "         - uv venv         (create per-project venv managed by uv)\n"
-    "         - ./venv/bin/python (use pre-existing project venv)\n"
+    "         - ./venv/bin/python (use pre-existing project venv)"
 )
 
-"""Error printed when system-wide pip is invoked outside a scope."""
+"""Error reported when system-wide pip is invoked outside a scope."""
 _PIP_BAN = (
-    "nucleus: shell: error: system-wide pip is banned to prevent breaking system dependencies.\n"
+    "system-wide pip is banned to prevent breaking system dependencies.\n"
     "         pip is allowed only with an active virtual environment "
     "(VIRTUAL_ENV or CONDA_PREFIX).\n"
     "         Use one of these approaches instead:\n"
     "         - uv pip install  (use uv to manage project dependencies)\n"
     "         - uv venv         (create per-project venv managed by uv)\n"
-    "         - ./venv/bin/pip  (use pre-existing project venv)\n"
+    "         - ./venv/bin/pip  (use pre-existing project venv)"
 )
 
-"""Error printed when srt is unavailable for the pi wrapper."""
+"""Error reported when srt is unavailable for the pi wrapper."""
 _SRT_REQUIRED = (
-    "nucleus: shell: error: srt (sandbox-runtime) is required but not installed. "
-    "Run 'nucleus apply' to install it.\n"
+    "srt (sandbox-runtime) is required but not installed. "
+    "Run 'nucleus apply' to install it."
 )
+
+"""Newline runs normalized to one space in plain and terminal lines."""
+_NEWLINE_RUN = re.compile(r"[\r\n]+")
 
 """NODE_OPTIONS flag scoped to the srt-wrapped pi process."""
 _NODE_OPTIONS_FLAG = "--network-family-autoselection-attempt-timeout=10000"
 
-"""Warnings printed when a managed dev tool and its default copy are absent."""
+"""Warnings reported when a managed dev tool and its default copy are absent."""
 _DEV_TOOL_WARNINGS: Mapping[str, str] = MappingProxyType(
     {
         "bun": (
-            "nucleus: shell: warning: managed bun is unavailable right now.\n"
+            "managed bun is unavailable right now.\n"
             "         For development, use one of these managed entrypoints:\n"
             "         - Enter a project directory with .envrc "
             "(direnv auto-loads the devShell)\n"
             "         - Or use the user-scoped default toolchain installed by "
             "nucleus apply\n"
-            "         Shell shortcuts -n* (bun) also work inside a devShell.\n"
+            "         Shell shortcuts -n* (bun) also work inside a devShell."
         ),
         "cargo": (
-            "nucleus: shell: warning: managed cargo is unavailable right now.\n"
+            "managed cargo is unavailable right now.\n"
             "         For Rust development, use one of these managed entrypoints:\n"
             "         - Enter a project directory with .envrc "
             "(direnv auto-loads the devShell)\n"
-            "         - Or add a rust-toolchain.toml file to this directory\n"
+            "         - Or add a rust-toolchain.toml file to this directory"
         ),
         "rustc": (
-            "nucleus: shell: warning: managed rustc is unavailable right now.\n"
+            "managed rustc is unavailable right now.\n"
             "         For Rust development, use one of these managed entrypoints:\n"
             "         - Enter a project directory with .envrc "
             "(direnv auto-loads the devShell)\n"
-            "         - Or add a rust-toolchain.toml file to this directory\n"
+            "         - Or add a rust-toolchain.toml file to this directory"
         ),
         "uv": (
-            "nucleus: shell: warning: managed uv is unavailable right now.\n"
+            "managed uv is unavailable right now.\n"
             "         For Python development, use one of these managed entrypoints:\n"
             "         - Enter a project directory with .envrc "
             "(direnv auto-loads the devShell)\n"
             "         - Or use the user-scoped default toolchain installed by "
-            "nucleus apply\n"
+            "nucleus apply"
         ),
     }
 )
@@ -289,45 +295,51 @@ _MANAGED_DEV_TOOLS = frozenset({"bun", "cargo", "rustc", "uv"})
 """Managed dev tools that use a rust-toolchain.toml file in the cwd."""
 _RUST_TOOLCHAIN_TOOLS = frozenset({"cargo", "rustc"})
 
-"""Banned commands and their exact stderr messages."""
+"""Banned commands and their exact error messages."""
 _BANNED_COMMANDS: Mapping[str, str] = MappingProxyType(
     {
         "npm": (
-            "nucleus: shell: error: system-wide npm is not used in this environment.\n"
+            "system-wide npm is not used in this environment.\n"
             "         Use bun equivalents instead:\n"
             "         - bun install     (install packages)\n"
             "         - bun add <pkg>   (add a dependency)\n"
             "         - bun x <cmd>     (run one-shot package commands, replaces npx)\n"
             "         - bun run         (run package.json scripts)\n"
-            "         Shell shortcuts -n* (bun) also work.\n"
+            "         Shell shortcuts -n* (bun) also work."
         ),
         "npx": (
-            "nucleus: shell: error: system-wide npx is not used in this environment.\n"
-            "         Use bun x <cmd> for one-shot package execution instead.\n"
+            "system-wide npx is not used in this environment.\n"
+            "         Use bun x <cmd> for one-shot package execution instead."
         ),
         "node": (
-            "nucleus: shell: error: system-wide Node.js is not used in this environment.\n"
+            "system-wide Node.js is not used in this environment.\n"
             "         Use bun as the JavaScript runtime instead:\n"
             "         - bun <script>   (run a script)\n"
-            "         - bun run        (run package.json scripts)\n"
+            "         - bun run        (run package.json scripts)"
         ),
         "corepack": (
-            "nucleus: shell: error: corepack is not used in this environment.\n"
-            "         Use bun for package management instead.\n"
+            "corepack is not used in this environment.\n"
+            "         Use bun for package management instead."
         ),
-        "rm": "nucleus: shell: error: rm is disabled. Use safe-rm or rip2 instead.\n",
-        "del": "nucleus: shell: error: del is disabled. Use safe-rm or rip2 instead.\n",
-        "rd": "nucleus: shell: error: rd is disabled. Use safe-rm or rip2 instead.\n",
-        "rmdir": "nucleus: shell: error: rmdir is disabled. Use safe-rm or rip2 instead.\n",
-        "erase": "nucleus: shell: error: erase is disabled. Use safe-rm or rip2 instead.\n",
-        "ri": "nucleus: shell: error: ri is disabled. Use safe-rm or rip2 instead.\n",
-        "unlink": "nucleus: shell: error: unlink is disabled. Use safe-rm or rip2 instead.\n",
-        "shred": "nucleus: shell: error: shred is disabled. Use safe-rm or rip2 instead.\n",
+        "rm": "rm is disabled. Use safe-rm or rip2 instead.",
+        "del": "del is disabled. Use safe-rm or rip2 instead.",
+        "rd": "rd is disabled. Use safe-rm or rip2 instead.",
+        "rmdir": "rmdir is disabled. Use safe-rm or rip2 instead.",
+        "erase": "erase is disabled. Use safe-rm or rip2 instead.",
+        "ri": "ri is disabled. Use safe-rm or rip2 instead.",
+        "unlink": "unlink is disabled. Use safe-rm or rip2 instead.",
+        "shred": "shred is disabled. Use safe-rm or rip2 instead.",
     }
 )
 
 """Events the zsh hook verb accepts."""
 _HOOK_EVENTS = frozenset({"startup", "chpwd", "precmd"})
+
+"""The git hook installation activity integration name."""
+_GIT_HOOK_INTEGRATION = "git-hook-installation"
+
+"""The git hook installation activity event log identity."""
+_GIT_HOOK_EVENT_LOG = "shell-git-hook-installation.events"
 
 """Signature shared by zsh hook handlers."""
 type HookHandler = Callable[[str, Path, str], None]
@@ -486,12 +498,21 @@ def _write_stream(stream: TextIO, text: str) -> None:
     cast("BinaryIO", buffer).write(text.encode("utf-8", errors="surrogateescape"))
 
 
+def _diagnostic(level: activity.Level, message: str) -> None:
+    """Append one plain shell line and write its F1 terminal diagnostic."""
+    activity.append_plain("shell", level, message)
+    word = "" if level == "notice" else f"{level}: "
+    text = _NEWLINE_RUN.sub(" ", message)
+    target = sys.stdout if level == "notice" else sys.stderr
+    _write_stream(target, f"nucleus: shell: {word}{text}\n")
+
+
 def run_zsh_scrub_env() -> int:
-    """Handle ``zsh-scrub-env``: emit repairs and print the report on stderr."""
+    """Handle ``zsh-scrub-env``: emit repairs and report warnings on stderr."""
     result = scrub_environment(os.environ)
     _write_stream(sys.stdout, encode_actions(result.actions))
     for line in result.messages:
-        _write_stream(sys.stderr, f"{line}\n")
+        _diagnostic("warning", line)
     return 0
 
 
@@ -569,7 +590,7 @@ def _run_python_command(name: str, args: Sequence[str]) -> int:
         return _exec_if_found(name, executable, args)
     if name == "python3":
         return _run_python_command("python", args)
-    _write_stream(sys.stderr, _PYTHON_BAN)
+    _diagnostic("error", _PYTHON_BAN)
     return 1
 
 
@@ -579,7 +600,7 @@ def _run_pip_command(name: str, args: Sequence[str]) -> int:
         return _exec_if_found(name, shutil.which(name), args)
     if name == "pip3":
         return _run_pip_command("pip", args)
-    _write_stream(sys.stderr, _PIP_BAN)
+    _diagnostic("error", _PIP_BAN)
     return 1
 
 
@@ -605,7 +626,7 @@ def _run_pi(args: Sequence[str]) -> int:
     """Run pi wrapped in srt with the process-scoped NODE_OPTIONS flag."""
     srt = shutil.which("srt")
     if srt is None:
-        _write_stream(sys.stderr, _SRT_REQUIRED)
+        _diagnostic("error", _SRT_REQUIRED)
         return 1
     env = dict(os.environ)
     previous = env.get("NODE_OPTIONS", "")
@@ -625,17 +646,15 @@ def _run_wrapper_command(name: str, default_dev_tools: str, args: Sequence[str])
         status = _run_managed_dev_tool(name, Path(default_dev_tools), args)
         if status != 127:
             return status
-        _write_stream(sys.stderr, _DEV_TOOL_WARNINGS[name])
+        _diagnostic("warning", _DEV_TOOL_WARNINGS[name])
         return 1
     if name == "pi":
         return _run_pi(args)
     banned = _BANNED_COMMANDS.get(name)
     if banned is not None:
-        _write_stream(sys.stderr, banned)
+        _diagnostic("error", banned)
         return 1
-    _write_stream(
-        sys.stderr, f"nucleus: shell: error: unknown wrapper command: {name}\n"
-    )
+    _diagnostic("error", f"unknown wrapper command: {name}")
     return 1
 
 
@@ -646,21 +665,28 @@ def run_zsh_run_command(name: str, default_dev_tools: str, args: Sequence[str]) 
     return _run_wrapper_command(name, default_dev_tools, args)
 
 
-def _prek_hook(event: str, pwd: Path, session: str) -> None:
+def _git_hook_reporter() -> activity.Reporter:
+    """Return the git hook installation reporter with its event log."""
+    return activity.Reporter(_GIT_HOOK_INTEGRATION, _GIT_HOOK_EVENT_LOG)
+
+
+def _git_hook_installation_hook(event: str, pwd: Path, session: str) -> None:
     """Install prek hooks once per repository per shell session."""
     if event not in ("startup", "chpwd"):
         return
+    reporter = _git_hook_reporter()
     git = shutil.which("git")
     if git is None:
-        return
-    prek = shutil.which("prek")
-    if prek is None:
+        message = f"git binary not found; skipped hook installation for {pwd}"
+        reporter.record(
+            reporter.skip(str(pwd), "missing-git"), message=message, show=False
+        )
         return
     probe = stream.run(
         (git, "-C", str(pwd), "rev-parse", "--show-toplevel"),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.BACKGROUND,
-        label="nucleus: shell",
+        label="nucleus: git-hook-installation",
         check=False,
     )
     if probe.returncode != 0:
@@ -669,6 +695,10 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
     if not repo_root:
         return
     if not (Path(repo_root) / "prek.toml").is_file():
+        message = f"no prek.toml in {repo_root}; skipped hook installation"
+        reporter.record(
+            reporter.skip(repo_root, "no-config"), message=message, show=False
+        )
         return
     session_dir = _session_directory(session)
     key = hashlib.sha256(
@@ -676,7 +706,27 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
     ).hexdigest()
     in_progress = session_dir / f"prek-in-progress-{key}"
     checked = session_dir / f"prek-checked-{key}"
-    if in_progress.exists() or checked.exists():
+    if in_progress.exists():
+        reporter.record(
+            reporter.skip(repo_root, "in-progress"),
+            message=f"hooks install already in progress in {repo_root}",
+            show=False,
+        )
+        return
+    if checked.exists():
+        reporter.record(
+            reporter.skip(repo_root, "already-checked"),
+            message=f"hooks already checked in {repo_root}",
+            show=False,
+        )
+        return
+    prek = shutil.which("prek")
+    if prek is None:
+        message = f"prek binary not found; skipped hook installation for {repo_root}"
+        reporter.warning(message)
+        activity.append_event(
+            _GIT_HOOK_EVENT_LOG, reporter.skip(repo_root, "missing-prek")
+        )
         return
     session_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
@@ -685,17 +735,25 @@ def _prek_hook(event: str, pwd: Path, session: str) -> None:
             (prek, "install", "--quiet"),
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.BACKGROUND,
-            label="nucleus: shell",
+            label="nucleus: git-hook-installation",
             cwd=Path(repo_root),
             check=False,
         )
         if completed.returncode == 0:
             checked.touch()
+            message = f"installed hooks in {repo_root}"
+            reporter.record(
+                reporter.attempt(repo_root, "installed", message=message),
+                message=message,
+                show=True,
+            )
         else:
             status = _status(completed.returncode)
-            _write_stream(
-                sys.stderr,
-                f"nucleus: shell: error: failed to install hooks in {repo_root} (exit {status})\n",
+            message = f"failed to install hooks in {repo_root} (exit {status})"
+            reporter.record(
+                reporter.attempt(repo_root, "error", message=message),
+                message=message,
+                show=True,
             )
             checked.touch()
     finally:
@@ -709,7 +767,10 @@ def _icloud_hook(event: str, pwd: Path, session: str) -> None:
 
 
 """Handlers invoked for each zsh hook event."""
-_HOOK_HANDLERS: tuple[HookHandler, ...] = (_prek_hook, _icloud_hook)
+_HOOK_HANDLERS: tuple[HookHandler, ...] = (
+    _git_hook_installation_hook,
+    _icloud_hook,
+)
 
 
 def zsh_hook(event: str, pwd: Path, session: str) -> int:
@@ -720,7 +781,7 @@ def zsh_hook(event: str, pwd: Path, session: str) -> int:
 
 
 def run_zsh_hook(event: str, pwd: str) -> int:
-    """Handle ``zsh-hook <event> <pwd>``."""
+    """Handle ``hook <event> <pwd>``."""
     if event not in _HOOK_EVENTS or not pwd:
         return 1
     return zsh_hook(event, Path(pwd), session=_shell_session_id())
