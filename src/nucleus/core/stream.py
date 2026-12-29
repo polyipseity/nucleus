@@ -9,10 +9,9 @@ returns the raw captured streams as :class:`nucleus.core.process.Completed`.
 :class:`Report` gates console visibility by stage and appends every non-secret
 line to the run log while that stage is hidden. A :class:`LockWatch` starts only
 when the configured marker line appears, reports its elapsed time, and expires
-the whole child tree when the
-watched wait exceeds its deadline; prompts stay unbuffered, and expiry stops
-pump forwarding before terminating the child so termination output is never
-forwarded before or after the expiry callback.
+the whole child tree when the watched wait exceeds its deadline; prompts stay
+unbuffered, and expiry stops pump forwarding before terminating the child so
+termination output is never forwarded before or after the expiry callback.
 
 The module also owns writing captured child output to this process's console,
 which cannot always carry it: :func:`forward_text` picks the one replacement
