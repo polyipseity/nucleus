@@ -153,6 +153,9 @@ def _generate_if_stale(
         # WHY a warning instead of a failure: an unstartable child means the tool is
         # broken or unprovisioned, the same class as a rejected subcommand below, so
         # the existing target stays intact and the next activation retries.
+        # WHY this call passes neither `timeout=` nor `watch=`: `builtins.TimeoutError`
+        # is an `OSError` subclass, so a timeout would land in this branch and be
+        # relabelled "could not run" instead of being reported as the timeout it is.
         message = f"generating {completion.name}: could not run, skipping ({error})"
         _report_outcome(
             reporter,
@@ -325,7 +328,7 @@ def _replace_path(temp_path: Path, target: Path, mode: int) -> None:
 
 
 def _target_mode(target: Path) -> int:
-    """Return the mode for a replacement temp file."""
+    """Return the mode the target keeps after ``_replace_path`` replaces it."""
     if not target.exists():
         return _DEFAULT_MODE
     current = stat.S_IMODE(target.stat().st_mode)

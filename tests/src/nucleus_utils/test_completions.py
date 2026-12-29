@@ -311,9 +311,11 @@ def test_a_generator_the_os_refuses_to_start_warns_and_keeps_the_existing_file(
     source = _source(tmp_path, ("_nucleus",))
     point_home(monkeypatch, home)
 
-    def refuse(argv: Sequence[str], **_kwargs: object) -> process.Completed:
+    refusal = PermissionError(13, "Permission denied", str(binaries[0]))
+
+    def refuse(_argv: Sequence[str], **_kwargs: object) -> process.Completed:
         """Refuse to start the child, as a lost executable bit does."""
-        raise PermissionError(13, "Permission denied", str(argv[0]))
+        raise refusal
 
     monkeypatch.setattr(completions.stream, "run", refuse)
     argv = (*(str(path) for path in binaries), str(source))
@@ -331,10 +333,28 @@ def test_a_generator_the_os_refuses_to_start_warns_and_keeps_the_existing_file(
     assert len(warnings) == 1
     assert warnings[0].kind == "generation"
     assert warnings[0].target == str(stale)
+    assert warnings[0].tool == "bat"
     assert warnings[0].message is not None
     assert "could not run" in warnings[0].message
-    plain = "\n".join(_read_lines(log_dir, _PLAIN_LOG))
-    assert "warning: generating _bat: could not run" in plain
+    plain_lines = (
+        (log_dir / _PLAIN_LOG).read_text(encoding="utf-8").splitlines(keepends=True)
+    )
+    warned = [line for line in plain_lines if " generating " in line]
+    assert len(warned) == 1
+    line = warned[0]
+    body = line.removesuffix("\n")
+    decoded = activity.decode_plain(
+        _PLAIN_IDENTITY,
+        body,
+        path=str(log_dir / _PLAIN_LOG),
+        line_number=plain_lines.index(line) + 1,
+    )
+    timestamp = body.split(" ", 1)[0]
+    assert decoded.timestamp == timestamp
+    assert line == (
+        f"{timestamp} nucleus: completions: warning: generating _bat: could not run, "
+        f"skipping ({refusal})\n"
+    )
 
 
 def test_a_missing_binary_fails_the_step(
