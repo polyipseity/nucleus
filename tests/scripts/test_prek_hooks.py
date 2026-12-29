@@ -223,14 +223,25 @@ def test_windows_test_hook_dispatches_through_python(
     captured: list[tuple[Sequence[str], Mapping[str, str] | None]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The Windows half runs ``nucleus_test`` through the shared checkout driver."""
+    """The Windows half runs ``nucleus_test`` and filters the environment the same way.
+
+    ``prek.toml`` gates the test hook on pre-push with no OS restriction, so the
+    Windows half runs the same suite, which creates repositories of its own and
+    must not inherit the outer checkout's git bindings either.
+    """
     monkeypatch.setattr(sys, "platform", "win32")
+    for name in _GIT_REPOSITORY_VARIABLES:
+        monkeypatch.setenv(name, f"/outer/{name}")
+    monkeypatch.setenv("NUCLEUS_HOOK_PROBE", "kept")
     root = _HOOK_PATH.parent.parent
     assert hook.run_test([], root) == 0
-    cmd, _ = captured[-1]
+    cmd, env = captured[-1]
     assert tuple(cmd) == command_argv(root / "src", "test")
     assert cmd[2] == command_driver()
     assert not any("test.ps1" in part or part == "pwsh" for part in cmd)
+    assert env is not None
+    assert [name for name in _GIT_REPOSITORY_VARIABLES if name in env] == []
+    assert env["NUCLEUS_HOOK_PROBE"] == "kept"
 
 
 def test_the_check_hook_runs_the_shared_checkout_driver(
