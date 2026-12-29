@@ -15,7 +15,8 @@ site copies only the packages it names inline, and the call site that passes
 ``inherit pythonModules`` copies exactly the flake's own list, so a copied
 package whose modules import another repository package must name that package
 too, or the store bundle raises ``ModuleNotFoundError`` on the host that runs
-it.
+it. That scan reads ``import`` and ``from`` statements, so a dynamic
+``importlib`` import is outside its reach.
 """
 
 import re

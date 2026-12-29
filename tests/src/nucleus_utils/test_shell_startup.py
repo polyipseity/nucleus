@@ -1888,6 +1888,7 @@ _SHELL_TEMPLATES = (
     Path("src/nucleus_utils/shell/init.zsh"),
     Path("src/nucleus_utils/shell/default.nix"),
     Path("src/nucleus_utils/shell/profile.ps1.in"),
+    Path("src/nucleus_utils/hermes-agent.nix"),
 )
 
 """One `nucleus utils shell <verb> [args...]` invocation inside a template."""
@@ -1896,8 +1897,22 @@ _SHELL_CALL = re.compile(r"utils shell ([a-z][a-z0-9-]*)([^\n\"']*)")
 
 def _shell_subcommands() -> tuple[Subcommand, ...]:
     """Return the declared `utils shell` subcommands."""
-    shell = next(node for node in COMMAND_SPEC.subcommands if node.name == "shell")
+    shell = next(
+        (node for node in COMMAND_SPEC.subcommands if node.name == "shell"), None
+    )
+    if shell is None:
+        pytest.fail(
+            f"COMMAND_SPEC declares no `utils shell` command; "
+            f"found {[node.name for node in COMMAND_SPEC.subcommands]}"
+        )
     return shell.subcommands
+
+
+def _without_comment_lines(text: str) -> str:
+    """Return `text` with every `#` comment line dropped."""
+    return "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
 
 
 def test_shell_templates_call_only_declared_verbs() -> None:
@@ -1909,12 +1924,23 @@ def test_shell_templates_call_only_declared_verbs() -> None:
             f"COMMAND_SPEC declares no `utils shell hook` command; "
             f"found {sorted(declared)}"
         )
-    events = next(node for node in hook.positionals if node.name == "event").choices
+    event_node = next((node for node in hook.positionals if node.name == "event"), None)
+    if event_node is None:
+        pytest.fail(
+            f"COMMAND_SPEC declares no `utils shell hook` event positional; "
+            f"found {[node.name for node in hook.positionals]}"
+        )
+    events = event_node.choices
+    assert frozenset(events) == shell_startup._HOOK_EVENTS, (
+        f"`shell_startup._HOOK_EVENTS` {sorted(shell_startup._HOOK_EVENTS)} "
+        f"drifted from the spec's {sorted(events)}"
+    )
     problems: list[str] = []
-    calls = 0
+    vacant: list[str] = []
     for relative in _SHELL_TEMPLATES:
         text = (_REPO_ROOT / relative).read_text(encoding="utf-8")
-        for verb, remainder in _SHELL_CALL.findall(text):
+        calls = 0
+        for verb, remainder in _SHELL_CALL.findall(_without_comment_lines(text)):
             calls += 1
             node = declared.get(verb)
             if node is None:
@@ -1925,7 +1951,9 @@ def test_shell_templates_call_only_declared_verbs() -> None:
             event = remainder.split()[0] if remainder.split() else ""
             if event not in events:
                 problems.append(f"{relative}: hook event {event!r} not in {events}")
-    assert calls, "no `utils shell` invocation found in the templates"
+        if not calls:
+            vacant.append(str(relative))
+    assert not vacant, f"no `utils shell` invocation found in {vacant}"
     assert not problems, "\n".join(problems)
 
 
