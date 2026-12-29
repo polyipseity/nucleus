@@ -78,6 +78,21 @@ nix_config = _load_nix_config()
 """The shared checkout driver program, loaded from the core file so no import is needed."""
 command_driver = _load_command_driver()
 
+"""The git repository bindings the test hook must not hand to the suite it starts."""
+# WHY: the test hook runs as a pre-push hook, where git binds these variables to
+# the outer repository; the suite creates repositories of its own and must not
+# inherit them, or `git init` writes into the outer history instead.
+_GIT_REPOSITORY_VARIABLES = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_WORK_TREE",
+)
+
 
 def get_repo_root() -> Path:
     """Return the repository root directory.
@@ -165,6 +180,8 @@ def run_test(files: list[str], repo_root: Path) -> int:
     if sys.platform != "win32":
         env = os.environ.copy()
         env["NIX_CONFIG"] = nix_config(env.get("NIX_CONFIG"))
+        for name in _GIT_REPOSITORY_VARIABLES:
+            env.pop(name, None)
         # Intentionally NOT passing --no-fail-fast: test defaults to fail-fast.
         # CI explicitly passes --no-fail-fast to accumulate all failures.
         cmd = ["nix", "run", "./src#nucleus", "--", "test"]

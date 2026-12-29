@@ -42,6 +42,18 @@ _FREE_THRESHOLD = "min-free = 0"
 """What the hook writes when the caller sets nothing at all."""
 _DEFAULT_CONFIG = f"{_REQUIRED_CONFIG}\n{_FREE_THRESHOLD}"
 
+"""The git repository bindings a pre-push hook carries for the outer checkout."""
+_GIT_REPOSITORY_VARIABLES = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_WORK_TREE",
+)
+
 
 def _hook_ids() -> tuple[str, ...]:
     """Return every hook id declared in ``prek.toml``, in file order."""
@@ -185,6 +197,25 @@ def test_posix_test_hook_hands_nix_the_merged_config(
     assert list(cmd) == ["nix", "run", "./src#nucleus", "--", "test"]
     assert env is not None
     assert env["NIX_CONFIG"] == f"min-free = 0\nmax-free = 0\n{_REQUIRED_CONFIG}"
+
+
+def test_posix_test_hook_drops_git_repository_variables(
+    hook: ModuleType,
+    captured: list[tuple[Sequence[str], Mapping[str, str] | None]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The suite the hook starts creates its own repositories, so it must not inherit git's."""
+    # WHY the pinned platform: `run_test` branches on the host, and only the POSIX
+    # half hands the environment to `nix run`.
+    monkeypatch.setattr(sys, "platform", "linux")
+    for name in _GIT_REPOSITORY_VARIABLES:
+        monkeypatch.setenv(name, f"/outer/{name}")
+    monkeypatch.setenv("NUCLEUS_HOOK_PROBE", "kept")
+    assert hook.run_test([], _HOOK_PATH.parent.parent) == 0
+    _, env = captured[-1]
+    assert env is not None
+    assert [name for name in _GIT_REPOSITORY_VARIABLES if name in env] == []
+    assert env["NUCLEUS_HOOK_PROBE"] == "kept"
 
 
 def test_windows_test_hook_dispatches_through_python(
