@@ -15,8 +15,10 @@ __all__ = ()
 """The temporary log root name each test points ``NUCLEUS_LOG_DIR`` at."""
 _LOG_DIR = "logs"
 
-"""The git hook plain log identity and file name."""
+"""The git hook plain log identity."""
 _PLAIN_IDENTITY = "shell-git-hook-installation"
+
+"""The git hook plain log file name."""
 _PLAIN_LOG = "shell-git-hook-installation.log"
 
 

@@ -37,14 +37,22 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 """The temporary log root name each test points ``NUCLEUS_LOG_DIR`` at."""
 _LOG_DIR = "logs"
 
-"""The plain shell log identity and file name."""
+"""The plain shell log identity."""
 _SHELL_PLAIN_IDENTITY = "shell-shell"
+
+"""The plain shell log file name."""
 _SHELL_PLAIN_LOG = "shell-shell.log"
 
-"""The git hook plain and event log identities and file names."""
+"""The git hook plain log identity and file name."""
 _GIT_HOOK_PLAIN_IDENTITY = "shell-git-hook-installation"
+
+"""The git hook plain log file name."""
 _GIT_HOOK_PLAIN_LOG = "shell-git-hook-installation.log"
+
+"""The git hook event log identity."""
 _GIT_HOOK_EVENT_IDENTITY = "shell-git-hook-installation.events"
+
+"""The git hook event log file name."""
 _GIT_HOOK_EVENT_LOG = "shell-git-hook-installation.events.log"
 
 """Runs of newlines normalized to one space in plain and terminal lines."""

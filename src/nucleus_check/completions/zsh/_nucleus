@@ -74,7 +74,7 @@ _nucleus_apply() {
     '--store-audit[Run the Nix store baseline report during health checks.]' \
     '--min-free-bytes[Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).]:min free bytes:' \
     '--user[Target this user for a standalone Home Manager rebuild.]:user:' \
-    '--verbose[Stream announcements and child lines live; --verbose alone selects all stages.]:verbose:' \
+    '--verbose[Stream child lines live; --verbose alone selects all stages.]:verbose:' \
     '1:subcommand:->subcmd' \
     '*::arg:->args'
 
@@ -103,7 +103,7 @@ _nucleus_apply() {
             '--store-audit[Run the Nix store baseline report during health checks.]' \
             '--min-free-bytes[Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).]:min free bytes:' \
             '--user[Target this user for a standalone Home Manager rebuild.]:user:' \
-            '--verbose[Stream announcements and child lines live; --verbose alone selects all stages.]:verbose:'
+            '--verbose[Stream child lines live; --verbose alone selects all stages.]:verbose:'
           ;;
         record)
           _arguments \
@@ -118,7 +118,7 @@ _nucleus_apply() {
         health-check)
           _arguments \
             '--min-free-bytes[Forward the minimum free-bytes threshold to apply-time health checks (default: 16000000000).]:min free bytes:' \
-            '--verbose[Stream announcements and child lines live; --verbose alone selects all stages.]:verbose:' \
+            '--verbose[Stream child lines live; --verbose alone selects all stages.]:verbose:' \
             '--secret-health[Enable secret decryption checks.]' \
             '--no-secret-health[Disable secret decryption checks.]' \
             '--log-health[Enable log health checks.]' \

@@ -266,10 +266,10 @@ def test_the_git_identity_lands_in_its_include_file(
     ]
 
 
-def test_git_identity_announcement_redacts_decrypted_values(
+def test_git_identity_streams_without_printing_decrypted_values(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The live announcement redacts values while raw git argv still carries them."""
+    """The live git child receives decrypted argv but prints none of the values."""
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -277,29 +277,21 @@ def test_git_identity_announcement_redacts_decrypted_values(
     git.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     git.chmod(0o755)
     real_run = secrets.stream.run
-    calls: list[tuple[tuple[str, ...], tuple[str, ...] | None, stream.Display]] = []
+    calls: list[tuple[tuple[str, ...], stream.Display]] = []
 
     def run(
         argv: Sequence[str],
         *,
         display: stream.Display,
         label: str,
-        shown_argv: Sequence[str] | None = None,
         check: bool = False,
     ) -> process.Completed:
-        """Record the raw and shown argv, then run the real live child."""
-        calls.append(
-            (
-                tuple(argv),
-                None if shown_argv is None else tuple(shown_argv),
-                display,
-            )
-        )
+        """Record the raw argv and display, then run the real live child."""
+        calls.append((tuple(argv), display))
         return real_run(
             argv,
             display=display,
             label=label,
-            shown_argv=shown_argv,
             check=check,
         )
 
@@ -312,19 +304,14 @@ def test_git_identity_announcement_redacts_decrypted_values(
         ("user.email", "test@example.com"),
         ("user.signingkey", "ABCDEF0123456789"),
     )
-    assert [raw for raw, _shown, _display in calls] == [
+    assert [raw for raw, _display in calls] == [
         (str(git), "config", "--file", str(identity), option, value)
         for option, value in expected_pairs
     ]
-    assert [shown for _raw, shown, _display in calls] == [
-        (str(git), "config", "--file", str(identity), option, "<redacted>")
-        for option, _value in expected_pairs
-    ]
-    assert all(display is stream.Display.LIVE for _raw, _shown, display in calls)
+    assert all(display is stream.Display.LIVE for _raw, display in calls)
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "secrets: running " in captured.err
-    assert "<redacted>" in captured.err
+    assert captured.err == ""
     for _option, value in expected_pairs:
         assert value not in captured.err
         assert value not in captured.out

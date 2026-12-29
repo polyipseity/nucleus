@@ -95,7 +95,7 @@ def test_a_failed_tart_probe_is_reported_and_reads_as_stopped(
     monkeypatch.setenv("TART_LIST_FAIL", "1")
     assert _run(*_repo(tree), "list") == 0
     captured = capsys.readouterr()
-    assert "vm: running tart list --format json" in captured.err
+    assert "vm: running" not in captured.err
     assert "vm: broken" in captured.err
     assert (
         "vm: error: tart list --format json failed; upgrade Tart to a release "

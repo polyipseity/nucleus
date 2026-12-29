@@ -298,7 +298,6 @@ def _build_macos(resolved: context.Context, options: Options, vm: manifest.Vm) -
         argv,
         display=stream.Display.LIVE,
         label=_LABEL,
-        shown_argv=_shown(argv),
         cwd=packer_dir,
         check=True,
     )
@@ -367,7 +366,6 @@ def _build_windows(
         argv,
         display=stream.Display.LIVE,
         label=_LABEL,
-        shown_argv=_shown(argv),
         cwd=packer_dir,
         check=True,
     )
@@ -598,7 +596,7 @@ def _document_text(vm: manifest.Vm, section: str, field: str) -> str:
 
 
 def _shown(argv: Sequence[str]) -> tuple[str, ...]:
-    """Return ``argv`` with the guest password masked for the announcement."""
+    """Return ``argv`` with the guest password masked for a dry-run line."""
     return tuple(
         "guest_password=<redacted>"
         if argument.startswith("guest_password=")

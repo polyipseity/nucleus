@@ -6,7 +6,6 @@ suite needs no preference domain, no GUI session, and no privileged tool.
 
 import json
 import re
-import shlex
 import sys
 import threading
 import time
@@ -903,13 +902,14 @@ def test_daemonize_fails_without_a_builder(
     assert "create-builder not found" in capsys.readouterr().err
 
 
-def test_battery_policy_announces_each_pmset_command(
+def test_battery_policy_streams_each_pmset_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The capability probe and every pmset write are announced live."""
+    """The capability probe forwards its output live and every pmset write runs."""
     pmset = tmp_path / "pmset"
     pmset.write_text(
         "#!/bin/sh\n"
+        "printf '%s\\n' \"$*\"\n"
         'if [ "$1" = "-g" ] && [ "$2" = "cap" ]; then\n'
         "  printf ' displaysleep lowpowermode lessbright\\n'\n"
         "fi\n",
@@ -919,9 +919,12 @@ def test_battery_policy_announces_each_pmset_command(
     monkeypatch.setattr(configure_battery_policy, "PMSET", str(pmset))
     assert configure_battery_policy.run(()) == 0
     captured = capsys.readouterr()
-    lines = captured.err.splitlines()
-    assert lines[0] == f"pmset: running {pmset} -g cap"
-    announced = "\n".join(lines)
+    assert captured.err == ""
+    assert "pmset: -g cap\n" in captured.out
+    assert "pmset:  displaysleep" in captured.out
+    streamed = "\n".join(
+        line for line in captured.out.splitlines() if line.startswith("pmset: -")
+    )
     for step in (
         configure_battery_policy._GLOBAL_KEYS,
         ("-a", "hibernatefile", "/var/vm/sleepimage"),
@@ -931,23 +934,25 @@ def test_battery_policy_announces_each_pmset_command(
         configure_battery_policy._BATTERY_KEYS,
         ("-b", "lessbright", "1"),
     ):
-        assert f"pmset: running {pmset} {' '.join(step)}" in announced
-    assert "pmset:  displaysleep" in captured.out
+        assert f"pmset: {' '.join(step)}" in streamed
 
 
-def test_configure_menu_bar_announces_entries(
+def test_configure_menu_bar_streams_entries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Every defaults entry and the Control Centre restart is announced live."""
+    """Every defaults entry and the Control Centre restart stream live with labels."""
     console_user(monkeypatch)
-    launchctl = _fake_launchctl(monkeypatch, tmp_path, with_gate=None)
+    _fake_launchctl(monkeypatch, tmp_path, with_gate=None)
     assert configure_menu_bar.run(()) == 0
     captured = capsys.readouterr()
-    announced = captured.err
-    assert f"launchctl: running {launchctl} asuser 501" in announced
+    assert captured.err == ""
+    streamed = captured.out
+    assert "menu-bar: hiding default menu bar items...\n" in streamed
+    assert "menu-bar: done\n" in streamed
+    assert "launchctl: asuser asuser 501" in streamed
     for args, _failure in configure_menu_bar._WRITES:
-        assert shlex.join(args) in announced
-    assert "/usr/bin/killall ControlCenter" in announced
+        assert " ".join(args) in streamed
+    assert "/usr/bin/killall ControlCenter" in streamed
 
 
 def test_menu_bar_run_streams_launchctl_and_killall(
@@ -957,7 +962,7 @@ def test_menu_bar_run_streams_launchctl_and_killall(
     console_user(monkeypatch)
     ready = tmp_path / "ready"
     gate = tmp_path / "gate"
-    launchctl = _fake_launchctl(monkeypatch, tmp_path, with_gate=(ready, gate))
+    _fake_launchctl(monkeypatch, tmp_path, with_gate=(ready, gate))
     out, err = _Sink(), _Sink()
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)
@@ -972,7 +977,9 @@ def test_menu_bar_run_streams_launchctl_and_killall(
             time.sleep(0.02)
         assert ready.exists()
         assert thread.is_alive()
-        assert f"launchctl: running {launchctl} asuser 501" in err.getvalue()
+        assert "launchctl: asuser asuser 501" in out.getvalue()
+        assert "/usr/bin/defaults" in out.getvalue()
+        assert err.getvalue() == ""
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():
@@ -980,6 +987,8 @@ def test_menu_bar_run_streams_launchctl_and_killall(
         thread.join(timeout=5)
     assert results == [0]
     assert "/usr/bin/killall ControlCenter" in out.getvalue()
+    assert "menu-bar: done\n" in out.getvalue()
+    assert "running" not in err.getvalue()
 
 
 def _fake_launchctl(

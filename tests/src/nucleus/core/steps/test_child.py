@@ -81,9 +81,7 @@ def test_child_stdout_and_stderr_lines_carry_step_label(
     assert completed.returncode == 0
     assert captured.out == f"{label}: out line\n"
     err = captured.err.splitlines()
-    assert err[0].startswith(f"{label}: running ")
-    assert err[1] == f"{label}: cwd {tmp_path}"
-    assert err[2] == f"{label}: err line"
+    assert err == [f"{label}: err line"]
     assert f"{label}: out line" not in captured.err
 
 

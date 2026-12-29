@@ -161,7 +161,7 @@ def test_restore_refuses_newer_live_state_and_force_overrides(
 
 
 def test_hermes_streams_user_commands(tmp_path: Path) -> None:
-    """Backup and restore announce their child and stream both channels live."""
+    """Backup and restore stream both child channels live under their labels."""
     home = tmp_path / "home"
     hermes_home = home / ".hermes"
     backup_dir = home / "data" / "hermes-agent" / "backups"
@@ -177,14 +177,14 @@ def test_hermes_streams_user_commands(tmp_path: Path) -> None:
 
     restore = nucleus_command("utils", ("hermes-restore",), env=env)
     assert restore.returncode == 0, restore.stdout + restore.stderr
-    assert "hermes-restore: running " in restore.stderr
+    assert restore.stderr.startswith("hermes-restore: hermes-stub-stderr")
     assert "hermes-restore: hermes-stub-stdout" in restore.stdout
     assert "hermes-restore: hermes-stub-stderr" in restore.stderr
 
     _reset(log)
     backup = nucleus_command("utils", ("hermes-backup", "quick"), env=env)
     assert backup.returncode == 0, backup.stdout + backup.stderr
-    assert "hermes-backup: running " in backup.stderr
+    assert backup.stderr.startswith("hermes-backup: hermes-stub-stderr")
     assert "hermes-backup: hermes-stub-stdout" in backup.stdout
     assert "hermes-backup: hermes-stub-stderr" in backup.stderr
 

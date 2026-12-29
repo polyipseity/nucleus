@@ -220,7 +220,7 @@ def test_annotated_none_checksum_passes(
         line.startswith("check[01 Code formatting and linting]: ") for line in err_lines
     )
     assert not any(": error: " in line for line in err_lines)
-    assert any(": running " in line for line in err_lines)
+    assert not any(": running " in line for line in err_lines)
     assert "Packer template validation passed." in captured.out
     for directory in directories:
         assert f"validating {directory}..." in captured.out

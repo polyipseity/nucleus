@@ -183,7 +183,7 @@ def scoop() -> int:
     if not (shims / "scoop.cmd").is_file():
         console.say("scoop not installed; skipping scoop gc")
         return 0
-    console.say("running scoop cleanup...")
+    console.say("cleaning scoop cache...")
     completed = stream.run(
         (str(shims / "scoop.cmd"), "cleanup", "*"),
         display=stream.Display.LIVE,

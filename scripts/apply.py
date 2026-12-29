@@ -122,7 +122,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         _command(arguments),
         display=stream.Display.LIVE,
         label="apply",
-        shown_argv=("nucleus", "apply", *arguments),
         env=environment,
         unset_env=("VIRTUAL_ENV",),
         # WHY inherited console: the nested apply passes the operator's terminal

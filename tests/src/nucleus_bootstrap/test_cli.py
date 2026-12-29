@@ -402,7 +402,6 @@ def test_handoff_runs_the_checkout_apply_launcher(
         runs.append(
             {
                 "command": tuple(command),
-                "shown_argv": tuple(options.get("shown_argv", ())),
                 "cwd": options.get("cwd"),
                 "env": options.get("env"),
                 "display": options.get("display"),
@@ -426,12 +425,6 @@ def test_handoff_runs_the_checkout_apply_launcher(
             "command": (
                 sys.executable,
                 str(tmp_path / "scripts" / "apply.py"),
-                "--no-ai-sync",
-                "--target-user",
-                "guest",
-            ),
-            "shown_argv": (
-                "scripts/apply.py",
                 "--no-ai-sync",
                 "--target-user",
                 "guest",
@@ -467,12 +460,12 @@ def test_handoff_preserves_empty_apply_arguments(
     ]
 
 
-def test_bootstrap_handoff_announces_and_streams(
+def test_bootstrap_handoff_streams_child_output(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The apply handoff announces before spawn and streams the child's exit."""
+    """The apply handoff streams the child's output and returns its exit status."""
     ready = tmp_path / "ready"
     gate = tmp_path / "gate"
     script = (
@@ -494,7 +487,6 @@ def test_bootstrap_handoff_announces_and_streams(
             (sys.executable, "-c", script),
             display=options["display"],
             label=options["label"],
-            shown_argv=options.get("shown_argv"),
             cwd=options.get("cwd"),
             env=options.get("env"),
             check=False,
@@ -524,8 +516,8 @@ def test_bootstrap_handoff_announces_and_streams(
         assert thread.is_alive()
         assert ready.exists()
         assert "handoff-marker" in output
-        assert "bootstrap: running" in error
-        assert "scripts/apply.py" in error
+        assert "bootstrap: running" not in error
+        assert "scripts/apply.py" not in error
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():

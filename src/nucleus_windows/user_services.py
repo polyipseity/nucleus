@@ -259,7 +259,7 @@ def _register(
     _say(command, f"registered scheduled task '{name}'")
     if was_running:
         tasks.restart(name, report=report, stage=stage)
-        _say(command, f"restarted running scheduled task '{name}'")
+        _say(command, f"restarted scheduled task '{name}'")
 
 
 def _say(command: str, message: str) -> None:

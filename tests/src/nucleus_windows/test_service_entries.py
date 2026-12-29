@@ -1350,7 +1350,7 @@ def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(
     assert captured["step"] is True
     assert captured["gc_status"] == 0
     assert "post-apply-child" not in captured_out.out
-    assert "post-apply: running " not in captured_out.err
+    assert "running" not in captured_out.out + captured_out.err
     hidden_log = log.read_text(encoding="utf-8")
     assert hidden_log.count("post-apply: post-apply-child") == 2
 
@@ -1364,7 +1364,8 @@ def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(
     )
     captured_out = capsys.readouterr()
     assert captured_out.out.count("post-apply: post-apply-child") == 2
-    assert "post-apply: running " in captured_out.err
+    assert "running" not in captured_out.out + captured_out.err
+    assert sys.executable not in captured_out.out + captured_out.err
     assert shown_log.read_text(encoding="utf-8") == ""
 
 

@@ -25,7 +25,7 @@ _ORIGINAL_REMOVE = deletion.remove
 def test_log_deletion_streams_large_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A large deletion announces and streams its lines before completion."""
+    """A large deletion streams its lines before completion."""
     stub = tmp_path / "safe-rm"
     ready = tmp_path / "removal.ready"
     gate = tmp_path / "removal.gate"
@@ -67,15 +67,11 @@ def test_log_deletion_streams_large_removal(
             captured = capsys.readouterr()
             stdout += captured.out
             stderr += captured.err
-            if (
-                ready.exists()
-                and "logs: running " in stderr
-                and "logs: removal-start" in stdout
-            ):
+            if ready.exists() and "logs: removal-start" in stdout:
                 break
             time.sleep(0.02)
         assert thread.is_alive(), "the removal returned before the child was released"
-        assert "logs: running " in stderr
+        assert "logs: running" not in stderr
         assert "logs: removal-start" in stdout
         assert "logs: line-300" not in stdout
     finally:
@@ -89,6 +85,7 @@ def test_log_deletion_streams_large_removal(
     assert "logs: line-1" in stdout
     assert "logs: line-300" in stdout
     assert "logs: removal-done" in stderr
+    assert "logs: running" not in stderr
 
 
 def test_deletion_forwards_report_and_stage(

@@ -377,7 +377,7 @@ def test_help_prints_the_usage(capsys: pytest.CaptureFixture[str]) -> None:
     assert "install-zsh-completions" in capsys.readouterr().out
 
 
-def test_clipboard_and_completions_announce_without_polluting_stdout(
+def test_clipboard_and_completions_stream_without_polluting_stdout(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -393,9 +393,10 @@ def test_clipboard_and_completions_announce_without_polluting_stdout(
     clipboard.copy("clip-body", environ={})
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "copy-to-clipboard: running " in captured.err
+    assert captured.err.count("copy-to-clipboard: ") == 2
     assert "copy-to-clipboard: CLIP-OUT" in captured.err
     assert "copy-to-clipboard: CLIP-ERR" in captured.err
+    assert "copy-to-clipboard: running" not in captured.err
 
     real_run = stream.run
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
@@ -547,6 +548,7 @@ def test_windows_read_only_target_retries_replace_once(
     attempts = 0
 
     def replace(source: Path, destination: Path) -> None:
+        """Refuse the first replace, then delegate to the real atomic replace."""
         nonlocal attempts
         attempts += 1
         if attempts == 1:
@@ -580,6 +582,7 @@ def test_windows_read_only_retry_failure_restores_mode_and_logs_diagnostic(
     attempts = 0
 
     def replace(_source: Path, _destination: Path) -> None:
+        """Refuse every replace to exercise the diagnostic failure path."""
         nonlocal attempts
         attempts += 1
         raise PermissionError("target is read-only")

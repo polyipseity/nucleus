@@ -96,7 +96,7 @@ def _sync_models(
     if not available("ollama"):
         _report("ai", "ollama not found in PATH; skipping post-apply model sync")
         return ("ai",)
-    _report("ai", "running post-apply AI model sync...")
+    _report("ai", "post-apply AI model sync")
     return () if _attempt(run, "ai", repo_root) else ("ai",)
 
 
@@ -118,7 +118,7 @@ def _sync_replica(
             "replica-sync", "rclone not found in PATH; skipping post-apply replica sync"
         )
         return ("replica-sync",)
-    _report("replica-sync", "running post-apply replica sync...")
+    _report("replica-sync", "post-apply replica sync")
     return () if _attempt(run, "replica-sync", repo_root) else ("replica-sync",)
 
 
@@ -127,18 +127,18 @@ def _sync_vms(
 ) -> tuple[str, ...]:
     """Provision the VMs, or refresh their configuration when they already exist."""
     if options.vm_setup:
-        _report("vm-setup", "running post-apply VM provisioning (setup)...")
+        _report("vm-setup", "post-apply VM provisioning (setup)")
         return () if _attempt(run, "vm-setup", repo_root) else ("vm-setup",)
     if options.no_vm_sync:
         _report("vm-sync", "-NoVMSync set; skipping post-apply VM config refresh")
         return ("vm-sync",)
-    _report("vm-sync", "running post-apply VM config refresh...")
+    _report("vm-sync", "post-apply VM config refresh")
     return () if _attempt(run, "vm-sync", repo_root) else ("vm-sync",)
 
 
 def _collect(repo_root: Path, gc: Callable[[Path], int]) -> tuple[str, ...]:
     """Run the collector and report a non-zero status."""
-    _report("gc", "running post-apply garbage collection...")
+    _report("gc", "post-apply garbage collection")
     status = gc(repo_root)
     if status == 0:
         return ()

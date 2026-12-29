@@ -424,9 +424,9 @@ def test_setup_runs_nucleus_apply_only_when_asked(
         "apply",
     )
     captured = capsys.readouterr()
-    assert "cloud: running nucleus apply to converge cloud mount services...\n" in (
-        captured.out
-    )
+    assert "cloud: converging cloud mount services...\n" in captured.out
+    assert "cloud: running" not in captured.out
+    assert "cloud: running" not in captured.err
     assert "cloud: setup complete\n" in captured.out
     env = runner.environment("nix")
     assert env is not None
@@ -613,7 +613,6 @@ def test_cloud_setup_streams_long_wait(
             (sys.executable, "-c", script),
             display=options["display"],
             label=options["label"],
-            shown_argv=tuple(command),
             check=False,
         )
 
@@ -645,7 +644,8 @@ def test_cloud_setup_streams_long_wait(
         assert thread.is_alive()
         assert ready.exists()
         assert "cloud-marker" in output
-        assert "cloud: running nix" in error
+        assert "cloud: converging cloud mount services...\n" in output
+        assert error == ""
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():
@@ -659,6 +659,8 @@ def test_cloud_setup_streams_long_wait(
     assert result == [9]
     assert "cloud: cloud-marker" in output
     assert "cloud: cloud-error" in error
+    assert "cloud: running" not in output
+    assert "cloud: running" not in error
     dump = setup._config_dump(None)
     assert dump == {"GoogleDrive": {"pass": secret}}
     assert observed[0][1]["display"] is stream.Display.LIVE
@@ -701,7 +703,6 @@ def test_cloud_setup_inherited_child_writes_to_the_console(
             (sys.executable, "-c", script),
             display=options["display"],
             label=options["label"],
-            shown_argv=tuple(command),
             stdio=options["stdio"],
             check=options["check"],
         )

@@ -444,7 +444,7 @@ def test_cloud_status_probes_stream_live(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The status process probe announces and streams its output live."""
+    """The status process probe streams its child output live with its label."""
     ready = tmp_path / "ready"
     gate = tmp_path / "gate"
     script = (
@@ -467,7 +467,6 @@ def test_cloud_status_probes_stream_live(
             (sys.executable, "-c", script),
             display=options["display"],
             label=options["label"],
-            shown_argv=tuple(command),
             check=False,
             out=options.get("out"),
             err=options.get("err"),
@@ -501,8 +500,7 @@ def test_cloud_status_probes_stream_live(
             time.sleep(0.02)
         assert thread.is_alive()
         assert ready.exists()
-        assert "status-marker" in error
-        assert "cloud: running ps -eo pid=,args=" in error
+        assert error.startswith("cloud: status-marker\n")
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():
@@ -523,5 +521,6 @@ def test_cloud_status_probes_stream_live(
     assert observed[0][1]["display"] is stream.Display.LIVE
     assert observed[0][1]["label"] == "cloud"
     assert "cloud: status-marker" in error
+    assert "cloud: running" not in error
     assert "must-not-appear" not in output
     assert "must-not-appear" not in error

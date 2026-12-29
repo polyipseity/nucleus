@@ -189,7 +189,7 @@ def duperemove(*, dry_run: bool) -> int:
         )
         return 0
     fs.ensure_dir(_HASHFILE.parent)
-    console.say(f"running duperemove on {_STORE}", label=_DUPEREMOVE_LABEL)
+    console.say(f"deduplicating {_STORE}", label=_DUPEREMOVE_LABEL)
     return stream.run(
         (binary, "-dr", f"--hashfile={_HASHFILE}", str(_STORE)),
         display=stream.Display.LIVE,

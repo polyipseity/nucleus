@@ -284,7 +284,7 @@ def test_terminal_activations_run_each_line_and_remove_the_manifest(
     assert marker.is_file()
     assert not manifest.exists()
     out = capsys.readouterr()
-    assert "running 2 terminal-context activation(s)" in out.out
+    assert "terminal-activations: 2 terminal-context activation(s)\n" in out.out
     assert "command exited with error (continuing)" in out.err
 
 

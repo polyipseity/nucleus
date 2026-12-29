@@ -241,10 +241,7 @@ COMMAND_SPEC = CommandSpec(
             takes_value=True,
             repeatable=True,
             optional_value=True,
-            help=(
-                "Stream announcements and child lines live; --verbose alone "
-                "selects all stages."
-            ),
+            help="Stream child lines live; --verbose alone selects all stages.",
             metavar="STAGE[,STAGE...]",
         ),
         Option(

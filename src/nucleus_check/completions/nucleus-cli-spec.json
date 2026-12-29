@@ -160,7 +160,7 @@
           "valueType": "string"
         },
         {
-          "description": "Stream announcements and child lines live; --verbose alone selects all stages.",
+          "description": "Stream child lines live; --verbose alone selects all stages.",
           "long": "--verbose",
           "repeatable": true,
           "takesValue": true,
@@ -269,7 +269,7 @@
               "valueType": "string"
             },
             {
-              "description": "Stream announcements and child lines live; --verbose alone selects all stages.",
+              "description": "Stream child lines live; --verbose alone selects all stages.",
               "long": "--verbose",
               "repeatable": true,
               "takesValue": true,
@@ -345,7 +345,7 @@
               "valueType": "bytes"
             },
             {
-              "description": "Stream announcements and child lines live; --verbose alone selects all stages.",
+              "description": "Stream child lines live; --verbose alone selects all stages.",
               "long": "--verbose",
               "platforms": [
                 "posix"

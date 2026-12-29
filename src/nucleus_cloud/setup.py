@@ -430,7 +430,7 @@ def _launchctl_target(domain: str, uid: int, label: str) -> str:
 
 def _apply(root: Path) -> int:
     """Run ``nucleus apply`` from the checkout and return its exit status."""
-    console.say("running nucleus apply to converge cloud mount services...")
+    console.say("converging cloud mount services...")
     try:
         completed = stream.run(
             (

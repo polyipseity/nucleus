@@ -398,12 +398,12 @@ def test_a_windows_stop_without_a_qemu_process_warns(
     assert "no running QEMU process found for VM: nv" in capsys.readouterr().err
 
 
-def test_vm_lifecycle_announces_commands(
+def test_vm_lifecycle_streams_child_output(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A lifecycle command is announced and its output streamed before exit."""
+    """A lifecycle command streams its output before exit."""
     ready = tmp_path / "ready"
     gate = tmp_path / "gate"
     script = (
@@ -425,7 +425,6 @@ def test_vm_lifecycle_announces_commands(
             (sys.executable, "-c", script),
             display=options["display"],
             label=options["label"],
-            shown_argv=tuple(command),
             check=False,
         )
 
@@ -459,7 +458,7 @@ def test_vm_lifecycle_announces_commands(
         assert thread.is_alive()
         assert ready.exists()
         assert "lifecycle-marker" in output
-        assert "vm: running virsh start nv" in error
+        assert "vm: running" not in error
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():

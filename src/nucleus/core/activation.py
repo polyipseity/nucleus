@@ -44,7 +44,7 @@ def run(
     *,
     label: str | None = None,
 ) -> process.Completed:
-    """Run ``argv`` with live announcements and capture its two streams."""
+    """Run ``argv`` with immediate unbuffered labeled output, capturing both streams."""
     return stream.run(
         argv,
         display=stream.Display.LIVE,

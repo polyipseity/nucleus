@@ -231,7 +231,6 @@ def ensure_macos_nix_mount(*, run: Runner, session: sudo.SudoSession) -> None:
             display=stream.Display.LIVE,
             label=_LABEL,
             input="nix\n",
-            shown_input="nix\n",
             check=False,
         )
         if not completed.ok:

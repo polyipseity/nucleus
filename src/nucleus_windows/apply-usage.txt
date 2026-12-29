@@ -17,5 +17,5 @@ options:
       --no-vm-sync                                    Skip the post-apply VM config refresh.
       --vm-setup                                      Provision the VMs fully in the post-apply.
       --min-free-bytes       <BYTES>                  Require this many free bytes on the system drive (default: 16000000000).
-      --verbose              [<STAGE[,STAGE...]>]...  Stream announcements and child lines live; --verbose alone selects all stages.
+      --verbose              [<STAGE[,STAGE...]>]...  Stream child lines live; --verbose alone selects all stages.
   -h, --help                                          Show help.

@@ -146,7 +146,9 @@ def test_nothing_skipped_shows_no_dialog(
     assert tool_log.read_text(encoding="utf-8").splitlines() == [
         f"mat2 --inplace --unknown-members keep {docx}"
     ]
-    assert capsys.readouterr().err.startswith("strip-metadata: running ")
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert f"stripped metadata: {docx}\n" in captured.out
 
 
 def test_without_dialog_each_skip_is_notified_and_no_dialog_appears(
@@ -227,7 +229,9 @@ def test_rm_bak_removes_the_backup_after_success(
     assert _invoke("strip-metadata", "--rm-bak", str(docx)) == 0
 
     assert not Path(f"{docx}.bak").exists()
-    assert capsys.readouterr().err.startswith("strip-metadata: running ")
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert f"stripped metadata: {docx}\n" in captured.out
 
 
 def test_exiftool_keeps_the_icc_profile(
@@ -242,7 +246,9 @@ def test_exiftool_keeps_the_icc_profile(
     assert tool_log.read_text(encoding="utf-8").splitlines() == [
         f"exiftool -all= --icc_profile:all -overwrite_original {image}"
     ]
-    assert capsys.readouterr().err.startswith("strip-metadata: running ")
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert f"stripped metadata: {image}\n" in captured.out
 
 
 def test_an_unknown_option_is_refused(
@@ -268,7 +274,7 @@ def test_the_usage_line_names_the_command(capsys: pytest.CaptureFixture[str]) ->
 def test_metadata_streams_convert_waits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The wait on mat2 announces and streams its output before it exits."""
+    """The wait on mat2 streams its output before it exits."""
     bin_dir, _, work, _ = _prepare(tmp_path, monkeypatch)
     ready = tmp_path / "mat2.ready"
     gate = tmp_path / "mat2.gate"
@@ -299,17 +305,13 @@ def test_metadata_streams_convert_waits(
             captured = capsys.readouterr()
             stdout += captured.out
             stderr += captured.err
-            if (
-                ready.exists()
-                and "strip-metadata: running " in stderr
-                and "strip-metadata: mat2-start" in stdout
-            ):
+            if ready.exists() and "strip-metadata: mat2-start" in stdout:
                 break
             time.sleep(0.02)
         assert thread.is_alive(), (
             "the conversion returned before the child was released"
         )
-        assert "strip-metadata: running " in stderr
+        assert "strip-metadata: running" not in stderr
         assert "strip-metadata: mat2-start" in stdout
         assert "strip-metadata: mat2-end" not in stderr
     finally:
@@ -321,3 +323,4 @@ def test_metadata_streams_convert_waits(
     assert not thread.is_alive()
     assert result == [0]
     assert "strip-metadata: mat2-end" in stderr
+    assert "strip-metadata: running" not in stderr
