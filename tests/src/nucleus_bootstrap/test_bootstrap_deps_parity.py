@@ -18,6 +18,7 @@ from typing import cast
 import pytest
 import yaml
 
+from nucleus.core.nixconf import nix_config
 from nucleus_bootstrap import versions
 from tests.scripts_support import (
     REPO_ROOT,
@@ -28,6 +29,9 @@ from tests.scripts_support import (
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The environment every Nix evaluation in this module runs with."""
+_NIX_ENV = {**os.environ, "NIX_CONFIG": nix_config(os.environ.get("NIX_CONFIG"))}
 
 """The flat POSIX provision pin file."""
 _POSIX_ENV = REPO_ROOT / "scripts/bootstrap.posix.env"
@@ -183,6 +187,7 @@ def _nix_tools(attr: str, system: str) -> tuple[bool, str]:
             f"./src#packages.{system}.{attr}.passthru.toolNames",
         ),
         cwd=REPO_ROOT,
+        env=_NIX_ENV,
     )
     if completed.returncode != 0:
         return (
@@ -420,7 +425,7 @@ def _nix_eval_json(expr: str, *, apply: str | None = None) -> tuple[bool, object
     ]
     if apply is not None:
         command.extend(["--apply", apply])
-    completed = capture(tuple(command), cwd=REPO_ROOT)
+    completed = capture(tuple(command), cwd=REPO_ROOT, env=_NIX_ENV)
     if completed.returncode != 0:
         return False, f"EVALFAILED: {completed.stderr[:300]}"
     try:

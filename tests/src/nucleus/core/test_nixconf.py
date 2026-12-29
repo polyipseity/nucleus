@@ -15,37 +15,51 @@ __all__ = ()
 _CASES: tuple[tuple[str | None, str], ...] = (
     (
         None,
-        "experimental-features = nix-command flakes\nmin-free = 0",
+        "experimental-features = dynamic-derivations flakes nix-command\nmin-free = 0",
     ),
     (
         "",
-        "experimental-features = nix-command flakes\nmin-free = 0",
+        "experimental-features = dynamic-derivations flakes nix-command\nmin-free = 0",
     ),
     (
         "   \n\t",
-        "experimental-features = nix-command flakes\nmin-free = 0",
+        "experimental-features = dynamic-derivations flakes nix-command\nmin-free = 0",
     ),
     (
         "max-jobs = 4",
-        "max-jobs = 4\nexperimental-features = nix-command flakes\nmin-free = 0",
+        (
+            "max-jobs = 4\n"
+            "experimental-features = dynamic-derivations flakes nix-command\n"
+            "min-free = 0"
+        ),
     ),
     (
         "experimental-features = nix-command",
-        "experimental-features = nix-command flakes\nmin-free = 0",
+        (
+            "experimental-features = nix-command dynamic-derivations flakes\n"
+            "min-free = 0"
+        ),
     ),
     (
         "min-free = 1000\nmax-free = 0",
-        "min-free = 1000\nmax-free = 0\nexperimental-features = nix-command flakes",
+        (
+            "min-free = 1000\nmax-free = 0\n"
+            "experimental-features = dynamic-derivations flakes nix-command"
+        ),
     ),
     (
         "min-free = 1000\nexperimental-features = flakes",
-        "min-free = 1000\nexperimental-features = flakes nix-command",
+        (
+            "min-free = 1000\n"
+            "experimental-features = flakes dynamic-derivations nix-command"
+        ),
     ),
     (
         "access-tokens = github.com=token\nexperimental-features = nix-command flakes",
         (
             "access-tokens = github.com=token\n"
-            "experimental-features = nix-command flakes\nmin-free = 0"
+            "experimental-features = nix-command flakes dynamic-derivations\n"
+            "min-free = 0"
         ),
     ),
 )

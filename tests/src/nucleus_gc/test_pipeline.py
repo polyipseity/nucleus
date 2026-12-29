@@ -354,7 +354,10 @@ def test_root_scheduler_forwards_its_flags_to_the_user_pass(
         "NUCLEUS_GC_USER_ONLY=true",
         f"NUCLEUS_REPO_ROOT={repo}",
         f"REPO_ROOT={repo}",
-        "NIX_CONFIG=experimental-features = nix-command flakes\nmin-free = 0",
+        (
+            "NIX_CONFIG=experimental-features = dynamic-derivations flakes "
+            "nix-command\nmin-free = 0"
+        ),
         "NUCLEUS_NONINTERACTIVE=1",
     )
     assert dispatch[11:] == command_argv(repo / "src", "gc", *arguments)

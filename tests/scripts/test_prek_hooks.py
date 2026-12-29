@@ -34,7 +34,7 @@ _HOOK_PATH = Path(__file__).resolve().parents[2] / "scripts" / "prek_hooks.py"
 _PREK_CONFIG = Path(__file__).resolve().parents[2] / "prek.toml"
 
 """The features the hook's own ``nix run`` needs, as it has to write them."""
-_REQUIRED_CONFIG = "experimental-features = nix-command flakes"
+_REQUIRED_CONFIG = "experimental-features = dynamic-derivations flakes nix-command"
 
 """The threshold the hook applies when the caller names none."""
 _FREE_THRESHOLD = "min-free = 0"
@@ -141,17 +141,24 @@ def captured(
         ),
         (
             "experimental-features = nix-command",
-            f"experimental-features = nix-command flakes\n{_FREE_THRESHOLD}",
+            (
+                "experimental-features = nix-command dynamic-derivations flakes\n"
+                f"{_FREE_THRESHOLD}"
+            ),
         ),
         (
             "min-free = 0\nexperimental-features = flakes\nmax-free = 0",
-            "min-free = 0\nexperimental-features = flakes nix-command\nmax-free = 0",
+            (
+                "min-free = 0\nexperimental-features = flakes dynamic-derivations "
+                "nix-command\nmax-free = 0"
+            ),
         ),
         (
             "access-tokens = github.com=token\nexperimental-features = nix-command flakes",
             (
                 "access-tokens = github.com=token\n"
-                f"experimental-features = nix-command flakes\n{_FREE_THRESHOLD}"
+                "experimental-features = nix-command flakes dynamic-derivations\n"
+                f"{_FREE_THRESHOLD}"
             ),
         ),
     ],

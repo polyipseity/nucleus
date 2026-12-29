@@ -10,8 +10,13 @@ new line, and ``min-free = 0`` is added unless the caller already sets
 """Public API of this module."""
 __all__ = ("nix_config",)
 
-"""The Nix features every nucleus child needs enabled."""
-_REQUIRED_NIX_FEATURES = ("nix-command", "flakes")
+"""The Nix features every nucleus child enables for itself."""
+# WHY: a nucleus child must not depend on the caller's ambient ``NIX_CONFIG`` for
+# the features its own expressions and its callers' expressions may use, so the
+# child enables them itself. Nothing here needs ``builtins.outputOf``; the child
+# declares ``dynamic-derivations`` so a caller's expression that uses it evaluates
+# under the configuration the child hands over rather than the caller's.
+_REQUIRED_NIX_FEATURES = ("dynamic-derivations", "flakes", "nix-command")
 
 """The Nix setting that carries those features."""
 _NIX_FEATURES_KEY = "experimental-features"

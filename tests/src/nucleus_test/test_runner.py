@@ -272,7 +272,9 @@ def test_prepare_drops_the_ignored_test_file(
 def test_nix_config_keeps_the_callers_settings() -> None:
     """The caller's ``NIX_CONFIG`` survives, followed by the run's own settings."""
     assert nix_config("max-jobs = 4") == (
-        "max-jobs = 4\nexperimental-features = nix-command flakes\nmin-free = 0"
+        "max-jobs = 4\n"
+        "experimental-features = dynamic-derivations flakes nix-command\n"
+        "min-free = 0"
     )
 
 
