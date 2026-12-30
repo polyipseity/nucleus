@@ -6,10 +6,9 @@ interpreter that runs the apply, a closed stdin, and one failure that names ever
 failed job instead of stopping the jobs after it. The caller turns the raised
 error into the stage failure.
 
-WHY a Python job list: the post-activation steps used to be written as shell
-lines and then executed with ``bash``, so quoting lived inside a string, a job
-could not be a Python entry point, and a job that read the terminal could stall
-the tail of the apply.
+WHY a Python job list: a shell line would put the quoting inside a string, could
+not name a Python entry point, and would stall the tail of the apply whenever the
+job reads the terminal.
 """
 
 import importlib
