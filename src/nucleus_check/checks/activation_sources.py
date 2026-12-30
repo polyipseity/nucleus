@@ -8,13 +8,14 @@ merge reads. The LinearMouse file and the rv entry are Nix-derived strings
 restated here from their owners, ``src/nucleus_macos/platform/default.nix`` and
 ``src/nucleus_utils/agents.nix``, because no Python import can read a Nix
 expression. The rv entry is required rather than tolerated: a module that drops
-it stops gating the Windows-only sync. Every failure is reported in one run, so
-one commit can fix the whole set.
+it stops gating the Windows-only sync. Every source is spelled with POSIX
+separators by its owner, so the step compares and reports one spelling on every
+host. Every failure is reported in one run, so one commit can fix the whole set.
 """
 
 import re
 from collections.abc import Mapping
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from nucleus.core import harness_models, jsonio
 from nucleus.core.jsonio import JSON
@@ -106,20 +107,12 @@ def _source_problems(root: Path) -> tuple[str, ...]:
 
 def _sources() -> tuple[str, ...]:
     """Return the repo-relative paths the activation names from its own constants."""
-    return tuple(
-        _posix(path)
-        for path in (
-            harness_models._REGISTRY.as_posix(),
-            _LINEARMOUSE,
-            *(agents._pi_source(entry) for entry in agents._PI_SEEDS),
-            agents._pi_source((agents._WEB_SEARCH,)),
-        )
+    return (
+        harness_models._REGISTRY.as_posix(),
+        _LINEARMOUSE,
+        *(agents._pi_source(entry) for entry in agents._PI_SEEDS),
+        agents._pi_source((agents._WEB_SEARCH,)),
     )
-
-
-def _posix(path: str) -> str:
-    """Return a repo-relative path with POSIX separators on every host."""
-    return PurePosixPath(path.replace("\\", "/")).as_posix()
 
 
 def _payload_problems(root: Path) -> tuple[str, ...]:

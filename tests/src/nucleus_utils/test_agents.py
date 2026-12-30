@@ -1,6 +1,6 @@
 """Behaviour of ``agents``: the four POSIX agent-tree convergence steps."""
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -264,6 +264,16 @@ def test_every_pi_seed_source_exists_in_the_real_checkout() -> None:
         if not (_REPO_ROOT / source).exists()
     ]
     assert missing == []
+
+
+def test_the_pi_source_is_spelled_posix_on_every_host() -> None:
+    """The reported seed path carries ``/`` separators, whoever asks for it."""
+    for entry in (*agents._PI_SEEDS, (agents._WEB_SEARCH,)):
+        source = agents._pi_source(entry)
+        assert (
+            source == PurePosixPath("src", "users", "default", "pi", *entry).as_posix()
+        )
+        assert "\\" not in source
 
 
 def test_an_unknown_verb_exits_non_zero(capsys: pytest.CaptureFixture[str]) -> None:
