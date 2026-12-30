@@ -40,19 +40,15 @@ hooks = [
 # Note: Node.js must be available on developer machines to run this hook.
 [[repos]]
 repo = "https://github.com/alessandrojcm/commitlint-pre-commit-hook.git"
-# WHY this revision: the bump is what repaired the hook -- 9.24.0's bridge installs
-# `@commitlint/cli` 20.5.3, whose rule set has no `header-breaking-change`, so the
-# config below (21.3.0, which declares it) aborted every message with "Found rules
-# without implementation"; 9.27.0's bridge installs cli 21.3.0, which implements all
-# 13 rules the config declares.
+# WHY this revision: its bridge installs `@commitlint/cli` 21.3.0, so the cli that
+# runs the config matches the config version pinned below.
 rev = "1f1ac45c93d1c2ce36b71330252c489a5f4f2724"
 hooks = [
-  # WHY the config is pinned: it keeps the config at the rule set the bridge's cli
-  # implements. The pin did not repair the hook (the bump above did: an unpinned
-  # config resolves to 21.3.0 today); it stops a future major from resolving in and
-  # reintroducing the abort. Its reach is conditional -- the extend resolves from the
-  # config's directory first, then globally installed packages, then the npx cache,
-  # so a repo-local copy wins over the hook environment's.
+  # WHY the config is pinned: the extend resolves whatever version the config
+  # directory, the global packages, or the npx cache holds, so the pin is what keeps
+  # the rule set matching the bridge's cli; a future major resolving in leaves rules
+  # without an implementation and aborts every message. Its reach is conditional --
+  # a repo-local copy wins over the hook environment's.
   { id = "commitlint", stages = [
     "commit-msg",
   ], additional_dependencies = [
