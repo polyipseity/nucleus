@@ -158,6 +158,7 @@ def test_a_host_spelled_pi_source_is_reported_posix(
     original = agents._pi_source
 
     def _backslash(entry: tuple[str, ...]) -> str:
+        """Spell the Pi settings source with backslash separators."""
         if entry == ("settings.json",):
             return r"src\users\default\pi\settings.json"
         return original(entry)
