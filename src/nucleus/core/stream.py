@@ -31,7 +31,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import IO, NoReturn, TextIO, cast
+from typing import IO, NoReturn, Protocol, TextIO, cast
 
 from nucleus.core import logs_settings, output, process
 
@@ -164,6 +164,19 @@ class Report:
         return cls(frozenset(tokens), log_path, stream_failure_tail, failure_hint)
 
 
+class _LogSink(Protocol):
+    """One log file the run writes child lines through and closes."""
+
+    def write(self, text: str, /) -> int | None:
+        """Append ``text`` to the log."""
+
+    def flush(self) -> None:
+        """Flush what has been appended."""
+
+    def close(self) -> None:
+        """Close the log."""
+
+
 def run(
     argv: Sequence[str],
     *,
@@ -251,8 +264,8 @@ def run(
         stdout_arg = subprocess.PIPE
         stderr_arg = subprocess.PIPE
 
-    log_handle: TextIO | None = None
-    report_handle: TextIO | None = None
+    log_handle: _LogSink | None = None
+    report_handle: _LogSink | None = None
     same_log_path = (
         live
         and log is not None
@@ -361,8 +374,8 @@ def _supervise(
     show_console: bool,
     out_sink: TextIO,
     err_sink: TextIO,
-    log_handle: TextIO | None,
-    report_handle: TextIO | None,
+    log_handle: _LogSink | None,
+    report_handle: _LogSink | None,
     report_log_path: Path | None,
     tail: _Tail | None,
     failure_hint: str | None,
@@ -613,8 +626,8 @@ class _Pump:
         pipe: io.BufferedReader,
         *,
         sink: TextIO | None,
-        log_handle: TextIO | None,
-        report_handle: TextIO | None,
+        log_handle: _LogSink | None,
+        report_handle: _LogSink | None,
         label: str,
         watcher: _Watcher | None,
         activity: _Activity,
@@ -768,8 +781,8 @@ def _split_lines(buffer: str, pending_cr: bool = False) -> tuple[list[str], str,
 
 def _write_line(
     sink: TextIO | None,
-    log_handle: TextIO | None,
-    report_handle: TextIO | None,
+    log_handle: _LogSink | None,
+    report_handle: _LogSink | None,
     label: str,
     line: str,
     paint: output.Palette,
@@ -835,7 +848,7 @@ def _emit_failure_tail(
     )
 
 
-def _open_log(path: Path) -> TextIO:
+def _open_log(path: Path) -> _LogSink:
     """Create ``path``'s parent directories and open it for appending.
 
     A path an active run log holds is opened through that log instead, so the
@@ -845,11 +858,11 @@ def _open_log(path: Path) -> TextIO:
     path.parent.mkdir(parents=True, exist_ok=True)
     shared = logs_settings.join(path)
     if shared is not None:
-        return cast(TextIO, shared)
+        return shared
     return path.open("a", encoding="utf-8")
 
 
-def _close(handle: TextIO | None) -> None:
+def _close(handle: _LogSink | None) -> None:
     """Close ``handle`` when one is open."""
     if handle is not None:
         handle.close()

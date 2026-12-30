@@ -9,6 +9,8 @@ underneath it.
 The run log file the apply console tee and the hidden-stage reporter both append
 to is handed out here as well: its byte budget, the bytes it drops, and the one
 closing line that reports both numbers are the setting above applied to one file.
+Both jobs live in one module because it sits in ``nucleus.core``, which is the
+only package both callers may import.
 """
 
 import functools
@@ -66,7 +68,10 @@ class CappedLog:
         self._limit = limit
         self._label = label
         self._lock = threading.RLock()
-        self._handle: TextIO | None = path.open("a", encoding="utf-8")
+        # WHY no newline translation: the budget counts the UTF-8 bytes of the
+        # text, so the file must hold exactly those bytes rather than CRLF pairs
+        # on Windows.
+        self._handle: TextIO | None = path.open("a", encoding="utf-8", newline="")
         # WHY the size already on disk: the file is appended to, so what an
         # earlier writer left there is already spent against the same limit.
         self._used = path.stat().st_size
@@ -131,25 +136,42 @@ class CappedLog:
                 handle.flush()
             finally:
                 handle.close()
-                _LOGS.pop(self._key, None)
+                with _LOGS_LOCK:
+                    _LOGS.pop(self._key, None)
 
 
 """Every run log this process holds open, keyed by the path its writers resolved."""
 _LOGS: dict[Path, CappedLog] = {}
+
+"""The lock every lookup, insert, and removal in ``_LOGS`` takes."""
+_LOGS_LOCK = threading.Lock()
 
 
 def claim(path: Path, label: str) -> CappedLog:
     """Return the run log for ``path``, opening it under the limit the schema names.
 
     Every writer that asks for the same path while it is open receives this one
-    log, so the budget, the dropped-byte count, and the closing line are shared.
+    log, so the budget, the dropped-byte count, and the closing line are shared,
+    and ``label`` names the log in that line and the command a degraded read
+    reports under.
     """
-    existing = join(path)
+    key = path.resolve()
+    with _LOGS_LOCK:
+        existing = _LOGS.get(key)
     if existing is not None:
-        return existing
-    log = CappedLog(path, run_log_limit(), label)
-    _LOGS[log.key] = log
-    return log.hold()
+        return existing.hold()
+    # WHY the limit is read outside the lock: reading it can warn, and a warning
+    # writes to a console a tee mirrors into another log, so holding the registry
+    # lock across it would let one claim wait on another run log's close.
+    limit = run_log_limit(label)
+    with _LOGS_LOCK:
+        # WHY the second lookup: two writers can claim one path at once, and only
+        # the one whose lookup finds nothing may open the file and its budget.
+        existing = _LOGS.get(key)
+        if existing is None:
+            existing = CappedLog(path, limit, label)
+            _LOGS[key] = existing
+    return existing.hold()
 
 
 def join(path: Path) -> CappedLog | None:
@@ -158,7 +180,8 @@ def join(path: Path) -> CappedLog | None:
     A path no run log holds stays a plain append, so a command that logs without
     capping a size keeps the behaviour it had.
     """
-    log = _LOGS.get(path.resolve())
+    with _LOGS_LOCK:
+        log = _LOGS.get(path.resolve())
     return None if log is None else log.hold()
 
 
@@ -175,52 +198,66 @@ def checkout() -> Path | None:
         return None
 
 
-def logging_default(root: Path | None, field: str, fallback: str) -> str:
+def logging_default(
+    root: Path | None, field: str, fallback: str, command: str = _COMMAND
+) -> str:
     """Return the schema default of ``field`` as text, or ``fallback`` with a warning.
 
     ``root`` is the checkout the caller resolved, and ``None`` is a checkout it
-    could not resolve. A missing, unreadable, or defaultless schema warns and
-    answers ``fallback``, while a default of the wrong shape raises.
+    could not resolve. A missing, unreadable, or defaultless schema warns under
+    ``command`` and answers ``fallback``, while a default of the wrong shape raises.
     """
-    value = _value(root, field, fallback)
+    value = _value(root, field, fallback, command)
     return fallback if value is None else _scalar_text(value, field)
 
 
-def run_log_limit() -> int:
-    """Return the run-log cap in bytes, or the built-in limit with a warning."""
-    value = _value(checkout(), _SIZE, _FALLBACK_TEXT)
+def run_log_limit(command: str = _COMMAND) -> int:
+    """Return the run-log cap in bytes, or the built-in limit with a warning.
+
+    ``command`` is the name a degraded read reports under, since the run log is a
+    reader in the command that opened it rather than in ``nucleus logs``.
+    """
+    value = _value(checkout(), _SIZE, _FALLBACK_TEXT, command)
     return RUN_LOG_LIMIT if value is None else _integer(value)
 
 
-def _value(root: Path | None, field: str, fallback: str) -> jsonio.JSON | None:
+def _value(
+    root: Path | None, field: str, fallback: str, command: str
+) -> jsonio.JSON | None:
     """Return the schema default of ``field``, warning when there is none to return.
 
     A default that is ``null`` or ``false`` counts as an absent one, because a
     falsy threshold is no threshold.
     """
     if root is None:
-        _warn(f"repo root unresolvable; using the built-in {field} default {fallback}")
+        _warn(
+            command,
+            f"repo root unresolvable; using the built-in {field} default {fallback}",
+        )
         return None
     schema = root / _SCHEMA
     if not schema.is_file():
         _warn(
+            command,
             f"services.schema.json not found; using the built-in {field} default"
-            f" {fallback}"
+            f" {fallback}",
         )
         return None
     try:
         document = jsonio.read(schema)
     except (OSError, ValueError) as error:
         _warn(
+            command,
             f"services.schema.json is unreadable ({error}); using the built-in"
-            f" {field} default {fallback}"
+            f" {field} default {fallback}",
         )
         return None
     node = _logging_default(document, field)
     if node is None or node is False:
         _warn(
+            command,
             f"services.schema.json has no {field} default; using the built-in"
-            f" default {fallback}"
+            f" default {fallback}",
         )
         return None
     return node
@@ -267,10 +304,10 @@ def _object(value: jsonio.JSON) -> Mapping[str, jsonio.JSON] | None:
     return cast("Mapping[str, jsonio.JSON]", value)
 
 
-def _warn(message: str) -> None:
-    """Write one warning line under this module's command name."""
+def _warn(command: str, message: str) -> None:
+    """Write one warning line under ``command``'s name."""
     output.emit(
-        _COMMAND,
+        command,
         message,
         level=Level.WARNING,
         palette=output.palette(),

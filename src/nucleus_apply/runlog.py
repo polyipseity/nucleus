@@ -20,7 +20,7 @@ from types import TracebackType
 from typing import Self, TextIO, cast
 
 from nucleus.core import logs_settings
-from nucleus_apply import env
+from nucleus_apply import console, env
 
 """Public API of this module."""
 __all__ = ("RunLog", "tee")
@@ -52,8 +52,18 @@ class RunLog:
         return cls(env.log_dir(root) / f"apply-{stamp}.log", sys.stdout, sys.stderr)
 
     def __enter__(self) -> Self:
-        """Open the log file under the schema's size limit and install the console tee."""
-        self._handle = logs_settings.claim(self.path, _LABEL)
+        """Open the log file under the schema's size limit and install the console tee.
+
+        Raises:
+            console.ApplyError: When the schema's size default is not the shape it
+                needs, so both hosts report one error line rather than a traceback.
+        """
+        try:
+            self._handle = logs_settings.claim(self.path, _LABEL)
+        except logs_settings.LoggingDefaultError as error:
+            # WHY the command's own type: the Windows apply opens its log outside
+            # every failure boundary, so an uncaught reader error there is a traceback.
+            raise console.ApplyError(str(error)) from error
         self._previous_out = sys.stdout
         self._previous_err = sys.stderr
         # WHY: the tee implements the console write and stream-query surface sys.stdout uses.

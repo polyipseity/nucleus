@@ -17,6 +17,9 @@ _SIZE = 4096
 """The built-in limit every reader falls back to."""
 _BUILT_IN = 10_000_000
 
+"""The checkout this test file belongs to, which ships the real schema."""
+_REPOSITORY = Path(__file__).resolve().parents[4]
+
 
 @pytest.fixture(autouse=True)
 def _forget_the_checkout() -> Iterator[None]:
@@ -56,6 +59,36 @@ def test_the_run_log_limit_is_the_schema_size_default(
     monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
     assert logs_settings.run_log_limit() == _SIZE
     assert logs_settings.logging_default(root, "maxSize", "10000000") == str(_SIZE)
+
+
+def test_the_shipped_schema_carries_the_size_property_the_cap_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real schema's size default is the cap, so a renamed property fails here."""
+    schema = _REPOSITORY / "src" / "nucleus_svc" / "services.schema.json"
+    document = json.loads(schema.read_text(encoding="utf-8"))
+    properties = document["definitions"]["loggingEntry"]["properties"]
+    shipped = properties["maxSize"]["default"]
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(_REPOSITORY))
+    assert logs_settings.run_log_limit() == shipped
+    # WHY: the fallback is what a renamed property answers, so the value shipped
+    # today must not be the number a broken read would return.
+    assert shipped != _BUILT_IN
+
+
+def test_a_degraded_read_warns_under_the_command_that_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The reader warns under the command that asked it instead of always ``logs``."""
+    root = tmp_path / "repo"
+    (root / "src" / "nucleus_svc").mkdir(parents=True)
+    (root / "src" / "flake.nix").touch()
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
+    assert logs_settings.run_log_limit("apply") == _BUILT_IN
+    assert capsys.readouterr().err == (
+        "apply: warning: services.schema.json not found; using the built-in maxSize"
+        " default 10000000\n"
+    )
 
 
 def test_a_missing_schema_warns_and_keeps_the_built_in_limit(

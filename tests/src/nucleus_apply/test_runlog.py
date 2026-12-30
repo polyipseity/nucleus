@@ -23,6 +23,9 @@ _SIZE = 1000
 """One log line whose UTF-8 length is a hundred bytes."""
 _LINE = "x" * 99 + "\n"
 
+"""One log line of two-byte characters whose UTF-8 length is a hundred and twenty-one bytes."""
+_WIDE_LINE = "é" * 60 + "\n"
+
 
 @pytest.fixture(autouse=True)
 def _forget_the_checkout() -> Iterator[None]:
@@ -189,13 +192,53 @@ def test_the_run_log_stops_at_the_limit_and_counts_the_dropped_bytes(
         for _ in range(lines):
             sys.stdout.write(_LINE)
         sys.stdout.flush()
-    content = log.path.read_text(encoding="utf-8")
+    raw = log.path.read_bytes()
     closing = f"apply: log capped at {small_limit} bytes, 3000 byte(s) dropped\n"
-    assert content.endswith(closing)
-    body = content[: -len(closing)]
-    assert len(body.encode("utf-8")) == small_limit
+    assert raw.endswith(closing.encode("utf-8"))
+    # WHY the on-disk bytes: a decoded read folds CRLF back into LF, which would
+    # hide a translated newline overshooting the cap on Windows.
+    assert len(raw) - len(closing.encode("utf-8")) == small_limit
     # WHY the console length: the cap governs the log file, never live output.
     assert len(console.getvalue().encode("utf-8")) == lines * len(_LINE)
+
+
+def test_the_dropped_count_is_utf8_bytes_and_splits_no_character(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, small_limit: int
+) -> None:
+    """A multi-byte line is counted in UTF-8 bytes and is never written in part."""
+    _log_for(tmp_path, monkeypatch)
+    console = _Sink()
+    monkeypatch.setattr(sys, "stdout", console)
+    monkeypatch.setattr(sys, "stderr", console)
+    lines = 40
+    with runlog.RunLog.create(tmp_path) as log:
+        for _ in range(lines):
+            sys.stdout.write(_WIDE_LINE)
+        sys.stdout.flush()
+    raw = log.path.read_bytes()
+    closing = f"apply: log capped at {small_limit} bytes, 3872 byte(s) dropped\n"
+    assert raw.endswith(closing.encode("utf-8"))
+    body = raw[: -len(closing.encode("utf-8"))].decode("utf-8")
+    # WHY the whole-line equality: a write cut mid-character would neither decode
+    # as UTF-8 nor match the eight lines that fit the budget.
+    assert body == _WIDE_LINE * 8
+
+
+def test_a_degraded_cap_warns_under_the_apply_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A checkout without the schema warns under ``apply``, the command that asked."""
+    _log_for(tmp_path, monkeypatch)
+    root = tmp_path / "repo"
+    (root / "src" / "nucleus_svc").mkdir(parents=True)
+    (root / "src" / "flake.nix").touch()
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
+    with runlog.RunLog.create(tmp_path):
+        pass
+    assert capsys.readouterr().err == (
+        "apply: warning: services.schema.json not found; using the built-in maxSize"
+        " default 10000000\n"
+    )
 
 
 def test_a_hidden_stage_writes_through_the_same_cap(
