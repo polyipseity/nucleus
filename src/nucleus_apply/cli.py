@@ -1102,9 +1102,9 @@ def _post_rebuild(
                 stage=stage,
             )
         except post_activation.PostActivationError as error:
-            # WHY caught and continued: the mechanism these jobs replaced warned and
-            # carried on, so one failed job must not skip the hooks, the CA trust or
-            # the post-apply tail; the run still fails once those phases have run.
+            # WHY caught and continued: one failed job must not skip the hooks, the
+            # CA trust or the post-apply tail, so the failure is recorded here and the
+            # run still fails once those phases have run.
             failed_jobs = error
             run.record_failure()
     _prek_hooks(run.root, report=report, stage=stage)
