@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import logs_settings
-from nucleus_logs import console, context
+from nucleus_logs import cli, console, context
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -79,6 +79,11 @@ def test_the_cap_is_independent_of_the_rotation_threshold(
     monkeypatch.setattr(context, "repository_root", lambda: root)
     assert logs_settings.run_log_limit() == logs_settings.RUN_LOG_LIMIT
     assert context.rotation_default("maxSize", "10000000") == str(_SIZE)
+
+
+def test_the_size_fallback_is_the_rotation_constant() -> None:
+    """The logs size fallback is the rotation constant, never the run-log budget."""
+    assert cli._DEFAULT_MAX_SIZE == str(context.ROTATION_MAX_SIZE)
 
 
 def test_a_default_the_schema_cannot_supply_stays_the_commands_own_error(

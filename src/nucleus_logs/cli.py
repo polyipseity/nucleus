@@ -6,7 +6,6 @@ from pathlib import Path
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import logs_settings
 from nucleus.core.cli import CommandSpec, Option, Parsed, Positional, Subcommand
 from nucleus_logs import console, context, events, options, rotation, store, tree
 from nucleus_logs.options import Options
@@ -283,8 +282,8 @@ concern, one variable.
 """
 _DEFAULT_EXPIRY = "7d"
 
-"""The rotation size default when the schema names none, from its one owner."""
-_DEFAULT_MAX_SIZE = str(logs_settings.RUN_LOG_LIMIT)
+"""The rotation size default when the schema names none, from the rotation owner."""
+_DEFAULT_MAX_SIZE = str(context.ROTATION_MAX_SIZE)
 
 """The archive count default when the schema names none."""
 _DEFAULT_MAX_FILES = "4"

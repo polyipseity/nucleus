@@ -5,10 +5,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, logs_settings, stream, sudo
+from nucleus.core import jsonio, stream, sudo
 from nucleus.core.command import command_argv
 from nucleus_gc import console, context
 from nucleus_gc.options import Options
+from nucleus_logs import context as logs_context
 
 """Public API of this module."""
 __all__ = ("rotate_and_expire",)
@@ -20,7 +21,7 @@ _LOGGING = ("definitions", "loggingEntry", "properties")
 _FALLBACKS: Mapping[str, str] = {
     "compress": "true",
     "maxFiles": "4",
-    "maxSize": str(logs_settings.RUN_LOG_LIMIT),
+    "maxSize": str(logs_context.ROTATION_MAX_SIZE),
 }
 
 

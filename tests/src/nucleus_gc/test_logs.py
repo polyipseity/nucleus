@@ -7,6 +7,7 @@ import pytest
 from nucleus.core import process, sudo
 from nucleus.core.command import command_argv
 from nucleus_gc import console, context, logs, options
+from nucleus_logs import context as logs_context
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -45,6 +46,11 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
 
     monkeypatch.setattr(logs.stream, "run", run)
     return recorded
+
+
+def test_the_size_fallback_is_the_rotation_constant() -> None:
+    """The gc size fallback is the rotation constant both commands share."""
+    assert logs._FALLBACKS["maxSize"] == str(logs_context.ROTATION_MAX_SIZE)
 
 
 def test_missing_registry_skips_the_step(
