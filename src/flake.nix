@@ -860,6 +860,7 @@
             "nucleus_integrations"
             "nucleus_logs"
             "nucleus_macos"
+            "nucleus_nixos"
             "nucleus_packages"
             "nucleus_svc"
             "nucleus_test"
