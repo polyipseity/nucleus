@@ -24,6 +24,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import cast
 
+from nucleus import store
 from nucleus.core import cli_schema
 from nucleus.core.cli import CommandSpec
 from nucleus.core.jsonio import JSON
@@ -93,6 +94,9 @@ _INVENTORY_END = "# --- END GENERATED ---"
 
 """The line the check step matches to call the tree stale rather than broken."""
 _STALE_REPORT = "are stale"
+
+"""The module holding the command's Windows-only declaration."""
+_WINDOWS_APPLY_MODULE = "nucleus_windows.entry"
 
 """One JSON object as the spec decodes it, before any shape is checked."""
 type _Node = Mapping[str, _Node | Sequence[_Node] | str | bool | None]
@@ -675,39 +679,50 @@ def _render_file(spec: Mapping[str, _Node], root_flags: Sequence[_Node]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _command_module(name: str) -> ModuleType:
-    """Return the registered entry-point module for ``name``."""
+def _live_modules() -> Mapping[str, ModuleType]:
+    """Return each command's module, from the entry points or the static command map."""
+    # WHY the static map: the store tree and the Windows handover carry no
+    # distribution metadata, so the ``nucleus.commands`` lookup finds nothing
+    # there and :func:`nucleus.store.command_modules` names the modules instead.
+    modules: dict[str, ModuleType] = {}
     for point in metadata.entry_points(group="nucleus.commands"):
-        if point.name == name:
-            loaded = point.load()
-            if isinstance(loaded, ModuleType):
-                return loaded
-            raise TypeError(f"command '{name}' entry point did not load a module")
-    raise LookupError(f"command '{name}' has no nucleus.commands entry point")
+        loaded = point.load()
+        if not isinstance(loaded, ModuleType):
+            raise TypeError(f"command '{point.name}' entry point did not load a module")
+        modules[point.name] = loaded
+    if modules:
+        return modules
+    return {
+        name: importlib.import_module(path)
+        for name, path in store.command_modules().items()
+    }
+
+
+def _command_spec(origin: str, module: ModuleType) -> CommandSpec:
+    """Return the CommandSpec ``origin`` names, failing when it exposes none."""
+    spec = getattr(module, "COMMAND_SPEC", None)
+    if not isinstance(spec, CommandSpec):
+        raise TypeError(f"{origin} exposes no CommandSpec")
+    return spec
 
 
 def live_specs(root: Path) -> tuple[CommandSpec, ...]:
-    """Return every command's live CommandSpec from the installed entry points.
-
-    ``apply`` has a POSIX and a Windows declaration; both are included so the
-    platform-scoped flags merge into one completion app.
-    """
-    names = sorted(
-        point.name for point in metadata.entry_points(group="nucleus.commands")
-    )
+    """Return every command's live CommandSpec, from the entry points or the static map."""
+    # WHY the Windows declaration: ``apply`` also declares Windows-only flags,
+    # which are included so the platform-scoped flags merge into one completion
+    # app; the static map already names that module on Windows, so it is added
+    # only when the name resolved to a different module.
+    windows = importlib.import_module(_WINDOWS_APPLY_MODULE)
     specs: list[CommandSpec] = []
-    for name in names:
-        module = _command_module(name)
-        spec = getattr(module, "COMMAND_SPEC", None)
-        if not isinstance(spec, CommandSpec):
-            raise TypeError(f"command '{name}' exposes no CommandSpec")
-        specs.append(spec)
-        if name == "apply":
-            windows = importlib.import_module("nucleus_windows.entry")
-            platform_spec = getattr(windows, "COMMAND_SPEC", None)
-            if not isinstance(platform_spec, CommandSpec):
-                raise TypeError("nucleus_windows.entry exposes no CommandSpec")
-            specs.append(platform_spec)
+    for name, module in sorted(_live_modules().items()):
+        specs.append(_command_spec(name, module))
+        if name == "apply" and module is not windows:
+            specs.append(_command_spec(_WINDOWS_APPLY_MODULE, windows))
+    if not specs:
+        raise LookupError(
+            "the completions generator found no commands: neither the "
+            "nucleus.commands entry points nor the static command map names one"
+        )
     return tuple(specs)
 
 

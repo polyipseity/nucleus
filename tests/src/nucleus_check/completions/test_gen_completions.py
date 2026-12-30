@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus import store
 from nucleus.core.cli import ROOT_OPTIONS, CommandSpec, Option, Positional, Subcommand
 from nucleus_check.completions import generate
 from tests.scripts_support import REPO_ROOT, capture, require_tool
@@ -987,6 +988,29 @@ def test_extra_spec_command_fails_check_naming_the_single_file(
         "\\", "/"
     ), f"gen-completions: extra spec command detection: {detail}"
     assert "_nucleus-zzz-extra-command" not in output, detail
+
+
+def test_empty_entry_points_fall_back_to_the_static_command_map(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tree without entry points yields the static map's commands, not none."""
+    installed = tuple(spec.name for spec in generate.live_specs(REPO_ROOT))
+    monkeypatch.setattr(generate.metadata, "entry_points", lambda **_kwargs: ())
+    static = tuple(spec.name for spec in generate.live_specs(REPO_ROOT))
+    assert installed and static == installed, (
+        "gen-completions: static command map fallback: "
+        f"installed={installed} static={static}"
+    )
+
+
+def test_no_command_anywhere_raises_instead_of_an_empty_spec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Neither entry points nor the static map naming a command is an error."""
+    monkeypatch.setattr(generate.metadata, "entry_points", lambda **_kwargs: ())
+    monkeypatch.setattr(store, "command_modules", dict)
+    with pytest.raises(LookupError, match="found no commands"):
+        generate.live_specs(REPO_ROOT)
 
 
 def _count_lines(text: str, needle: str) -> int:
