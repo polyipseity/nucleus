@@ -2,15 +2,15 @@
 
 Every resolver here covers the host name, the log roots, and the rotation
 defaults the services schema supplies. The log-root templates and their errors
-come from :mod:`nucleus.core.services`.
+come from :mod:`nucleus.core.services`, and the defaults from
+:mod:`nucleus.core.logs_settings`, which owns the fallback sizes as well as its
+own run-log budget.
 """
 
 import os
-from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
 
-from nucleus.core import jsonio, platform_, repo, services
+from nucleus.core import logs_settings, platform_, repo, services
 from nucleus_logs import console
 
 """Public API of this module."""
@@ -32,9 +32,6 @@ _USER_LOG_ENV = "NUCLEUS_LOG_DIR"
 
 """The environment variable that overrides the SYSTEM log root."""
 _SYSTEM_LOG_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
-
-"""The schema location of the logging defaults."""
-_LOGGING_PATH = ("definitions", "loggingEntry", "properties")
 
 
 def host_name() -> str:
@@ -82,41 +79,21 @@ def repository_root() -> Path:
 def rotation_default(field: str, fallback: str) -> str:
     """Return the services schema default for ``field``, or ``fallback`` with a warning.
 
-    A missing, null, or false default is the same case as an absent one.
+    The core reader owns the schema lookup, its warning, and the fallback; this
+    function owns only the failures the command reports as its own F1 errors.
+
+    Raises:
+        console.LogsError: When the default ``field`` names is not the shape the
+            field needs, so ``nucleus logs`` reports one error line and stops.
     """
     try:
         root = repository_root()
     except console.LogsError:
-        console.warn(
-            f"repo root unresolvable; using the built-in {field} default {fallback}"
-        )
-        return fallback
-    schema = root / "src" / "nucleus_svc" / "services.schema.json"
-    if not schema.is_file():
-        console.warn(
-            f"services.schema.json not found; using the built-in {field} default {fallback}"
-        )
-        return fallback
-    value = _schema_value(schema, field)
-    if value is None or value is False:
-        console.warn(
-            f"services.schema.json has no {field} default; using the built-in default {fallback}"
-        )
-        return fallback
-    return _scalar_text(value)
-
-
-def _schema_value(schema: Path, field: str) -> jsonio.JSON:
-    """Return the logging default for ``field``, or ``None`` when the schema has none."""
-    node: jsonio.JSON = jsonio.read(schema)
-    for key in (*_LOGGING_PATH, field, "default"):
-        if not isinstance(node, Mapping):
-            return None
-        object_node = _object(node)
-        if object_node is None or key not in object_node:
-            return None
-        node = object_node[key]
-    return node
+        return logs_settings.logging_default(None, field, fallback)
+    try:
+        return logs_settings.logging_default(root, field, fallback)
+    except logs_settings.LoggingDefaultError as error:
+        raise console.LogsError(str(error)) from error
 
 
 def _default_log_root(field: str) -> Path:
@@ -128,22 +105,3 @@ def _default_log_root(field: str) -> Path:
     except services.ServicesError as error:
         raise console.LogsError(str(error)) from error
     return services.expand_template(template)
-
-
-def _scalar_text(value: jsonio.JSON) -> str:
-    """Return ``value`` as scalar text."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float, str)):
-        return str(value)
-    raise console.LogsError(
-        f"services.schema.json logging default is not a scalar: {value!r}"
-    )
-
-
-def _object(value: jsonio.JSON) -> Mapping[str, jsonio.JSON] | None:
-    """Return ``value`` as a string-keyed object, or ``None`` when it is not one."""
-    if not isinstance(value, Mapping):
-        return None
-    # WHY the cast: the recursive `JSON` alias loses its type arguments.
-    return cast("Mapping[str, jsonio.JSON]", value)

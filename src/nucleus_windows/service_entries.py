@@ -140,7 +140,6 @@ __all__ = (
     "rv_packages_main",
     "ssh_host_key_main",
     "steamcmd_main",
-    "terminal_activation_main",
     "wallpapers_main",
     "wifi_mac_main",
     "winget_configuration_main",
@@ -521,19 +520,6 @@ def ensure_log_dir_main(
         return 2
     system_misc.ensure_log_dir(
         Path(parsed["--services-json"]), Path(parsed["--repo-root"])
-    )
-    return 0
-
-
-def terminal_activation_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
-) -> int:
-    """Run the pending terminal activations for one user profile."""
-    parsed = _parse(argv, ("--local-app-data",))
-    if parsed is None:
-        return 2
-    system_misc.terminal_activations(
-        Path(parsed["--local-app-data"]), report=report, stage=stage
     )
     return 0
 
@@ -993,7 +979,11 @@ def _user_path(argv: Sequence[str]) -> int:
 def rv_packages_main(
     argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> int:
-    """Sync the live checkout's rv project, rejecting an unusable root."""
+    """Sync the live checkout's rv project, rejecting an unusable root.
+
+    A failed sync answers 1 without a line of its own, because the core step
+    already reported it under its own label.
+    """
     parsed = _parse(argv, ("--repo-root", "--enabled"), optional=("--rv-exe",))
     if parsed is None:
         return 2
@@ -1009,8 +999,9 @@ def rv_packages_main(
             report=report,
             stage=stage,
         )
-    except rv_packages.RvPackagesError as error:
-        _error(str(error))
+    except rv_packages.RvPackagesError:
+        # WHY no line here: the core step writes its own labelled error before it
+        # raises, so a line here would print one failure under two labels.
         return 1
     return 0
 
@@ -2428,7 +2419,6 @@ _ENTRY_POINTS = {
     "steamcmd": steamcmd_main,
     "superpowers-plugin": superpowers_main,
     "symlink-manifest": symlink_manifest_main,
-    "terminal-activation": terminal_activation_main,
     "user-configs": user_configs_main,
     "user-registry": user_registry_main,
     "user-state": user_state_main,

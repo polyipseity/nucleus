@@ -1,4 +1,4 @@
-"""Tests for the pre-flight guards and the terminal-context activations."""
+"""Tests for the pre-flight guards."""
 
 import sys
 from collections.abc import Mapping
@@ -8,7 +8,7 @@ import pytest
 
 from nucleus.core import process, stream, sudo
 from nucleus.core.command import command_argv
-from nucleus_apply import env, preflight, terminal
+from nucleus_apply import env, preflight
 from nucleus_apply.console import ApplyError
 
 """Public API of this test module (empty)."""
@@ -260,49 +260,6 @@ def test_linux_builder_start_is_reported(
     monkeypatch.setattr(preflight.stream, "run", fake)
     assert preflight.linux_builder(tmp_path) is True
     assert seen[0] == command_argv(tmp_path / "src", "svc", "status", "linux-builder")
-
-
-@pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="the phase feeds each line to bash, which this host does not have",
-)
-def test_terminal_activations_run_each_line_and_remove_the_manifest(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Each pending command runs once, and the manifest is removed afterwards.
-
-    WHY the portable line: the phase feeds each line to ``bash``, so the marker
-    is written by a shell builtin through a path with forward slashes, which is
-    the one spelling ``bash`` resolves on every host.
-    """
-    manifest = tmp_path / "terminal-activations.list"
-    marker = tmp_path / "ran"
-    manifest.write_text(
-        f"# comment\nprintf ran > {marker.as_posix()}\nfalse\n", encoding="utf-8"
-    )
-    terminal.run(tmp_path)
-    assert marker.is_file()
-    assert not manifest.exists()
-    out = capsys.readouterr()
-    assert "terminal-activations: 2 terminal-context activation(s)\n" in out.out
-    assert "command exited with error (continuing)" in out.err
-
-
-def test_a_comment_only_manifest_is_removed_without_running(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A manifest with no commands is deleted quietly."""
-    manifest = tmp_path / "terminal-activations.list"
-    manifest.write_text("# nothing today\n", encoding="utf-8")
-    terminal.run(tmp_path)
-    assert not manifest.exists()
-    assert capsys.readouterr().out == ""
-
-
-def test_an_absent_manifest_is_ignored(tmp_path: Path) -> None:
-    """A host with no pending activations runs nothing."""
-    terminal.run(tmp_path)
-    assert sorted(path.name for path in tmp_path.iterdir()) == []
 
 
 def test_preflight_host_key_generation_streams_and_fails_loudly(

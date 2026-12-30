@@ -5,10 +5,101 @@ from pathlib import Path
 
 import pytest
 
-from nucleus_logs import context
+from nucleus.core import logs_settings
+from nucleus_logs import cli, console, context
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The size default the temporary logging schema carries."""
+_SIZE = 4096
+
+
+def _checkout_with_schema(tmp_path: Path, size: object = _SIZE) -> Path:
+    """Return a temporary checkout whose logging ``maxSize`` default is ``size``."""
+    root = tmp_path / "repo"
+    schema = root / "src" / "nucleus_svc" / "services.schema.json"
+    schema.parent.mkdir(parents=True)
+    (root / "src" / "flake.nix").touch()
+    document: dict[str, object] = {
+        "definitions": {"loggingEntry": {"properties": {"maxSize": {"default": size}}}}
+    }
+    schema.write_text(json.dumps(document), encoding="utf-8")
+    return root
+
+
+def test_the_rotation_default_is_the_logging_schema_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rotation threshold is the schema's logging size default."""
+    root = _checkout_with_schema(tmp_path)
+    monkeypatch.setattr(context, "repository_root", lambda: root)
+    assert context.rotation_default("maxSize", "10000000") == str(_SIZE)
+
+
+def test_an_unresolvable_checkout_warns_and_keeps_the_fallback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unresolvable checkout warns under the command's label and keeps the fallback."""
+
+    def fail() -> Path:
+        """Stand in for a checkout the command cannot resolve."""
+        raise console.LogsError("no checkout")
+
+    monkeypatch.setattr(context, "repository_root", fail)
+    assert context.rotation_default("maxSize", "10000000") == "10000000"
+    assert capsys.readouterr().err == (
+        "logs: warning: repo root unresolvable; using the built-in maxSize default"
+        " 10000000\n"
+    )
+
+
+def test_the_rotation_default_delegates_to_the_one_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rotation default is the core reader's answer, so only one reader remains."""
+    seen: list[tuple[str, str]] = []
+
+    def reader(root: Path | None, field: str, fallback: str) -> str:
+        """Record the delegation and answer a value no schema carries."""
+        del root
+        seen.append((field, fallback))
+        return "delegated"
+
+    monkeypatch.setattr(logs_settings, "logging_default", reader)
+    assert context.rotation_default("maxSize", "10000000") == "delegated"
+    assert seen == [("maxSize", "10000000")]
+
+
+def test_the_cap_is_independent_of_the_rotation_threshold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A schema rotation threshold leaves the run-log cap at the built-in budget."""
+    root = _checkout_with_schema(tmp_path)
+    monkeypatch.setattr(context, "repository_root", lambda: root)
+    assert logs_settings.run_log_limit() == logs_settings.RUN_LOG_LIMIT
+    assert context.rotation_default("maxSize", "10000000") == str(_SIZE)
+
+
+def test_the_size_fallback_is_the_rotation_constant() -> None:
+    """The logs size fallback is the rotation constant, never the run-log budget."""
+    assert cli._DEFAULT_MAX_SIZE == str(logs_settings.ROTATION_MAX_SIZE)
+
+
+def test_the_rotation_constant_has_one_owner() -> None:
+    """The rotation threshold lives in the core reader, not in this command's context."""
+    assert not hasattr(context, "ROTATION_MAX_SIZE")
+
+
+def test_a_default_the_schema_cannot_supply_stays_the_commands_own_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A malformed size default is reported as the command's own error, not a traceback."""
+    root = _checkout_with_schema(tmp_path, ["big"])
+    monkeypatch.setattr(context, "repository_root", lambda: root)
+    with pytest.raises(console.LogsError):
+        context.rotation_default("maxSize", "10000000")
+
 
 """The USER template the real registry gives the Windows host."""
 _USER_TEMPLATE = "%LOCALAPPDATA%\\nucleus\\log"

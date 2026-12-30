@@ -7,7 +7,6 @@ import pytest
 
 from nucleus_check.checks import activation_sources
 from nucleus_check.registration import StepContext
-from nucleus_utils import agents
 from tests.src.nucleus_check.checks._steps import make_context
 
 """Public API of this test module (empty)."""
@@ -19,6 +18,9 @@ _PAYLOADS = (
     "src/users/default/pi/litellm-models.json",
 )
 
+"""The repository root this test file lives under, so the step can read its module."""
+_REPO_ROOT = Path(__file__).resolve().parents[4]
+
 """A POSIX home-manager module whose rv entry sits behind the Windows host test."""
 _POSIX_MODULE = """\
 {
@@ -29,6 +31,24 @@ _POSIX_MODULE = """\
       ''
     );
   };
+}
+"""
+
+"""A POSIX home-manager module that merges the gated rv entry with an ungated one."""
+_MERGED_MODULE = """\
+{
+  config = lib.mkMerge [
+    {
+      provisionRvPackages = lib.mkIf pkgs.stdenv.hostPlatform.isWindows ''
+        nucleus packages sync-rv "${repoRoot}"
+      '';
+    }
+    {
+      provisionRvPackages = ''
+        nucleus packages sync-rv "${repoRoot}"
+      '';
+    }
+  ];
 }
 """
 
@@ -147,29 +167,6 @@ def test_a_missing_pi_seed_source_fails(
     assert "src/users/default/pi/npm/bunfig.toml" in capsys.readouterr().err
 
 
-def test_a_host_spelled_pi_source_is_reported_posix(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """A backslash-spelled seed source is reported with POSIX separators."""
-    root = _repo(tmp_path)
-    (root / "src" / "users" / "default" / "pi" / "settings.json").unlink()
-    original = agents._pi_source
-
-    def _backslash(entry: tuple[str, ...]) -> str:
-        """Spell the Pi settings source with backslash separators."""
-        if entry == ("settings.json",):
-            return r"src\users\default\pi\settings.json"
-        return original(entry)
-
-    monkeypatch.setattr(agents, "_pi_source", _backslash)
-    assert activation_sources.run(_step(root), ()) == 1
-    reported = capsys.readouterr().err
-    assert "src/users/default/pi/settings.json" in reported
-    assert "src\\users\\default\\pi\\settings.json" not in reported
-
-
 def test_a_missing_harness_payload_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -218,6 +215,17 @@ def test_an_unguarded_rv_entry_fails(
     assert "pkgs.stdenv.hostPlatform.isWindows" in reported
 
 
+def test_an_ungated_rv_declaration_after_a_gated_one_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A second, ungated declaration still runs the sync on POSIX, so it fails."""
+    root = _repo(tmp_path, module=_MERGED_MODULE)
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "provisionRvPackages = ''" in reported
+    assert "neither it nor the following" in reported
+
+
 def test_a_negated_rv_guard_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -244,19 +252,31 @@ def test_a_commented_out_rv_guard_fails(
     assert "lib.mkIf" in reported
 
 
-def test_a_fully_commented_out_rv_declaration_passes(
+def test_a_fully_commented_out_rv_declaration_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A declaration only a comment holds is no declaration at all."""
+    """A declaration only a comment holds leaves the entry undeclared, so it fails."""
     root = _repo(tmp_path, module=_COMMENTED_OUT_DECLARATION_MODULE)
-    assert activation_sources.run(_step(root), ()) == 0
-    assert "every activation source resolves" in capsys.readouterr().out
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "no provisionRvPackages declaration" in reported
 
 
-def test_an_absent_rv_entry_passes(
+def test_an_absent_rv_entry_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A POSIX module that never runs the sync is the other passing state."""
+    """A module that drops the entry stops gating the sync, so it fails."""
     root = _repo(tmp_path, module="{ config = { }; }\n")
-    assert activation_sources.run(_step(root), ()) == 0
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "no provisionRvPackages declaration" in reported
+    assert "pkgs.stdenv.hostPlatform.isWindows" in reported
+
+
+def test_the_real_checkout_declares_the_expected_rv_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The checkout's own module passes the step, so the entry is declared and gated."""
+    context = make_context(tmp_path, repo_root=_REPO_ROOT, number=17)
+    assert activation_sources.run(context, ()) == 0
     assert "every activation source resolves" in capsys.readouterr().out

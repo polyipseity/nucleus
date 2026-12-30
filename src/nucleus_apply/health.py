@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, space, stream, sudo
+from nucleus.core import jsonio, logs_settings, space, stream, sudo
 from nucleus_apply import console, env
 from nucleus_apply.store import audit
 from nucleus_logs import console as logs_console
@@ -156,8 +156,7 @@ def _check_log_health(
     user_root = env.log_dir(root)
     system_root = env.system_log_dir(root)
     services = _services(root)
-    schema = _schema(root)
-    default_max = _default_max_size(schema)
+    default_max = _rotation_max_size(root)
     for directory in (user_root, system_root):
         if directory.is_dir():
             if not os.access(directory, os.W_OK):
@@ -271,30 +270,22 @@ def _services(root: Path) -> Mapping[str, jsonio.JSON]:
     return env.services_document(root)
 
 
-def _schema(root: Path) -> Mapping[str, jsonio.JSON]:
-    """Return the service registry schema object."""
-    document = _object(
-        jsonio.read(root / "src" / "nucleus_svc" / "services.schema.json")
-    )
-    if document is None:
-        raise console.ApplyError("the service schema is not a JSON object")
-    return document
-
-
-def _default_max_size(schema: Mapping[str, jsonio.JSON]) -> int:
-    """Return the schema's default ``maxSize``."""
-    definitions = _object(schema.get("definitions"))
-    if definitions is not None:
-        entry = _object(definitions.get("loggingEntry"))
-        if entry is not None:
-            properties = _object(entry.get("properties"))
-            if properties is not None:
-                size = _object(properties.get("maxSize"))
-                if size is not None:
-                    default = size.get("default")
-                    if isinstance(default, int):
-                        return default
-    return 10000000
+def _rotation_max_size(root: Path) -> int:
+    """Return the size one service log rotates at, as the schema's ``maxSize`` default states it."""
+    try:
+        text = logs_settings.logging_default(
+            root, "maxSize", str(logs_settings.ROTATION_MAX_SIZE), _LABEL
+        )
+    except logs_settings.LoggingDefaultError as error:
+        # WHY translated here: this caller reports apply errors, so the reader's
+        # own exception must not escape the check unlabelled.
+        raise console.ApplyError(str(error)) from error
+    try:
+        return int(text)
+    except ValueError as error:
+        raise console.ApplyError(
+            f"the schema maxSize default is not a byte count: {text}"
+        ) from error
 
 
 def _max_size(settings: Mapping[str, jsonio.JSON], default: int) -> int:

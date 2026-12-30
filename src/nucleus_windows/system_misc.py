@@ -1,14 +1,13 @@
-"""Four small Windows system steps that converge a file or a directory.
+"""Three small Windows system steps that converge a file or a directory.
 
 ``agent_host_shell`` writes the wrapper a VS Code profile points at,
-``terminal_activations`` runs whatever a manifest lists, ``ensure_log_dir``
-creates the log subdirectories every service declares, and
+``ensure_log_dir`` creates the log subdirectories every service declares, and
 ``replica_sync_scheduled_task`` checks the replica sync's handover exists and
 removes the task when the feature is off.
 
-Each step has its own tolerance: a missing manifest is a no-op rather than a
-failure, a failing activation is a warning the apply continues past, and a task
-that the DSC file owns is removed here only when it is being disabled.
+Each step has its own tolerance: a missing handover is a warning rather than a
+failure, and a task that the DSC file owns is removed here only when it is being
+disabled.
 """
 
 import sys
@@ -27,7 +26,6 @@ __all__ = (
     "agent_host_shell",
     "ensure_log_dir",
     "replica_sync_scheduled_task",
-    "terminal_activations",
 )
 
 """The command name these steps report under."""
@@ -55,46 +53,6 @@ def agent_host_shell(program_data: Path) -> Path:
     )
     _emit(_COMMAND, f"wrote {wrapper}")
     return wrapper
-
-
-def terminal_activations(
-    local_app_data: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
-) -> tuple[str, ...]:
-    """Run every command a terminal-activation manifest lists, then remove it.
-
-    The manifest is written by a host that needs a real terminal, so on Windows
-    it is normally absent and this answers nothing. A failing command is a
-    warning rather than an error, because the apply continues past it.
-    """
-    manifest = local_app_data / "nucleus" / "terminal-activations.list"
-    if not manifest.exists():
-        return ()
-    lines = tuple(
-        line.strip()
-        for line in manifest.read_text().splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    )
-    manifest.unlink()
-    if not lines:
-        return ()
-    _emit(_COMMAND, f"{len(lines)} terminal-context activation(s)")
-    for line in lines:
-        _emit(_COMMAND, line)
-        completed = stream.run(
-            (*_shell(), "-Command", line),
-            display=stream.Display.LIVE,
-            label=_COMMAND,
-            check=False,
-            report=report,
-            stage=stage,
-        )
-        if not completed.ok:
-            _emit(
-                _COMMAND,
-                f"command exited with error (continuing): {completed.stderr}",
-                Level.WARNING,
-            )
-    return lines
 
 
 def ensure_log_dir(services_json: Path, repo_root: Path) -> tuple[Path, ...]:
@@ -157,11 +115,6 @@ def _emit(command: str, message: str, level: Level | None = None) -> None:
         stdout=sys.stdout,
         stderr=sys.stderr,
     )
-
-
-def _shell() -> tuple[str, ...]:
-    """Return the shell a manifest line runs in."""
-    return ("pwsh",)
 
 
 def _services(value: JSON) -> Mapping[str, JSON]:

@@ -22,6 +22,7 @@ import codecs
 import io
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import threading
@@ -31,9 +32,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import IO, NoReturn, TextIO, cast
+from typing import IO, NoReturn, Protocol, TextIO, cast
 
-from nucleus.core import output, process
+from nucleus.core import logs_settings, output, process
 
 """Public API of this module."""
 __all__ = (
@@ -52,6 +53,12 @@ _TERM_GRACE = 1.0
 
 """How long readers drain after the direct child exits, in seconds."""
 _DRAIN_GRACE = 1.0
+
+"""How long an ended child gets to be collected before the run names it as stuck."""
+_REAP_GRACE = 5.0
+
+"""How long an interrupted child gets to act on the forwarded interrupt, in seconds."""
+_INTERRUPT_GRACE = 2.0
 
 """How often the caller thread polls the child and the watch, in seconds."""
 _POLL_SECONDS = 0.02
@@ -164,6 +171,19 @@ class Report:
         return cls(frozenset(tokens), log_path, stream_failure_tail, failure_hint)
 
 
+class _LogSink(Protocol):
+    """One log file the run writes child lines through and closes."""
+
+    def write(self, text: str, /) -> int | None:
+        """Append ``text`` to the log."""
+
+    def flush(self) -> None:
+        """Flush what has been appended."""
+
+    def close(self) -> None:
+        """Close the log."""
+
+
 def run(
     argv: Sequence[str],
     *,
@@ -251,8 +271,8 @@ def run(
         stdout_arg = subprocess.PIPE
         stderr_arg = subprocess.PIPE
 
-    log_handle: TextIO | None = None
-    report_handle: TextIO | None = None
+    log_handle: _LogSink | None = None
+    report_handle: _LogSink | None = None
     same_log_path = (
         live
         and log is not None
@@ -274,6 +294,18 @@ def run(
         _close(log_handle)
         raise
 
+    # WHY only a child the run may have to end leads its own group: a child in
+    # its own group leaves the terminal's foreground group, and the terminal
+    # then stops it on the first read (SIGTTIN) or the first change (SIGTTOU) of
+    # that terminal, which a job that repairs or drives the terminal does.
+    # Handing the foreground over instead would take the interrupt away from
+    # this process, which is what turns the operator's Ctrl-C into its own
+    # status and one failure line. WHY not ``start_new_session``: a new session
+    # drops the controlling terminal, and the children that inherit this one
+    # (``sudo -v``, the apply launcher) prompt on it. WHY the scope stays the
+    # children a run may end: that is the deliberate inverse of "give every
+    # supervised child ``start_new_session``", kept so the prompting children
+    # above keep that terminal.
     grouped = timeout is not None or (watch is not None and watch.deadline > 0)
     child: subprocess.Popen[bytes]
     try:
@@ -302,6 +334,10 @@ def run(
         raise
 
     tail = _Tail() if hidden_stage and report.stream_failure_tail else None
+    # WHY no arm ending the child here: ``_supervise`` ends it on every
+    # exception it can raise, and a second arm would repeat the signal and the
+    # bounded reaps (about eight seconds) on a child the first one left behind,
+    # printing the survivor line twice on a run that is already failing.
     try:
         return _supervise(
             child,
@@ -323,11 +359,6 @@ def run(
             stdio=stdio,
             check=check,
         )
-    except BaseException:
-        if child.poll() is None:
-            process.end_tree(child, grace=_TERM_GRACE)
-            child.wait()
-        raise
     finally:
         _close(report_handle)
         _close(log_handle)
@@ -361,8 +392,8 @@ def _supervise(
     show_console: bool,
     out_sink: TextIO,
     err_sink: TextIO,
-    log_handle: TextIO | None,
-    report_handle: TextIO | None,
+    log_handle: _LogSink | None,
+    report_handle: _LogSink | None,
     report_log_path: Path | None,
     tail: _Tail | None,
     failure_hint: str | None,
@@ -378,11 +409,6 @@ def _supervise(
     activity = _Activity()
     watcher = _Watcher(watch) if watch is not None else None
     writer: threading.Thread | None = None
-    if encoded_input is not None and child.stdin is not None:
-        writer = threading.Thread(
-            target=_write_input, args=(child.stdin, encoded_input), daemon=True
-        )
-        writer.start()
 
     stdout_raw: list[str] = []
     stderr_raw: list[str] = []
@@ -411,6 +437,13 @@ def _supervise(
     timed_out = False
     pumps_finished = False
     try:
+        # WHY the writer starts here: its thread can refuse to start, and the
+        # arm below is what ends a child whose supervisor never got going.
+        if encoded_input is not None and child.stdin is not None:
+            writer = threading.Thread(
+                target=_write_input, args=(child.stdin, encoded_input), daemon=True
+            )
+            writer.start()
         if stdio is Stdio.PIPE:
             for pipe, sink, raw, paint in (
                 (
@@ -473,8 +506,8 @@ def _supervise(
             # end marker or line after the watch had already expired.
             for pump, _pump_thread, _reader in pumps:
                 pump.stop()
-            process.end_tree(child, grace=_TERM_GRACE)
-            child.wait()
+            process.end_tree(child, label=label, grace=_TERM_GRACE)
+            _reap(child, label=label, err_sink=err_sink)
             _finish_pumps(pumps)
             pumps_finished = True
             watch.on_expire(
@@ -487,8 +520,8 @@ def _supervise(
             )
             raise RuntimeError("lock watch expiry callback returned")
         if timed_out:
-            process.end_tree(child, grace=_TERM_GRACE)
-            child.wait()
+            process.end_tree(child, label=label, grace=_TERM_GRACE)
+            _reap(child, label=label, err_sink=err_sink)
             _finish_pumps(pumps)
             pumps_finished = True
             raise TimeoutError(f"timed out after {timeout}s: {command!r}")
@@ -518,10 +551,13 @@ def _supervise(
         if check and not completed.ok:
             raise process.CommandFailed(completed)
         return completed
-    except BaseException:
+    except BaseException as error:
         if child.poll() is None:
-            process.end_tree(child, grace=_TERM_GRACE)
-            child.wait()
+            # WHY the pumps keep running: the child's shutdown output and the
+            # failure tail a hidden stage reports are part of this run's record,
+            # and a pump stopped before the signal drops both from the console
+            # and the run log.
+            _end_child(child, error=error, label=label, err_sink=err_sink)
         raise
     finally:
         if not pumps_finished:
@@ -613,8 +649,8 @@ class _Pump:
         pipe: io.BufferedReader,
         *,
         sink: TextIO | None,
-        log_handle: TextIO | None,
-        report_handle: TextIO | None,
+        log_handle: _LogSink | None,
+        report_handle: _LogSink | None,
         label: str,
         watcher: _Watcher | None,
         activity: _Activity,
@@ -768,8 +804,8 @@ def _split_lines(buffer: str, pending_cr: bool = False) -> tuple[list[str], str,
 
 def _write_line(
     sink: TextIO | None,
-    log_handle: TextIO | None,
-    report_handle: TextIO | None,
+    log_handle: _LogSink | None,
+    report_handle: _LogSink | None,
     label: str,
     line: str,
     paint: output.Palette,
@@ -835,13 +871,25 @@ def _emit_failure_tail(
     )
 
 
-def _open_log(path: Path) -> TextIO:
-    """Create ``path``'s parent directories and open it for appending."""
+def _open_log(path: Path) -> _LogSink:
+    """Create ``path``'s parent directories and open it for appending.
+
+    A path an active run log holds is opened through that log instead, so the
+    console tee and a hidden stage spend one budget in one order rather than
+    appending to one file through two handles.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    return path.open("a", encoding="utf-8")
+    shared = logs_settings.join(path)
+    if shared is not None:
+        return shared
+    # WHY no newline translation: the shared capped log this falls back from
+    # opens with ``newline=""``, so a fallback that translated newlines would
+    # write a different file than the shared path on a platform whose separator
+    # is not one LF.
+    return path.open("a", encoding="utf-8", newline="")
 
 
-def _close(handle: TextIO | None) -> None:
+def _close(handle: _LogSink | None) -> None:
     """Close ``handle`` when one is open."""
     if handle is not None:
         handle.close()
@@ -882,3 +930,63 @@ def _finish_pumps(
         remaining = stop_deadline - time.monotonic()
         if remaining > 0:
             thread.join(timeout=remaining)
+
+
+def _end_child(
+    child: subprocess.Popen[bytes],
+    *,
+    error: BaseException,
+    label: str,
+    err_sink: TextIO,
+) -> None:
+    """End the child's tree after ``error``, forwarding an interrupt before the signals.
+
+    WHY the forward only to a grouped child: a child that leads its own group no
+    longer receives the terminal's interrupt, so forwarding it lets the child's
+    own handler print its one failure line and report the SIGINT status instead
+    of the SIGTERM status a bare tree end would report; an ungrouped child shares
+    this process's group, so a terminal interrupt has already signalled it and a
+    second interrupt would reach a nested run that is still unwinding, while an
+    interrupt sent to this pid alone (``kill -INT``) never reaches that child at
+    all, so the tree end below is the only signal it receives. WHY not on
+    Windows: there is no SIGINT to forward there, ``os.kill`` terminates the
+    direct child alone, and the tree is ended by ``taskkill /T`` below. WHY the
+    bound: a child that ignores a signal must not hang the run that is already
+    failing.
+    """
+    # WHY ``child.stdin`` is never closed here: ``_write_input`` owns that pipe
+    # on its own daemon thread, so closing it under the writer raises there and
+    # prints a second traceback from a thread nobody is watching.
+    if isinstance(error, KeyboardInterrupt) and sys.platform != "win32":
+        if process.leads_group(child):
+            process.signal_tree(child, signal.SIGINT, label=label)
+            if _collected(child, _INTERRUPT_GRACE):
+                return
+    process.end_tree(child, label=label, grace=_TERM_GRACE)
+    _reap(child, label=label, err_sink=err_sink)
+
+
+def _collected(child: subprocess.Popen[bytes], timeout: float) -> bool:
+    """Return whether ``child`` exited within ``timeout`` seconds."""
+    try:
+        child.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
+def _reap(child: subprocess.Popen[bytes], *, label: str, err_sink: TextIO) -> None:
+    """Collect an ended child within the reap grace and name one that outlives it.
+
+    WHY the bound: the child may be stuck in the kernel with SIGKILL already
+    delivered, and waiting for it would hang the path that carries the error the
+    caller is about to re-raise. WHY the report: a process left behind is a fact
+    the operator has to learn, and silence here is what hid the negative-pid bug.
+    """
+    try:
+        child.wait(timeout=_REAP_GRACE)
+    except subprocess.TimeoutExpired:
+        forward_text(
+            err_sink,
+            f"{label}: process {child.pid} survived SIGKILL and was left behind\n",
+        )

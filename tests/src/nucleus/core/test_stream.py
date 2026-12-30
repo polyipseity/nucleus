@@ -1,9 +1,14 @@
 """Tests for the observed-child runner and the text forwarder."""
 
 import ast
+import importlib
 import io
 import os
+import pathlib
+import select
 import shlex
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -16,6 +21,7 @@ import pytest
 from nucleus.core import (
     activation,
     dev_repos,
+    logs_settings,
     output,
     process,
     repo,
@@ -28,6 +34,92 @@ from nucleus.core import (
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The bootstrap that makes a fresh PTY the script's own controlling terminal."""
+_PTY_BOOTSTRAP = (
+    "import fcntl\n"
+    "import os\n"
+    "import termios\n"
+    "os.setsid()\n"
+    "fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
+)
+
+"""The log lines the fallback-versus-shared byte agreement is pinned on."""
+_LOG_LINES = ("test: ends in a newline\n", "test: does not end in a newline")
+
+"""The child that answers the operator's interrupt the way the apply does."""
+_QUIET_INTERRUPT_CHILD = (
+    "import os, signal, sys, time\n"
+    "signal.signal(signal.SIGINT, lambda *_args: sys.exit(130))\n"
+    "print('CHILD %d' % os.getpid(), flush=True)\n"
+    "time.sleep(60)\n"
+)
+
+
+def _run_in_pty(
+    script: str, *, feed: bytes = b"", feed_at: float = 0.0, timeout: float = 20.0
+) -> tuple[int, str]:
+    """Run ``script`` as a session leader on a fresh PTY and return its status and text.
+
+    WHY the session: a PTY is a terminal only for the session leader that makes
+    it the controlling terminal, and these tests observe job control. WHY the
+    kill: a supervised child that outlives its run holds the PTY open, so the
+    deadline ends the script instead of hanging the suite.
+    """
+    pty = importlib.import_module("pty")
+    master, slave = pty.openpty()  # ty: ignore[possibly-missing-attribute] - POSIX-only pty API
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[4] / "src")
+    process = subprocess.Popen(
+        (sys.executable, "-c", _PTY_BOOTSTRAP + script),
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        env=environment,
+        close_fds=True,
+    )
+    os.close(slave)
+    fed_at = time.monotonic() + feed_at
+    text = bytearray()
+    idle = 0
+    deadline = time.monotonic() + timeout
+    try:
+        while time.monotonic() < deadline:
+            status = process.poll()
+            if feed and time.monotonic() >= fed_at:
+                os.write(master, feed)
+                feed = b""
+            ready, _, _ = select.select([master], [], [], 0.05)
+            if ready:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    chunk = b""
+                if chunk:
+                    text.extend(chunk)
+                    idle = 0
+                    continue
+                if status is not None:
+                    break
+            if status is not None:
+                idle += 1
+                if idle > 4:
+                    break
+    finally:
+        if process.poll() is None:
+            process.kill()
+        status = process.wait()
+        os.close(master)
+    return status, text.decode("utf-8", errors="replace")
+
+
+def _alive(pid: int) -> bool:
+    """Return whether ``pid`` still runs once the supervised run has returned."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def _python(code: str, *extra: str) -> tuple[str, ...]:
@@ -1394,6 +1486,48 @@ def test_finish_pumps_does_not_wait_for_blocking_raw_close() -> None:
     assert not thread.is_alive()
 
 
+def _log_bytes(path: Path, *, shared: bool) -> bytes:
+    """Write :data:`_LOG_LINES` through a log for ``path`` and return the file's bytes."""
+    held = logs_settings.claim(path, "test") if shared else None
+    handle = stream._open_log(path)
+    try:
+        for line in _LOG_LINES:
+            handle.write(line)
+        handle.flush()
+    finally:
+        handle.close()
+        if held is not None:
+            held.close()
+    return path.read_bytes()
+
+
+def test_the_fallback_log_writes_the_bytes_the_shared_log_writes(
+    tmp_path: Path,
+) -> None:
+    """A log with no capping run log behind it holds the bytes a capped one holds."""
+    shared = _log_bytes(tmp_path / "shared.log", shared=True)
+    fallback = _log_bytes(tmp_path / "fallback.log", shared=False)
+    # WHY the expected bytes as well: neither a line that ends in a bare newline
+    # nor a line that ends in nothing may pick up a terminator of its own.
+    assert shared == fallback == "".join(_LOG_LINES).encode("utf-8")
+
+
+def test_the_fallback_log_matches_the_shared_log_where_linesep_translates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fallback holds the shared bytes on a platform whose separator is CRLF."""
+    # WHY the reference io implementation with a patched separator: ``_io``
+    # translates to the separator built into the platform, so the pure-Python
+    # ``_pyio`` reading an ``os.linesep`` of CRLF is how a translating platform is
+    # reproduced here, and both logs then open through it.
+    pyio = importlib.import_module("_pyio")
+    monkeypatch.setattr(os, "linesep", "\r\n")
+    monkeypatch.setattr(pathlib, "io", pyio)
+    shared = _log_bytes(tmp_path / "shared.log", shared=True)
+    fallback = _log_bytes(tmp_path / "fallback.log", shared=False)
+    assert shared == fallback == "".join(_LOG_LINES).encode("utf-8")
+
+
 def test_log_open_failure_leaves_no_child_running(tmp_path: Path) -> None:
     """An unusable log path fails before the child is spawned."""
     directory = tmp_path / "not-a-file"
@@ -1773,3 +1907,208 @@ def test_core_git_tree_repo_symlink_skills_and_rv_probes_stream_live(
     tree_options = calls[2][1]
     assert tree_options["cwd"] == checkout
     assert tree_options["timeout"] == 7.0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_an_interrupt_is_not_forwarded_to_a_child_the_terminal_already_signalled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An interrupted child in this process's group is never sent a second interrupt."""
+    signals: list[tuple[int, int]] = []
+    deliver = process.signal_tree
+
+    def spy(child: subprocess.Popen[bytes], number: int, *, label: str) -> None:
+        """Record the target the ender proved and deliver the signal."""
+        signals.append((child.pid, number))
+        deliver(child, number, label=label)
+
+    real_sleep = time.sleep
+    raised: list[bool] = []
+
+    def interrupt(seconds: float) -> None:
+        """Raise the operator's interrupt on the first poll, then let the run sleep."""
+        if raised:
+            real_sleep(seconds)
+            return
+        raised.append(True)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(process, "signal_tree", spy)
+    monkeypatch.setattr(stream.time, "sleep", interrupt)
+    started = time.monotonic()
+
+    with pytest.raises(KeyboardInterrupt):
+        stream.run(
+            _python("import time; time.sleep(60)"),
+            display=stream.Display.LIVE,
+            label="test",
+            out=io.StringIO(),
+            err=io.StringIO(),
+        )
+
+    assert signals == []
+    assert time.monotonic() - started < 10
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_an_interrupt_reaches_a_grouped_child_exactly_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An interrupted child that leads its own group is forwarded one interrupt and collected."""
+    signals: list[tuple[int, int]] = []
+    deliver = process.signal_tree
+
+    def spy(child: subprocess.Popen[bytes], number: int, *, label: str) -> None:
+        """Record the target the ender proved and deliver the signal."""
+        signals.append((child.pid, number))
+        deliver(child, number, label=label)
+
+    def interrupt(_seconds: float) -> None:
+        """Raise the operator's interrupt on the first supervision poll."""
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(process, "signal_tree", spy)
+    monkeypatch.setattr(stream.time, "sleep", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        stream.run(
+            _python("import time; time.sleep(60)"),
+            display=stream.Display.LIVE,
+            label="test",
+            # WHY a timeout: it is what puts the child in a group of its own,
+            # which is the only case the terminal no longer signals.
+            timeout=60.0,
+            out=io.StringIO(),
+            err=io.StringIO(),
+        )
+
+    assert len(signals) == 1
+    pid, number = signals[0]
+    assert number == signal.SIGINT
+    assert not _alive(pid)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_a_signalled_child_reaches_the_log_with_what_it_prints_on_the_way_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child's shutdown line reaches the console sink and the run-log writer."""
+    log_path = tmp_path / "apply.log"
+    out = io.StringIO()
+    err = io.StringIO()
+    argv = _python(
+        "import signal, sys, time\n"
+        "def stop(*_args):\n"
+        "    print('CHILD SHUTTING DOWN', flush=True)\n"
+        "    sys.exit(130)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "print('CHILD READY', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    real_sleep = time.sleep
+    raised: list[bool] = []
+
+    def interrupt(seconds: float) -> None:
+        """Wait for the child's readiness line, then raise the interrupt once."""
+        if raised:
+            real_sleep(seconds)
+            return
+        deadline = time.monotonic() + 10
+        while "CHILD READY" not in out.getvalue() and time.monotonic() < deadline:
+            real_sleep(0.02)
+        raised.append(True)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(stream.time, "sleep", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label="apply",
+            report=stream.Report(frozenset({"preflight"}), log_path),
+            log=log_path,
+            stage="preflight",
+            out=out,
+            err=err,
+        )
+
+    # WHY both destinations: the pumps keep draining until the child is collected
+    # and its readers hit EOF, so the SIGTERM handler's line is forwarded like any
+    # other rather than dropped once the run starts ending.
+    assert "apply: CHILD SHUTTING DOWN\n" in out.getvalue()
+    assert "apply: CHILD SHUTTING DOWN\n" in log_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_a_child_that_can_be_ended_leads_its_own_group_before_the_signal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child a timeout may end is proven to lead its own group before the tree ender runs."""
+    proofs: list[bool] = []
+    labels: list[str] = []
+
+    def end(child: subprocess.Popen[bytes], *, label: str, grace: float) -> None:
+        """Record the group proof and the label the ender needs, then end the child."""
+        del grace
+        labels.append(label)
+        proofs.append(
+            os.getpgid(child.pid) == child.pid  # ty: ignore[possibly-missing-attribute] - POSIX-only API
+        )
+        child.kill()
+
+    monkeypatch.setattr(process, "end_tree", end)
+
+    with pytest.raises(TimeoutError):
+        stream.run(
+            _python("import time; time.sleep(60)"),
+            display=stream.Display.LIVE,
+            label="test",
+            timeout=0.2,
+            out=io.StringIO(),
+            err=io.StringIO(),
+        )
+
+    assert proofs == [True]
+    assert labels == ["test"]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="PTYs and job control are POSIX only"
+)
+def test_a_terminal_interrupt_reports_once_and_keeps_the_foreground_group() -> None:
+    """A real terminal interrupt ends the child and leaves the run in the foreground group."""
+    script = (
+        "import os, sys\n"
+        "from nucleus.core import stream\n"
+        f"quiet = {_QUIET_INTERRUPT_CHILD!r}\n"
+        "try:\n"
+        "    stream.run(\n"
+        "        (sys.executable, '-c', quiet),\n"
+        "        display=stream.Display.LIVE,\n"
+        "        label='apply',\n"
+        "        stdio=stream.Stdio.INHERIT,\n"
+        "    )\n"
+        "finally:\n"
+        "    print(f'FOREGROUND {int(os.tcgetpgrp(0) == os.getpgid(0))}', flush=True)\n"
+    )
+
+    # WHY the interrupt byte: the terminal sends SIGINT to the foreground process
+    # group, which is what the operator's Ctrl-C does; the foreground report then
+    # proves the run never took that group away from the process handling it.
+    status, text = _run_in_pty(script, feed=b"\x03", feed_at=1.0)
+
+    assert "FOREGROUND 1" in text
+    assert text.count("Traceback (most recent call last)") == 1
+    children = [
+        line
+        for line in text.splitlines()
+        if line.startswith("CHILD ") and line[6:].isdigit()
+    ]
+    assert len(children) == 1
+    assert not _alive(int(children[0].split()[1]))
+    # WHY these two: CPython re-raises an unhandled KeyboardInterrupt with the
+    # default handler once it has printed the traceback, so the same death is
+    # status 1 on some builds and the SIGINT death a shell reports as 130 on
+    # others, while a script the run failed to end is killed by the deadline.
+    assert status in (1, -signal.SIGINT)

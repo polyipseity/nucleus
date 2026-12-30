@@ -1,6 +1,6 @@
 """Behaviour of ``agents``: the four POSIX agent-tree convergence steps."""
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -11,8 +11,8 @@ from tests.src.nucleus_utils.support import invoke_utils, point_home
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
 
-"""The repository this test file lives in, three levels up from its own directory."""
-_REPO = Path(__file__).resolve().parents[3]
+"""The repository root, three levels up from this test file's directory."""
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _checkout(root: Path) -> Path:
@@ -261,9 +261,19 @@ def test_every_pi_seed_source_exists_in_the_real_checkout() -> None:
     missing = [
         source
         for source in (agents._pi_source(entry) for entry in agents._PI_SEEDS)
-        if not (_REPO / source).exists()
+        if not (_REPO_ROOT / source).exists()
     ]
     assert missing == []
+
+
+def test_the_pi_source_is_spelled_posix_on_every_host() -> None:
+    """The reported seed path carries ``/`` separators, whoever asks for it."""
+    for entry in (*agents._PI_SEEDS, (agents._WEB_SEARCH,)):
+        source = agents._pi_source(entry)
+        assert (
+            source == PurePosixPath("src", "users", "default", "pi", *entry).as_posix()
+        )
+        assert "\\" not in source
 
 
 def test_an_unknown_verb_exits_non_zero(capsys: pytest.CaptureFixture[str]) -> None:

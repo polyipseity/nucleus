@@ -14,15 +14,29 @@ import pytest
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
 from nucleus.core import process, space, stream, sudo
+from nucleus.core.post_activation import Job
 from nucleus_apply import cli, history
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import build_ntfs3g
+from nucleus_macos import post_activation as macos_post_activation
+from nucleus_nixos import post_activation as nixos_post_activation
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 """The usage text ``nucleus apply --help`` prints."""
 _USAGE = core_cli.render_help(cli.COMMAND_SPEC)
+
+"""The checkout this test file belongs to, which ships the host registry."""
+_REPOSITORY = Path(__file__).resolve().parents[3]
+
+
+def _write_host_registry(root: Path) -> None:
+    """Copy the shipped host-to-platform registry into the temporary checkout."""
+    source = _REPOSITORY / "src" / "nucleus" / "config" / "host-platform-registry.json"
+    target = root / "src" / "nucleus" / "config" / "host-platform-registry.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(source.read_bytes())
 
 
 def _invocation(*args: str) -> Invocation:
@@ -288,6 +302,7 @@ def _stub_darwin(
     order: list[str] = []
     delivered: list[dict[str, object]] = []
     (root / "src" / "nucleus_utils" / "shell").mkdir(parents=True)
+    _write_host_registry(root)
     monkeypatch.setattr(cli.env, "log_dir", lambda _root: user_root / "logs")
     _stub_sudo(monkeypatch, order)
     monkeypatch.setattr(
@@ -318,7 +333,9 @@ def _stub_darwin(
         lambda *a, **k: order.append("rebuild"),
     )
     monkeypatch.setattr(cli.gates, "repair", lambda *a, **k: order.append("repair"))
-    monkeypatch.setattr(cli.terminal, "run", lambda *a, **k: order.append("terminal"))
+    monkeypatch.setattr(
+        cli.post_activation, "run", lambda *a, **k: order.append("post-activation")
+    )
     monkeypatch.setattr(cli, "_prek_hooks", lambda r, **kwargs: order.append("prek"))
     monkeypatch.setattr(
         cli, "_caddy_trust", lambda _mode, _prefix, **kwargs: order.append("caddy")
@@ -360,7 +377,7 @@ def test_darwin_runs_every_phase_in_order(
         "repair",
         "sudo-verify",
         "repo-root",
-        "terminal",
+        "post-activation",
         "prek",
         "caddy",
         "post-apply",
@@ -374,11 +391,191 @@ def test_darwin_runs_every_phase_in_order(
     assert isinstance(delivered[0]["report"], stream.Report)
 
 
+def test_a_failed_macos_job_still_runs_the_remaining_phases(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed job fails the run, records it, and still lets the later phases run."""
+    root = empty_history.parent / "repo"
+    order, _ = _stub_darwin(monkeypatch, root, empty_history)
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Record the phase, then fail the way a missing TCC grant does."""
+        order.append("post-activation")
+        raise cli.post_activation.PostActivationError(
+            "macos-configure-universal-access exited 1"
+        )
+
+    monkeypatch.setattr(cli.post_activation, "run", fail)
+    assert cli.main(_invocation()) == 1
+    assert order[order.index("post-activation") :] == [
+        "post-activation",
+        "prek",
+        "caddy",
+        "post-apply",
+        "sudo-stop",
+    ]
+    entries = history.read_entries()
+    assert [(entry["result"], entry["phase"]) for entry in entries] == [
+        ("failure", "post-apply")
+    ]
+
+
+def test_a_macos_job_the_runner_cannot_spawn_still_runs_the_remaining_phases(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job phase that fails to spawn fails the run and still lets the later phases run."""
+    root = empty_history.parent / "repo"
+    order, _ = _stub_darwin(monkeypatch, root, empty_history)
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Record the phase, then fail the way a missing interpreter does."""
+        order.append("post-activation")
+        raise OSError(2, "No such file or directory")
+
+    monkeypatch.setattr(cli.post_activation, "run", fail)
+    assert cli.main(_invocation()) == 1
+    assert order[order.index("post-activation") :] == [
+        "post-activation",
+        "prek",
+        "caddy",
+        "post-apply",
+        "sudo-stop",
+    ]
+    entries = history.read_entries()
+    assert [(entry["result"], entry["phase"]) for entry in entries] == [
+        ("failure", "post-apply")
+    ]
+
+
+def test_a_nixos_post_rebuild_runs_the_nixos_job_list(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A NixOS run hands the shared runner the NixOS tuple and its package."""
+    order: list[str] = []
+    runs: list[tuple[tuple[Job, ...], str]] = []
+    root = empty_history.parent / "repo"
+    _write_host_registry(root)
+    monkeypatch.setattr(
+        cli.rebuild, "install_repo_root", lambda *_a, **_k: order.append("repo-root")
+    )
+
+    def run(jobs: tuple[Job, ...], *, package: str, **_options: object) -> None:
+        """Record the job list and the package the runner was asked to run."""
+        order.append("post-activation")
+        runs.append((jobs, package))
+
+    monkeypatch.setattr(cli.post_activation, "run", run)
+    monkeypatch.setattr(cli, "_prek_hooks", lambda *_a, **_k: order.append("prek"))
+    monkeypatch.setattr(cli, "_caddy_trust", lambda *_a, **_k: order.append("caddy"))
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_a, **_k: (
+            order.append("post-apply") or cli.post_apply.PostApply(True, ())
+        ),
+    )
+    run_state = cli._HistoryState(root=root, host="NixOS", user="admin")
+    cli._post_rebuild(
+        run_state,
+        cli._Options(),
+        "sudo",
+        "NixOS",
+        sudo.SUDO_PREFIX,
+        report=stream.Report.for_command(("post-apply",), (), None),
+        stage="post-apply",
+        state=None,
+    )
+    assert order == ["repo-root", "post-activation", "prek", "caddy", "post-apply"]
+    assert runs == [(nixos_post_activation.JOBS, "nucleus_nixos")]
+
+
+def test_each_host_selects_its_own_platforms_job_tuple(tmp_path: Path) -> None:
+    """A host resolves to the tuple its platform package holds, not to a copy here."""
+    root = tmp_path / "repo"
+    _write_host_registry(root)
+    macos = cli._jobs_for(root, "MacBook")
+    nixos = cli._jobs_for(root, "NixOS")
+    assert macos == ("nucleus_macos", macos_post_activation.JOBS)
+    assert macos[1] is macos_post_activation.JOBS
+    assert nixos == ("nucleus_nixos", nixos_post_activation.JOBS)
+    # WHY identity: a job added to the package's tuple is the list this selection
+    # hands the runner, so the edit stays inside `src/nucleus_nixos/`.
+    assert nixos[1] is nixos_post_activation.JOBS
+
+
+def test_a_job_list_no_host_or_platform_carries_fails_the_helper(
+    tmp_path: Path,
+) -> None:
+    """An unnamed host or a platform with no tuple fails instead of running another's jobs."""
+    root = tmp_path / "repo"
+    _write_host_registry(root)
+    with pytest.raises(cli.ApplyError, match="unknown host 'Linux'"):
+        cli._jobs_for(root, "Linux")
+    with pytest.raises(cli.ApplyError, match="no post-activation job list"):
+        cli._jobs_for(root, "Windows")
+
+
+@pytest.mark.parametrize(
+    ("damage", "pattern"),
+    [("absent", "cannot read"), ("malformed", "Expecting property name")],
+    ids=["absent", "malformed"],
+)
+def test_a_host_registry_the_phase_cannot_use_still_runs_the_later_phases(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch, damage: str, pattern: str
+) -> None:
+    """An absent or unparsable registry fails the phase after the hooks, CA trust, and tail."""
+    order: list[str] = []
+    root = empty_history.parent / "repo"
+    _write_host_registry(root)
+    registry = root / "src" / "nucleus" / "config" / "host-platform-registry.json"
+    if damage == "absent":
+        registry.unlink()
+    else:
+        registry.write_text("{", encoding="utf-8")
+    monkeypatch.setattr(
+        cli.rebuild, "install_repo_root", lambda *_a, **_k: order.append("repo-root")
+    )
+    monkeypatch.setattr(
+        cli.post_activation, "run", lambda *_a, **_k: order.append("post-activation")
+    )
+    monkeypatch.setattr(cli, "_prek_hooks", lambda *_a, **_k: order.append("prek"))
+    monkeypatch.setattr(cli, "_caddy_trust", lambda *_a, **_k: order.append("caddy"))
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_a, **_k: (
+            order.append("post-apply") or cli.post_apply.PostApply(True, ())
+        ),
+    )
+    run_state = cli._HistoryState(
+        root=root, host="NixOS", user="admin", phase="post-apply"
+    )
+    with pytest.raises(cli.ApplyError, match=pattern):
+        cli._post_rebuild(
+            run_state,
+            cli._Options(),
+            "sudo",
+            "NixOS",
+            sudo.SUDO_PREFIX,
+            report=stream.Report.for_command(("post-apply",), (), None),
+            stage="post-apply",
+            state=None,
+        )
+    # WHY no `post-activation`: the job list no longer resolves, and the phases after
+    # it are still owed, so only those three run.
+    assert order == ["repo-root", "prek", "caddy", "post-apply"]
+    entries = history.read_entries()
+    assert [(entry["result"], entry["phase"]) for entry in entries] == [
+        ("failure", "post-apply")
+    ]
+
+
 def test_darwin_threads_the_session_prefix_to_privileged_phases(
     empty_history: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every Darwin privileged phase receives the one session's prefix."""
     root = empty_history.parent / "repo"
+    _write_host_registry(root)
     prefix = ("priv", "-n")
     order: list[str] = []
     _stub_sudo(monkeypatch, order, prefix=prefix)
@@ -427,7 +624,7 @@ def test_darwin_threads_the_session_prefix_to_privileged_phases(
         "repair",
         lambda _root, _host, _targets, **k: record("repair", k),
     )
-    monkeypatch.setattr(cli.terminal, "run", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli.post_activation, "run", lambda *_a, **_k: None)
     monkeypatch.setattr(cli, "_prek_hooks", lambda _root, **_k: None)
     monkeypatch.setattr(
         cli,
@@ -1854,6 +2051,9 @@ _TEST_DYNAMIC_ALLOWLIST = {
     ),
     ("nucleus_logs.store", "_msvcrt_locking", "import_module"): (
         "Windows-only msvcrt locking import in the shared append lock"
+    ),
+    ("nucleus.core.post_activation", "_source_root", "import_module"): (
+        "host package the caller names as a literal, resolved to its parent dir"
     ),
 }
 

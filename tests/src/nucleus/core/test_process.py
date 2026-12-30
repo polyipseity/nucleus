@@ -3,6 +3,7 @@
 import copy
 import os
 import pickle
+import signal
 import subprocess
 import sys
 import time
@@ -29,6 +30,20 @@ def _completed(returncode: int = 0) -> Completed:
     )
 
 
+def _recording_kill(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
+    """Record every signal ``end_tree`` sends while still delivering it for real."""
+    calls: list[tuple[int, int]] = []
+    deliver = os.kill
+
+    def record(pid: int, number: int) -> None:
+        """Record one signal and deliver it to the kernel."""
+        calls.append((pid, number))
+        deliver(pid, number)
+
+    monkeypatch.setattr(process.os, "kill", record)
+    return calls
+
+
 def _alive(pid: int) -> bool:
     """Return whether ``pid`` runs, allowing for the signal to be delivered."""
     for _ in range(100):
@@ -40,9 +55,25 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def test_process_exports_completed_failed_and_end_tree_but_no_run() -> None:
-    """The module exports its records and tree ender, with no captured runner."""
-    assert process.__all__ == ("CommandFailed", "Completed", "end_tree", "executable")
+def _running(pid: int) -> bool:
+    """Return whether ``pid`` is a live process right now."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_process_exports_completed_failed_end_tree_and_signal_tree_but_no_run() -> None:
+    """The module exports its records, its group proof, its signal sender and ender, and no runner."""
+    assert process.__all__ == (
+        "CommandFailed",
+        "Completed",
+        "end_tree",
+        "executable",
+        "leads_group",
+        "signal_tree",
+    )
     assert not hasattr(process, "run")
 
 
@@ -116,7 +147,9 @@ def test_end_tree_still_stops_child_groups_on_posix_and_uses_taskkill_on_windows
         while not pid_file.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         assert pid_file.exists()
-        process.end_tree(child, grace=0.2)
+        signals = _recording_kill(monkeypatch)
+        process.end_tree(child, label="apply", grace=0.2)
+        assert signals[0] == (-child.pid, signal.SIGTERM)
         child.wait(timeout=5)
         assert child.poll() is not None
         assert not _alive(int(pid_file.read_text(encoding="utf-8")))
@@ -135,9 +168,147 @@ def test_end_tree_still_stops_child_groups_on_posix_and_uses_taskkill_on_windows
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(process.subprocess, "run", record)
 
-    process.end_tree(child, grace=0.0)
+    process.end_tree(child, label="apply", grace=0.0)
 
     assert calls == [("taskkill", "/T", "/F", "/PID", str(child.pid))]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_end_tree_signals_an_ungrouped_child_by_its_own_pid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child left in this process's group is signalled directly, never by a negative pid."""
+    child = subprocess.Popen((sys.executable, "-c", "import time; time.sleep(30)"))
+    calls = _recording_kill(monkeypatch)
+
+    process.end_tree(child, label="apply", grace=0.05)
+
+    pids = [pid for pid, _number in calls]
+    assert pids[0] == child.pid
+    assert pids == [child.pid, child.pid]
+    assert child.wait(timeout=5) == -signal.SIGTERM
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_end_tree_leaves_a_grandchild_of_an_ungrouped_child_running(
+    tmp_path: Path,
+) -> None:
+    """A child that leads no group is signalled alone, so its own child survives."""
+    pid_file = tmp_path / "grandchild.pid"
+    script = (
+        "import pathlib, subprocess, sys, time; "
+        "p = subprocess.Popen((sys.executable, '-c', 'import time; time.sleep(300)')); "
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(p.pid), encoding='utf-8'); "
+        "time.sleep(300)"
+    )
+    child = subprocess.Popen((sys.executable, "-c", script))
+    deadline = time.monotonic() + 5
+    while not pid_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert pid_file.exists()
+    grandchild = int(pid_file.read_text(encoding="utf-8"))
+    try:
+        process.end_tree(child, label="apply", grace=0.2)
+        child.wait(timeout=5)
+        assert child.poll() is not None
+        # WHY this pins a limitation: the launcher's ``uv`` child has no
+        # timeout, so a ``kill -INT`` aimed at the launcher reaches ``uv`` alone
+        # and the nested apply behind it keeps running.
+        time.sleep(0.2)
+        assert _running(grandchild)
+    finally:
+        try:
+            os.kill(grandchild, signal.Signals["SIGKILL"])
+        except ProcessLookupError:
+            pass
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_end_tree_sends_nothing_to_a_child_it_has_already_collected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A collected child's pid may belong to another process, so it is never signalled."""
+    child = subprocess.Popen((sys.executable, "-c", "pass"))
+    child.wait()
+    calls = _recording_kill(monkeypatch)
+
+    process.end_tree(child, label="apply", grace=0.0)
+
+    assert calls == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_end_tree_reports_a_signal_the_process_cannot_receive(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused signal is reported under the caller's label instead of silently leaving the child alive."""
+    child = subprocess.Popen((sys.executable, "-c", "import time; time.sleep(30)"))
+
+    def refuse(_pid: int, _number: int) -> None:
+        """Refuse every signal the way the kernel refuses one this run may not send."""
+        raise PermissionError(1, "Operation not permitted")
+
+    try:
+        with pytest.MonkeyPatch.context() as context:
+            context.setattr(process.os, "kill", refuse)
+            process.end_tree(child, label="apply", grace=0.0)
+        error = capsys.readouterr().err
+    finally:
+        child.kill()
+        child.wait(timeout=5)
+
+    assert error.splitlines() == [
+        (
+            f"apply: error: could not signal process {child.pid} with signal"
+            f" {int(signal.SIGTERM)}"
+        ),
+        (
+            f"apply: error: could not signal process {child.pid} with signal"
+            f" {int(signal.SIGKILL)}"  # ty: ignore[possibly-missing-attribute] - POSIX-only signal
+        ),
+    ]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_end_tree_treats_a_vanished_process_as_nothing_to_do(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A process that exits before the signal arrives is no failure to report."""
+    child = subprocess.Popen((sys.executable, "-c", "import time; time.sleep(30)"))
+
+    def missing(_pid: int, _number: int) -> None:
+        """Answer the way the kernel answers a process that is already gone."""
+        raise ProcessLookupError(3, "No such process")
+
+    try:
+        with pytest.MonkeyPatch.context() as context:
+            context.setattr(process.os, "kill", missing)
+            process.end_tree(child, label="apply", grace=0.0)
+        error = capsys.readouterr().err
+    finally:
+        child.kill()
+        child.wait(timeout=5)
+
+    assert error == ""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_leads_group_proves_a_grouped_child_and_refuses_an_ungrouped_one() -> None:
+    """The group proof answers true only for a child that leads its own group."""
+    grouped = subprocess.Popen(
+        (sys.executable, "-c", "import time; time.sleep(30)"), process_group=0
+    )
+    ungrouped = subprocess.Popen((sys.executable, "-c", "import time; time.sleep(30)"))
+    try:
+        assert process.leads_group(grouped) is True
+        assert process.leads_group(ungrouped) is False
+        collected = subprocess.Popen((sys.executable, "-c", "pass"))
+        collected.wait()
+        assert process.leads_group(collected) is False
+    finally:
+        for child in (grouped, ungrouped):
+            child.kill()
+            child.wait(timeout=5)
 
 
 def test_executable_names_the_windows_program_file(

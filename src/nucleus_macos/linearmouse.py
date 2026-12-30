@@ -24,11 +24,12 @@ def run(argv: Sequence[str]) -> int:
     if len(argv) != 1:
         _support.fail(NAME, "usage: macos-configure-linearmouse <repo-relative-path>")
     relative = argv[0]
-    # WHY both parsers: a repo-relative path is spelled with ``/``, and Windows
-    # reads no leading ``/`` as absolute, so only the POSIX reading refuses it;
-    # the host reading refuses a drive or UNC path. An absolute path is refused
-    # because the store snapshot activation used to hand in is read-only.
-    if PurePosixPath(relative).is_absolute() or Path(relative).is_absolute():
+    # WHY the POSIX reading alone: a repo-relative path is spelled with ``/``, and
+    # this step runs on macOS only, where ``Path`` is ``PurePosixPath``, so the
+    # host reading the shared seed carries for Windows would repeat this one. An
+    # absolute path is refused because the store snapshot activation used to hand
+    # in is read-only.
+    if PurePosixPath(relative).is_absolute():
         _support.fail(NAME, f"source must be a repo-relative path: {relative}")
     try:
         source = repo.repository_root() / relative
@@ -45,7 +46,16 @@ def run(argv: Sequence[str]) -> int:
         directory = _support.home() / relative_directory
         directory.mkdir(parents=True, exist_ok=True)
         link = directory / "linearmouse.json"
-        if link.is_symlink() or link.exists():
+        # WHY the two branches: a stale link is this step's own and comes out of
+        # the way, while a real file is the user's config and nothing an apply
+        # can repair, so it fails the step rather than being clobbered.
+        if link.is_symlink():
             link.unlink()
+        elif link.exists():
+            _support.fail(
+                NAME,
+                f"{link} exists and is not a symlink; merge any wanted settings into "
+                "the checkout file and remove it, then re-run apply",
+            )
         link.symlink_to(source)
     return 0

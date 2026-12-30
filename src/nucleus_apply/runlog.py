@@ -6,6 +6,10 @@ line and every shown child line lands in the log exactly once, in order, and a
 crash still leaves the completed prefix. Stream output a hidden stage suppresses
 is written to the same path by :class:`nucleus.core.stream.Report`; lines that
 must stay console-only bypass the tee through :meth:`RunLog.console_only`.
+
+The file stops growing at :data:`nucleus.core.logs_settings.RUN_LOG_LIMIT`, which
+the same one writer counts the dropped bytes for, so the console keeps printing
+past the cap while the log does not.
 """
 
 import sys
@@ -15,13 +19,17 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self, TextIO, cast
 
-from nucleus_apply import env
+from nucleus.core import logs_settings
+from nucleus_apply import console, env
 
 """Public API of this module."""
 __all__ = ("RunLog", "tee")
 
 """The UTC timestamp format the log name carries."""
 _STAMP = "%Y%m%dT%H%M%SZ"
+
+"""The label the run log's closing line carries."""
+_LABEL = "apply"
 
 
 class RunLog:
@@ -33,7 +41,7 @@ class RunLog:
         self._out = out
         self._err = err
         self._lock = threading.RLock()
-        self._handle: TextIO | None = None
+        self._handle: logs_settings.CappedLog | None = None
         self._previous_out: TextIO | None = None
         self._previous_err: TextIO | None = None
 
@@ -44,9 +52,19 @@ class RunLog:
         return cls(env.log_dir(root) / f"apply-{stamp}.log", sys.stdout, sys.stderr)
 
     def __enter__(self) -> Self:
-        """Open the log file and install the console tee."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._handle = self.path.open("a", encoding="utf-8")
+        """Open the log file under the run-log cap and install the console tee.
+
+        Raises:
+            console.ApplyError: When the log file cannot be opened or appended to, so
+                the run stops with the command's own error type.
+        """
+        try:
+            self._handle = logs_settings.claim(self.path, _LABEL)
+        except OSError as error:
+            # WHY the command's own type: opening the run log is the command's own
+            # step, so a failure there is the command's error naming the log and its
+            # reason rather than an ``OSError`` escaping to the boundary.
+            raise console.ApplyError(str(error)) from error
         self._previous_out = sys.stdout
         self._previous_err = sys.stderr
         # WHY: the tee implements the console write and stream-query surface sys.stdout uses.
@@ -78,23 +96,17 @@ class RunLog:
             stream.write(text)
             stream.flush()
 
-    def write_log_only(self, text: str) -> None:
-        """Write ``text`` to the log without writing it to the console."""
-        handle = self._handle
-        if handle is None:
-            return
-        with self._lock:
-            handle.write(text)
-            handle.flush()
-
 
 class tee:
     """A console stream that also appends every write to the run log."""
 
     def __init__(
-        self, sink: TextIO, log: TextIO, lock: threading.RLock | None = None
+        self,
+        sink: TextIO,
+        log: logs_settings.CappedLog,
+        lock: threading.RLock | None = None,
     ) -> None:
-        """Wrap ``sink`` and mirror every write into ``log``."""
+        """Wrap ``sink`` and mirror every write into the capped run log ``log``."""
         self._sink = sink
         self._log = log
         self._lock = lock if lock is not None else threading.RLock()

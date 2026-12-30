@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, sudo
+from nucleus.core import logs_settings, process, sudo
 from nucleus.core.command import command_argv
 from nucleus_gc import console, context, logs, options
 
@@ -45,6 +45,43 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
 
     monkeypatch.setattr(logs.stream, "run", run)
     return recorded
+
+
+def test_the_size_fallback_is_the_rotation_constant() -> None:
+    """The gc size fallback is the rotation constant both commands share."""
+    assert logs._FALLBACKS["maxSize"] == str(logs_settings.ROTATION_MAX_SIZE)
+
+
+def test_the_defaults_are_read_strictly_through_the_shared_reader(
+    checkout: Path, calls: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every logging default comes from the shared reader, read strictly under ``gc``."""
+    seen: list[tuple[Path, str, str, str, bool]] = []
+
+    def reader(
+        root: Path,
+        field: str,
+        fallback: str,
+        command: str,
+        *,
+        strict: bool = False,
+    ) -> str:
+        """Record the read and answer the fallback the caller handed over."""
+        seen.append((root, field, fallback, command, strict))
+        return fallback
+
+    monkeypatch.setattr(logs_settings, "logging_default", reader)
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
+    monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "logs"))
+    assert logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=()) == 0
+    assert seen == [
+        (checkout, "maxSize", str(logs_settings.ROTATION_MAX_SIZE), "gc", True),
+        (checkout, "maxFiles", "4", "gc", True),
+        (checkout, "compress", "true", "gc", True),
+    ]
+    # WHY the recorded children: the fixture stands in for both commands, so the
+    # result never depends on a real child the host may not run.
+    assert len(calls) == 2
 
 
 def test_missing_registry_skips_the_step(
@@ -195,10 +232,14 @@ def test_last_failure_is_returned(
 
 
 def test_missing_schema_default_is_an_error(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A registry without a readable default is a hard error, not an empty value."""
     (checkout / "src" / "nucleus_svc" / "services.schema.json").write_text("{}")
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
     with pytest.raises(console.GcError):
         logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=())
+    captured = capsys.readouterr()
+    assert "gc: error: maxSize default unreadable" in captured.err
+    # WHY no fallback line: the step abandons instead of rotating at a guessed size.
+    assert "using the built-in" not in captured.err

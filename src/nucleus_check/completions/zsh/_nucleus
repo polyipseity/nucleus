@@ -370,7 +370,7 @@ _nucleus_gc() {
     '--hm-generations-keep[Home Manager generations to keep (intersection with --hm-expiry).]:hm generations keep:' \
     '--log-compress[Compress rotated logs (default: true).]:log compress:(true false)' \
     '--log-max-files[Number of rotated archives to keep (default: 4).]:log max files:' \
-    '--log-max-size[Log rotation max file size before rotation (default: 10000000).]:log max size:' \
+    '--log-max-size[Log rotation max file size before rotation (built-in fallback: 10000000).]:log max size:' \
     '--nix-expiry[Nix store GC --delete-older-than duration, such as \"7d\" or \"30d\".]:nix expiry:' \
     '--system-generations-keep[System profile generations to keep (intersection with expiry).]:system generations keep:' \
     '1:subcommand:->subcmd' \

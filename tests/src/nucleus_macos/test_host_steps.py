@@ -507,6 +507,27 @@ def test_linearmouse_refuses_an_absolute_source(
     assert "repo-relative" in capsys.readouterr().err
 
 
+def test_linearmouse_refuses_a_real_file_at_the_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A real config file is the user's, so the step keeps it and refuses to link."""
+    live = checkout(tmp_path)
+    relative = "src/users/default/linearmouse/linearmouse.json"
+    source = live / relative
+    source.parent.mkdir(parents=True)
+    source.write_text("{}", encoding="utf-8")
+    home = point_home(monkeypatch, tmp_path / "home")
+    monkeypatch.setattr(repo, "repository_root", lambda: live)
+    real = home / ".config" / "linearmouse" / "linearmouse.json"
+    real.parent.mkdir(parents=True)
+    real.write_text('{"mine": true}', encoding="utf-8")
+    assert exit_status(lambda: linearmouse.run((relative,))) == 1
+    reported = capsys.readouterr().err
+    assert str(real) in reported
+    assert "not a symlink" in reported
+    assert real.read_text(encoding="utf-8") == '{"mine": true}'
+
+
 def test_linearmouse_reports_an_unresolvable_checkout(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

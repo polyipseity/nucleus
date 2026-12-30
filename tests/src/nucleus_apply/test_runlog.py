@@ -9,11 +9,27 @@ from typing import override
 
 import pytest
 
-from nucleus.core import stream
+from nucleus.core import logs_settings, stream
 from nucleus_apply import runlog
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The byte budget the temporary run logs stop growing at."""
+_SIZE = 1000
+
+"""One log line whose UTF-8 length is a hundred bytes."""
+_LINE = "x" * 99 + "\n"
+
+"""One log line of two-byte characters whose UTF-8 length is a hundred and twenty-one bytes."""
+_WIDE_LINE = "é" * 60 + "\n"
+
+
+@pytest.fixture
+def small_limit(monkeypatch: pytest.MonkeyPatch) -> int:
+    """Point the run-log cap at a small budget so the three cap tests stay quick."""
+    monkeypatch.setattr(logs_settings, "RUN_LOG_LIMIT", _SIZE)
+    return _SIZE
 
 
 def _log_for(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -146,6 +162,72 @@ def test_a_running_child_line_is_flushed_to_the_log_before_exit(
     assert seen
 
 
+def test_the_run_log_stops_at_the_limit_and_counts_the_dropped_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, small_limit: int
+) -> None:
+    """The log stops at the cap and one closing line names the dropped bytes."""
+    _log_for(tmp_path, monkeypatch)
+    console = _Sink()
+    monkeypatch.setattr(sys, "stdout", console)
+    monkeypatch.setattr(sys, "stderr", console)
+    lines = 40
+    with runlog.RunLog.create(tmp_path) as log:
+        for _ in range(lines):
+            sys.stdout.write(_LINE)
+        sys.stdout.flush()
+    raw = log.path.read_bytes()
+    closing = f"apply: log capped at {small_limit} bytes, 3000 byte(s) dropped\n"
+    assert raw.endswith(closing.encode("utf-8"))
+    # WHY the on-disk bytes: a decoded read folds CRLF back into LF, which would
+    # hide a translated newline overshooting the cap on Windows.
+    assert len(raw) - len(closing.encode("utf-8")) == small_limit
+    # WHY the console length: the cap governs the log file, never live output.
+    assert len(console.getvalue().encode("utf-8")) == lines * len(_LINE)
+
+
+def test_the_dropped_count_is_utf8_bytes_and_splits_no_character(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, small_limit: int
+) -> None:
+    """A multi-byte line is counted in UTF-8 bytes and is never written in part."""
+    _log_for(tmp_path, monkeypatch)
+    console = _Sink()
+    monkeypatch.setattr(sys, "stdout", console)
+    monkeypatch.setattr(sys, "stderr", console)
+    lines = 40
+    with runlog.RunLog.create(tmp_path) as log:
+        for _ in range(lines):
+            sys.stdout.write(_WIDE_LINE)
+        sys.stdout.flush()
+    raw = log.path.read_bytes()
+    closing = f"apply: log capped at {small_limit} bytes, 3872 byte(s) dropped\n"
+    assert raw.endswith(closing.encode("utf-8"))
+    body = raw[: -len(closing.encode("utf-8"))].decode("utf-8")
+    # WHY the whole-line equality: a write cut mid-character would neither decode
+    # as UTF-8 nor match the eight lines that fit the budget.
+    assert body == _WIDE_LINE * 8
+
+
+def test_a_hidden_stage_writes_through_the_same_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, small_limit: int
+) -> None:
+    """A hidden stage's report spends the same budget, so it cannot grow the file."""
+    _log_for(tmp_path, monkeypatch)
+    with runlog.RunLog.create(tmp_path) as log:
+        sys.stdout.write(_LINE)
+        report = stream.Report(frozenset(), log.path)
+        stream.run(
+            (sys.executable, "-c", "print('y' * 2999)"),
+            display=stream.Display.LIVE,
+            label="apply",
+            report=report,
+            stage="preflight",
+            check=False,
+        )
+    content = log.path.read_text(encoding="utf-8")
+    closing = f"apply: log capped at {small_limit} bytes, 3007 byte(s) dropped\n"
+    assert content == _LINE + closing
+
+
 class _Sink(io.StringIO):
     """A text sink that reports no terminal so colours stay plain."""
 
@@ -153,3 +235,21 @@ class _Sink(io.StringIO):
     def isatty(self) -> bool:
         """Report not-a-terminal."""
         return False
+
+
+def test_a_run_log_that_cannot_open_is_the_commands_own_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run log the filesystem refuses to open fails with the command's error type."""
+
+    def fail(_path: Path, _label: str) -> logs_settings.CappedLog:
+        """Stand in for a claim the log directory's permissions refuse."""
+        raise OSError("no space left on device")
+
+    _log_for(tmp_path, monkeypatch)
+    monkeypatch.setattr(runlog.logs_settings, "claim", fail)
+    with (
+        pytest.raises(runlog.console.ApplyError, match="no space left on device"),
+        runlog.RunLog.create(tmp_path),
+    ):
+        pass

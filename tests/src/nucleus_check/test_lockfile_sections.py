@@ -34,7 +34,7 @@ from tests.src.nucleus_check.checks._steps import make_context
 __all__ = ()
 
 """The repository root these tests read the live lockfile through."""
-_REPO = Path(__file__).resolve().parents[3]
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 """The lockfile whose sections these tests answer for."""
 _LOCKFILE = "src/lockfiles/lockfile.json"
@@ -57,7 +57,7 @@ _MODEL = {
 
 def _live() -> document.Object:
     """Return the repository's own lockfile document, which must be an object."""
-    body = document.as_object(jsonio.read(_REPO / _LOCKFILE))
+    body = document.as_object(jsonio.read(_REPO_ROOT / _LOCKFILE))
     if body is None:
         raise TypeError(f"{_LOCKFILE} is not a JSON object")
     return body
@@ -99,7 +99,7 @@ def _schema_accepts(tmp_path: Path, section: str, pins: Mapping[str, JSON]) -> b
     return (
         schema_validation._validator(
             make_context(tmp_path, number=7),
-            ("--schemafile", str(_REPO / _SCHEMA), str(candidate)),
+            ("--schemafile", str(_REPO_ROOT / _SCHEMA), str(candidate)),
         )
         == 0
     )

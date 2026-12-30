@@ -23,7 +23,17 @@ from typing import NoReturn
 from nucleus import Invocation
 from nucleus.core import activation as core_activation
 from nucleus.core import cli as core_cli
-from nucleus.core import jsonio, output, platform_, process, space, stream, sudo
+from nucleus.core import (
+    jsonio,
+    output,
+    platform_,
+    platform_registry,
+    post_activation,
+    process,
+    space,
+    stream,
+    sudo,
+)
 from nucleus.core.cli import (
     CommandSpec,
     Option,
@@ -47,11 +57,12 @@ from nucleus_apply import (
     rebuild,
     runlog,
     store,
-    terminal,
 )
 from nucleus_apply.console import ApplyError
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import cli as macos_cli
+from nucleus_macos import post_activation as macos_post_activation
+from nucleus_nixos import post_activation as nixos_post_activation
 from nucleus_svc import caddy_trust
 
 """Public API of this module."""
@@ -92,6 +103,15 @@ _TAIL_LINES = 20
 
 """The maximum UTF-8 bytes the failure tail carries."""
 _TAIL_BYTES = 4096
+
+"""The host-to-platform registry that decides which job list a host runs."""
+_HOST_PLATFORMS = Path("src") / "nucleus" / "config" / "host-platform-registry.json"
+
+"""The job list and the package its step modules live in, by platform key."""
+_JOBS: Mapping[str, tuple[str, tuple[post_activation.Job, ...]]] = {
+    platform_.Host.MACOS.value: ("nucleus_macos", macos_post_activation.JOBS),
+    platform_.Host.LINUX.value: ("nucleus_nixos", nixos_post_activation.JOBS),
+}
 
 """The apply flags shared by the default form and the ``apply`` subcommand."""
 _APPLY_OPTIONS = (
@@ -1081,7 +1101,26 @@ def _post_rebuild(
     rebuild.install_repo_root(
         run.root, run.host, prefix=prefix, report=report, stage=stage
     )
-    terminal.run(env.user_root(), report=report, stage=stage)
+    failed_post_rebuild: (
+        post_activation.PostActivationError | OSError | ApplyError | None
+    ) = None
+    try:
+        package, jobs = _jobs_for(run.root, run.host)
+        post_activation.run(
+            jobs,
+            package=package,
+            report=report,
+            stage=stage,
+        )
+    except (ApplyError, post_activation.PostActivationError, OSError) as error:
+        # WHY caught and continued: one failed job, or a job list the registry
+        # cannot supply, must not skip the hooks, the CA trust or the post-apply
+        # tail, so the failure is recorded here and the run still fails once those
+        # phases have run. WHY ``OSError`` too: a job the runner cannot even spawn
+        # reports that way, and the phases after it are owed to a failed job just
+        # the same.
+        failed_post_rebuild = error
+        run.record_failure()
     _prek_hooks(run.root, report=report, stage=stage)
     _caddy_trust(trust, prefix, report=report, stage=stage)
     outcome = post_apply.run(
@@ -1097,7 +1136,32 @@ def _post_rebuild(
     if not outcome.ok:
         run.phase = f"post-apply:{','.join(outcome.failed)}"
         raise ApplyError(f"post-apply steps failed: {', '.join(outcome.failed)}", 1)
+    if failed_post_rebuild is not None:
+        # WHY the error's own text: it already names every failed job or the registry
+        # that could not supply them, so the run reports it rather than a second text.
+        raise ApplyError(str(failed_post_rebuild), 1)
     run.record_success()
+
+
+def _jobs_for(root: Path, host: str) -> tuple[str, tuple[post_activation.Job, ...]]:
+    """Return the package and job tuple of the platform ``host`` runs on.
+
+    Raises:
+        ApplyError: When the registry names no platform for ``host`` or that
+            platform has no list here, because running another host's jobs would
+            write that host's settings.
+    """
+    registry = root / _HOST_PLATFORMS
+    try:
+        platform = platform_registry.platform_for_host(registry, host)
+    except OSError as error:
+        raise ApplyError(f"cannot read {registry} ({error})") from error
+    except (platform_registry.RegistryError, ValueError) as error:
+        raise ApplyError(str(error)) from error
+    selection = _JOBS.get(platform)
+    if selection is None:
+        raise ApplyError(f"no post-activation job list for platform '{platform}'")
+    return selection
 
 
 def _prek_hooks(root: Path, *, report: stream.Report, stage: str) -> None:

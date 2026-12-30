@@ -12,11 +12,12 @@ import json
 import re
 import shutil
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
+from nucleus import store
 from nucleus.core.cli import ROOT_OPTIONS, CommandSpec, Option, Positional, Subcommand
 from nucleus_check.completions import generate
 from tests.scripts_support import REPO_ROOT, capture, require_tool
@@ -57,6 +58,9 @@ _NO_ZSH = pytest.mark.skipif(
 _NO_NIX_WINDOWS = pytest.mark.skipif(
     sys.platform == "win32", reason="Nix is unavailable on Windows"
 )
+
+"""The two platforms the static command map resolves ``apply`` differently on."""
+_STATIC_MAP_PLATFORMS = ("darwin", "win32")
 
 
 def _json_document(path: Path) -> dict[str, object]:
@@ -987,6 +991,59 @@ def test_extra_spec_command_fails_check_naming_the_single_file(
         "\\", "/"
     ), f"gen-completions: extra spec command detection: {detail}"
     assert "_nucleus-zzz-extra-command" not in output, detail
+
+
+def _static_command_names(
+    monkeypatch: pytest.MonkeyPatch, modules: Mapping[str, str]
+) -> tuple[str, ...]:
+    """Return the names ``live_specs`` yields through the given static command map."""
+    monkeypatch.setattr(store, "command_modules", lambda: modules)
+    return tuple(spec.name for spec in generate.live_specs(REPO_ROOT))
+
+
+def test_empty_entry_points_fall_back_to_the_static_command_map(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tree without entry points yields the static map's commands, not none."""
+    detail = "gen-completions: static command map fallback"
+    static_map = store.command_modules
+    installed = tuple(spec.name for spec in generate.live_specs(REPO_ROOT))
+    covered = tuple(dict.fromkeys(installed))
+    monkeypatch.setattr(generate.metadata, "entry_points", lambda **_kwargs: ())
+    assert covered, (
+        f"{detail}: the entry points named no command: installed={installed}"
+    )
+    failures: list[str] = []
+    for platform in _STATIC_MAP_PLATFORMS:
+        modules = static_map(platform)
+        static = _static_command_names(monkeypatch, modules)
+        if tuple(dict.fromkeys(static)) != covered:
+            failures.append(
+                f"{platform}: covered={' '.join(dict.fromkeys(static))} "
+                f"expected={' '.join(covered)}"
+            )
+        # WHY the platform's own answer: ``apply`` is named twice only when the
+        # map resolved the command to a module other than the Windows entry,
+        # which the Windows map does not, so the count follows the map's answer.
+        expected_applies = (
+            1 if modules["apply"] == generate._WINDOWS_APPLY_MODULE else 2
+        )
+        if static.count("apply") != expected_applies:
+            failures.append(
+                f"{platform}: apply named {static.count('apply')} times, "
+                f"expected {expected_applies} for {modules['apply']}"
+            )
+    assert not failures, f"{detail}: " + "|".join(failures)
+
+
+def test_no_command_anywhere_raises_instead_of_an_empty_spec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Neither entry points nor the static map naming a command is an error."""
+    monkeypatch.setattr(generate.metadata, "entry_points", lambda **_kwargs: ())
+    monkeypatch.setattr(store, "command_modules", dict)
+    with pytest.raises(LookupError, match="found no commands"):
+        generate.live_specs(REPO_ROOT)
 
 
 def _count_lines(text: str, needle: str) -> int:

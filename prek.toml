@@ -40,12 +40,19 @@ hooks = [
 # Note: Node.js must be available on developer machines to run this hook.
 [[repos]]
 repo = "https://github.com/alessandrojcm/commitlint-pre-commit-hook.git"
-rev = "1f6454da22d006d5bb0d2e65c96c43c23c8a534f"
+# WHY this revision: its bridge installs `@commitlint/cli` 21.3.0, so the cli that
+# runs the config matches the config version pinned below.
+rev = "1f1ac45c93d1c2ce36b71330252c489a5f4f2724"
 hooks = [
+  # WHY the config is pinned: the extend resolves whatever version the config
+  # directory, the global packages, or the npx cache holds, so the pin is what keeps
+  # the rule set matching the bridge's cli; a future major resolving in leaves rules
+  # without an implementation and aborts every message. Its reach is conditional --
+  # a repo-local copy wins over the hook environment's.
   { id = "commitlint", stages = [
     "commit-msg",
   ], additional_dependencies = [
-    "@commitlint/config-conventional",
+    "@commitlint/config-conventional@21.3.0",
   ] },
 ]
 

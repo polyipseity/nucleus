@@ -305,8 +305,14 @@ def _bridge_opencode(printer: Printer, live: Path, home: Path, user: str) -> Non
 
 
 def _pi_source(entry: tuple[str, ...]) -> str:
-    """Return the repository path, relative to the checkout, of one Pi entry."""
-    return str(Path("src", "users", "default", "pi", *entry))
+    """Return the repository path, relative to the checkout, of one Pi entry.
+
+    WHY ``as_posix``: a repo-relative path is spelled with ``/`` on every host,
+    so a Windows caller must not read the backslashes ``str(WindowsPath)``
+    answers with. The seed validates with :class:`PurePosixPath` for that reason,
+    and the check that reports these paths reads them verbatim.
+    """
+    return Path("src", "users", "default", "pi", *entry).as_posix()
 
 
 def _link_superpowers_extension(printer: Printer, link: Path) -> None:

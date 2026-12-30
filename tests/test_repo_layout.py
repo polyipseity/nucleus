@@ -7,7 +7,7 @@ from pathlib import Path
 __all__ = ()
 
 """The repository root these tests resolve layout paths under."""
-_REPO = Path(__file__).resolve().parents[1]
+_REPO_ROOT = Path(__file__).resolve().parents[1]
 
 """Shared Nix files that live under ``src/nucleus``."""
 _SHARED_PATHS = (
@@ -190,7 +190,6 @@ _MODULE_DESTINATION_PATHS = (
     "src/nucleus_utils/git.nix",
     "src/nucleus_utils/hermes-agent.nix",
     "src/nucleus_utils/pwsh.nix",
-    "src/nucleus_utils/terminal-activations.nix",
     "src/nucleus_utils/wallpapers.nix",
     "src/nucleus_utils/shell/agent-env-vars.nix",
     "src/nucleus_utils/shell/aliases.nix",
@@ -261,8 +260,8 @@ _SCAN_SKIPPED_DIRS = frozenset(
 
 def test_shared_nix_paths_live_under_nucleus() -> None:
     """Every shared Nix file exists at its nucleus path and not at its old path."""
-    missing = [path for path in _SHARED_PATHS if not (_REPO / path).is_file()]
-    stale = [path for path in _OLD_SHARED_PATHS if (_REPO / path).exists()]
+    missing = [path for path in _SHARED_PATHS if not (_REPO_ROOT / path).is_file()]
+    stale = [path for path in _OLD_SHARED_PATHS if (_REPO_ROOT / path).exists()]
 
     assert not missing, f"missing shared paths: {missing}"
     assert not stale, f"old shared paths still exist: {stale}"
@@ -270,8 +269,10 @@ def test_shared_nix_paths_live_under_nucleus() -> None:
 
 def test_host_and_platform_paths_live_under_domain_packages() -> None:
     """Host and platform files exist in their packages without old source roots."""
-    missing = [path for path in _HOST_PLATFORM_PATHS if not (_REPO / path).is_file()]
-    stale = [path for path in _OLD_HOST_PLATFORM_PATHS if (_REPO / path).exists()]
+    missing = [
+        path for path in _HOST_PLATFORM_PATHS if not (_REPO_ROOT / path).is_file()
+    ]
+    stale = [path for path in _OLD_HOST_PLATFORM_PATHS if (_REPO_ROOT / path).exists()]
 
     assert not missing, f"missing host/platform paths: {missing}"
     assert not stale, f"old host/platform paths still exist: {stale}"
@@ -279,8 +280,8 @@ def test_host_and_platform_paths_live_under_domain_packages() -> None:
 
 def test_vm_paths_live_under_nucleus_vm() -> None:
     """VM files exist under ``src/nucleus_vm`` without the old source roots."""
-    missing = [path for path in _VM_PATHS if not (_REPO / path).is_file()]
-    stale = [path for path in _OLD_VM_PATHS if (_REPO / path).exists()]
+    missing = [path for path in _VM_PATHS if not (_REPO_ROOT / path).is_file()]
+    stale = [path for path in _OLD_VM_PATHS if (_REPO_ROOT / path).exists()]
 
     assert not missing, f"missing VM paths: {missing}"
     assert not stale, f"old VM paths still exist: {stale}"
@@ -289,19 +290,21 @@ def test_vm_paths_live_under_nucleus_vm() -> None:
 def test_remaining_modules_live_under_owning_packages() -> None:
     """Every moved module, config, package, and registry exists and the old tree is gone."""
     missing = [
-        path for path in _MODULE_DESTINATION_PATHS if not (_REPO / path).is_file()
+        path for path in _MODULE_DESTINATION_PATHS if not (_REPO_ROOT / path).is_file()
     ]
 
     assert not missing, f"missing module destination paths: {missing}"
-    assert not (_REPO / _DELETED_MODULES).exists(), (
+    assert not (_REPO_ROOT / _DELETED_MODULES).exists(), (
         "the deleted modules tree still exists"
     )
 
 
 def test_script_payload_lives_under_owning_packages() -> None:
     """Every converted or moved script payload exists at its package path."""
-    missing = [path for path in _SCRIPT_PAYLOAD_PATHS if not (_REPO / path).is_file()]
-    stale = (_REPO / _DELETED_SCRIPTS).exists()
+    missing = [
+        path for path in _SCRIPT_PAYLOAD_PATHS if not (_REPO_ROOT / path).is_file()
+    ]
+    stale = (_REPO_ROOT / _DELETED_SCRIPTS).exists()
 
     assert not missing, f"missing script payload paths: {missing}"
     assert not stale, "the deleted script tree still exists"
@@ -312,7 +315,7 @@ def _tree_offenders(tree: str, allowlist: frozenset[str]) -> tuple[str, ...]:
     token = tree.encode()
     windows_token = tree.replace("/", "\\").encode()
     offenders: list[str] = []
-    for current, directories, files in os.walk(_REPO):
+    for current, directories, files in os.walk(_REPO_ROOT):
         directories[:] = sorted(
             name for name in directories if name not in _SCAN_SKIPPED_DIRS
         )
@@ -320,7 +323,7 @@ def _tree_offenders(tree: str, allowlist: frozenset[str]) -> tuple[str, ...]:
             path = Path(current) / name
             if path.is_symlink() or not path.is_file():
                 continue
-            relative = path.relative_to(_REPO).as_posix()
+            relative = path.relative_to(_REPO_ROOT).as_posix()
             if relative in allowlist:
                 continue
             data = path.read_bytes()
@@ -351,9 +354,11 @@ def test_no_repository_file_names_an_old_source_tree() -> None:
 
 def test_every_camilladsp_config_is_listed() -> None:
     """Every file under the camilladsp config tree is in the destination list."""
-    root = _REPO / "src/nucleus_svc/configs/camilladsp"
+    root = _REPO_ROOT / "src/nucleus_svc/configs/camilladsp"
     actual = {
-        path.relative_to(_REPO).as_posix() for path in root.rglob("*") if path.is_file()
+        path.relative_to(_REPO_ROOT).as_posix()
+        for path in root.rglob("*")
+        if path.is_file()
     }
     listed = {
         path

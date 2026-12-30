@@ -226,7 +226,6 @@ in
     ../nucleus_ai/qmd.nix
     ./config/secrets.nix
     ../nucleus_utils/shell
-    ../nucleus_utils/terminal-activations.nix
     ../nucleus_vm/vagrant.nix
     ../nucleus_ai/deepfilternet.nix
     ../nucleus_ai/voice-transcription.nix
