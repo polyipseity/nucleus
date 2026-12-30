@@ -1,0 +1,392 @@
+"""Pin the terminal-state guard: attributes, autowrap, cursor, and no terminal."""
+
+import importlib
+import os
+import select
+import signal
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+
+import pytest
+
+from nucleus.core import terminal_state
+
+"""Public API of this test module (empty: no symbols are exported)."""
+__all__: tuple[str, ...] = ()
+
+"""The escape that turns autowrap (DECAWM) back on."""
+_AUTOWRAP_ON = b"\x1b[?7h"
+
+"""The escape that turns autowrap off, as a child that breaks the terminal writes."""
+_AUTOWRAP_OFF = b"\x1b[?7l"
+
+"""The escape that shows the cursor again."""
+_CURSOR_VISIBLE = b"\x1b[?25h"
+
+"""The escape that hides the cursor, as a child that breaks the terminal writes."""
+_CURSOR_HIDDEN = b"\x1b[?25l"
+
+"""The environment variable naming the file a forked child reports its findings in."""
+_REPORT_ENV = "TERMINAL_STATE_REPORT"
+
+"""The environment variable naming the source directory of the probe package."""
+_PROBE_SOURCE_ENV = "TERMINAL_STATE_PROBE_SOURCE"
+
+"""The environment variable naming how many failing jobs the runner child declares."""
+_JOB_COUNT_ENV = "TERMINAL_STATE_JOB_COUNT"
+
+"""The package name the terminal-breaking probe job answers to."""
+_PROBE_PACKAGE = "terminal_state_probe"
+
+"""The repository's ``src`` directory, so a child process imports the package under test."""
+_REPO_SRC = str(Path(__file__).resolve().parents[4] / "src")
+
+"""The whole budget, in seconds, for draining one pseudo-terminal and its child.
+
+Every wait below is bounded by this one deadline, so a child that never writes
+and never exits fails its test instead of hanging the suite.
+"""
+_DEADLINE = 5.0
+
+"""One readiness wait, in seconds, so the drain loop notices the deadline."""
+_SLICE = 0.05
+
+"""The byte count one non-blocking read asks a pseudo-terminal master for."""
+_READ_SIZE = 4096
+
+"""The status a forked child reports when its own script raised."""
+_CHILD_FAILED = 70
+
+"""The skip marker for the tests that need the POSIX pseudo-terminal API."""
+_pty_required = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="stdio pty and POSIX terminal attributes are unavailable on Windows",
+)
+
+"""The forked child that leaves the terminal in raw mode inside the guard.
+
+It reports whether its own change took effect and whether the guard undid it, so
+the assertions never depend on the attributes the pseudo-terminal starts with.
+"""
+_RAW_CHILD = """
+import os
+import pathlib
+import termios
+
+from nucleus.core import terminal_state
+
+saved = termios.tcgetattr(0)
+flags = termios.ECHO | termios.ICANON
+with terminal_state.guard():
+    broken = termios.tcgetattr(0)
+    broken[3] ^= flags
+    termios.tcsetattr(0, termios.TCSANOW, broken)
+    changed = (termios.tcgetattr(0)[3] & flags) != (saved[3] & flags)
+# WHY the mask: the pseudo-terminal driver sets PENDIN itself after a raw spell,
+# so only the bits the child flipped decide whether the guard restored it.
+restored = (termios.tcgetattr(0)[3] & flags) == (saved[3] & flags)
+pathlib.Path(os.environ["TERMINAL_STATE_REPORT"]).write_text(
+    f"changed={changed}\\nrestored={restored}\\n", encoding="utf-8"
+)
+"""
+
+"""The forked child that turns autowrap and the cursor off inside the guard.
+
+The escapes go to the child's terminal device exactly as a job would write them,
+so the assertions read the two machine modes off the device itself.
+"""
+_MODES_CHILD = """
+import os
+
+from nucleus.core import terminal_state
+
+descriptor = os.open("/dev/tty", os.O_WRONLY)
+try:
+    with terminal_state.guard():
+        os.write(descriptor, b"\\x1b[?7l\\x1b[?25l")
+finally:
+    os.close(descriptor)
+"""
+
+"""The child that runs the guard with no terminal attached to it."""
+_NO_TERMINAL_CHILD = """
+import os
+import sys
+
+from nucleus.core import terminal_state
+
+try:
+    descriptor = os.open("/dev/tty", os.O_WRONLY)
+except OSError:
+    pass
+else:
+    os.close(descriptor)
+    sys.exit("the child kept a controlling terminal, so it cannot show this case")
+with terminal_state.guard():
+    print("guard: entered")
+print("guard: left")
+"""
+
+"""The descriptor that names the terminal a forked child owns."""
+_STDIN = 0
+
+"""The job the probe package runs: it breaks the terminal, then exits non-zero."""
+_PROBE_MODULE = """
+import os
+import termios
+
+descriptor = os.open("/dev/tty", os.O_RDWR)
+attributes = termios.tcgetattr(descriptor)
+attributes[3] ^= termios.ECHO | termios.ICANON
+termios.tcsetattr(descriptor, termios.TCSANOW, attributes)
+os.write(descriptor, b"\\x1b[?7l\\x1b[?25l")
+os.close(descriptor)
+raise SystemExit(3)
+"""
+
+"""The forked child that runs failing jobs through the post-activation runner.
+
+It registers the on-disk probe package the way an installed package is
+registered, runs as many jobs as the environment names so one guard covers the
+whole list, then reports whether the runner raised and whether the terminal
+attributes it captured before the run came back afterwards.
+"""
+_FAILING_JOB_CHILD = """
+import os
+import pathlib
+import sys
+import termios
+import types
+
+from nucleus.core import post_activation
+
+source = pathlib.Path(os.environ["TERMINAL_STATE_PROBE_SOURCE"])
+module = types.ModuleType("terminal_state_probe")
+module.__file__ = str(source / "terminal_state_probe" / "__init__.py")
+sys.modules["terminal_state_probe"] = module
+inherited = os.environ.get("PYTHONPATH")
+os.environ["PYTHONPATH"] = (
+    str(source) if not inherited else f"{source}{os.pathsep}{inherited}"
+)
+jobs = tuple(
+    post_activation.Job(name=f"breaker{index}", module="job")
+    for index in range(int(os.environ["TERMINAL_STATE_JOB_COUNT"]))
+)
+saved = termios.tcgetattr(0)
+flags = termios.ECHO | termios.ICANON
+failed = False
+try:
+    post_activation.run(jobs, package="terminal_state_probe")
+except post_activation.PostActivationError:
+    failed = True
+# WHY the mask: the pseudo-terminal driver sets PENDIN itself after a raw spell,
+# so only the bits the job flipped decide whether the guard restored them.
+restored = (termios.tcgetattr(0)[3] & flags) == (saved[3] & flags)
+pathlib.Path(os.environ["TERMINAL_STATE_REPORT"]).write_text(
+    f"failed={failed}\\nrestored={restored}\\n", encoding="utf-8"
+)
+"""
+
+
+def _environment() -> dict[str, str]:
+    """Return the environment that lets a fresh interpreter import this repository."""
+    inherited = os.environ.get("PYTHONPATH")
+    entries = [_REPO_SRC]
+    if inherited is not None and inherited != "":
+        entries.append(inherited)
+    return {**os.environ, "PYTHONPATH": os.pathsep.join(entries)}
+
+
+def _fork() -> tuple[int, int]:
+    """Return a forked child's pid and the master descriptor of its pseudo-terminal."""
+    pty = importlib.import_module("pty")
+    # WHY the member check: the pseudo-terminal module exists only on POSIX, and a
+    # type checker that reads every platform sees its members as possibly missing.
+    if not hasattr(pty, "fork"):
+        raise RuntimeError("this host has no pseudo-terminal to fork")
+    return pty.fork()
+
+
+def _drain(master: int, *, deadline: float) -> bytes:
+    """Return everything the pseudo-terminal master received before ``deadline``.
+
+    The master is non-blocking and every wait is capped by the remaining budget,
+    so a child that never writes cannot stall this loop.
+    """
+    os.set_blocking(master, False)
+    chunks: list[bytes] = []
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        ready, _, _ = select.select([master], [], [], min(_SLICE, remaining))
+        if not ready:
+            continue
+        try:
+            chunk = os.read(master, _READ_SIZE)
+        except BlockingIOError:
+            continue
+        except OSError:
+            # WHY: both operating systems signal a closed slave through the master,
+            # macOS with EIO and Linux with EIO or a zero-length read.
+            break
+        if not chunk:
+            break
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _reap(pid: int, *, deadline: float) -> int:
+    """Return the child's exit status, ending it if it outlives ``deadline``."""
+    # WHY the member checks: ``WNOHANG`` and ``waitstatus_to_exitcode`` exist only
+    # on POSIX, which is the only place this module's pseudo-terminal code runs.
+    if not hasattr(os, "WNOHANG") or not hasattr(os, "waitstatus_to_exitcode"):
+        raise RuntimeError("this host cannot collect a forked child")
+    while True:
+        finished, status = os.waitpid(pid, os.WNOHANG)
+        if finished != 0:
+            return os.waitstatus_to_exitcode(status)
+        if time.monotonic() >= deadline:
+            # WHY the lookup: `signal` omits SIGKILL on Windows, where this module's
+            # pseudo-terminal code never runs, so the member is resolved by name.
+            os.kill(pid, signal.Signals["SIGKILL"])
+            _, killed = os.waitpid(pid, 0)
+            return os.waitstatus_to_exitcode(killed)
+        time.sleep(_SLICE)
+
+
+def _child_status(script: str) -> int:
+    """Run ``script`` in this forked child and return the status it exits with."""
+    # WHY: pytest replaces ``sys.stdin`` with a reader that is never a terminal,
+    # while ``forkpty`` made this child's descriptor 0 the pseudo-terminal, so the
+    # child hands the guard the terminal it really forked with.
+    sys.stdin = os.fdopen(_STDIN, "r", encoding="utf-8", closefd=False)
+    try:
+        # S102 -- WHY: the probe script is this test module's own source.
+        exec(  # noqa: S102
+            compile(script, "<terminal-state-child>", "exec"), {"__name__": "child"}
+        )
+    except BaseException:  # noqa: BLE001 -- reported through the child's status
+        traceback.print_exc()
+        return _CHILD_FAILED
+    return 0
+
+
+def _run_in_terminal(script: str) -> tuple[int, bytes]:
+    """Run ``script`` in a forked child that owns a new pseudo-terminal.
+
+    The child is a session leader with the pseudo-terminal as its controlling
+    terminal, so ``/dev/tty`` and descriptor 0 name the same real device the
+    parent reads on the master side. The device is drained and the child is
+    reaped afterwards, both inside one deadline, so neither step can block.
+    """
+    pid, master = _fork()
+    if pid == 0:
+        os._exit(_child_status(script))
+    deadline = time.monotonic() + _DEADLINE
+    try:
+        output = _drain(master, deadline=deadline)
+        status = _reap(pid, deadline=deadline)
+    finally:
+        os.close(master)
+    return status, output
+
+
+def _probe_source(tmp_path: Path) -> Path:
+    """Write the probe package whose one job breaks the terminal and fails."""
+    source = tmp_path / "probe-src"
+    package = source / _PROBE_PACKAGE
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "__main__.py").write_text(_PROBE_MODULE, encoding="utf-8")
+    return source
+
+
+def _findings(path: Path) -> list[str]:
+    """Return the ``name=value`` findings the forked child wrote to ``path``."""
+    return path.read_text(encoding="utf-8").splitlines()
+
+
+@_pty_required
+def test_attributes_a_child_left_changed_are_restored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child that leaves the terminal in raw mode has its change undone on exit."""
+    report = tmp_path / "report.txt"
+    monkeypatch.setenv(_REPORT_ENV, str(report))
+    status, output = _run_in_terminal(_RAW_CHILD)
+    assert status == 0, output
+    assert _findings(report) == ["changed=True", "restored=True"]
+
+
+@_pty_required
+def test_autowrap_and_the_cursor_are_turned_back_on() -> None:
+    """The escapes that undo a disabled autowrap and a hidden cursor reach the device."""
+    status, output = _run_in_terminal(_MODES_CHILD)
+    assert status == 0, output
+    assert _AUTOWRAP_OFF in output
+    assert _CURSOR_HIDDEN in output
+    assert output.rindex(_AUTOWRAP_ON) > output.index(_AUTOWRAP_OFF)
+    assert output.rindex(_CURSOR_VISIBLE) > output.index(_CURSOR_HIDDEN)
+
+
+def test_the_guard_does_nothing_without_a_terminal() -> None:
+    """A run with no terminal neither reads attributes nor fails."""
+    completed = subprocess.run(
+        (sys.executable, "-c", _NO_TERMINAL_CHILD),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=_environment(),
+        start_new_session=True,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.splitlines() == ["guard: entered", "guard: left"]
+
+
+def test_the_guard_does_nothing_where_termios_is_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host like Windows, which binds no ``termios``, neither reads nor fails."""
+    # WHY both patches: Windows has neither the module nor the platform that
+    # gives the name a value, and reaching the name at all raises ``NameError``.
+    monkeypatch.setattr(terminal_state.sys, "platform", "win32")
+    monkeypatch.delattr(terminal_state, "termios", raising=False)
+    with terminal_state.guard():
+        pass
+
+
+@_pty_required
+def test_a_failed_job_leaves_the_terminal_restored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job that breaks the terminal and exits non-zero still leaves it repaired."""
+    report = tmp_path / "report.txt"
+    monkeypatch.setenv(_REPORT_ENV, str(report))
+    monkeypatch.setenv(_PROBE_SOURCE_ENV, str(_probe_source(tmp_path)))
+    monkeypatch.setenv(_JOB_COUNT_ENV, "1")
+    status, output = _run_in_terminal(_FAILING_JOB_CHILD)
+    assert status == 0, output
+    assert _findings(report) == ["failed=True", "restored=True"]
+    assert output.rindex(_AUTOWRAP_ON) > output.index(_AUTOWRAP_OFF)
+
+
+@_pty_required
+def test_one_guard_covers_every_job_of_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two failing jobs are repaired once, at the end, instead of once per job."""
+    report = tmp_path / "report.txt"
+    monkeypatch.setenv(_REPORT_ENV, str(report))
+    monkeypatch.setenv(_PROBE_SOURCE_ENV, str(_probe_source(tmp_path)))
+    monkeypatch.setenv(_JOB_COUNT_ENV, "2")
+    status, output = _run_in_terminal(_FAILING_JOB_CHILD)
+    assert status == 0, output
+    assert _findings(report) == ["failed=True", "restored=True"]
+    assert output.count(_AUTOWRAP_OFF) == 2
+    assert output.count(_AUTOWRAP_ON) == 1

@@ -21,7 +21,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import NoReturn
 
-from nucleus.core import output, stream
+from nucleus.core import output, stream, terminal_state
 from nucleus.core.output import Level
 
 """Public API of this module."""
@@ -75,7 +75,8 @@ def run(
     """Run every job of ``package`` in declared order and collect the failures.
 
     An empty ``jobs`` is a host with nothing to do and reports so, because a host
-    that declares no job has no gap to close.
+    that declares no job has no gap to close. The terminal the jobs run in is
+    repaired on the way out, so a cancelled job cannot leave it broken.
 
     Raises:
         PostActivationError: When two jobs share a name, the package cannot be
@@ -94,6 +95,27 @@ def run(
         names.add(job.name)
     _emit(f"{len(jobs)} {_JOB}")
     source = _source_root(package)
+    # WHY the whole loop at once: a cancelled job leaves the terminal in whatever
+    # state it reached, and a list that stops at its second job must be repaired
+    # too, so one guard spans every job instead of one guard per job.
+    with terminal_state.guard():
+        failures = _run_jobs(
+            jobs, package=package, source=source, report=report, stage=stage
+        )
+    # WHY after the guard: the terminal is repaired before the failure propagates.
+    if failures:
+        _fail(_failure_message(failures), failures=failures)
+
+
+def _run_jobs(
+    jobs: Sequence[Job],
+    *,
+    package: str,
+    source: Path,
+    report: stream.Report | None,
+    stage: str,
+) -> dict[str, int]:
+    """Run every job in declared order and return the failed names with their statuses."""
     failures: dict[str, int] = {}
     for job in jobs:
         status = _run_job(
@@ -101,8 +123,7 @@ def run(
         )
         if status != 0:
             failures[job.name] = status
-    if failures:
-        _fail(_failure_message(failures), failures=failures)
+    return failures
 
 
 def _source_root(package: str) -> Path:
