@@ -376,6 +376,70 @@ def test_darwin_runs_every_phase_in_order(
     assert isinstance(delivered[0]["report"], stream.Report)
 
 
+def test_a_failed_macos_job_still_runs_the_remaining_phases(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed job fails the run, records it, and still lets the later phases run."""
+    root = empty_history.parent / "repo"
+    order, _ = _stub_darwin(monkeypatch, root, empty_history)
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Record the phase, then fail the way a missing TCC grant does."""
+        order.append("post-activation")
+        raise cli.post_activation.PostActivationError(
+            "macos-configure-universal-access exited 1"
+        )
+
+    monkeypatch.setattr(cli.post_activation, "run", fail)
+    assert cli.main(_invocation()) == 1
+    assert order[order.index("post-activation") :] == [
+        "post-activation",
+        "prek",
+        "caddy",
+        "post-apply",
+        "sudo-stop",
+    ]
+    entries = history.read_entries()
+    assert [(entry["result"], entry["phase"]) for entry in entries] == [
+        ("failure", "post-apply")
+    ]
+
+
+def test_a_non_darwin_post_rebuild_runs_no_job(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Off macOS the phase runs no job, so a later edit cannot start writing defaults."""
+    order: list[str] = []
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(
+        cli.rebuild, "install_repo_root", lambda *_a, **_k: order.append("repo-root")
+    )
+    monkeypatch.setattr(
+        cli.post_activation, "run", lambda *_a, **_k: order.append("post-activation")
+    )
+    monkeypatch.setattr(cli, "_prek_hooks", lambda *_a, **_k: order.append("prek"))
+    monkeypatch.setattr(cli, "_caddy_trust", lambda *_a, **_k: order.append("caddy"))
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_a, **_k: (
+            order.append("post-apply") or cli.post_apply.PostApply(True, ())
+        ),
+    )
+    run = cli._HistoryState(root=empty_history, host="NixOS", user="admin")
+    cli._post_rebuild(
+        run,
+        cli._Options(),
+        "sudo",
+        "NixOS",
+        sudo.SUDO_PREFIX,
+        report=stream.Report.for_command(("post-apply",), (), None),
+        stage="post-apply",
+        state=None,
+    )
+    assert order == ["repo-root", "prek", "caddy", "post-apply"]
+
+
 def test_darwin_threads_the_session_prefix_to_privileged_phases(
     empty_history: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

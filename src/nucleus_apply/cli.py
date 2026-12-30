@@ -1090,15 +1090,23 @@ def _post_rebuild(
     rebuild.install_repo_root(
         run.root, run.host, prefix=prefix, report=report, stage=stage
     )
+    failed_jobs: post_activation.PostActivationError | None = None
     # WHY only macOS: the job list is macOS-only, and this phase also runs the
     # NixOS and standalone Home Manager orders, which have no job to run.
     if platform.system() == "Darwin":
-        post_activation.run(
-            macos_post_activation.JOBS,
-            package="nucleus_macos",
-            report=report,
-            stage=stage,
-        )
+        try:
+            post_activation.run(
+                macos_post_activation.JOBS,
+                package="nucleus_macos",
+                report=report,
+                stage=stage,
+            )
+        except post_activation.PostActivationError as error:
+            # WHY caught and continued: the mechanism these jobs replaced warned and
+            # carried on, so one failed job must not skip the hooks, the CA trust or
+            # the post-apply tail; the run still fails once those phases have run.
+            failed_jobs = error
+            run.record_failure()
     _prek_hooks(run.root, report=report, stage=stage)
     _caddy_trust(trust, prefix, report=report, stage=stage)
     outcome = post_apply.run(
@@ -1114,6 +1122,9 @@ def _post_rebuild(
     if not outcome.ok:
         run.phase = f"post-apply:{','.join(outcome.failed)}"
         raise ApplyError(f"post-apply steps failed: {', '.join(outcome.failed)}", 1)
+    if failed_jobs is not None:
+        # WHY the error's own text: it already names every failed job and status.
+        raise ApplyError(str(failed_jobs), 1)
     run.record_success()
 
 

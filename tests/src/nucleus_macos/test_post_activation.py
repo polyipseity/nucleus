@@ -1,5 +1,6 @@
 """The macOS post-activation job list that replaced the Nix option."""
 
+import dataclasses
 import importlib
 from dataclasses import FrozenInstanceError
 
@@ -38,10 +39,16 @@ def test_every_job_name_is_the_step_name() -> None:
         assert job.name == module.NAME, job.module
 
 
+def test_no_job_hands_its_module_an_argument() -> None:
+    """Every job passes an empty argument vector, because all three steps reject argv."""
+    for job in post_activation.JOBS:
+        assert job.args == (), job.module
+
+
 def test_the_job_list_is_immutable() -> None:
     """``JOBS`` is a tuple of frozen jobs, so nothing can append or edit one."""
     assert isinstance(post_activation.JOBS, tuple)
     job: Job = post_activation.JOBS[0]
-    for attribute in ("name", "module", "args"):
+    for field in dataclasses.fields(job):
         with pytest.raises(FrozenInstanceError):
-            setattr(job, attribute, ())
+            setattr(job, field.name, ())
