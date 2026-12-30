@@ -8,11 +8,13 @@
 let
   # Bundle scripts into the nix store so activation reads them without
   # NUCLEUS_REPO_ROOT, like activation.nix. WHY pythonModules: the activation
-  # steps import nucleus_nixos, nucleus_integrations, nucleus_svc, and
-  # nucleus.core from the bundle's own src/ tree.
+  # steps import from the bundle's own src/ tree, so every package their import
+  # closure reaches is copied; the list stays import-closed
+  # (tests/test_package_registration.py).
   activationBundle = pkgs.callPackage ../../nucleus/config/script-tree.nix {
     pythonModules = [
       "nucleus"
+      "nucleus_cloud"
       "nucleus_integrations"
       "nucleus_nixos"
       "nucleus_svc"

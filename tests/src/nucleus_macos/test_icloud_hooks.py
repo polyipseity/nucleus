@@ -738,7 +738,7 @@ def test_run_hook_malformed_config_reports_error_and_returns_zero(
     )
 
 
-def test_zsh_hook_verb_runs_icloud_scan_for_each_event(
+def test_hook_verb_runs_icloud_scan_for_each_event(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

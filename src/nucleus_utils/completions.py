@@ -39,10 +39,7 @@ __all__ = ("Generation", "run")
 """The completion directory, relative to the home directory."""
 _COMPLETIONS_DIR = Path(".local/share/zsh/completions")
 
-"""The stream label every completion command line carries."""
-_LABEL = "completions"
-
-"""The integration name used for activity logs and terminal lines."""
+"""The integration name used for activity logs, terminal lines, and stream labels."""
 _INTEGRATION = "completions"
 
 """The structured event log identity for completion activity."""
@@ -117,9 +114,9 @@ def _generate_if_stale(
 ) -> bool:
     """Write one tool's completion file unless it is newer than its binary.
 
-    Returns whether the call site is sound. A rejected subcommand leaves the
-    existing target intact, so the next activation retries rather than trusting
-    a missing or empty completion.
+    Returns whether the call site is sound. A rejected subcommand or a child
+    this process cannot start leaves the existing target intact, so the next
+    activation retries rather than trusting a missing or empty completion.
     """
     completion = target / f"_{generation.name}"
     if not binary.is_file():
@@ -143,14 +140,33 @@ def _generate_if_stale(
             show=False,
         )
         return True
-    completed = stream.run(
-        [str(binary), *generation.arguments],
-        display=stream.Display.LIVE,
-        label=_LABEL,
-        check=False,
-        out=sys.stderr,
-        err=sys.stderr,
-    )
+    try:
+        completed = stream.run(
+            [str(binary), *generation.arguments],
+            display=stream.Display.LIVE,
+            label=_INTEGRATION,
+            check=False,
+            out=sys.stderr,
+            err=sys.stderr,
+        )
+    except OSError as error:
+        # WHY a warning instead of a failure: an unstartable child means the tool is
+        # broken or unprovisioned, the same class as a rejected subcommand below, so
+        # the existing target stays intact and the next activation retries.
+        # WHY this call passes neither `timeout=` nor `watch=`: `builtins.TimeoutError`
+        # is an `OSError` subclass, so a timeout would land in this branch and be
+        # relabelled "could not run" instead of being reported as the timeout it is.
+        message = f"generating {completion.name}: could not run, skipping ({error})"
+        _report_outcome(
+            reporter,
+            kind="generation",
+            target_path=completion,
+            outcome="warning",
+            message=message,
+            tool=generation.name,
+            show=True,
+        )
+        return True
     if completed.returncode != 0:
         message = (
             f"generating {completion.name}: failed, skipping ({_failure(completed)})"
@@ -287,7 +303,6 @@ def _replace_atomic(target: Path, data: bytes) -> None:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.chmod(temp_path, mode)
         _replace_path(temp_path, target, mode)
     except BaseException:
         if temp_path is not None:
@@ -313,7 +328,7 @@ def _replace_path(temp_path: Path, target: Path, mode: int) -> None:
 
 
 def _target_mode(target: Path) -> int:
-    """Return the mode for a replacement temp file."""
+    """Return the mode the target keeps after ``_replace_path`` replaces it."""
     if not target.exists():
         return _DEFAULT_MODE
     current = stat.S_IMODE(target.stat().st_mode)

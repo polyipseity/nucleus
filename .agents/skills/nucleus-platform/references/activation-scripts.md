@@ -25,7 +25,7 @@ system.activationScripts.postActivation.text = lib.mkAfter ''
 
 ## Bundle architecture
 
-`src/nucleus/config/script-tree.nix` builds `nucleus-script-tree`, copying each package named in `pythonModules` into `$out/src/<package>`. Only the caller's listed packages are copied; host and platform trees are compiled from the live checkout and are never bundled. `$out/src` is the `PYTHONPATH` root for a bundled Python module, and each package owns its shell, config, and harness payloads.
+`src/nucleus/config/script-tree.nix` builds `nucleus-script-tree`, copying each package named in `pythonModules` into `$out/src/<package>`. Each listed package is copied whole and imports resolve only against what was copied, so a caller lists its package plus every in-repository package its modules import transitively, enforced by `tests/test_package_registration.py::test_script_tree_bundles_are_import_closed`; host and platform trees are compiled from the live checkout and are never bundled. `$out/src` is the `PYTHONPATH` root for a bundled Python module, and each package owns its shell, config, and harness payloads.
 
 Callers bind the tree with `pkgs.callPackage ../nucleus/config/script-tree.nix { pythonModules = [ "nucleus_macos" ]; }` (or `{ }` when the tree needs no package), never a hardcoded store path. Activation calls the built command:
 

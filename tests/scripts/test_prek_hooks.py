@@ -34,13 +34,25 @@ _HOOK_PATH = Path(__file__).resolve().parents[2] / "scripts" / "prek_hooks.py"
 _PREK_CONFIG = Path(__file__).resolve().parents[2] / "prek.toml"
 
 """The features the hook's own ``nix run`` needs, as it has to write them."""
-_REQUIRED_CONFIG = "experimental-features = nix-command flakes"
+_REQUIRED_CONFIG = "experimental-features = dynamic-derivations flakes nix-command"
 
 """The threshold the hook applies when the caller names none."""
 _FREE_THRESHOLD = "min-free = 0"
 
 """What the hook writes when the caller sets nothing at all."""
 _DEFAULT_CONFIG = f"{_REQUIRED_CONFIG}\n{_FREE_THRESHOLD}"
+
+"""The git repository bindings a pre-push hook carries for the outer checkout."""
+_GIT_REPOSITORY_VARIABLES = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_WORK_TREE",
+)
 
 
 def _hook_ids() -> tuple[str, ...]:
@@ -141,17 +153,24 @@ def captured(
         ),
         (
             "experimental-features = nix-command",
-            f"experimental-features = nix-command flakes\n{_FREE_THRESHOLD}",
+            (
+                "experimental-features = nix-command dynamic-derivations flakes\n"
+                f"{_FREE_THRESHOLD}"
+            ),
         ),
         (
             "min-free = 0\nexperimental-features = flakes\nmax-free = 0",
-            "min-free = 0\nexperimental-features = flakes nix-command\nmax-free = 0",
+            (
+                "min-free = 0\nexperimental-features = flakes dynamic-derivations "
+                "nix-command\nmax-free = 0"
+            ),
         ),
         (
             "access-tokens = github.com=token\nexperimental-features = nix-command flakes",
             (
                 "access-tokens = github.com=token\n"
-                f"experimental-features = nix-command flakes\n{_FREE_THRESHOLD}"
+                "experimental-features = nix-command flakes dynamic-derivations\n"
+                f"{_FREE_THRESHOLD}"
             ),
         ),
     ],
@@ -180,19 +199,49 @@ def test_posix_test_hook_hands_nix_the_merged_config(
     assert env["NIX_CONFIG"] == f"min-free = 0\nmax-free = 0\n{_REQUIRED_CONFIG}"
 
 
+def test_posix_test_hook_drops_git_repository_variables(
+    hook: ModuleType,
+    captured: list[tuple[Sequence[str], Mapping[str, str] | None]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The suite the hook starts creates its own repositories, so it must not inherit git's."""
+    # WHY the pinned platform: `run_test` branches on the host, and only the POSIX
+    # half hands the environment to `nix run`.
+    monkeypatch.setattr(sys, "platform", "linux")
+    for name in _GIT_REPOSITORY_VARIABLES:
+        monkeypatch.setenv(name, f"/outer/{name}")
+    monkeypatch.setenv("NUCLEUS_HOOK_PROBE", "kept")
+    assert hook.run_test([], _HOOK_PATH.parent.parent) == 0
+    _, env = captured[-1]
+    assert env is not None
+    assert [name for name in _GIT_REPOSITORY_VARIABLES if name in env] == []
+    assert env["NUCLEUS_HOOK_PROBE"] == "kept"
+
+
 def test_windows_test_hook_dispatches_through_python(
     hook: ModuleType,
     captured: list[tuple[Sequence[str], Mapping[str, str] | None]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The Windows half runs ``nucleus_test`` through the shared checkout driver."""
+    """The Windows half runs ``nucleus_test`` and filters the environment the same way.
+
+    ``prek.toml`` gates the test hook on pre-push with no OS restriction, so the
+    Windows half runs the same suite, which creates repositories of its own and
+    must not inherit the outer checkout's git bindings either.
+    """
     monkeypatch.setattr(sys, "platform", "win32")
+    for name in _GIT_REPOSITORY_VARIABLES:
+        monkeypatch.setenv(name, f"/outer/{name}")
+    monkeypatch.setenv("NUCLEUS_HOOK_PROBE", "kept")
     root = _HOOK_PATH.parent.parent
     assert hook.run_test([], root) == 0
-    cmd, _ = captured[-1]
+    cmd, env = captured[-1]
     assert tuple(cmd) == command_argv(root / "src", "test")
     assert cmd[2] == command_driver()
     assert not any("test.ps1" in part or part == "pwsh" for part in cmd)
+    assert env is not None
+    assert [name for name in _GIT_REPOSITORY_VARIABLES if name in env] == []
+    assert env["NUCLEUS_HOOK_PROBE"] == "kept"
 
 
 def test_the_check_hook_runs_the_shared_checkout_driver(

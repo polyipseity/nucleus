@@ -29,13 +29,13 @@ __all__ = (
     "ScrubResult",
     "Unset",
     "encode_actions",
+    "hook",
     "run_zsh_agent_session",
     "run_zsh_hook",
     "run_zsh_mkdir_mark",
     "run_zsh_run_command",
     "run_zsh_scrub_env",
     "scrub_environment",
-    "zsh_hook",
 )
 
 """The store prefix the stale-path check inspects."""
@@ -773,7 +773,7 @@ _HOOK_HANDLERS: tuple[HookHandler, ...] = (
 )
 
 
-def zsh_hook(event: str, pwd: Path, session: str) -> int:
+def hook(event: str, pwd: Path, session: str) -> int:
     """Run every registered zsh hook handler for one event."""
     for handler in _HOOK_HANDLERS:
         handler(event, pwd, session)
@@ -784,7 +784,7 @@ def run_zsh_hook(event: str, pwd: str) -> int:
     """Handle ``hook <event> <pwd>``."""
     if event not in _HOOK_EVENTS or not pwd:
         return 1
-    return zsh_hook(event, Path(pwd), session=_shell_session_id())
+    return hook(event, Path(pwd), session=_shell_session_id())
 
 
 def run_zsh_mkdir_mark(cwd: str, args: Sequence[str]) -> int:

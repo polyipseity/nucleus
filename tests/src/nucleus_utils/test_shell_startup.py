@@ -20,7 +20,7 @@ import pytest
 
 from nucleus import main as nucleus_main
 from nucleus.core import process, stream
-from nucleus.core.cli import render_help
+from nucleus.core.cli import Subcommand, render_help
 from nucleus_logs import activity
 from nucleus_utils import shell, shell_startup
 from nucleus_utils.shell_startup import Export, ScrubResult, Unset
@@ -1287,7 +1287,7 @@ def test_git_hook_install_logs_attempt_plain_and_prints_terminal(
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
     monkeypatch.setattr(shell_startup.stream, "run", _hook_run(repo))
 
-    assert shell_startup.zsh_hook(event, repo, "session") == 0
+    assert shell_startup.hook(event, repo, "session") == 0
 
     captured = capsys.readouterr()
     message = f"installed hooks in {repo}"
@@ -1327,7 +1327,7 @@ def test_git_hook_missing_prek_logs_skip_and_warns_without_prek_child(
 
     monkeypatch.setattr(shell_startup.stream, "run", record_run)
 
-    assert shell_startup.zsh_hook("startup", repo, "session") == 0
+    assert shell_startup.hook("startup", repo, "session") == 0
 
     captured = capsys.readouterr()
     message = f"prek binary not found; skipped hook installation for {repo}"
@@ -1386,7 +1386,7 @@ def test_git_hook_session_marker_logs_skip_silently(
 
     monkeypatch.setattr(shell_startup.stream, "run", record_run)
 
-    assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
+    assert shell_startup.hook("chpwd", repo, "session") == 0
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -1431,7 +1431,7 @@ def test_git_hook_outside_repo_or_probe_failure_never_runs_prek(
 
     monkeypatch.setattr(shell_startup.stream, "run", record_run)
 
-    assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
+    assert shell_startup.hook("chpwd", tmp_path, "session") == 0
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -1454,7 +1454,7 @@ def test_git_hook_failure_logs_attempt_error_and_plain_error(
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": "/fake/prek"})
     monkeypatch.setattr(shell_startup.stream, "run", _hook_run(repo, prek_returncode=3))
 
-    assert shell_startup.zsh_hook("startup", repo, "session") == 0
+    assert shell_startup.hook("startup", repo, "session") == 0
 
     captured = capsys.readouterr()
     message = f"failed to install hooks in {repo} (exit 3)"
@@ -1473,7 +1473,7 @@ def test_git_hook_failure_logs_attempt_error_and_plain_error(
     assert [(record.level, record.message) for record in plain] == [("error", message)]
 
 
-def test_zsh_hook_prek_installs_once_per_session(
+def test_hook_prek_installs_once_per_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1500,8 +1500,8 @@ def test_zsh_hook_prek_installs_once_per_session(
 
     monkeypatch.setattr(shell_startup.stream, "run", fake_run)
 
-    assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
-    assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
+    assert shell_startup.hook("chpwd", repo, "session") == 0
+    assert shell_startup.hook("chpwd", repo, "session") == 0
 
     prek_calls = [call for call in calls if call[0][0] == "/fake/prek"]
     assert prek_calls == [
@@ -1516,7 +1516,7 @@ def test_zsh_hook_prek_installs_once_per_session(
     assert capsys.readouterr().err == ""
 
 
-def test_zsh_hook_prek_failure_reports_once(
+def test_hook_prek_failure_reports_once(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1545,8 +1545,8 @@ def test_zsh_hook_prek_failure_reports_once(
 
     monkeypatch.setattr(shell_startup.stream, "run", fake_run)
 
-    assert shell_startup.zsh_hook("startup", repo, "session") == 0
-    assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
+    assert shell_startup.hook("startup", repo, "session") == 0
+    assert shell_startup.hook("chpwd", repo, "session") == 0
     assert [call for call in calls if call[0] == "/fake/prek"] == [
         ("/fake/prek", "install", "--quiet")
     ]
@@ -1615,7 +1615,7 @@ def test_shell_startup_probes_capture_hidden_without_child_lines(
 
     monkeypatch.setattr(shell_startup.stream, "run", run)
 
-    assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
+    assert shell_startup.hook("chpwd", repo, "session") == 0
 
     assert [call[0][0] for call in calls] == ["/fake/git", "/fake/prek"]
     probe_options = calls[0][1]
@@ -1636,7 +1636,7 @@ def test_shell_startup_probes_capture_hidden_without_child_lines(
     assert captured.err == ""
 
 
-def test_zsh_hook_stays_active_under_strict_environment(
+def test_hook_stays_active_under_strict_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Strict non-interactive mode never disables the prek startup hook."""
@@ -1659,11 +1659,11 @@ def test_zsh_hook_stays_active_under_strict_environment(
 
     monkeypatch.setattr(shell_startup.stream, "run", fake_run)
 
-    assert shell_startup.zsh_hook("startup", repo, "session") == 0
+    assert shell_startup.hook("startup", repo, "session") == 0
     assert [call[0] for call in calls] == ["/fake/git", "/fake/prek"]
 
 
-def test_zsh_hook_prek_skips_repo_without_config(
+def test_hook_prek_skips_repo_without_config(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1686,7 +1686,7 @@ def test_zsh_hook_prek_skips_repo_without_config(
 
     monkeypatch.setattr(shell_startup.stream, "run", fake_run)
 
-    assert shell_startup.zsh_hook("chpwd", repo, "session") == 0
+    assert shell_startup.hook("chpwd", repo, "session") == 0
     assert len(calls) == 1
     assert calls[0][0] == "/fake/git"
     captured = capsys.readouterr()
@@ -1722,7 +1722,7 @@ def test_git_hook_missing_git_logs_skip_without_probe_or_terminal(
 
     monkeypatch.setattr(shell_startup.stream, "run", record_run)
 
-    assert shell_startup.zsh_hook("chpwd", workdir, "session") == 0
+    assert shell_startup.hook("chpwd", workdir, "session") == 0
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -1740,7 +1740,7 @@ def test_git_hook_missing_git_logs_skip_without_probe_or_terminal(
     ]
 
 
-def test_zsh_hook_skips_without_git_or_prek(
+def test_hook_skips_without_git_or_prek(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1752,7 +1752,7 @@ def test_zsh_hook_skips_without_git_or_prek(
     calls = _install_exec(monkeypatch)
 
     _patch_which(monkeypatch, {"git": None, "prek": "/fake/prek"})
-    assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
+    assert shell_startup.hook("chpwd", tmp_path, "session") == 0
     assert calls == []
     repo = _repo_with_prek_config(tmp_path)
     _patch_which(monkeypatch, {"git": "/fake/git", "prek": None})
@@ -1765,7 +1765,7 @@ def test_zsh_hook_skips_without_git_or_prek(
         return fake_run(argv, **options)
 
     monkeypatch.setattr(shell_startup.stream, "run", record_run)
-    assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
+    assert shell_startup.hook("chpwd", tmp_path, "session") == 0
     assert recorded == [
         ("/fake/git", "-C", str(tmp_path), "rev-parse", "--show-toplevel")
     ]
@@ -1774,7 +1774,7 @@ def test_zsh_hook_skips_without_git_or_prek(
     )
 
 
-def test_zsh_hook_skips_when_git_probe_fails_or_is_empty(
+def test_hook_skips_when_git_probe_fails_or_is_empty(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A non-repository probe or empty output never reaches prek."""
@@ -1800,14 +1800,14 @@ def test_zsh_hook_skips_when_git_probe_fails_or_is_empty(
 
     monkeypatch.setattr(shell_startup.stream, "run", fake_run)
 
-    assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
-    assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
-    assert shell_startup.zsh_hook("chpwd", tmp_path, "session") == 0
+    assert shell_startup.hook("chpwd", tmp_path, "session") == 0
+    assert shell_startup.hook("chpwd", tmp_path, "session") == 0
+    assert shell_startup.hook("chpwd", tmp_path, "session") == 0
     assert len(calls) == 3
     assert all(call[0] == "/fake/git" for call in calls)
 
 
-def test_zsh_hook_precmd_does_not_run_prek(
+def test_hook_precmd_does_not_run_prek(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The precmd event leaves the prek hook alone."""
@@ -1821,7 +1821,7 @@ def test_zsh_hook_precmd_does_not_run_prek(
     assert calls == []
 
 
-def test_zsh_hook_refuses_bad_event_and_arguments(
+def test_hook_refuses_bad_event_and_arguments(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Unknown events and missing arguments print the `shell` verb usage."""
@@ -1881,6 +1881,80 @@ def test_usage_lists_all_startup_verbs() -> None:
         "zsh-scrub-env",
     ):
         assert verb in render_help(COMMAND_SPEC, command=("shell",))
+
+
+"""The startup and profile templates that emit `nucleus utils shell` calls."""
+_SHELL_TEMPLATES = (
+    Path("src/nucleus_utils/shell/init.zsh"),
+    Path("src/nucleus_utils/shell/default.nix"),
+    Path("src/nucleus_utils/shell/profile.ps1.in"),
+    Path("src/nucleus_utils/hermes-agent.nix"),
+)
+
+"""One `nucleus utils shell <verb> [args...]` invocation inside a template."""
+_SHELL_CALL = re.compile(r"utils shell ([a-z][a-z0-9-]*)([^\n\"']*)")
+
+
+def _shell_subcommands() -> tuple[Subcommand, ...]:
+    """Return the declared `utils shell` subcommands."""
+    shell = next(
+        (node for node in COMMAND_SPEC.subcommands if node.name == "shell"), None
+    )
+    if shell is None:
+        pytest.fail(
+            f"COMMAND_SPEC declares no `utils shell` command; "
+            f"found {[node.name for node in COMMAND_SPEC.subcommands]}"
+        )
+    return shell.subcommands
+
+
+def _without_comment_lines(text: str) -> str:
+    """Return `text` with every `#` comment line dropped."""
+    return "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
+
+
+def test_shell_templates_call_only_declared_verbs() -> None:
+    """Every verb a shell template emits is declared by the command spec."""
+    declared = {node.name: node for node in _shell_subcommands()}
+    hook = declared.get("hook")
+    if hook is None:
+        pytest.fail(
+            f"COMMAND_SPEC declares no `utils shell hook` command; "
+            f"found {sorted(declared)}"
+        )
+    event_node = next((node for node in hook.positionals if node.name == "event"), None)
+    if event_node is None:
+        pytest.fail(
+            f"COMMAND_SPEC declares no `utils shell hook` event positional; "
+            f"found {[node.name for node in hook.positionals]}"
+        )
+    events = event_node.choices
+    assert frozenset(events) == shell_startup._HOOK_EVENTS, (
+        f"`shell_startup._HOOK_EVENTS` {sorted(shell_startup._HOOK_EVENTS)} "
+        f"drifted from the spec's {sorted(events)}"
+    )
+    problems: list[str] = []
+    vacant: list[str] = []
+    for relative in _SHELL_TEMPLATES:
+        text = (_REPO_ROOT / relative).read_text(encoding="utf-8")
+        calls = 0
+        for verb, remainder in _SHELL_CALL.findall(_without_comment_lines(text)):
+            calls += 1
+            node = declared.get(verb)
+            if node is None:
+                problems.append(f"{relative}: undeclared verb {verb!r}")
+                continue
+            if verb != "hook":
+                continue
+            event = remainder.split()[0] if remainder.split() else ""
+            if event not in events:
+                problems.append(f"{relative}: hook event {event!r} not in {events}")
+        if not calls:
+            vacant.append(str(relative))
+    assert not vacant, f"no `utils shell` invocation found in {vacant}"
+    assert not problems, "\n".join(problems)
 
 
 def test_init_zsh_renders_tokens_and_keeps_minimal_trampolines() -> None:

@@ -286,6 +286,77 @@ def test_a_failing_generator_warns_keeps_existing_file_and_logs(
     assert "warning: generating _bat: failed, skipping (more detail)" in plain
 
 
+def test_a_generator_the_os_refuses_to_start_warns_and_keeps_the_existing_file(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A generator that cannot be started warns and leaves the existing file intact."""
+    home = tmp_path / "home"
+    log_dir = tmp_path / "logs"
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(log_dir))
+    installed = home / _COMPLETIONS
+    installed.mkdir(parents=True)
+    stale = installed / "_bat"
+    stale.write_text("#compdef stale\n", encoding="utf-8")
+    os.utime(stale, (_OLD, _OLD))
+    # WHY precreate the other completions: only the stale bat target may run, so
+    # only its unstartable child may produce the single warning under test.
+    for name in ("bun", "fd", "gh", "opencode", "ruff", "rustup", "typst", "uv"):
+        current = installed / f"_{name}"
+        current.write_text(f"# {name}\n", encoding="utf-8")
+        os.utime(current, (_NEW, _NEW))
+    binaries = [_binary(tmp_path, "bat", mtime=_NEW)]
+    binaries += [_binary(tmp_path, f"tool{index}") for index in range(8)]
+    source = _source(tmp_path, ("_nucleus",))
+    point_home(monkeypatch, home)
+
+    refusal = PermissionError(13, "Permission denied", str(binaries[0]))
+
+    def refuse(_argv: Sequence[str], **_kwargs: object) -> process.Completed:
+        """Refuse to start the child, as a lost executable bit does."""
+        raise refusal
+
+    monkeypatch.setattr(completions.stream, "run", refuse)
+    argv = (*(str(path) for path in binaries), str(source))
+    status = invoke_utils(completions, argv)
+    captured = capsys.readouterr()
+    assert status == 0
+    assert (
+        "nucleus: completions: warning: generating _bat: could not run" in captured.err
+    )
+    assert str(stale) not in captured.out
+    assert stale.read_text(encoding="utf-8") == "#compdef stale\n"
+    assert list(installed.glob(".*_bat*.tmp")) == []
+    records = _decoded_event_lines(log_dir)
+    warnings = [record for record in records if record.outcome == "warning"]
+    assert len(warnings) == 1
+    assert warnings[0].kind == "generation"
+    assert warnings[0].target == str(stale)
+    assert warnings[0].tool == "bat"
+    assert warnings[0].message is not None
+    assert "could not run" in warnings[0].message
+    plain_lines = (
+        (log_dir / _PLAIN_LOG).read_text(encoding="utf-8").splitlines(keepends=True)
+    )
+    warned = [line for line in plain_lines if " generating " in line]
+    assert len(warned) == 1
+    line = warned[0]
+    body = line.removesuffix("\n")
+    decoded = activity.decode_plain(
+        _PLAIN_IDENTITY,
+        body,
+        path=str(log_dir / _PLAIN_LOG),
+        line_number=plain_lines.index(line) + 1,
+    )
+    timestamp = body.split(" ", 1)[0]
+    assert decoded.timestamp == timestamp
+    assert line == (
+        f"{timestamp} nucleus: completions: warning: generating _bat: could not run, "
+        f"skipping ({refusal})\n"
+    )
+
+
 def test_a_missing_binary_fails_the_step(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -661,6 +732,48 @@ def test_unwritable_target_directory_reports_actionable_diagnostic(
     assert list(installed.glob(".*.tmp")) == []
 
 
+def test_an_unwritable_parent_reports_could_not_create(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A parent the run cannot create in fails with a create diagnostic."""
+    if hasattr(os, "getuid") and os.getuid() == 0:
+        pytest.skip("directory mode enforcement is not reliable as root")
+    home = tmp_path / "home"
+    log_dir = tmp_path / "logs"
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(log_dir))
+    share = home / ".local" / "share"
+    share.mkdir(parents=True)
+    os.chmod(share, 0o555)
+    if os.access(share, os.W_OK):
+        os.chmod(share, 0o755)
+        pytest.skip("platform cannot enforce a non-writable directory for this user")
+    target = share / "zsh" / "completions"
+    binaries = [_binary(tmp_path, f"tool{index}") for index in range(9)]
+    source = _source(tmp_path, ("_nucleus",))
+    try:
+        status, calls = _run_with(monkeypatch, home, binaries, source)
+        captured = capsys.readouterr().err
+    finally:
+        os.chmod(share, 0o755)
+    assert status == 1
+    assert calls == []
+    assert (
+        "nucleus: completions: error: could not create completions directory:"
+        in captured
+    )
+    assert str(share / "zsh") in captured
+    assert list(share.iterdir()) == []
+    records = _decoded_event_lines(log_dir)
+    errors = [record for record in records if record.outcome == "error"]
+    assert len(errors) == 1
+    assert errors[0].kind == "deployment"
+    assert errors[0].target == str(target)
+    assert errors[0].message is not None
+    assert "could not create" in errors[0].message
+
+
 def test_unchanged_completions_are_silent_but_logged(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -689,12 +802,39 @@ def test_unchanged_completions_are_silent_but_logged(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
-    plain_lines = _read_lines(log_dir, _PLAIN_LOG)
-    assert plain_lines
-    assert all(
-        " unchanged " in line or line.endswith(" unchanged") or ": unchanged" in line
-        for line in plain_lines
+    plain_lines = (
+        (log_dir / _PLAIN_LOG).read_text(encoding="utf-8").splitlines(keepends=True)
     )
+    assert plain_lines
+    expected = [
+        f"unchanged _{name}"
+        for name in (
+            "bat",
+            "bun",
+            "fd",
+            "gh",
+            "opencode",
+            "ruff",
+            "rustup",
+            "typst",
+            "uv",
+            "nucleus",
+        )
+    ]
+    assert len(plain_lines) == len(expected)
+    for line_number, (line, message) in enumerate(
+        zip(plain_lines, expected, strict=True), start=1
+    ):
+        body = line.removesuffix("\n")
+        decoded = activity.decode_plain(
+            _PLAIN_IDENTITY,
+            body,
+            path=str(log_dir / _PLAIN_LOG),
+            line_number=line_number,
+        )
+        timestamp = body.split(" ", 1)[0]
+        assert decoded.timestamp == timestamp
+        assert line == f"{timestamp} nucleus: completions: {message}\n"
     records = _decoded_event_lines(log_dir)
     assert records
     assert all(record.outcome == "unchanged" for record in records)
