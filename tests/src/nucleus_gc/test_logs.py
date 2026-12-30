@@ -53,7 +53,7 @@ def test_the_size_fallback_is_the_rotation_constant() -> None:
 
 
 def test_the_defaults_are_read_strictly_through_the_shared_reader(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch
+    checkout: Path, calls: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every logging default comes from the shared reader, read strictly under ``gc``."""
     seen: list[tuple[Path, str, str, str, bool]] = []
@@ -79,6 +79,9 @@ def test_the_defaults_are_read_strictly_through_the_shared_reader(
         (checkout, "maxFiles", "4", "gc", True),
         (checkout, "compress", "true", "gc", True),
     ]
+    # WHY the recorded children: the fixture stands in for both commands, so the
+    # result never depends on a real child the host may not run.
+    assert len(calls) == 2
 
 
 def test_missing_registry_skips_the_step(

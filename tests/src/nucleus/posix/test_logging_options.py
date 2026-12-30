@@ -26,4 +26,7 @@ def test_the_rotation_options_nothing_reads_are_gone() -> None:
     """A rotation default nothing consumes is not declared beside the schema that ships it."""
     text = _MODULE.read_text(encoding="utf-8")
     declared = [name for name in _UNREAD if f"{name} = mkOption" in text]
-    assert declared == []
+    assert declared == [], (
+        f"src/nucleus/posix/logging.nix still declares the rotation option(s)"
+        f" {declared}, which no Nix expression reads"
+    )
