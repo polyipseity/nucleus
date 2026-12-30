@@ -34,6 +34,24 @@ _POSIX_MODULE = """\
 }
 """
 
+"""A POSIX home-manager module that merges the gated rv entry with an ungated one."""
+_MERGED_MODULE = """\
+{
+  config = lib.mkMerge [
+    {
+      provisionRvPackages = lib.mkIf pkgs.stdenv.hostPlatform.isWindows ''
+        nucleus packages sync-rv "${repoRoot}"
+      '';
+    }
+    {
+      provisionRvPackages = ''
+        nucleus packages sync-rv "${repoRoot}"
+      '';
+    }
+  ];
+}
+"""
+
 """A POSIX home-manager module whose rv entry runs on every host."""
 _UNGUARDED_MODULE = """\
 {
@@ -195,6 +213,17 @@ def test_an_unguarded_rv_entry_fails(
     assert "provisionRvPackages" in reported
     assert "provisionRvPackages = ''" in reported
     assert "pkgs.stdenv.hostPlatform.isWindows" in reported
+
+
+def test_an_ungated_rv_declaration_after_a_gated_one_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A second, ungated declaration still runs the sync on POSIX, so it fails."""
+    root = _repo(tmp_path, module=_MERGED_MODULE)
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "provisionRvPackages = ''" in reported
+    assert "neither it nor the following" in reported
 
 
 def test_a_negated_rv_guard_fails(

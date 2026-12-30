@@ -161,7 +161,8 @@ def _rv_problems(root: Path) -> tuple[str, ...]:
     declaration's window satisfies the rule in code only, and only through
     ``lib.mkIf`` applied to the Windows host test without negation: any other
     expression that mentions the test, the negated test included, leaves the sync
-    running on every host.
+    running on every host. Every declaration is read, because ``lib.mkMerge``
+    lets one module carry a gated declaration beside an ungated one.
     """
     module = _POSIX_MODULE.as_posix()
     path = root / _POSIX_MODULE
@@ -171,9 +172,11 @@ def _rv_problems(root: Path) -> tuple[str, ...]:
         lines = split_lines(path.read_text(encoding="utf-8"))
     except OSError as error:
         return (f"{module}: cannot be read: {error}",)
+    declared = False
     for index, line in enumerate(lines):
         if _RV_DECLARATION.search(line) is None:
             continue
+        declared = True
         window = _RV_COMMENT.sub("", "\n".join(lines[index : index + _RV_WINDOW]))
         guard = _RV_GUARD.search(window)
         if guard is None:
@@ -192,6 +195,7 @@ def _rv_problems(root: Path) -> tuple[str, ...]:
                     f"{guard['operator']}{_RV_TEST}, which negates the host test"
                 ),
             )
+    if declared:
         return ()
     return (
         (

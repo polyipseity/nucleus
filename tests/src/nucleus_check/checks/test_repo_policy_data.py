@@ -38,7 +38,7 @@ so a short one is a documented shape rather than a key and is not a finding.
 _UNREGISTERED = _KEY_PREFIX + "nuc-" + "a" * 64
 
 """The repository root these tests read the live tree through."""
-_REPO = Path(__file__).resolve().parents[4]
+_REPO_ROOT = Path(__file__).resolve().parents[4]
 
 """The registry the release-age fixtures use."""
 _RELEASE_AGES = "src/nucleus_check/release-ages.json"
@@ -1121,7 +1121,7 @@ def test_a_comment_only_manifest_reports_nothing_to_verify(
 
 def test_home_nix_publishes_the_manifest_roots() -> None:
     """The manifest the rule reads is the one the home module writes."""
-    text = (_REPO / "src/nucleus/home.nix").read_text(encoding="utf-8")
+    text = (_REPO_ROOT / "src/nucleus/home.nix").read_text(encoding="utf-8")
 
     for marker in (
         "method1ManifestPaths",
@@ -1136,7 +1136,7 @@ def test_home_nix_publishes_the_manifest_roots() -> None:
 
 def test_the_manifest_writer_is_reachable_from_the_activation() -> None:
     """The deployed manifest has one writer, and the activation reaches it."""
-    home = (_REPO / "src/nucleus/home.nix").read_text(encoding="utf-8")
+    home = (_REPO_ROOT / "src/nucleus/home.nix").read_text(encoding="utf-8")
 
     assert (
         '"${nucleusApps.nucleus}/bin/nucleus" utils symlinks write-method1-manifest'
@@ -1384,9 +1384,9 @@ def test_the_live_upstream_registry_still_resolves(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Every path the repository's own registry names exists."""
-    context = make_context(_REPO, number=13)
+    context = make_context(_REPO_ROOT, number=13)
 
-    failed = repo_policy_data._upstream_workarounds(context, _tree(_REPO), ())
+    failed = repo_policy_data._upstream_workarounds(context, _tree(_REPO_ROOT), ())
 
     captured = capsys.readouterr()
     assert not failed

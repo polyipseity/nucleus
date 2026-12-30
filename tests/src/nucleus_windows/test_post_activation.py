@@ -13,7 +13,7 @@ from nucleus_windows import post_activation, user_registry
 __all__ = ()
 
 """The checkout root, three levels above this test module."""
-_REPO = pathlib.Path(__file__).resolve().parents[3]
+_REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
 """The manifest file name the deleted reader consumed."""
 _MANIFEST = "terminal-activations.list"
@@ -90,7 +90,7 @@ def test_the_rebuild_phase_runs_the_shared_runner_for_windows(
     assert options is not None
     record = user_registry.UserRecord(name="admin", home=tmp_path)
     apply_module._services(
-        _paths_at(_REPO), options, (record,), (), report=None, stage="rebuild"
+        _paths_at(_REPO_ROOT), options, (record,), (), report=None, stage="rebuild"
     )
     assert runs == [(post_activation.JOBS, "nucleus_windows")]
     assert steps[-3:] == ["wifi-mac", "post-activation-jobs", "agent-host-shell"]
@@ -105,9 +105,9 @@ def test_a_job_would_need_the_module_dispatcher() -> None:
 def test_no_source_reads_a_terminal_activation_manifest() -> None:
     """Nothing under ``src`` names the manifest the deleted reader consumed."""
     offenders = [
-        str(path.relative_to(_REPO))
+        str(path.relative_to(_REPO_ROOT))
         for suffix in _SUFFIXES
-        for path in sorted((_REPO / "src").rglob(f"*{suffix}"))
+        for path in sorted((_REPO_ROOT / "src").rglob(f"*{suffix}"))
         if _MANIFEST in path.read_text(encoding="utf-8")
     ]
     assert offenders == []
