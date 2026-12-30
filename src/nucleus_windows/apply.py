@@ -6,8 +6,9 @@ convergence sequence, and each step's arguments are fixed by that order.
 
 The privilege contract is the entry's, in :mod:`nucleus_windows.entry`. Every
 step reaches the module that owns it through
-:func:`nucleus_windows.service_entries.run`, so this module decides only the
-order.
+:func:`nucleus_windows.service_entries.run`, except the post-activation jobs,
+which run in this process through
+:func:`nucleus.core.post_activation.run`, so this module decides only the order.
 """
 
 import getpass
@@ -23,7 +24,7 @@ from typing import cast
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import output, process, space, stream, sudo, users
+from nucleus.core import output, post_activation, process, space, stream, sudo, users
 from nucleus.core.cli import CommandSpec, Option, Parsed, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
@@ -41,6 +42,7 @@ from nucleus_windows import (
     user_services,
     wallpapers,
 )
+from nucleus_windows import post_activation as windows_post_activation
 from nucleus_windows import space as windows_space
 from nucleus_windows.secrets import decrypt as secrets_decrypt
 
@@ -1738,17 +1740,14 @@ def _services(
     _service(
         "wifi-mac", "--enabled", _enabled(options.system), report=report, stage=stage
     )
-    _service(
-        "terminal-activation",
-        "--local-app-data",
-        _environment("LOCALAPPDATA"),
+    # WHY in process: the job list is the Windows arm of the runner macOS uses,
+    # and no Windows job needs the deferral a service entry would give it.
+    post_activation.run(
+        windows_post_activation.JOBS,
+        package="nucleus_windows",
         report=report,
         stage=stage,
     )
-    # WHY terminal-activations (last resort): this stage runs in the user's
-    # terminal context (outside the Nix rebuild) for macOS TCC-sensitive
-    # commands. The Windows manifest is absent by default, but the mechanism is
-    # shared cross-platform. See src/nucleus_utils/terminal-activations.nix.
     _service(
         "agent-host-shell",
         "--program-data",
