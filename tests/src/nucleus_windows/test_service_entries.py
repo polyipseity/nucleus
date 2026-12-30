@@ -1275,23 +1275,32 @@ def test_discord_config_link_keeps_the_default_overlay_without_a_user_one(
 def test_rv_packages_entry_threads_report_and_stage_to_the_core_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A Windows service entry preserves the caller's report and stage."""
+    """A Windows service entry rejects an unusable root and threads report and stage."""
     seen: list[tuple[stream.Report | None, str]] = []
     report = stream.Report(frozenset(), tmp_path / "apply.log")
 
     def fake(
-        repo_root: Path,
         *,
         enabled: bool,
         rv_exe: str,
+        run: object = None,
         report: stream.Report | None = None,
         stage: str = "",
     ) -> None:
         """Record the threaded options without touching rv."""
-        del repo_root, enabled, rv_exe
+        del enabled, rv_exe, run
         seen.append((report, stage))
 
-    monkeypatch.setattr(service_entries.rv_packages, "rv_packages", fake)
+    monkeypatch.setattr(service_entries.rv_packages, "rv_packages_live", fake)
+    assert (
+        service_entries.rv_packages_main(
+            ("--repo-root", str(tmp_path / "absent"), "--enabled", "false"),
+            report=report,
+            stage="post-apply",
+        )
+        == 2
+    )
+    assert seen == []
     status = service_entries.rv_packages_main(
         ("--repo-root", str(tmp_path), "--enabled", "false"),
         report=report,

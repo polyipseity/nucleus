@@ -4,7 +4,9 @@ The logic lives here and each host keeps only its front door. An absent manifest
 is a no-op, a present manifest without rv is a hard error, and an absent
 lockfile is generated and reported as needing a commit. A present lockfile is
 synced with ``--locked``, so drift fails the apply instead of quietly rewriting
-the pin.
+the pin. Activation hands the step the flake's read-only store snapshot, so
+``rv_packages_live`` resolves the checkout and the sync never writes into the
+store.
 
 WHY rv at all: it is provisioned on every host. Windows pre-installs R libraries
 through rv while POSIX uses Nix, and the committed ``rv.lock`` keeps the sync
@@ -18,12 +20,12 @@ from collections.abc import Callable, Sequence
 from contextlib import chdir
 from pathlib import Path
 
-from nucleus.core import output, roots, stream
+from nucleus.core import output, repo, roots, stream
 from nucleus.core.output import Level
 from nucleus.core.platform_ import current_host
 
 """Public API of this module."""
-__all__ = ("RvPackagesError", "rv_packages")
+__all__ = ("RvPackagesError", "rv_packages", "rv_packages_live")
 
 """The command name every line reports under."""
 _COMMAND = "rv-packages"
@@ -96,6 +98,34 @@ def rv_packages(
     if lockfile.stat().st_size == 0:
         _fail(f"rv.lock is empty: {lockfile}")
     _emit(f"synced rv packages for {project_dir}")
+
+
+def rv_packages_live(
+    *,
+    enabled: bool,
+    rv_exe: str = "",
+    run: Callable[[Sequence[str]], int] | None = None,
+    report: stream.Report | None = None,
+    stage: str = "rebuild",
+) -> None:
+    """Sync the rv project of the live checkout, whatever root activation passes.
+
+    WHY the checkout: activation hands this step the flake's ``repoRoot``, a
+    read-only store snapshot, while the sync writes its lockfile into the
+    project, so the live root is resolved here rather than by each front door.
+
+    Raises:
+        RvPackagesError: When rv is missing, the sync fails, or it leaves no
+            usable lockfile behind.
+    """
+    rv_packages(
+        repo.repository_root(),
+        enabled=enabled,
+        rv_exe=rv_exe,
+        run=run,
+        report=report,
+        stage=stage,
+    )
 
 
 def _library_dir() -> Path:

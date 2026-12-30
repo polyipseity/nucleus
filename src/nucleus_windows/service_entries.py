@@ -993,7 +993,7 @@ def _user_path(argv: Sequence[str]) -> int:
 def rv_packages_main(
     argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> int:
-    """Sync the rv project from its lockfile, reporting an unusable root."""
+    """Sync the live checkout's rv project, rejecting an unusable root."""
     parsed = _parse(argv, ("--repo-root", "--enabled"), optional=("--rv-exe",))
     if parsed is None:
         return 2
@@ -1002,8 +1002,7 @@ def rv_packages_main(
         _error(f"rv-packages: RepoRoot does not exist: {repo_root}")
         return 2
     try:
-        rv_packages.rv_packages(
-            repo_root,
+        rv_packages.rv_packages_live(
             enabled=_flag(parsed["--enabled"]),
             rv_exe=parsed.get("--rv-exe", ""),
             report=report,

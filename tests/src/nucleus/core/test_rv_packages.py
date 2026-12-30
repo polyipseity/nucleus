@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import roots, rv_packages
+from nucleus.core import repo, roots, rv_packages
 from nucleus.core.platform_ import current_host
 from nucleus_windows import service_entries
 
@@ -291,23 +291,45 @@ def test_a_declared_library_directory_is_reused(
     assert declared.is_dir()
 
 
-def test_the_entry_point_passes_the_parsed_arguments(
+def test_the_live_entry_point_syncs_the_checkout_not_the_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store snapshot root is ignored, so the child runs in the checkout."""
+    _library(monkeypatch, tmp_path)
+    live = _project(tmp_path / "live")
+    project = live / "src" / "lockfiles"
+    binary = _rv(tmp_path)
+    monkeypatch.setattr(repo, "repository_root", lambda: live)
+    snapshot = tmp_path / "store" / "source"
+    snapshot.mkdir(parents=True)
+    runner = _Runner()
+
+    def sync(argv: Sequence[str]) -> int:
+        """Write a non-empty lockfile, as rv would, then answer zero."""
+        (project / "rv.lock").write_text("version = 1\n")
+        return runner(argv)
+
+    rv_packages.rv_packages_live(enabled=True, rv_exe=binary, run=sync)
+    assert runner.calls == [(binary, "sync")]
+    assert runner.cwds == [project]
+    assert snapshot not in runner.cwds
+
+
+def test_the_entry_point_passes_the_enabled_flag_and_the_binary(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The entry point reads ``--repo-root`` and the PowerShell boolean."""
-    recorded: list[tuple[Path, bool, str]] = []
+    """The entry point reads ``--enabled`` and ``--rv-exe`` for the live sync."""
+    recorded: list[tuple[bool, str]] = []
     monkeypatch.setattr(
         rv_packages,
-        "rv_packages",
-        lambda repo_root, *, enabled, rv_exe, **kwargs: recorded.append(
-            (repo_root, enabled, rv_exe)
-        ),
+        "rv_packages_live",
+        lambda *, enabled, rv_exe, **kwargs: recorded.append((enabled, rv_exe)),
     )
     status = service_entries.rv_packages_main(
         ("--repo-root", os.getcwd(), "--enabled", "true", "--rv-exe", "C:\\rv.exe")
     )
     assert status == 0
-    assert recorded == [(Path(os.getcwd()), True, "C:\\rv.exe")]
+    assert recorded == [(True, "C:\\rv.exe")]
     assert capsys.readouterr() == ("", "")
 
 
