@@ -1,6 +1,7 @@
 """Pin the terminal-state guard: attributes, autowrap, cursor, and no terminal."""
 
 import importlib
+import io
 import os
 import select
 import signal
@@ -28,6 +29,9 @@ _CURSOR_VISIBLE = b"\x1b[?25h"
 
 """The escape that hides the cursor, as a child that breaks the terminal writes."""
 _CURSOR_HIDDEN = b"\x1b[?25l"
+
+"""The escape character that no repair may write to ``sys.stdout``."""
+_ESCAPE = "\x1b"
 
 """The environment variable naming the file a forked child reports its findings in."""
 _REPORT_ENV = "TERMINAL_STATE_REPORT"
@@ -59,6 +63,9 @@ _READ_SIZE = 4096
 
 """The status a forked child reports when its own script raised."""
 _CHILD_FAILED = 70
+
+"""The status a forked child reports when a repair escape reached its ``sys.stdout``."""
+_LEAKED = 71
 
 """The skip marker for the tests that need the POSIX pseudo-terminal API."""
 _pty_required = pytest.mark.skipif(
@@ -111,12 +118,51 @@ finally:
     os.close(descriptor)
 """
 
-"""The child that runs the guard with no terminal attached to it."""
+"""The forked child that redirects its standard input away from its own terminal.
+
+The two machine modes need only the controlling terminal, so the guard must still
+repair them although it can no longer snapshot the attributes.
+"""
+_REDIRECTED_STDIN_CHILD = """
+import os
+
+from nucleus.core import terminal_state
+
+descriptor = os.open("/dev/tty", os.O_WRONLY)
+null = os.open(os.devnull, os.O_RDONLY)
+os.dup2(null, 0)
+os.close(null)
+try:
+    with terminal_state.guard():
+        os.write(descriptor, b"\\x1b[?7l\\x1b[?25l")
+finally:
+    os.close(descriptor)
+"""
+
+"""The child that runs the guard with no controlling terminal attached.
+
+It counts the bytes the repair half would write to a terminal, so the assertions
+pin that neither capability reaches a device the child does not have.
+"""
 _NO_TERMINAL_CHILD = """
 import os
 import sys
 
 from nucleus.core import terminal_state
+
+
+class Writer:
+    def __init__(self, module):
+        self.module = module
+        self.writes = []
+
+    def __getattr__(self, name):
+        return getattr(self.module, name)
+
+    def write(self, descriptor, data):
+        self.writes.append(data)
+        return self.module.write(descriptor, data)
+
 
 try:
     descriptor = os.open("/dev/tty", os.O_WRONLY)
@@ -125,9 +171,12 @@ except OSError:
 else:
     os.close(descriptor)
     sys.exit("the child kept a controlling terminal, so it cannot show this case")
+writer = Writer(os)
+terminal_state.os = writer
 with terminal_state.guard():
     print("guard: entered")
 print("guard: left")
+print(f"terminal writes: {len(writer.writes)}")
 """
 
 """The descriptor that names the terminal a forked child owns."""
@@ -264,14 +313,24 @@ def _child_status(script: str) -> int:
     # while ``forkpty`` made this child's descriptor 0 the pseudo-terminal, so the
     # child hands the guard the terminal it really forked with.
     sys.stdin = os.fdopen(_STDIN, "r", encoding="utf-8", closefd=False)
+    # WHY a string buffer for ``sys.stdout``: ``forkpty`` points it at this child's
+    # own terminal, so a repair that wrote there instead of to the device would
+    # still reach the master and pass every other assertion, while feeding escape
+    # bytes into the log the apply tees ``sys.stdout`` into.
+    stray = io.StringIO()
+    sys.stdout = stray
     try:
-        # S102 -- WHY: the probe script is this test module's own source.
-        exec(  # noqa: S102
+        exec(  # noqa: S102 -- WHY: the probe script is this module's own source.
             compile(script, "<terminal-state-child>", "exec"), {"__name__": "child"}
         )
     except BaseException:  # noqa: BLE001 -- reported through the child's status
         traceback.print_exc()
         return _CHILD_FAILED
+    finally:
+        sys.stdout = sys.__stdout__
+    if _ESCAPE in stray.getvalue():
+        print(f"the guard wrote {stray.getvalue()!r} to sys.stdout", file=sys.stderr)
+        return _LEAKED
     return 0
 
 
@@ -333,8 +392,19 @@ def test_autowrap_and_the_cursor_are_turned_back_on() -> None:
     assert output.rindex(_CURSOR_VISIBLE) > output.index(_CURSOR_HIDDEN)
 
 
+@_pty_required
+def test_the_modes_are_repaired_without_a_terminal_on_standard_input() -> None:
+    """A redirected standard input still leaves the two machine modes repaired."""
+    status, output = _run_in_terminal(_REDIRECTED_STDIN_CHILD)
+    assert status == 0, output
+    assert _AUTOWRAP_OFF in output
+    assert _CURSOR_HIDDEN in output
+    assert output.rindex(_AUTOWRAP_ON) > output.index(_AUTOWRAP_OFF)
+    assert output.rindex(_CURSOR_VISIBLE) > output.index(_CURSOR_HIDDEN)
+
+
 def test_the_guard_does_nothing_without_a_terminal() -> None:
-    """A run with no terminal neither reads attributes nor fails."""
+    """A run with no terminal neither reads attributes, writes an escape, nor fails."""
     completed = subprocess.run(
         (sys.executable, "-c", _NO_TERMINAL_CHILD),
         stdin=subprocess.DEVNULL,
@@ -346,7 +416,11 @@ def test_the_guard_does_nothing_without_a_terminal() -> None:
         timeout=30,
     )
     assert completed.returncode == 0, completed.stderr
-    assert completed.stdout.splitlines() == ["guard: entered", "guard: left"]
+    assert completed.stdout.splitlines() == [
+        "guard: entered",
+        "guard: left",
+        "terminal writes: 0",
+    ]
 
 
 def test_the_guard_does_nothing_where_termios_is_absent(
