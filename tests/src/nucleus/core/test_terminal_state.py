@@ -30,8 +30,14 @@ _CURSOR_VISIBLE = b"\x1b[?25h"
 """The escape that hides the cursor, as a child that breaks the terminal writes."""
 _CURSOR_HIDDEN = b"\x1b[?25l"
 
-"""The escape character that no repair may write to ``sys.stdout``."""
-_ESCAPE = "\x1b"
+"""The repair escapes the guard writes, which must never reach ``sys.stdout``.
+
+WHY the exact sequences and not the bare escape character: the forked child's
+``sys.stdout`` also carries ``post_activation``'s own console lines, and
+``output.palette_for`` forces colour on both streams whenever ``FORCE_COLOR`` or
+``CLICOLOR_FORCE`` is set, so a painted label would be mistaken for a leak.
+"""
+_REPAIRS = (_AUTOWRAP_ON, _CURSOR_VISIBLE)
 
 """The environment variable naming the file a forked child reports its findings in."""
 _REPORT_ENV = "TERMINAL_STATE_REPORT"
@@ -328,8 +334,9 @@ def _child_status(script: str) -> int:
         return _CHILD_FAILED
     finally:
         sys.stdout = sys.__stdout__
-    if _ESCAPE in stray.getvalue():
-        print(f"the guard wrote {stray.getvalue()!r} to sys.stdout", file=sys.stderr)
+    written = stray.getvalue()
+    if any(repair.decode("ascii") in written for repair in _REPAIRS):
+        print(f"the guard wrote {written!r} to sys.stdout", file=sys.stderr)
         return _LEAKED
     return 0
 
