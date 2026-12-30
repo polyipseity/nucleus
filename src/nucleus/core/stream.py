@@ -6,12 +6,13 @@ line with the caller's label, writes complete lines atomically, and still
 returns the raw captured streams as :class:`nucleus.core.process.Completed`.
 ``Display.LIVE`` forwards child output immediately and unbuffered while
 ``Display.HIDDEN`` stays silent and requires a :class:`HiddenReason`. A
-:class:`Report` gates console visibility by stage and appends every non-secret
-line to the run log while that stage is hidden. A :class:`LockWatch` starts only
-when the configured marker line appears, reports its elapsed time, and expires
-the whole child tree when the watched wait exceeds its deadline; prompts stay
-unbuffered, and expiry stops pump forwarding before terminating the child so
-termination output is never forwarded before or after the expiry callback.
+:class:`Report` gates console visibility by stage and owns the run log, which
+never keeps text from a ``SECRET`` or ``PROTOCOL`` child and still archives a
+``BACKGROUND`` one. A :class:`LockWatch` starts only when the configured
+marker line appears, reports its elapsed time, and expires the whole child tree
+when the watched wait exceeds its deadline; prompts stay unbuffered, and expiry
+stops pump forwarding before terminating the child so termination output is
+never forwarded before or after the expiry callback.
 
 The module also owns writing captured child output to this process's console,
 which cannot always carry it: :func:`forward_text` picks the one replacement
@@ -84,7 +85,11 @@ class Display(StrEnum):
 
 
 class HiddenReason(StrEnum):
-    """Why a child is hidden; every hidden invocation names one."""
+    """Why a child is hidden; every hidden invocation names one.
+
+    ``SECRET`` and ``PROTOCOL`` text is key material or a machine-read answer, so
+    it never reaches the run log either; ``BACKGROUND`` text is archived there.
+    """
 
     SECRET = "secret"
     PROTOCOL = "protocol"
@@ -234,12 +239,15 @@ def run(
     shown = live and stage_visible
     hidden_stage = live and report is not None and not stage_visible
     secret = display is Display.HIDDEN and reason is HiddenReason.SECRET
+    protocol = display is Display.HIDDEN and reason is HiddenReason.PROTOCOL
+    # WHY: a probe's answer is not a report.
     report_log_path = (
         report.log_path
         if report is not None
         and report.log_path is not None
         and not shown
         and not secret
+        and not protocol
         else None
     )
 

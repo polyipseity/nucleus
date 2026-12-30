@@ -305,7 +305,9 @@ def _git(
     report: stream.Report | None = None,
     stage: str = "post-apply",
 ) -> process.Completed:
-    """Run one ``git -C root`` probe as a protocol read whose failure is an answer, not an error."""
+    """Run one ``git -C root`` probe as a protocol read whose failure is an answer,
+    not an error.
+    """
     return stream.run(
         ("git", "-C", str(root), *arguments),
         display=stream.Display.HIDDEN,

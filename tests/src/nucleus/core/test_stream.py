@@ -1267,6 +1267,7 @@ def test_hidden_protocol_and_background_do_not_auto_emit_tail(
     argv = _python("import sys; print('quiet'); sys.exit(1)")
     for reason in (stream.HiddenReason.PROTOCOL, stream.HiddenReason.BACKGROUND):
         log_path = tmp_path / f"{reason.value}.log"
+        log_path.touch()
         report = stream.Report(
             frozenset(), log_path, failure_hint="run again with --verbose"
         )
@@ -1283,7 +1284,55 @@ def test_hidden_protocol_and_background_do_not_auto_emit_tail(
         assert completed.returncode == 1
         assert out.getvalue() == ""
         assert err.getvalue() == ""
-        assert log_path.read_text(encoding="utf-8") == "test: quiet\n"
+        archived = "" if reason is stream.HiddenReason.PROTOCOL else "test: quiet\n"
+        assert log_path.read_text(encoding="utf-8") == archived
+
+
+def test_a_hidden_protocol_answer_never_reaches_the_run_log(
+    tmp_path: Path,
+) -> None:
+    """A hidden protocol child answers a machine, so the run log stays empty."""
+    log_path = tmp_path / "run.log"
+    log_path.touch()
+    report = stream.Report(frozenset(), log_path)
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        _python("print('answer', flush=True)"),
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
+        label="test",
+        report=report,
+        out=out,
+        err=err,
+    )
+    assert completed.returncode == 0
+    assert completed.stdout == "answer\n"
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+    assert log_path.read_text(encoding="utf-8") == ""
+
+
+def test_a_hidden_background_step_still_reaches_the_run_log(
+    tmp_path: Path,
+) -> None:
+    """A hidden background child is archived, so its line is appended."""
+    log_path = tmp_path / "run.log"
+    log_path.touch()
+    report = stream.Report(frozenset(), log_path)
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        _python("print('refresh', flush=True)"),
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.BACKGROUND,
+        label="test",
+        report=report,
+        out=out,
+        err=err,
+    )
+    assert completed.returncode == 0
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+    assert log_path.read_text(encoding="utf-8") == "test: refresh\n"
 
 
 def test_secret_hidden_result_never_enters_log_or_tail(tmp_path: Path) -> None:
