@@ -280,11 +280,11 @@ in
             "${litellmMasterKeyPath}"
         '';
 
-    # WHY Windows-only: POSIX R libraries come from the Nix R wrapper
-    # (nucleus_packages/r.nix), nothing on POSIX reads RV_LIBRARY_DIR, and the
-    # sync needs network access to CRAN, so running it on macOS or NixOS only
-    # adds a failure mode. Windows has no Nix wrapper and still syncs through
-    # its own activation; the missing lockfile is generated for the next commit.
+    # WHY Windows-only: this is the POSIX home-manager module, so today the gate
+    # stops the rv sync on macOS and NixOS: their R libraries come from the Nix
+    # R wrapper (nucleus_packages/r.nix), nothing reads RV_LIBRARY_DIR, and the
+    # network sync to CRAN only adds a failure mode. The gate keeps the step for
+    # a future Windows home-manager configuration, which would still run it.
     provisionRvPackages = lib.mkIf pkgs.stdenv.hostPlatform.isWindows (
       lib.hm.dag.entryAfter [ "provisionHarnessModels" ] ''
         "${nucleusApps.nucleus}/bin/nucleus" packages sync-rv \
