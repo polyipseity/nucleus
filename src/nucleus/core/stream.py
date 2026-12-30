@@ -506,7 +506,7 @@ def _supervise(
             # end marker or line after the watch had already expired.
             for pump, _pump_thread, _reader in pumps:
                 pump.stop()
-            process.end_tree(child, grace=_TERM_GRACE)
+            process.end_tree(child, label=label, grace=_TERM_GRACE)
             _reap(child, label=label, err_sink=err_sink)
             _finish_pumps(pumps)
             pumps_finished = True
@@ -520,7 +520,7 @@ def _supervise(
             )
             raise RuntimeError("lock watch expiry callback returned")
         if timed_out:
-            process.end_tree(child, grace=_TERM_GRACE)
+            process.end_tree(child, label=label, grace=_TERM_GRACE)
             _reap(child, label=label, err_sink=err_sink)
             _finish_pumps(pumps)
             pumps_finished = True
@@ -553,10 +553,10 @@ def _supervise(
         return completed
     except BaseException as error:
         if child.poll() is None:
-            # WHY stop first: the child is about to receive a signal, and what
-            # its handler prints on the way down is not live progress.
-            for pump, _pump_thread, _reader in pumps:
-                pump.stop()
+            # WHY the pumps keep running: the child's shutdown output and the
+            # failure tail a hidden stage reports are part of this run's record,
+            # and a pump stopped before the signal drops both from the console
+            # and the run log.
             _end_child(child, error=error, label=label, err_sink=err_sink)
         raise
     finally:
@@ -937,23 +937,26 @@ def _end_child(
 ) -> None:
     """End the child's tree after ``error``, forwarding an interrupt before the signals.
 
-    WHY the forward: every supervised child either shares this process's
-    process group or leads its own, and a child that leads its own no longer
-    receives the terminal's interrupt, so forwarding it lets the child's own
-    handler print its one failure line and report the SIGINT status instead of
-    the SIGTERM status a bare tree end would report. WHY not on Windows: there
-    is no SIGINT to forward there, ``os.kill`` terminates the direct child
-    alone, and the tree is ended by ``taskkill /T`` below. WHY the bound: a
-    child that ignores a signal must not hang the run that is already failing.
+    WHY the forward only to a grouped child: a child that leads its own group no
+    longer receives the terminal's interrupt, so forwarding it lets the child's
+    own handler print its one failure line and report the SIGINT status instead
+    of the SIGTERM status a bare tree end would report; an ungrouped child shares
+    this process's group, so the terminal has already signalled it and a second
+    interrupt would reach a nested run that is still unwinding. WHY not on
+    Windows: there is no SIGINT to forward there, ``os.kill`` terminates the
+    direct child alone, and the tree is ended by ``taskkill /T`` below. WHY the
+    bound: a child that ignores a signal must not hang the run that is already
+    failing.
     """
     # WHY ``child.stdin`` is never closed here: ``_write_input`` owns that pipe
     # on its own daemon thread, so closing it under the writer raises there and
     # prints a second traceback from a thread nobody is watching.
     if isinstance(error, KeyboardInterrupt) and sys.platform != "win32":
-        process.signal_tree(child, signal.SIGINT)
-        if _collected(child, _INTERRUPT_GRACE):
-            return
-    process.end_tree(child, grace=_TERM_GRACE)
+        if process.leads_group(child):
+            process.signal_tree(child, signal.SIGINT, label=label)
+            if _collected(child, _INTERRUPT_GRACE):
+                return
+    process.end_tree(child, label=label, grace=_TERM_GRACE)
     _reap(child, label=label, err_sink=err_sink)
 
 

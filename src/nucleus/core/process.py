@@ -8,12 +8,15 @@ import time
 from dataclasses import dataclass
 from typing import override
 
+from nucleus.core import output
+
 """Public API of this module."""
 __all__ = (
     "CommandFailed",
     "Completed",
     "end_tree",
     "executable",
+    "leads_group",
     "signal_tree",
 )
 
@@ -73,7 +76,7 @@ def executable(name: str) -> str:
 
 
 def end_tree(
-    child: subprocess.Popen[str] | subprocess.Popen[bytes], *, grace: float
+    child: subprocess.Popen[str] | subprocess.Popen[bytes], *, label: str, grace: float
 ) -> None:
     """End ``child`` and the processes that share its group, waiting ``grace`` after TERM.
 
@@ -85,7 +88,7 @@ def end_tree(
     is no graceful step to wait for. WHY no raise: the child has already
     outlived its deadline, so a signal that cannot be delivered must not
     replace the timeout verdict the caller reports; on POSIX a refused signal
-    is reported on standard error instead.
+    is reported under ``label`` instead.
     """
     if sys.platform == "win32":
         subprocess.run(
@@ -106,15 +109,15 @@ def end_tree(
     leads = _leads_group(child)
     if leads is None:
         return
-    _signal_one(child, leads=leads, number=signal.SIGTERM)
+    _signal_one(child, label=label, leads=leads, number=signal.SIGTERM)
     time.sleep(grace)
     # WHY the lookup: `signal` omits SIGKILL on Windows, where this path never
     # runs, so the member is resolved by name on POSIX only.
-    _signal_one(child, leads=leads, number=signal.Signals["SIGKILL"])
+    _signal_one(child, label=label, leads=leads, number=signal.Signals["SIGKILL"])
 
 
 def signal_tree(
-    child: subprocess.Popen[str] | subprocess.Popen[bytes], number: int
+    child: subprocess.Popen[str] | subprocess.Popen[bytes], number: int, *, label: str
 ) -> None:
     """Deliver ``number`` to the group ``child`` leads, and to ``child`` alone otherwise.
 
@@ -130,19 +133,31 @@ def signal_tree(
         # WHY nothing: the child has been collected already, so its pid may
         # belong to another process by now and neither target is provably ours.
         return
-    _signal_one(child, leads=leads, number=number)
+    _signal_one(child, label=label, leads=leads, number=number)
+
+
+def leads_group(
+    child: subprocess.Popen[str] | subprocess.Popen[bytes],
+) -> bool:
+    """Return whether ``child`` is proven to lead its own process group.
+
+    A child already collected leads nothing this run may signal, so it answers
+    ``False`` rather than leaving the caller to interpret an unknown.
+    """
+    return _leads_group(child) is True
 
 
 def _signal_one(
     child: subprocess.Popen[str] | subprocess.Popen[bytes],
     *,
+    label: str,
     leads: bool,
     number: int,
 ) -> None:
     """Signal the proven target for ``child``: its group when it leads one, else itself."""
     if leads and _group_signal(child, number):
         return
-    _direct_signal(child, number)
+    _direct_signal(child, label=label, number=number)
 
 
 def _leads_group(
@@ -197,15 +212,15 @@ def _group_signal(
 
 
 def _direct_signal(
-    child: subprocess.Popen[str] | subprocess.Popen[bytes], number: int
+    child: subprocess.Popen[str] | subprocess.Popen[bytes], number: int, *, label: str
 ) -> None:
-    """Signal ``child`` by its own pid and report a signal it cannot receive.
+    """Signal ``child`` by its own pid and report under ``label`` a signal it cannot receive.
 
     WHY the report: the child is this process's own, so a refused signal means a
     process outlives the run, and the negative-pid bug stayed invisible because
-    that outcome was silent. WHY standard error instead of an exception: the
-    caller's verdict still decides the run's status, so the report is one line
-    and the caller's error is the one it raises.
+    that outcome was silent. WHY a report instead of an exception: the caller's
+    verdict still decides the run's status, so the report is one line and the
+    caller's error is the one it raises.
     """
     if child.returncode is not None:
         # WHY nothing: a collected child needs no signal, and its pid may be
@@ -218,7 +233,14 @@ def _direct_signal(
         # nothing left for it to reach.
         return
     except PermissionError:
-        sys.stderr.write(
-            f"nucleus: could not signal process {child.pid} with signal {number}\n"
+        # WHY ``output.emit``: every other line in core carries the caller's
+        # label and a level, and a nucleus-owned label is never prefixed with
+        # ``nucleus:``.
+        output.emit(
+            label,
+            f"could not signal process {child.pid} with signal {number}",
+            level=output.Level.ERROR,
+            palette=output.palette(),
+            stdout=sys.stdout,
+            stderr=sys.stderr,
         )
-        sys.stderr.flush()

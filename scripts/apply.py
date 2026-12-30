@@ -139,7 +139,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         # 1, while the operator's own interrupt is the whole story and the shell
         # convention for it is 128 plus the signal number. The nested apply
         # reports its own interrupt when the signal reaches it, and the runner
-        # ends its tree either way.
+        # ends its tree either way. WHY no terminal repair here: the guard covers
+        # the post-activation job phase, which is where a step can leave the
+        # terminal in raw mode, while every other phase reads and writes the
+        # terminal without changing its modes, so an interrupt there leaves
+        # nothing to restore.
         sys.stderr.write("apply: interrupted\n")
         sys.stderr.flush()
         return _SIGINT_STATUS

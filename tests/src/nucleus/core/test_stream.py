@@ -1863,20 +1863,27 @@ def test_core_git_tree_repo_symlink_skills_and_rv_probes_stream_live(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
-def test_an_interrupt_reaches_the_child_and_collects_it_within_a_bound(
+def test_an_interrupt_is_not_forwarded_to_a_child_the_terminal_already_signalled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An interrupted run forwards the interrupt to the child, ends it, and re-raises once."""
+    """An interrupted child in this process's group is never sent a second interrupt."""
     signals: list[tuple[int, int]] = []
     deliver = process.signal_tree
 
-    def spy(child: subprocess.Popen[bytes], number: int) -> None:
+    def spy(child: subprocess.Popen[bytes], number: int, *, label: str) -> None:
         """Record the target the ender proved and deliver the signal."""
         signals.append((child.pid, number))
-        deliver(child, number)
+        deliver(child, number, label=label)
 
-    def interrupt(_seconds: float) -> None:
-        """Raise the operator's interrupt on the first supervision poll."""
+    real_sleep = time.sleep
+    raised: list[bool] = []
+
+    def interrupt(seconds: float) -> None:
+        """Raise the operator's interrupt on the first poll, then let the run sleep."""
+        if raised:
+            real_sleep(seconds)
+            return
+        raised.append(True)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(process, "signal_tree", spy)
@@ -1892,9 +1899,98 @@ def test_an_interrupt_reaches_the_child_and_collects_it_within_a_bound(
             err=io.StringIO(),
         )
 
-    assert signals[0][1] == signal.SIGINT
-    assert not _alive(signals[0][0])
+    assert signals == []
     assert time.monotonic() - started < 10
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_an_interrupt_reaches_a_grouped_child_exactly_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An interrupted child that leads its own group is forwarded one interrupt and collected."""
+    signals: list[tuple[int, int]] = []
+    deliver = process.signal_tree
+
+    def spy(child: subprocess.Popen[bytes], number: int, *, label: str) -> None:
+        """Record the target the ender proved and deliver the signal."""
+        signals.append((child.pid, number))
+        deliver(child, number, label=label)
+
+    def interrupt(_seconds: float) -> None:
+        """Raise the operator's interrupt on the first supervision poll."""
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(process, "signal_tree", spy)
+    monkeypatch.setattr(stream.time, "sleep", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        stream.run(
+            _python("import time; time.sleep(60)"),
+            display=stream.Display.LIVE,
+            label="test",
+            # WHY a timeout: it is what puts the child in a group of its own,
+            # which is the only case the terminal no longer signals.
+            timeout=60.0,
+            out=io.StringIO(),
+            err=io.StringIO(),
+        )
+
+    assert len(signals) == 1
+    pid, number = signals[0]
+    assert number == signal.SIGINT
+    assert not _alive(pid)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_a_signalled_child_reaches_the_log_with_what_it_prints_on_the_way_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child's shutdown line reaches the console sink and the run-log writer."""
+    log_path = tmp_path / "apply.log"
+    out = io.StringIO()
+    err = io.StringIO()
+    argv = _python(
+        "import signal, sys, time\n"
+        "def stop(*_args):\n"
+        "    print('CHILD SHUTTING DOWN', flush=True)\n"
+        "    sys.exit(130)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "print('CHILD READY', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    real_sleep = time.sleep
+    raised: list[bool] = []
+
+    def interrupt(seconds: float) -> None:
+        """Wait for the child's readiness line, then raise the interrupt once."""
+        if raised:
+            real_sleep(seconds)
+            return
+        deadline = time.monotonic() + 10
+        while "CHILD READY" not in out.getvalue() and time.monotonic() < deadline:
+            real_sleep(0.02)
+        raised.append(True)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(stream.time, "sleep", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        stream.run(
+            argv,
+            display=stream.Display.LIVE,
+            label="apply",
+            report=stream.Report(frozenset({"preflight"}), log_path),
+            log=log_path,
+            stage="preflight",
+            out=out,
+            err=err,
+        )
+
+    # WHY both destinations: the pumps keep draining until the child is collected
+    # and its readers hit EOF, so the SIGTERM handler's line is forwarded like any
+    # other rather than dropped once the run starts ending.
+    assert "apply: CHILD SHUTTING DOWN\n" in out.getvalue()
+    assert "apply: CHILD SHUTTING DOWN\n" in log_path.read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
@@ -1903,9 +1999,12 @@ def test_a_child_that_can_be_ended_leads_its_own_group_before_the_signal(
 ) -> None:
     """A child a timeout may end is proven to lead its own group before the tree ender runs."""
     proofs: list[bool] = []
+    labels: list[str] = []
 
-    def end(child: subprocess.Popen[bytes], *, grace: float) -> None:
-        """Record the group proof the ender needs and then end the child."""
+    def end(child: subprocess.Popen[bytes], *, label: str, grace: float) -> None:
+        """Record the group proof and the label the ender needs, then end the child."""
+        del grace
+        labels.append(label)
         proofs.append(
             os.getpgid(child.pid) == child.pid  # ty: ignore[possibly-missing-attribute] - POSIX-only API
         )
@@ -1924,13 +2023,14 @@ def test_a_child_that_can_be_ended_leads_its_own_group_before_the_signal(
         )
 
     assert proofs == [True]
+    assert labels == ["test"]
 
 
 @pytest.mark.skipif(
     sys.platform == "win32", reason="PTYs and job control are POSIX only"
 )
-def test_a_terminal_interrupt_reports_once_and_restores_the_terminal() -> None:
-    """A real terminal interrupt during a live inherited child ends it and leaves one traceback."""
+def test_a_terminal_interrupt_reports_once_and_keeps_the_foreground_group() -> None:
+    """A real terminal interrupt ends the child and leaves the run in the foreground group."""
     script = (
         "import os, sys\n"
         "from nucleus.core import stream\n"
