@@ -19,6 +19,7 @@ import sys
 from collections.abc import Callable, Sequence
 from contextlib import chdir
 from pathlib import Path
+from typing import NoReturn
 
 from nucleus.core import output, repo, roots, stream
 from nucleus.core.output import Level
@@ -115,11 +116,17 @@ def rv_packages_live(
     project, so the live root is resolved here rather than by each front door.
 
     Raises:
-        RvPackagesError: When rv is missing, the sync fails, or it leaves no
-            usable lockfile behind.
+        RvPackagesError: When the checkout cannot be resolved, rv is missing, the
+            sync fails, or it leaves no usable lockfile behind.
     """
+    try:
+        checkout = repo.repository_root()
+    except repo.RepositoryError as cause:
+        # WHY translated: an unresolvable checkout is this step's own failure, so
+        # it must report one labelled line rather than escape as a traceback.
+        _fail(str(cause))
     rv_packages(
-        repo.repository_root(),
+        checkout,
         enabled=enabled,
         rv_exe=rv_exe,
         run=run,
@@ -167,7 +174,7 @@ def _run(
     ).returncode
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     """Report ``message`` on stderr and raise it.
 
     The console line reports under the command name and the raised text
