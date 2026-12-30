@@ -941,8 +941,10 @@ def _end_child(
     longer receives the terminal's interrupt, so forwarding it lets the child's
     own handler print its one failure line and report the SIGINT status instead
     of the SIGTERM status a bare tree end would report; an ungrouped child shares
-    this process's group, so the terminal has already signalled it and a second
-    interrupt would reach a nested run that is still unwinding. WHY not on
+    this process's group, so a terminal interrupt has already signalled it and a
+    second interrupt would reach a nested run that is still unwinding, while an
+    interrupt sent to this pid alone (``kill -INT``) never reaches that child at
+    all, so the tree end below is the only signal it receives. WHY not on
     Windows: there is no SIGINT to forward there, ``os.kill`` terminates the
     direct child alone, and the tree is ended by ``taskkill /T`` below. WHY the
     bound: a child that ignores a signal must not hang the run that is already
