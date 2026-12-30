@@ -1,4 +1,4 @@
-"""The Windows post-activation job list that replaced the manifest reader."""
+"""The Windows post-activation job list and the reason it is empty."""
 
 import ast
 import pathlib
@@ -15,8 +15,8 @@ __all__ = ()
 """The checkout root, three levels above this test module."""
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
-"""The manifest file name the deleted reader consumed."""
-_MANIFEST = "terminal-activations.list"
+"""The manifest file name no source may name, composed so this test does not either."""
+_MANIFEST = "terminal-" + "activations.list"
 
 """The text suffixes a manifest reader or writer can be reintroduced in."""
 _SUFFIXES = (".py", ".nix", ".json", ".yml", ".ps1", ".sh", ".txt")
@@ -67,7 +67,7 @@ def test_the_empty_job_list_is_documented() -> None:
 def test_the_rebuild_phase_runs_the_shared_runner_for_windows(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The phase calls the runner in process, where the terminal-activation step was."""
+    """The phase calls the runner in process, between the two service steps."""
     monkeypatch.setenv("PROGRAMDATA", str(tmp_path / "ProgramData"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "profile"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
@@ -103,7 +103,7 @@ def test_a_job_would_need_the_module_dispatcher() -> None:
 
 
 def test_no_source_reads_a_terminal_activation_manifest() -> None:
-    """Nothing under ``src`` names the manifest the deleted reader consumed."""
+    """Nothing under ``src`` names a manifest file."""
     offenders = [
         str(path.relative_to(_REPO_ROOT))
         for suffix in _SUFFIXES
