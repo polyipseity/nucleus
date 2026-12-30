@@ -42,6 +42,30 @@ _UNGUARDED_MODULE = """\
 }
 """
 
+"""A POSIX home-manager module whose rv entry is gated on the negated host test."""
+_NEGATED_MODULE = """\
+{
+  config = {
+    provisionRvPackages = lib.mkIf (!pkgs.stdenv.hostPlatform.isWindows) ''
+      nucleus packages sync-rv "${repoRoot}"
+    '';
+  };
+}
+"""
+
+"""A POSIX home-manager module whose only host test sits inside a comment."""
+_COMMENTED_MODULE = """\
+{
+  config = {
+    provisionRvPackages =
+      # lib.mkIf pkgs.stdenv.hostPlatform.isWindows (
+      ''
+        nucleus packages sync-rv "${repoRoot}"
+      '';
+  };
+}
+"""
+
 
 @pytest.fixture(autouse=True)
 def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -157,6 +181,32 @@ def test_an_unguarded_rv_entry_fails(
     assert "provisionRvPackages" in reported
     assert "provisionRvPackages = ''" in reported
     assert "pkgs.stdenv.hostPlatform.isWindows" in reported
+
+
+def test_a_negated_rv_guard_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A guard on the negated host test runs the sync on POSIX, so it fails."""
+    root = _repo(tmp_path, module=_NEGATED_MODULE)
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "provisionRvPackages" in reported
+    assert "provisionRvPackages = lib.mkIf (!pkgs.stdenv.hostPlatform.isWindows)" in (
+        reported
+    )
+    assert "negates" in reported
+
+
+def test_a_commented_out_rv_guard_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A host test only a comment mentions guards nothing, so it fails."""
+    root = _repo(tmp_path, module=_COMMENTED_MODULE)
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "provisionRvPackages" in reported
+    assert "provisionRvPackages =" in reported
+    assert "lib.mkIf" in reported
 
 
 def test_an_absent_rv_entry_passes(

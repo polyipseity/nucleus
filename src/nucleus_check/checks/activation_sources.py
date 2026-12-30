@@ -32,8 +32,25 @@ _POSIX_MODULE = Path("src", "nucleus_utils", "agents.nix")
 """The entry in that module that runs the Windows-only rv sync."""
 _RV_ENTRY = "provisionRvPackages"
 
-"""The host test that must wrap that entry, since CRAN is unreachable from POSIX."""
-_RV_GUARD = "pkgs.stdenv.hostPlatform.isWindows"
+"""The host test the entry must be gated on, since CRAN is unreachable from POSIX."""
+_RV_TEST = "pkgs.stdenv.hostPlatform.isWindows"
+
+"""
+The wrap that must guard the entry: ``lib.mkIf`` applied to exactly that test.
+
+The operator between ``lib.mkIf`` and the test is captured because a negated test
+(``!pkgs.stdenv.hostPlatform.isWindows``) runs the sync exactly where it must not
+run, and a bare mention of the token is satisfied by any other expression.
+"""
+_RV_GUARD = re.compile(rf"lib\.mkIf\s+(?P<operator>\W*){re.escape(_RV_TEST)}\b")
+
+"""
+A Nix block or line comment, dropped before the guard is searched for.
+
+A host test a comment mentions guards nothing, so the scan reads code only. An
+unterminated block comment in the window runs to its end, which drops the rest.
+"""
+_RV_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)|#[^\n]*", re.DOTALL)
 
 """The entry's assignment on a line of its own, which opens the declaration."""
 _RV_DECLARATION = re.compile(rf"\s*{_RV_ENTRY}\s*=")
@@ -127,7 +144,10 @@ def _rv_problems(root: Path) -> tuple[str, ...]:
 
     An entry the module no longer declares is the other passing state: a module
     that never runs the sync cannot run it on POSIX, and a host that has no CRAN
-    reach has nothing to sync from.
+    reach has nothing to sync from. The declaration's window satisfies the rule in
+    code only, and only through ``lib.mkIf`` applied to the Windows host test
+    without negation: any other expression that mentions the test, the negated
+    test included, leaves the sync running on every host.
     """
     module = _POSIX_MODULE.as_posix()
     path = root / _POSIX_MODULE
@@ -140,13 +160,22 @@ def _rv_problems(root: Path) -> tuple[str, ...]:
     for index, line in enumerate(lines):
         if _RV_DECLARATION.search(line) is None:
             continue
-        window = lines[index : index + _RV_WINDOW]
-        if _RV_GUARD not in " ".join(window):
+        window = _RV_COMMENT.sub("", "\n".join(lines[index : index + _RV_WINDOW]))
+        guard = _RV_GUARD.search(window)
+        if guard is None:
             return (
                 (
                     f"{module}:{index + 1}: {_RV_ENTRY} declaration reads "
                     f"{line.strip()!r}, and neither it nor the following "
-                    f"{_RV_WINDOW - 1} line(s) carries a {_RV_GUARD} host test"
+                    f"{_RV_WINDOW - 1} line(s) applies lib.mkIf to {_RV_TEST}"
+                ),
+            )
+        if "!" in guard["operator"]:
+            return (
+                (
+                    f"{module}:{index + 1}: {_RV_ENTRY} declaration reads "
+                    f"{line.strip()!r}, and wraps it in lib.mkIf "
+                    f"{guard['operator']}{_RV_TEST}, which negates the host test"
                 ),
             )
     return ()
