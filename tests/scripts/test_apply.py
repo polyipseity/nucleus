@@ -380,3 +380,25 @@ def test_scripts_apply_and_prek_child_output_streams(
     assert checked == [4]
     assert "check: check-marker" in check_output
     assert "check: check-marker-error" in check_error
+
+
+def test_main_reports_one_interrupt_line_and_the_sigint_status(
+    launcher: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An interrupt during the child run becomes one line and status 130."""
+
+    def interrupted(_command: Sequence[str], **_options: object) -> process.Completed:
+        """Answer the way the supervising run answers the operator's interrupt."""
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(stream, "run", interrupted)
+
+    assert launcher.main(("status",)) == 130
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert [line for line in captured.err.splitlines() if line.strip()] == [
+        "apply: interrupted"
+    ]

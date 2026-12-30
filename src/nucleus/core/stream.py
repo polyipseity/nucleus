@@ -22,6 +22,7 @@ import codecs
 import io
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import threading
@@ -52,6 +53,12 @@ _TERM_GRACE = 1.0
 
 """How long readers drain after the direct child exits, in seconds."""
 _DRAIN_GRACE = 1.0
+
+"""How long an ended child gets to be collected before the run names it as stuck."""
+_REAP_GRACE = 5.0
+
+"""How long an interrupted child gets to act on the forwarded interrupt, in seconds."""
+_INTERRUPT_GRACE = 2.0
 
 """How often the caller thread polls the child and the watch, in seconds."""
 _POLL_SECONDS = 0.02
@@ -287,6 +294,15 @@ def run(
         _close(log_handle)
         raise
 
+    # WHY only a child the run may have to end leads its own group: a child in
+    # its own group leaves the terminal's foreground group, and the terminal
+    # then stops it on the first read (SIGTTIN) or the first change (SIGTTOU) of
+    # that terminal, which a job that repairs or drives the terminal does.
+    # Handing the foreground over instead would take the interrupt away from
+    # this process, which is what turns the operator's Ctrl-C into its own
+    # status and one failure line. WHY not ``start_new_session``: a new session
+    # drops the controlling terminal, and the children that inherit this one
+    # (``sudo -v``, the apply launcher) prompt on it.
     grouped = timeout is not None or (watch is not None and watch.deadline > 0)
     child: subprocess.Popen[bytes]
     try:
@@ -336,10 +352,9 @@ def run(
             stdio=stdio,
             check=check,
         )
-    except BaseException:
+    except BaseException as error:
         if child.poll() is None:
-            process.end_tree(child, grace=_TERM_GRACE)
-            child.wait()
+            _end_child(child, error=error, label=label, err_sink=err_sink)
         raise
     finally:
         _close(report_handle)
@@ -487,7 +502,7 @@ def _supervise(
             for pump, _pump_thread, _reader in pumps:
                 pump.stop()
             process.end_tree(child, grace=_TERM_GRACE)
-            child.wait()
+            _reap(child, label=label, err_sink=err_sink)
             _finish_pumps(pumps)
             pumps_finished = True
             watch.on_expire(
@@ -501,7 +516,7 @@ def _supervise(
             raise RuntimeError("lock watch expiry callback returned")
         if timed_out:
             process.end_tree(child, grace=_TERM_GRACE)
-            child.wait()
+            _reap(child, label=label, err_sink=err_sink)
             _finish_pumps(pumps)
             pumps_finished = True
             raise TimeoutError(f"timed out after {timeout}s: {command!r}")
@@ -531,10 +546,13 @@ def _supervise(
         if check and not completed.ok:
             raise process.CommandFailed(completed)
         return completed
-    except BaseException:
+    except BaseException as error:
         if child.poll() is None:
-            process.end_tree(child, grace=_TERM_GRACE)
-            child.wait()
+            # WHY stop first: the child is about to receive a signal, and what
+            # its handler prints on the way down is not live progress.
+            for pump, _pump_thread, _reader in pumps:
+                pump.stop()
+            _end_child(child, error=error, label=label, err_sink=err_sink)
         raise
     finally:
         if not pumps_finished:
@@ -903,3 +921,55 @@ def _finish_pumps(
         remaining = stop_deadline - time.monotonic()
         if remaining > 0:
             thread.join(timeout=remaining)
+
+
+def _end_child(
+    child: subprocess.Popen[bytes],
+    *,
+    error: BaseException,
+    label: str,
+    err_sink: TextIO,
+) -> None:
+    """End the child's tree after ``error``, forwarding an interrupt before the signals.
+
+    WHY the forward: every supervised child either shares this process's
+    process group or leads its own, and a child that leads its own no longer
+    receives the terminal's interrupt, so forwarding it lets the child's own
+    handler print its one failure line and report the SIGINT status instead of
+    the SIGTERM status a bare tree end would report. WHY not on Windows: there
+    is no SIGINT to forward there, ``os.kill`` terminates the direct child
+    alone, and the tree is ended by ``taskkill /T`` below. WHY the bound: a
+    child that ignores a signal must not hang the run that is already failing.
+    """
+    if isinstance(error, KeyboardInterrupt) and sys.platform != "win32":
+        process.signal_tree(child, signal.SIGINT)
+        if _collected(child, _INTERRUPT_GRACE):
+            return
+    process.end_tree(child, grace=_TERM_GRACE)
+    _reap(child, label=label, err_sink=err_sink)
+
+
+def _collected(child: subprocess.Popen[bytes], timeout: float) -> bool:
+    """Return whether ``child`` exited within ``timeout`` seconds."""
+    try:
+        child.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
+def _reap(child: subprocess.Popen[bytes], *, label: str, err_sink: TextIO) -> None:
+    """Collect an ended child within the reap grace and name one that outlives it.
+
+    WHY the bound: the child may be stuck in the kernel with SIGKILL already
+    delivered, and waiting for it would hang the path that carries the error the
+    caller is about to re-raise. WHY the report: a process left behind is a fact
+    the operator has to learn, and silence here is what hid the negative-pid bug.
+    """
+    try:
+        child.wait(timeout=_REAP_GRACE)
+    except subprocess.TimeoutExpired:
+        forward_text(
+            err_sink,
+            f"{label}: process {child.pid} survived SIGKILL and was left behind\n",
+        )

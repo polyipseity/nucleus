@@ -33,6 +33,9 @@ sudo = importlib.import_module("nucleus.core.sudo")
 """The launcher-only flag consumed before apply arguments."""
 _NONINTERACTIVE = "--non-interactive"
 
+"""The status a SIGINT reports, which is the shell's 128 plus the signal number."""
+_SIGINT_STATUS = 130
+
 """The help line documenting the launcher-only flag."""
 _NONINTERACTIVE_HELP = (
     "  --non-interactive  Forbid privilege prompts "
@@ -118,17 +121,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     environment = os.environ.copy()
     if strict:
         environment = sudo.with_noninteractive_env(environment)
-    completed = stream.run(
-        _command(arguments),
-        display=stream.Display.LIVE,
-        label="apply",
-        env=environment,
-        unset_env=("VIRTUAL_ENV",),
-        # WHY inherited console: the nested apply passes the operator's terminal
-        # through so interactive sudo prompts keep their tty.
-        stdio=stream.Stdio.INHERIT,
-        check=False,
-    )
+    try:
+        completed = stream.run(
+            _command(arguments),
+            display=stream.Display.LIVE,
+            label="apply",
+            env=environment,
+            unset_env=("VIRTUAL_ENV",),
+            # WHY inherited console: the nested apply passes the operator's
+            # terminal through so interactive sudo prompts keep their tty.
+            stdio=stream.Stdio.INHERIT,
+            check=False,
+        )
+    except KeyboardInterrupt:
+        # WHY one line instead of the raised exception: an uncaught
+        # KeyboardInterrupt leaves Python to print a traceback and report status
+        # 1, while the operator's own interrupt is the whole story and the shell
+        # convention for it is 128 plus the signal number. The nested apply
+        # reports its own interrupt when the signal reaches it, and the runner
+        # ends its tree either way.
+        sys.stderr.write("apply: interrupted\n")
+        sys.stderr.flush()
+        return _SIGINT_STATUS
     return completed.returncode
 
 

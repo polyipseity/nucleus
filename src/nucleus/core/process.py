@@ -9,7 +9,13 @@ from dataclasses import dataclass
 from typing import override
 
 """Public API of this module."""
-__all__ = ("CommandFailed", "Completed", "end_tree", "executable")
+__all__ = (
+    "CommandFailed",
+    "Completed",
+    "end_tree",
+    "executable",
+    "signal_tree",
+)
 
 """The Windows tool that ends a process and every process it started."""
 _TASKKILL = "taskkill"
@@ -76,9 +82,9 @@ def end_tree(
     child leaves the run waiting on it. WHY the Windows arm: Windows has no
     process group for a negative pid to signal, and ``taskkill /T`` walks the
     parent chain instead; it forces the end, so there is no graceful step to
-    wait for. WHY silent: the child has already outlived its deadline, so a
+    wait for. WHY no raise: the child has already outlived its deadline, so a
     signal that cannot be delivered must not replace the timeout verdict the
-    caller reports.
+    caller reports; it is reported on standard error instead.
     """
     if sys.platform == "win32":
         subprocess.run(
@@ -87,34 +93,120 @@ def end_tree(
             check=False,
         )
         return
-    _signal_group(child, signal.SIGTERM)
+    # WHY one proof for both signals: Darwin answers ESRCH from `getpgid` for a
+    # child that is already a zombie, which a SIGTERM-killed child is, so the
+    # group is proven while the child is still reachable and SIGKILL then uses
+    # that same, already proven id.
+    leads = _leads_group(child)
+    if leads is None:
+        return
+    _signal_one(child, leads=leads, number=signal.SIGTERM)
     time.sleep(grace)
     # WHY the lookup: `signal` omits SIGKILL on Windows, where this path never
     # runs, so the member is resolved by name on POSIX only.
-    _signal_group(child, signal.Signals["SIGKILL"])
+    _signal_one(child, leads=leads, number=signal.Signals["SIGKILL"])
 
 
-def _signal_group(
+def signal_tree(
     child: subprocess.Popen[str] | subprocess.Popen[bytes], number: int
 ) -> None:
-    """Signal the child's process group, reaping an exited leader first.
+    """Deliver ``number`` to the group ``child`` leads, and to ``child`` alone otherwise.
 
-    WHY the poll: the child leads its own process group, and Darwin answers
-    EPERM, not ESRCH, when a group signal targets a group whose leader is a
-    zombie, which a SIGTERM-killed leader is. Reaping it makes the signal legal
-    and lets SIGKILL still reach the grandchildren behind it.
-    WHY two attempts and WHY silent: the child has already outlived its deadline,
-    so a signal that cannot be delivered must not replace the timeout verdict;
-    the step runner suppresses the same failures downstream.
+    WHY the proof first: pids and process group ids share one namespace and a
+    group outlives its leader, so ``-child.pid`` for a child that never called
+    ``setpgid`` names whatever unrelated group happens to carry that number,
+    which both misses the real child and signals a stranger. WHY the direct
+    signal: a child that leads nothing still has to be ended, and its own pid is
+    the one target that is provably its own.
+    """
+    leads = _leads_group(child)
+    if leads is None:
+        # WHY nothing: the child has been collected already, so its pid may
+        # belong to another process by now and neither target is provably ours.
+        return
+    _signal_one(child, leads=leads, number=number)
+
+
+def _signal_one(
+    child: subprocess.Popen[str] | subprocess.Popen[bytes],
+    *,
+    leads: bool,
+    number: int,
+) -> None:
+    """Signal the proven target for ``child``: its group when it leads one, else itself."""
+    if leads and _group_signal(child, number):
+        return
+    _direct_signal(child, number)
+
+
+def _leads_group(
+    child: subprocess.Popen[str] | subprocess.Popen[bytes],
+) -> bool | None:
+    """Return whether ``child`` leads its own group, or ``None`` once it is collected."""
+    # WHY the recorded status instead of ``poll``: polling reaps an exited child,
+    # which destroys the only proof of the group this run may still signal.
+    if child.returncode is not None:
+        return None
+    # WHY the guard: ``getpgid`` is bound on POSIX only, and a Windows child has
+    # no process group for a negative pid to name in the first place.
+    if not hasattr(os, "getpgid"):
+        return False
+    try:
+        return os.getpgid(child.pid) == child.pid
+    except ProcessLookupError:
+        return None
+
+
+def _group_signal(
+    child: subprocess.Popen[str] | subprocess.Popen[bytes], number: int
+) -> bool:
+    """Signal the group ``child`` leads and say whether the signal reached it.
+
+    WHY two attempts and WHY the reap: Darwin answers EPERM, not ESRCH, for a
+    group signal whose leader is a zombie, which a SIGTERM-killed leader is;
+    reaping it makes the group signal legal, which is what SIGKILL needs to
+    reach the grandchildren behind it. WHY EPERM on the second attempt is not
+    reported here: the caller falls back to the direct child, and only a signal
+    that misses that too is a failure worth naming.
     """
     for _ in range(2):
-        child.poll()
         try:
             # WHY the negative pid: it is the portable spelling of `killpg`.
             os.kill(-child.pid, number)
         except ProcessLookupError:
-            return
+            # WHY nothing: the group has no members left, so the tree is gone.
+            return True
         except PermissionError:
+            child.poll()
             continue
         else:
-            return
+            return True
+    return False
+
+
+def _direct_signal(
+    child: subprocess.Popen[str] | subprocess.Popen[bytes], number: int
+) -> None:
+    """Signal ``child`` by its own pid and report a signal it cannot receive.
+
+    WHY the report: the child is this process's own, so a refused signal means a
+    process outlives the run, and the negative-pid bug stayed invisible because
+    that outcome was silent. WHY standard error instead of an exception: the
+    caller's verdict still decides the run's status, so the report is one line
+    and the caller's error is the one it raises.
+    """
+    if child.returncode is not None:
+        # WHY nothing: a collected child needs no signal, and its pid may be
+        # another live process's by now.
+        return
+    try:
+        os.kill(child.pid, number)
+    except ProcessLookupError:
+        # WHY nothing: the process exited before the signal arrived, so there is
+        # nothing left for it to reach.
+        return
+    except PermissionError:
+        sys.stderr.write(
+            f"nucleus: could not signal process {child.pid} with signal {number}\n"
+        )
+        sys.stderr.flush()
