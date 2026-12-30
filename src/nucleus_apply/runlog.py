@@ -7,9 +7,9 @@ crash still leaves the completed prefix. Stream output a hidden stage suppresses
 is written to the same path by :class:`nucleus.core.stream.Report`; lines that
 must stay console-only bypass the tee through :meth:`RunLog.console_only`.
 
-The file stops growing at the limit :mod:`nucleus.core.logs_settings` reads from
-the services schema, which the same one writer counts the dropped bytes for, so
-the console keeps printing past the cap while the log does not.
+The file stops growing at :data:`nucleus.core.logs_settings.RUN_LOG_LIMIT`, which
+the same one writer counts the dropped bytes for, so the console keeps printing
+past the cap while the log does not.
 """
 
 import sys
@@ -52,17 +52,18 @@ class RunLog:
         return cls(env.log_dir(root) / f"apply-{stamp}.log", sys.stdout, sys.stderr)
 
     def __enter__(self) -> Self:
-        """Open the log file under the schema's size limit and install the console tee.
+        """Open the log file under the run-log cap and install the console tee.
 
         Raises:
-            console.ApplyError: When the schema's size default is not the shape it
-                needs, so both hosts report one error line rather than a traceback.
+            console.ApplyError: When the log cannot be claimed, so the run stops with
+                the command's own error type rather than an unexplained one.
         """
         try:
             self._handle = logs_settings.claim(self.path, _LABEL)
         except logs_settings.LoggingDefaultError as error:
-            # WHY the command's own type: the Windows apply opens its log outside
-            # every failure boundary, so an uncaught reader error there is a traceback.
+            # WHY the command's own type: the POSIX boundary prints a traceback for
+            # every exception type it does not recognise, and an unreadable logging
+            # default is a condition the run reports, not a crash it survives.
             raise console.ApplyError(str(error)) from error
         self._previous_out = sys.stdout
         self._previous_err = sys.stderr

@@ -1,10 +1,8 @@
 """Tests for the apply run log, its console tee, and its single-copy log."""
 
 import io
-import json
 import sys
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from threading import Thread
 from typing import override
@@ -17,7 +15,7 @@ from nucleus_apply import runlog
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The size default the temporary logging schema carries."""
+"""The byte budget the temporary run logs stop growing at."""
 _SIZE = 1000
 
 """One log line whose UTF-8 length is a hundred bytes."""
@@ -27,26 +25,11 @@ _LINE = "x" * 99 + "\n"
 _WIDE_LINE = "é" * 60 + "\n"
 
 
-@pytest.fixture(autouse=True)
-def _forget_the_checkout() -> Iterator[None]:
-    """Forget the memoized checkout so a test's temporary root cannot leak."""
-    logs_settings.checkout.cache_clear()
-    yield
-    logs_settings.checkout.cache_clear()
-
-
 @pytest.fixture
-def small_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
-    """Point the run-log cap at a temporary checkout whose size default is small."""
-    schema = tmp_path / "repo" / "src" / "nucleus_svc" / "services.schema.json"
-    schema.parent.mkdir(parents=True)
-    (tmp_path / "repo" / "src" / "flake.nix").touch()
-    document: dict[str, object] = {
-        "definitions": {"loggingEntry": {"properties": {"maxSize": {"default": _SIZE}}}}
-    }
-    schema.write_text(json.dumps(document), encoding="utf-8")
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(tmp_path / "repo"))
-    yield _SIZE
+def small_limit(monkeypatch: pytest.MonkeyPatch) -> int:
+    """Point the run-log cap at a small budget so the three cap tests stay quick."""
+    monkeypatch.setattr(logs_settings, "RUN_LOG_LIMIT", _SIZE)
+    return _SIZE
 
 
 def _log_for(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -182,7 +165,7 @@ def test_a_running_child_line_is_flushed_to_the_log_before_exit(
 def test_the_run_log_stops_at_the_limit_and_counts_the_dropped_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, small_limit: int
 ) -> None:
-    """The log stops at the schema limit and one closing line names the dropped bytes."""
+    """The log stops at the cap and one closing line names the dropped bytes."""
     _log_for(tmp_path, monkeypatch)
     console = _Sink()
     monkeypatch.setattr(sys, "stdout", console)
@@ -224,23 +207,6 @@ def test_the_dropped_count_is_utf8_bytes_and_splits_no_character(
     assert body == _WIDE_LINE * 8
 
 
-def test_a_degraded_cap_warns_under_the_apply_label(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A checkout without the schema warns under ``apply``, the command that asked."""
-    _log_for(tmp_path, monkeypatch)
-    root = tmp_path / "repo"
-    (root / "src" / "nucleus_svc").mkdir(parents=True)
-    (root / "src" / "flake.nix").touch()
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
-    with runlog.RunLog.create(tmp_path):
-        pass
-    assert capsys.readouterr().err == (
-        "apply: warning: services.schema.json not found; using the built-in maxSize"
-        " default 10000000\n"
-    )
-
-
 def test_a_hidden_stage_writes_through_the_same_cap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, small_limit: int
 ) -> None:
@@ -269,3 +235,21 @@ class _Sink(io.StringIO):
     def isatty(self) -> bool:
         """Report not-a-terminal."""
         return False
+
+
+def test_an_unreadable_logging_default_is_the_commands_own_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run log no logging default can open fails with the command's error type."""
+
+    def fail(_path: Path, _label: str) -> logs_settings.CappedLog:
+        """Stand in for a claim the logging default makes impossible."""
+        raise logs_settings.LoggingDefaultError("no maxSize default")
+
+    _log_for(tmp_path, monkeypatch)
+    monkeypatch.setattr(runlog.logs_settings, "claim", fail)
+    with (
+        pytest.raises(runlog.console.ApplyError, match="no maxSize default"),
+        runlog.RunLog.create(tmp_path),
+    ):
+        pass

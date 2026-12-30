@@ -1,26 +1,32 @@
-"""The one reader of the logging defaults the services schema carries.
+"""The logging-default reader the commands share, and the run logs.
 
-``nucleus logs rotate`` and the apply run log both take their size limit from
-the same property of ``src/nucleus_svc/services.schema.json``, so the two cannot
-disagree about when a log stops growing. The checkout is probed once per
-process: a command reads at most a handful of fields, and the root cannot change
-underneath it.
+``nucleus logs rotate`` takes its threshold from ``maxSize`` in
+``src/nucleus_svc/services.schema.json``, and this module is the reader every
+command shares, so two commands cannot disagree about one field's name, its
+scalar rendering, or its warning.
+
+Two readers stay outside it on purpose, because their severity contracts differ:
+``src/nucleus_gc/logs.py`` abandons the run when a default it needs is unreadable
+or of the wrong shape, and ``src/nucleus_apply/health.py`` answers a built-in
+size when the schema carries none. A shared reader cannot serve both without
+downgrading the first failure to a warning or turning the second into one.
 
 The run log file the apply console tee and the hidden-stage reporter both append
 to is handed out here as well: its byte budget, the bytes it drops, and the one
-closing line that reports both numbers are the setting above applied to one file.
-Both jobs live in one module because it sits in ``nucleus.core``, which is the
-only package both callers may import.
+closing line that reports both numbers. That budget is ``RUN_LOG_LIMIT`` rather
+than the rotation threshold above, because a run log never rotates: the
+threshold for one service log would drop exactly the failure summary a long
+apply produces. Both jobs live in one module because it sits in ``nucleus.core``,
+which is the only package both callers may import.
 """
 
-import functools
 import sys
 import threading
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TextIO, cast
 
-from nucleus.core import jsonio, output, repo
+from nucleus.core import jsonio, output
 from nucleus.core.output import Level
 
 """Public API of this module."""
@@ -28,7 +34,6 @@ __all__ = (
     "RUN_LOG_LIMIT",
     "CappedLog",
     "LoggingDefaultError",
-    "checkout",
     "claim",
     "join",
     "logging_default",
@@ -38,20 +43,14 @@ __all__ = (
 """The command name every line of this module reports under."""
 _COMMAND = "logs"
 
-"""The size field the run-log cap and the rotation threshold both read."""
-_SIZE = "maxSize"
-
 """The schema keys between the document root and one logging default."""
 _LOGGING = ("definitions", "loggingEntry", "properties")
 
 """The schema every logging default comes from, under the checkout."""
 _SCHEMA = Path("src") / "nucleus_svc" / "services.schema.json"
 
-"""The run-log cap when the schema supplies none, in bytes."""
+"""The byte budget every run log stops growing at, which no schema value moves."""
 RUN_LOG_LIMIT = 10_000_000
-
-"""The form the fallback takes inside the warning text."""
-_FALLBACK_TEXT = str(RUN_LOG_LIMIT)
 
 
 class LoggingDefaultError(Exception):
@@ -148,29 +147,24 @@ _LOGS_LOCK = threading.Lock()
 
 
 def claim(path: Path, label: str) -> CappedLog:
-    """Return the run log for ``path``, opening it under the limit the schema names.
+    """Return the run log for ``path``, opening it under ``RUN_LOG_LIMIT``.
 
     Every writer that asks for the same path while it is open receives this one
     log, so the budget, the dropped-byte count, and the closing line are shared,
-    and ``label`` names the log in that line and the command a degraded read
-    reports under.
+    and ``label`` names the log in that line.
     """
     key = path.resolve()
     with _LOGS_LOCK:
-        existing = _LOGS.get(key)
-    if existing is not None:
-        return existing.hold()
-    # WHY the limit is read outside the lock: reading it can warn, and a warning
-    # writes to a console a tee mirrors into another log, so holding the registry
-    # lock across it would let one claim wait on another run log's close.
-    limit = run_log_limit(label)
-    with _LOGS_LOCK:
-        # WHY the second lookup: two writers can claim one path at once, and only
-        # the one whose lookup finds nothing may open the file and its budget.
+        # WHY the lookup and the open share the lock: two writers can claim one
+        # path at once, and only the one whose lookup finds nothing may open the
+        # file and its budget.
         existing = _LOGS.get(key)
         if existing is None:
-            existing = CappedLog(path, limit, label)
+            existing = CappedLog(path, run_log_limit(), label)
             _LOGS[key] = existing
+    # WHY the hold outside the registry lock: a close takes the log's own lock
+    # and then the registry lock, so taking them in the other order here would
+    # deadlock the two.
     return existing.hold()
 
 
@@ -183,19 +177,6 @@ def join(path: Path) -> CappedLog | None:
     with _LOGS_LOCK:
         log = _LOGS.get(path.resolve())
     return None if log is None else log.hold()
-
-
-@functools.cache
-def checkout() -> Path | None:
-    """Return the checkout the schema is read from, or ``None`` when none resolves.
-
-    WHY memoized: one probe per process rather than one per reader call, and the
-    root a process resolved cannot differ between two reads of the same schema.
-    """
-    try:
-        return repo.repository_root()
-    except repo.RepositoryError:
-        return None
 
 
 def logging_default(
@@ -211,14 +192,12 @@ def logging_default(
     return fallback if value is None else _scalar_text(value, field)
 
 
-def run_log_limit(command: str = _COMMAND) -> int:
-    """Return the run-log cap in bytes, or the built-in limit with a warning.
-
-    ``command`` is the name a degraded read reports under, since the run log is a
-    reader in the command that opened it rather than in ``nucleus logs``.
-    """
-    value = _value(checkout(), _SIZE, _FALLBACK_TEXT, command)
-    return RUN_LOG_LIMIT if value is None else _integer(value)
+def run_log_limit() -> int:
+    """Return the byte budget one run log stops growing at."""
+    # WHY not the schema's ``maxSize``: that property is the rotation threshold of
+    # one service log, and a run log never rotates, so its shipped 1,000,000 bytes
+    # would drop exactly the failure summary a long apply produces.
+    return RUN_LOG_LIMIT
 
 
 def _value(
@@ -282,17 +261,6 @@ def _scalar_text(value: jsonio.JSON, field: str) -> str:
         return str(value)
     raise LoggingDefaultError(
         f"services.schema.json {field} default is not a scalar: {value!r}"
-    )
-
-
-def _integer(value: jsonio.JSON) -> int:
-    """Return ``value`` as the byte count the run log stops at."""
-    # WHY the bool exclusion: ``True`` is an ``int`` in Python and would silently
-    # become a one-byte cap.
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
-    raise LoggingDefaultError(
-        f"services.schema.json {_SIZE} default is not an integer: {value!r}"
     )
 
 

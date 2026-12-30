@@ -1,7 +1,6 @@
 """Tests for the log-root templates: the POSIX ``~`` form and the Windows ``%ENV%`` form."""
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -14,14 +13,6 @@ __all__ = ()
 
 """The size default the temporary logging schema carries."""
 _SIZE = 4096
-
-
-@pytest.fixture(autouse=True)
-def _forget_the_checkout() -> Iterator[None]:
-    """Forget the memoized checkout so a test's temporary root cannot leak."""
-    logs_settings.checkout.cache_clear()
-    yield
-    logs_settings.checkout.cache_clear()
 
 
 def _checkout_with_schema(tmp_path: Path, size: object = _SIZE) -> Path:
@@ -80,15 +71,14 @@ def test_the_rotation_default_delegates_to_the_one_reader(
     assert seen == [("maxSize", "10000000")]
 
 
-def test_one_setting_governs_the_cap_and_the_rotation(
+def test_the_cap_is_independent_of_the_rotation_threshold(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The run-log cap and the rotation threshold read the same schema value."""
+    """A schema rotation threshold leaves the run-log cap at the built-in budget."""
     root = _checkout_with_schema(tmp_path)
-    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
     monkeypatch.setattr(context, "repository_root", lambda: root)
-    rotation = context.rotation_default("maxSize", "10000000")
-    assert logs_settings.run_log_limit() == int(rotation) == _SIZE
+    assert logs_settings.run_log_limit() == logs_settings.RUN_LOG_LIMIT
+    assert context.rotation_default("maxSize", "10000000") == str(_SIZE)
 
 
 def test_a_default_the_schema_cannot_supply_stays_the_commands_own_error(
