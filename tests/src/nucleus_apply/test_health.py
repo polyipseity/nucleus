@@ -346,3 +346,31 @@ def test_the_log_size_default_comes_from_the_shared_reader(
     captured = capsys.readouterr()
     assert "exceeds maxSize (1024 bytes); rotating now" in captured.out
     assert "health: logs ok\n" in captured.out
+
+
+def test_a_non_scalar_log_size_default_ends_the_run_as_an_apply_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A malformed maxSize default reaches ``run`` as an ApplyError, never the reader's error."""
+    schema = tmp_path / "src" / "nucleus_svc" / "services.schema.json"
+    schema.parent.mkdir(parents=True)
+    schema.write_text(
+        '{"definitions": {"loggingEntry": {"properties": '
+        '{"maxSize": {"default": []}}}}}',
+        encoding="utf-8",
+    )
+    _stub_checks(monkeypatch)
+    monkeypatch.setattr(health.env, "log_dir", lambda root: tmp_path / "user-logs")
+    monkeypatch.setattr(
+        health.env, "system_log_dir", lambda root: tmp_path / "system-logs"
+    )
+    monkeypatch.setattr(health.env, "services_document", lambda root: {})
+    with pytest.raises(ApplyError, match="maxSize default is not a scalar"):
+        health.run(
+            tmp_path,
+            min_free_bytes=0,
+            secret_health=False,
+            log_health=True,
+            prefix=(),
+        )

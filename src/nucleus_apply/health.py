@@ -272,9 +272,14 @@ def _services(root: Path) -> Mapping[str, jsonio.JSON]:
 
 def _rotation_max_size(root: Path) -> int:
     """Return the size one service log rotates at, as the schema's ``maxSize`` default states it."""
-    text = logs_settings.logging_default(
-        root, "maxSize", str(logs_settings.ROTATION_MAX_SIZE), _LABEL
-    )
+    try:
+        text = logs_settings.logging_default(
+            root, "maxSize", str(logs_settings.ROTATION_MAX_SIZE), _LABEL
+        )
+    except logs_settings.LoggingDefaultError as error:
+        # WHY translated here: this caller reports apply errors, so the reader's
+        # own exception must not escape the check unlabelled.
+        raise console.ApplyError(str(error)) from error
     try:
         return int(text)
     except ValueError as error:
