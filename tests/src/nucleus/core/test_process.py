@@ -55,6 +55,15 @@ def _alive(pid: int) -> bool:
     return True
 
 
+def _running(pid: int) -> bool:
+    """Return whether ``pid`` is a live process right now."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def test_process_exports_completed_failed_end_tree_and_signal_tree_but_no_run() -> None:
     """The module exports its records, its signal sender and ender, and no captured runner."""
     assert process.__all__ == (
@@ -137,7 +146,9 @@ def test_end_tree_still_stops_child_groups_on_posix_and_uses_taskkill_on_windows
         while not pid_file.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         assert pid_file.exists()
+        signals = _recording_kill(monkeypatch)
         process.end_tree(child, grace=0.2)
+        assert signals[0] == (-child.pid, signal.SIGTERM)
         child.wait(timeout=5)
         assert child.poll() is not None
         assert not _alive(int(pid_file.read_text(encoding="utf-8")))
@@ -178,10 +189,10 @@ def test_end_tree_signals_an_ungrouped_child_by_its_own_pid(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
-def test_end_tree_signals_the_group_a_leading_child_owns(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_end_tree_leaves_a_grandchild_of_an_ungrouped_child_running(
+    tmp_path: Path,
 ) -> None:
-    """A child proven to lead its own group is signalled through that group."""
+    """A child that leads no group is signalled alone, so its own child survives."""
     pid_file = tmp_path / "grandchild.pid"
     script = (
         "import pathlib, subprocess, sys, time; "
@@ -189,18 +200,26 @@ def test_end_tree_signals_the_group_a_leading_child_owns(
         f"pathlib.Path({str(pid_file)!r}).write_text(str(p.pid), encoding='utf-8'); "
         "time.sleep(300)"
     )
-    child = subprocess.Popen((sys.executable, "-c", script), process_group=0)
+    child = subprocess.Popen((sys.executable, "-c", script))
     deadline = time.monotonic() + 5
     while not pid_file.exists() and time.monotonic() < deadline:
         time.sleep(0.02)
     assert pid_file.exists()
-    calls = _recording_kill(monkeypatch)
-
-    process.end_tree(child, grace=0.05)
-
-    assert calls[0] == (-child.pid, signal.SIGTERM)
-    child.wait(timeout=5)
-    assert not _alive(int(pid_file.read_text(encoding="utf-8")))
+    grandchild = int(pid_file.read_text(encoding="utf-8"))
+    try:
+        process.end_tree(child, grace=0.2)
+        child.wait(timeout=5)
+        assert child.poll() is not None
+        # WHY this pins a limitation: the launcher's ``uv`` child has no
+        # timeout, so a ``kill -INT`` aimed at the launcher reaches ``uv`` alone
+        # and the nested apply behind it keeps running.
+        time.sleep(0.2)
+        assert _running(grandchild)
+    finally:
+        try:
+            os.kill(grandchild, signal.Signals["SIGKILL"])
+        except ProcessLookupError:
+            pass
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")

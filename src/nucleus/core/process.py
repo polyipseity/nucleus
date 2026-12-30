@@ -75,16 +75,17 @@ def executable(name: str) -> str:
 def end_tree(
     child: subprocess.Popen[str] | subprocess.Popen[bytes], *, grace: float
 ) -> None:
-    """End ``child`` and every process it started, waiting ``grace`` after TERM.
+    """End ``child`` and the processes that share its group, waiting ``grace`` after TERM.
 
-    WHY the whole tree: a stalled ``nix`` or ``pwsh`` grandchild holds the
-    captured pipes open and outlives the direct child, so ending only that
-    child leaves the run waiting on it. WHY the Windows arm: Windows has no
-    process group for a negative pid to signal, and ``taskkill /T`` walks the
-    parent chain instead; it forces the end, so there is no graceful step to
-    wait for. WHY no raise: the child has already outlived its deadline, so a
-    signal that cannot be delivered must not replace the timeout verdict the
-    caller reports; it is reported on standard error instead.
+    WHY the group and not just the child: a stalled ``nix`` or ``pwsh``
+    grandchild holds the captured pipes open and outlives the direct child, so
+    ending only that child leaves the run waiting on it. WHY the Windows arm:
+    Windows has no process group for a negative pid to signal, and
+    ``taskkill /T`` walks the parent chain instead; it forces the end, so there
+    is no graceful step to wait for. WHY no raise: the child has already
+    outlived its deadline, so a signal that cannot be delivered must not
+    replace the timeout verdict the caller reports; on POSIX a refused signal
+    is reported on standard error instead.
     """
     if sys.platform == "win32":
         subprocess.run(
@@ -93,6 +94,11 @@ def end_tree(
             check=False,
         )
         return
+    # WHY no descendant walk for a child that leads no group: that case signals
+    # ``child.pid`` alone, so a grandchild of it survives this call -- the
+    # accepted cost of grouping only the children a run may have to end (see
+    # ``stream.run``), since a walk of the parent chain is neither portable nor
+    # safe against a child that exits and is re-parented mid-walk.
     # WHY one proof for both signals: Darwin answers ESRCH from `getpgid` for a
     # child that is already a zombie, which a SIGTERM-killed child is, so the
     # group is proven while the child is still reachable and SIGKILL then uses
@@ -147,6 +153,12 @@ def _leads_group(
     # which destroys the only proof of the group this run may still signal.
     if child.returncode is not None:
         return None
+    # WHY ``False`` is normal and not a defect: a supervised child may
+    # legitimately lead no group, because ``stream.run`` groups only the
+    # children a run may have to end -- the ones that prompt on the inherited
+    # terminal stay in the run's own group, since a new session would cost them
+    # that controlling terminal, and a group of their own would lose it to
+    # SIGTTIN and SIGTTOU.
     # WHY the guard: ``getpgid`` is bound on POSIX only, and a Windows child has
     # no process group for a negative pid to name in the first place.
     if not hasattr(os, "getpgid"):

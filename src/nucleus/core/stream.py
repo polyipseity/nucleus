@@ -302,7 +302,10 @@ def run(
     # this process, which is what turns the operator's Ctrl-C into its own
     # status and one failure line. WHY not ``start_new_session``: a new session
     # drops the controlling terminal, and the children that inherit this one
-    # (``sudo -v``, the apply launcher) prompt on it.
+    # (``sudo -v``, the apply launcher) prompt on it. WHY the scope stays the
+    # children a run may end: that is the deliberate inverse of "give every
+    # supervised child ``start_new_session``", kept so the prompting children
+    # above keep that terminal.
     grouped = timeout is not None or (watch is not None and watch.deadline > 0)
     child: subprocess.Popen[bytes]
     try:
@@ -331,6 +334,10 @@ def run(
         raise
 
     tail = _Tail() if hidden_stage and report.stream_failure_tail else None
+    # WHY no arm ending the child here: ``_supervise`` ends it on every
+    # exception it can raise, and a second arm would repeat the signal and the
+    # bounded reaps (about eight seconds) on a child the first one left behind,
+    # printing the survivor line twice on a run that is already failing.
     try:
         return _supervise(
             child,
@@ -352,10 +359,6 @@ def run(
             stdio=stdio,
             check=check,
         )
-    except BaseException as error:
-        if child.poll() is None:
-            _end_child(child, error=error, label=label, err_sink=err_sink)
-        raise
     finally:
         _close(report_handle)
         _close(log_handle)
@@ -406,11 +409,6 @@ def _supervise(
     activity = _Activity()
     watcher = _Watcher(watch) if watch is not None else None
     writer: threading.Thread | None = None
-    if encoded_input is not None and child.stdin is not None:
-        writer = threading.Thread(
-            target=_write_input, args=(child.stdin, encoded_input), daemon=True
-        )
-        writer.start()
 
     stdout_raw: list[str] = []
     stderr_raw: list[str] = []
@@ -439,6 +437,13 @@ def _supervise(
     timed_out = False
     pumps_finished = False
     try:
+        # WHY the writer starts here: its thread can refuse to start, and the
+        # arm below is what ends a child whose supervisor never got going.
+        if encoded_input is not None and child.stdin is not None:
+            writer = threading.Thread(
+                target=_write_input, args=(child.stdin, encoded_input), daemon=True
+            )
+            writer.start()
         if stdio is Stdio.PIPE:
             for pipe, sink, raw, paint in (
                 (
@@ -941,6 +946,9 @@ def _end_child(
     alone, and the tree is ended by ``taskkill /T`` below. WHY the bound: a
     child that ignores a signal must not hang the run that is already failing.
     """
+    # WHY ``child.stdin`` is never closed here: ``_write_input`` owns that pipe
+    # on its own daemon thread, so closing it under the writer raises there and
+    # prints a second traceback from a thread nobody is watching.
     if isinstance(error, KeyboardInterrupt) and sys.platform != "win32":
         process.signal_tree(child, signal.SIGINT)
         if _collected(child, _INTERRUPT_GRACE):
