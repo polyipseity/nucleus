@@ -1,14 +1,105 @@
 """Tests for the log-root templates: the POSIX ``~`` form and the Windows ``%ENV%`` form."""
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from nucleus_logs import context
+from nucleus.core import logs_settings
+from nucleus_logs import console, context
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The size default the temporary logging schema carries."""
+_SIZE = 4096
+
+
+@pytest.fixture(autouse=True)
+def _forget_the_checkout() -> Iterator[None]:
+    """Forget the memoized checkout so a test's temporary root cannot leak."""
+    logs_settings.checkout.cache_clear()
+    yield
+    logs_settings.checkout.cache_clear()
+
+
+def _checkout_with_schema(tmp_path: Path, size: object = _SIZE) -> Path:
+    """Return a temporary checkout whose logging ``maxSize`` default is ``size``."""
+    root = tmp_path / "repo"
+    schema = root / "src" / "nucleus_svc" / "services.schema.json"
+    schema.parent.mkdir(parents=True)
+    (root / "src" / "flake.nix").touch()
+    document: dict[str, object] = {
+        "definitions": {"loggingEntry": {"properties": {"maxSize": {"default": size}}}}
+    }
+    schema.write_text(json.dumps(document), encoding="utf-8")
+    return root
+
+
+def test_the_rotation_default_is_the_logging_schema_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rotation threshold is the schema's logging size default."""
+    root = _checkout_with_schema(tmp_path)
+    monkeypatch.setattr(context, "repository_root", lambda: root)
+    assert context.rotation_default("maxSize", "10000000") == str(_SIZE)
+
+
+def test_an_unresolvable_checkout_warns_and_keeps_the_fallback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unresolvable checkout warns under the command's label and keeps the fallback."""
+
+    def fail() -> Path:
+        """Stand in for a checkout the command cannot resolve."""
+        raise console.LogsError("no checkout")
+
+    monkeypatch.setattr(context, "repository_root", fail)
+    assert context.rotation_default("maxSize", "10000000") == "10000000"
+    assert capsys.readouterr().err == (
+        "logs: warning: repo root unresolvable; using the built-in maxSize default"
+        " 10000000\n"
+    )
+
+
+def test_the_rotation_default_delegates_to_the_one_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rotation default is the core reader's answer, so only one reader remains."""
+    seen: list[tuple[str, str]] = []
+
+    def reader(root: Path | None, field: str, fallback: str) -> str:
+        """Record the delegation and answer a value no schema carries."""
+        del root
+        seen.append((field, fallback))
+        return "delegated"
+
+    monkeypatch.setattr(logs_settings, "logging_default", reader)
+    assert context.rotation_default("maxSize", "10000000") == "delegated"
+    assert seen == [("maxSize", "10000000")]
+
+
+def test_one_setting_governs_the_cap_and_the_rotation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run-log cap and the rotation threshold read the same schema value."""
+    root = _checkout_with_schema(tmp_path)
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(root))
+    monkeypatch.setattr(context, "repository_root", lambda: root)
+    rotation = context.rotation_default("maxSize", "10000000")
+    assert logs_settings.run_log_limit() == int(rotation) == _SIZE
+
+
+def test_a_default_the_schema_cannot_supply_stays_the_commands_own_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A malformed size default is reported as the command's own error, not a traceback."""
+    root = _checkout_with_schema(tmp_path, ["big"])
+    monkeypatch.setattr(context, "repository_root", lambda: root)
+    with pytest.raises(console.LogsError):
+        context.rotation_default("maxSize", "10000000")
+
 
 """The USER template the real registry gives the Windows host."""
 _USER_TEMPLATE = "%LOCALAPPDATA%\\nucleus\\log"

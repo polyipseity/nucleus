@@ -1,19 +1,49 @@
 """Tests for the apply run log, its console tee, and its single-copy log."""
 
 import io
+import json
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from threading import Thread
 from typing import override
 
 import pytest
 
-from nucleus.core import stream
+from nucleus.core import logs_settings, stream
 from nucleus_apply import runlog
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The size default the temporary logging schema carries."""
+_SIZE = 1000
+
+"""One log line whose UTF-8 length is a hundred bytes."""
+_LINE = "x" * 99 + "\n"
+
+
+@pytest.fixture(autouse=True)
+def _forget_the_checkout() -> Iterator[None]:
+    """Forget the memoized checkout so a test's temporary root cannot leak."""
+    logs_settings.checkout.cache_clear()
+    yield
+    logs_settings.checkout.cache_clear()
+
+
+@pytest.fixture
+def small_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
+    """Point the run-log cap at a temporary checkout whose size default is small."""
+    schema = tmp_path / "repo" / "src" / "nucleus_svc" / "services.schema.json"
+    schema.parent.mkdir(parents=True)
+    (tmp_path / "repo" / "src" / "flake.nix").touch()
+    document: dict[str, object] = {
+        "definitions": {"loggingEntry": {"properties": {"maxSize": {"default": _SIZE}}}}
+    }
+    schema.write_text(json.dumps(document), encoding="utf-8")
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(tmp_path / "repo"))
+    yield _SIZE
 
 
 def _log_for(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -144,6 +174,49 @@ def test_a_running_child_line_is_flushed_to_the_log_before_exit(
         release.write_text("go", encoding="utf-8")
         thread.join(timeout=5)
     assert seen
+
+
+def test_the_run_log_stops_at_the_limit_and_counts_the_dropped_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, small_limit: int
+) -> None:
+    """The log stops at the schema limit and one closing line names the dropped bytes."""
+    _log_for(tmp_path, monkeypatch)
+    console = _Sink()
+    monkeypatch.setattr(sys, "stdout", console)
+    monkeypatch.setattr(sys, "stderr", console)
+    lines = 40
+    with runlog.RunLog.create(tmp_path) as log:
+        for _ in range(lines):
+            sys.stdout.write(_LINE)
+        sys.stdout.flush()
+    content = log.path.read_text(encoding="utf-8")
+    closing = f"apply: log capped at {small_limit} bytes, 3000 byte(s) dropped\n"
+    assert content.endswith(closing)
+    body = content[: -len(closing)]
+    assert len(body.encode("utf-8")) == small_limit
+    # WHY the console length: the cap governs the log file, never live output.
+    assert len(console.getvalue().encode("utf-8")) == lines * len(_LINE)
+
+
+def test_a_hidden_stage_writes_through_the_same_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, small_limit: int
+) -> None:
+    """A hidden stage's report spends the same budget, so it cannot grow the file."""
+    _log_for(tmp_path, monkeypatch)
+    with runlog.RunLog.create(tmp_path) as log:
+        sys.stdout.write(_LINE)
+        report = stream.Report(frozenset(), log.path)
+        stream.run(
+            (sys.executable, "-c", "print('y' * 2999)"),
+            display=stream.Display.LIVE,
+            label="apply",
+            report=report,
+            stage="preflight",
+            check=False,
+        )
+    content = log.path.read_text(encoding="utf-8")
+    closing = f"apply: log capped at {small_limit} bytes, 3007 byte(s) dropped\n"
+    assert content == _LINE + closing
 
 
 class _Sink(io.StringIO):

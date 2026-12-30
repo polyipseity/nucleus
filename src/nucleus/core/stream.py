@@ -33,7 +33,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import IO, NoReturn, TextIO, cast
 
-from nucleus.core import output, process
+from nucleus.core import logs_settings, output, process
 
 """Public API of this module."""
 __all__ = (
@@ -836,8 +836,16 @@ def _emit_failure_tail(
 
 
 def _open_log(path: Path) -> TextIO:
-    """Create ``path``'s parent directories and open it for appending."""
+    """Create ``path``'s parent directories and open it for appending.
+
+    A path an active run log holds is opened through that log instead, so the
+    console tee and a hidden stage spend one budget in one order rather than
+    appending to one file through two handles.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
+    shared = logs_settings.join(path)
+    if shared is not None:
+        return cast(TextIO, shared)
     return path.open("a", encoding="utf-8")
 
 
