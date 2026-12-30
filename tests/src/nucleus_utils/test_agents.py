@@ -11,8 +11,8 @@ from tests.src.nucleus_utils.support import invoke_utils, point_home
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
 
-"""The repository this test file lives in, three levels up from its own directory."""
-_REPO = Path(__file__).resolve().parents[3]
+"""The repository root, three levels up from this test file's directory."""
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _checkout(root: Path) -> Path:
@@ -261,7 +261,7 @@ def test_every_pi_seed_source_exists_in_the_real_checkout() -> None:
     missing = [
         source
         for source in (agents._pi_source(entry) for entry in agents._PI_SEEDS)
-        if not (_REPO / source).exists()
+        if not (_REPO_ROOT / source).exists()
     ]
     assert missing == []
 
