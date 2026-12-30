@@ -1,0 +1,152 @@
+"""Step 17: every repository path the activation names exists in the checkout.
+
+A step that names a path the tree does not hold aborts a switch partway through,
+and no other step reads those paths. The names are imported from the code that
+uses them rather than restated here: the Pi seeds from
+:mod:`nucleus_utils.agents`, the payload pins from the harness-model registry the
+merge reads, the LinearMouse file from the overlay selection, and the rv entry
+from the POSIX Home Manager module. Every failure is reported in one run, so one
+commit can fix the whole set.
+"""
+
+import re
+from collections.abc import Mapping
+from pathlib import Path
+
+from nucleus.core import harness_models, jsonio
+from nucleus.core.jsonio import JSON
+from nucleus.core.tree import split_lines
+from nucleus_check import report
+from nucleus_check.registration import StepContext
+from nucleus_utils import agents
+
+"""Public API of this module."""
+__all__ = ("run",)
+
+"""The LinearMouse config the macOS activation links instead of deploying a copy."""
+_LINEARMOUSE = "src/users/default/linearmouse/linearmouse.json"
+
+"""The POSIX Home Manager module whose activation entries this step reads."""
+_POSIX_MODULE = Path("src", "nucleus_utils", "agents.nix")
+
+"""The entry in that module that runs the Windows-only rv sync."""
+_RV_ENTRY = "provisionRvPackages"
+
+"""The host test that must wrap that entry, since CRAN is unreachable from POSIX."""
+_RV_GUARD = "pkgs.stdenv.hostPlatform.isWindows"
+
+"""The entry's assignment on a line of its own, which opens the declaration."""
+_RV_DECLARATION = re.compile(rf"\s*{_RV_ENTRY}\s*=")
+
+"""How many lines from the declaration the wrapping host test may sit below."""
+_RV_WINDOW = 2
+
+
+def run(context: StepContext, paths: tuple[str, ...]) -> int:
+    """Report every activation source the checkout lacks and return the verdict.
+
+    The step declares ``Mode.FULL``, so the runner never starts it in a scoped
+    run: a named source is absent from the whole tree or it is not absent at all,
+    which leaves ``paths`` with nothing to narrow.
+    """
+    del paths
+    problems = (
+        *_source_problems(context.repo_root),
+        *_payload_problems(context.repo_root),
+        *_rv_problems(context.repo_root),
+    )
+    for problem in problems:
+        report.print_step_error(context, problem)
+    if problems:
+        report.print_step_error(
+            context, f"activation source closure failed with {len(problems)} error(s)"
+        )
+        return 1
+    report.print_step_message(context, "every activation source resolves.")
+    return 0
+
+
+def _source_problems(root: Path) -> tuple[str, ...]:
+    """Return one message per named source the checkout does not hold."""
+    return tuple(
+        f"{path}: activation source not found"
+        for path in _sources()
+        if not (root / path).exists()
+    )
+
+
+def _sources() -> tuple[str, ...]:
+    """Return the repo-relative paths the activation names from its own constants."""
+    return (
+        harness_models._REGISTRY.as_posix(),
+        _LINEARMOUSE,
+        *(agents._pi_source(entry) for entry in agents._PI_SEEDS),
+        agents._pi_source((agents._WEB_SEARCH,)),
+    )
+
+
+def _payload_problems(root: Path) -> tuple[str, ...]:
+    """Return the registry's own read failure, else one message per absent payload pin.
+
+    A row the schema would reject contributes no pin: step 7 owns that verdict,
+    and restating the schema here would give the registry two owners.
+    """
+    registry = harness_models._REGISTRY.as_posix()
+    path = root / harness_models._REGISTRY
+    if not path.is_file():
+        return ()
+    try:
+        document = jsonio.read(path)
+    except (OSError, ValueError) as error:
+        return (f"{registry}: cannot be read: {error}",)
+    if not isinstance(document, Mapping):
+        return (f"{registry}: not a JSON object",)
+    rows = document.get("harnesses")
+    if not isinstance(rows, list):
+        return (f"{registry}: declares no harnesses list",)
+    return tuple(
+        f"{pin}: activation source not found"
+        for row in rows
+        for pin in _pinned(row)
+        if not (root / pin).exists()
+    )
+
+
+def _pinned(row: JSON) -> tuple[str, ...]:
+    """Return the payload paths one registry row pins, whether a string or a host map."""
+    payload = row.get("payload") if isinstance(row, Mapping) else None
+    if isinstance(payload, str):
+        return (payload,)
+    if isinstance(payload, Mapping):
+        return tuple(value for value in payload.values() if isinstance(value, str))
+    return ()
+
+
+def _rv_problems(root: Path) -> tuple[str, ...]:
+    """Return the POSIX module's own failure, else its unguarded rv entry.
+
+    An entry the module no longer declares is the other passing state: a module
+    that never runs the sync cannot run it on POSIX, and a host that has no CRAN
+    reach has nothing to sync from.
+    """
+    module = _POSIX_MODULE.as_posix()
+    path = root / _POSIX_MODULE
+    if not path.is_file():
+        return (f"{module}: activation module not found",)
+    try:
+        lines = split_lines(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        return (f"{module}: cannot be read: {error}",)
+    for index, line in enumerate(lines):
+        if _RV_DECLARATION.search(line) is None:
+            continue
+        window = lines[index : index + _RV_WINDOW]
+        if _RV_GUARD not in " ".join(window):
+            return (
+                (
+                    f"{module}:{index + 1}: {_RV_ENTRY} declaration reads "
+                    f"{line.strip()!r}, and neither it nor the following "
+                    f"{_RV_WINDOW - 1} line(s) carries a {_RV_GUARD} host test"
+                ),
+            )
+    return ()

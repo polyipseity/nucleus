@@ -237,9 +237,8 @@ in
           "${repoRoot}" "${effectiveUsername}"
     '';
 
-    # builtins.fetchGit checks the pinned rev out into the store at build time;
-    # activation only creates the symlink. A missing plugin is not a failed
-    # system state.
+    # WHY pkgs.fetchgit: it checks the pinned rev out into the store at build
+    # time; activation only links it, so a subpath the pin dropped fails the step.
     symlinkSuperpowersPlugin = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       "${nucleusApps.nucleus}/bin/nucleus" utils agents link-superpowers \
         "${superpowersSrc}"

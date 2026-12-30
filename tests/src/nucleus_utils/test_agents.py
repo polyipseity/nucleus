@@ -206,7 +206,34 @@ def test_link_superpowers_refuses_a_real_directory(
     assert "is not a symlink" in capsys.readouterr().err
 
 
-def test_link_superpowers_opencode_skips_an_absent_plugin(
+def test_sync_pi_refuses_a_checkout_without_the_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pinned checkout that does not carry the extension stops the step, naming it."""
+    checkout = _checkout(tmp_path / "repo")
+    pi = checkout / "src" / "users" / "default" / "pi"
+    for entry in ("extensions", "npm"):
+        (pi / entry).mkdir(parents=True)
+    (pi / "settings.json").write_text("{}")
+    (pi / "npm" / "bunfig.toml").write_text("")
+    (pi / "web-search.json").write_text("{}")
+    _home(monkeypatch, tmp_path)
+    (tmp_path / "root" / "plugins" / "superpowers").mkdir(parents=True)
+    assert invoke_utils(agents, ("sync-pi", str(checkout))) == 1
+    assert ".pi/extensions/superpowers.ts" in capsys.readouterr().err
+
+
+def test_link_superpowers_opencode_refuses_a_checkout_without_the_plugin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pinned checkout that does not carry the plugin stops the step, naming it."""
+    _home(monkeypatch, tmp_path)
+    (tmp_path / "root" / "plugins" / "superpowers").mkdir(parents=True)
+    assert invoke_utils(agents, ("link-superpowers-opencode",)) == 1
+    assert ".opencode/plugins/superpowers.js" in capsys.readouterr().err
+
+
+def test_link_superpowers_opencode_skips_an_absent_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A missing plugin is not a failed state, so nothing is linked."""

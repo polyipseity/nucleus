@@ -172,6 +172,8 @@ def _sync_pi(parsed: Parsed, printer: Printer) -> int:
     """Seed Pi's config from the live checkout and link the superpowers extension.
 
     Raises:
+        AgentStepError: When the pinned checkout is present but does not carry the
+            superpowers extension.
         ManagedSymlinkError: When the checkout or a seed source cannot be
             resolved, or a real file occupies a seed target.
         SymlinkFlagError: When clearing a stale link's flag is refused.
@@ -227,9 +229,11 @@ def _link_superpowers_opencode(printer: Printer) -> int:
 
     The plugin is read through the USER root's checkout link, so an absent
     checkout is a skip rather than a failure: the checkout arrives from its own
-    activation step, and a missing plugin is not a failed system state.
+    activation step. A checkout that is there but carries no plugin is a
+    different state: the pin moved, so the bridge would go silent.
 
     Raises:
+        AgentStepError: When the checkout is present but lacks the plugin.
         SymlinkFlagError: When clearing a stale link's flag is refused.
     """
     plugin = roots.user_root(current_host()).joinpath(
@@ -247,7 +251,9 @@ def _link_superpowers_opencode(printer: Printer) -> int:
             link.unlink()
     elif link.exists():
         printer.warn(f"{link} exists and is not a managed symlink; skipping")
-    if not link.exists() and not link.is_symlink() and plugin.exists():
+    if link.exists() or link.is_symlink():
+        return 0
+    if _checkout_carries(plugin, _SUPERPOWERS_OPENCODE):
         link.symlink_to(plugin)
         printer.say(f"linked {link} -> {plugin}")
     return 0
@@ -311,6 +317,7 @@ def _link_superpowers_extension(printer: Printer, link: Path) -> None:
     skip: the plugin arrives from its own activation step.
 
     Raises:
+        AgentStepError: When the checkout is present but lacks the extension.
         SymlinkFlagError: When clearing a stale link's flag is refused.
     """
     source = roots.user_root(current_host()).joinpath(*_SUPERPOWERS, *_SUPERPOWERS_PI)
@@ -321,9 +328,35 @@ def _link_superpowers_extension(printer: Printer, link: Path) -> None:
             link.unlink()
     elif link.exists():
         printer.warn(f"{link} exists and is not a managed symlink; skipping")
-    if not link.exists() and not link.is_symlink() and source.exists():
+    if link.exists() or link.is_symlink():
+        return
+    if _checkout_carries(source, _SUPERPOWERS_PI):
         link.symlink_to(source)
         printer.say(f"linked {link} -> {source}")
+
+
+def _checkout_carries(source: Path, subpath: tuple[str, ...]) -> bool:
+    """Answer whether the pinned path ``source`` is there to link.
+
+    An absent checkout answers ``False``: it arrives from its own activation step,
+    so a bootstrap run has nothing to link yet. A checkout that is present but
+    lacks ``subpath`` raises instead, because a bumped pin would otherwise carry
+    the link off with it and leave the consumer silently disabled.
+
+    Raises:
+        AgentStepError: When the checkout is present and does not carry ``subpath``.
+    """
+    if source.exists():
+        return True
+    checkout = source
+    for _segment in subpath:
+        checkout = checkout.parent
+    if not checkout.is_dir():
+        return False
+    raise AgentStepError(
+        f"{checkout} does not carry {Path(*subpath).as_posix()}; "
+        "the pinned superpowers revision is missing it"
+    )
 
 
 def _printer(verb: str) -> Printer:
