@@ -99,14 +99,13 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
 
 """A dotted activation definition, including the character before the namespace."""
 _ACTIVATION_DOTTED = re.compile(
-    r"([^a-zA-Z0-9_.]|^)(home\.activation|system\.activationScripts"
-    r"|nucleus\.terminalActivations)\.[a-zA-Z0-9_-]+"
+    r"([^a-zA-Z0-9_.]|^)(home\.activation|system\.activationScripts)"
+    r"\.[a-zA-Z0-9_-]+"
 )
 
 """The attrset form that opens a region: ``<namespace> = { ... };``."""
 _ACTIVATION_REGION = re.compile(
-    r"(home\.activation|system\.activationScripts|nucleus\.terminalActivations)"
-    r"\s*=[^;]*[{]"
+    r"(home\.activation|system\.activationScripts)\s*=[^;]*[{]"
 )
 
 """An entry inside a region: a wrapped value, or a value continued below."""

@@ -1,12 +1,12 @@
 ---
 description: "Use when adding, renaming, or reviewing activation entries or scripts."
 name: "Activation Script Conventions"
-applyTo: "src/nucleus/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_*/host/**/services/*.nix, src/nucleus_utils/shell/**/*.sh, src/nucleus_utils/terminal-activations.nix, src/nucleus_windows/entry.py, src/nucleus_windows/system_misc.py"
+applyTo: "src/nucleus/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_*/host/**/services/*.nix, src/nucleus_utils/shell/**/*.sh, src/nucleus_windows/entry.py, src/nucleus_windows/system_misc.py"
 ---
 
 # Activation scripts and naming
 
-Activation keys (`home.activation.*`, `system.activationScripts.*`, `nucleus.terminalActivations.*`) are lowerCamelCase and verb-first, with a `macos`/`nixos` prefix when OS-specific and none when cross-platform. Never use `nucleus-`. Script filenames stay kebab-case. Exempt names are generated `config-utils.nix` names, listed Home Manager built-ins, upstream `hermesAgentSetup`, and `sops-nix`; no nucleus-owned key is exempt. `entryAfter`/`entryBefore` use exact keys from `src/nucleus/config/activation-dag.nix`. Step 12 enforces the casing, the prefix, and the macOS-only name rule.
+Activation keys (`home.activation.*`, `system.activationScripts.*`) are lowerCamelCase and verb-first, with a `macos`/`nixos` prefix when OS-specific and none when cross-platform. Never use `nucleus-`. Script filenames stay kebab-case. Exempt names are generated `config-utils.nix` names, listed Home Manager built-ins, upstream `hermesAgentSetup`, and `sops-nix`; no nucleus-owned key is exempt. `entryAfter`/`entryBefore` use exact keys from `src/nucleus/config/activation-dag.nix`. Step 12 enforces the casing, the prefix, and the macOS-only name rule.
 
 nix-darwin runs only `preActivation`, `extraActivation`, and `postActivation`; any other name is ignored. NixOS orders activation alphabetically, not by dependency, so a step that must follow another is placed with `lib.mkBefore`/`lib.mkAfter` (see `src/nucleus_nixos/host/activation.nix`). Each fragment carries an owning-module header.
 
@@ -14,4 +14,4 @@ An activation body is shell text in the Nix file, and an imperative step in it c
 
 Prohibited: `readFile` or `replaceStrings` in activation bodies (except inline pure blocks of at most 3 lines with no loops, conditionals, or tools), `+` concatenation in script-producing expressions, tokens in activation bodies, `$REPO_ROOT` at runtime, wrapper-only sourcing scripts, and inline Python. Exceptions need inline `# WHY:`.
 
-`nucleus.terminalActivations` needs TCC-sensitive terminal context, no alternative, and `# WHY: terminal-activations (last resort):`; it serialises to a manifest that `src/nucleus_apply/terminal.py` runs from the operator's terminal. Details: `.agents/skills/nucleus-platform/references/activation-scripts.md`.
+Post-activation user jobs are a last resort: the owning platform package declares them in `src/nucleus_<platform>/post_activation.py` as a `Job` tuple, the step needs the logged-in session no activation entry gets, and the declaration carries `# WHY post-activation user jobs (last resort):`. Details: `.agents/skills/nucleus-platform/references/activation-scripts.md`.

@@ -32,13 +32,13 @@ SSOT: `src/nucleus/config/host-platform-registry.json` for host to platform and 
 
 | Surface | Convention | Example |
 | ------- | ---------- | ------- |
-| Nix/POSIX activation entries (`home.activation.*`, `system.activationScripts.*`, `nucleus.terminalActivations.*`) | lowerCamelCase, verb-first (`activation-scripts.instructions.md`) | `writeTerminalActivations` |
+| Nix/POSIX activation entries (`home.activation.*`, `system.activationScripts.*`) | lowerCamelCase, verb-first (`activation-scripts.instructions.md`) | `macosConfigureFinderSidebar` |
 | Nix script filenames | kebab-case, following the repository filename convention | `host-platform.nix` |
 | DSC file IDs | `<scope>/<kebab-name>.dsc.yml` | `user/shell.dsc.yml` |
 | PowerShell functions/modules | PascalCase `Verb-Noun` with an approved verb | `Assert-NucleusPowerShell`, `Find-NucleusPythonInterpreter` |
 | Python apply phases (`src/nucleus_apply/`) | kebab-case phase strings on the run record | `post-apply` |
-| Output labels (`src/nucleus/core/output.py`) | `<label>:` kebab-case, one per command or phase | `terminal-activations:` |
+| Output labels (`src/nucleus/core/output.py`) | `<label>:` kebab-case, one per command or phase | `post-activation-user-jobs:` |
 
-One phase, four spellings: `nucleus.terminalActivations` (activation key), `terminal-activation` (Windows service entry), `terminal-activations:` (output label), and `terminal-activations.list` (the manifest that phase reads). The casing change applies to activation keys only: Python entry names stay kebab-case, PowerShell functions stay PascalCase, and output labels stay kebab-case. The singular/plural asymmetry is deliberate (entry name singular; activation key, label, and manifest plural), so do not "fix" it.
+One post-activation job list and three spellings: the `Job` tuple in `src/nucleus_<platform>/post_activation.py`, empty in `src/nucleus_windows/post_activation.py` whose apply already runs as the logged-in user; the `python -m <package> <module> <args...>` argv each job runs as; and the `post-activation-user-jobs:` output label every line reports under. Nothing serialises it: the list is Python, so there is no manifest to read back. The casing change applies to activation keys only: Python entry names stay kebab-case, PowerShell functions stay PascalCase, and output labels stay kebab-case.
 
 Kept as is: the `config-utils.nix` generated names (`deployWritableSymlink`, `deployReadonly`, `deployMerge`) are not activation keys and stay outside the activation key casing rule.

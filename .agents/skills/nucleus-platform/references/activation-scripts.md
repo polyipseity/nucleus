@@ -1,14 +1,14 @@
 ---
 description: "Use when adding, renaming, or reviewing activation entries or scripts."
 name: "Activation Script Conventions"
-applyTo: "src/nucleus/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_*/host/**/services/*.nix, src/nucleus_utils/shell/**/*.sh, src/nucleus_utils/terminal-activations.nix, src/nucleus_windows/entry.py, src/nucleus_windows/system_misc.py"
+applyTo: "src/nucleus/**/*.nix, src/nucleus_*/**/*.nix, src/nucleus_*/host/**/services/*.nix, src/nucleus_utils/shell/**/*.sh, src/nucleus_windows/entry.py, src/nucleus_windows/system_misc.py"
 ---
 
 # Activation scripts and naming
 
 ## Naming
 
-`home.activation.*`, `system.activationScripts.*`, and `nucleus.terminalActivations.*` entries are lowerCamelCase and verb-first (`provisionDevRepos`, `mergeObsidianJson`). Add the host prefix for OS-specific entries (`macosConfigureFinderSidebar`, `nixosLaunchNvim`), none for cross-platform ones (`cloudDrivesSetup`, `waitForSopsSecrets`). No `nucleus-` prefix. Symlink `protect`/`unprotect` follows the same rule (`home.activation.macosProtectIcloudDownloadsSymlink`).
+`home.activation.*` and `system.activationScripts.*` entries are lowerCamelCase and verb-first (`provisionDevRepos`, `mergeObsidianJson`). Add the host prefix for OS-specific entries (`macosConfigureFinderSidebar`, `nixosLaunchNvim`), none for cross-platform ones (`cloudDrivesSetup`, `waitForSopsSecrets`). No `nucleus-` prefix. Symlink `protect`/`unprotect` follows the same rule (`home.activation.macosProtectIcloudDownloadsSymlink`).
 
 Exempt names only: generated `config-utils.nix` names (`unprotectSymlink_*`, `protectSymlink_*`, `mergeConfig_*`), Home Manager built-ins (`linkGeneration`, `writeBoundary`, `checkLinkTargets`, `setupLaunchAgents`, `installPackages`, `preActivation`, `extraActivation`, `postActivation`, `checkFilesChanged`, `onFilesChange`), upstream `hermesAgentSetup`, and sops-nix `sops-nix`. Do not exempt a nucleus-owned key.
 
@@ -49,6 +49,8 @@ The approved shell payload inventory is in `.agents/instructions/nucleus-apps.in
 
 `builtins.readFile` and `builtins.replaceStrings` inside activation bodies (pure inline contains neither); string concatenation in script-producing expressions; `__TOKEN__` in activation bodies or env vars as a data shim; `$REPO_ROOT` at runtime in an activation step; a wrapper that only sources a lib and calls functions (call `nucleus utils symlinks <verb>` directly); an outer string wrapping an invocation; inline Python in an activation block. Every exception needs an inline `# WHY:` stating the technical constraint.
 
-## Terminal activations
+## Post-activation user jobs
 
-`nucleus.terminalActivations` is a last resort. All three must hold: the command needs the user's terminal context for macOS TCC grants that the `darwin-rebuild switch` sudo tree loses, no declarative or activation alternative exists, and the call site carries `# WHY: terminal-activations (last resort):`. Non-TCC work runs as a regular Nix or Home Manager activation entry. A non-macOS host needs an equally compelling documented reason.
+Post-activation user jobs are a last resort, and they run after the rebuild in the operator's own session, where macOS Full Disk Access and the PassKit daemon allow writes the `darwin-rebuild switch` sudo tree loses. All three must hold: the step needs that live user session, no declarative or activation alternative exists, and the declaration carries `# WHY post-activation user jobs (last resort):`. The owning platform package declares its ordered `Job` tuple in `src/nucleus_<platform>/post_activation.py` (`name`, `module`, `args`), and `nucleus.core.post_activation.run` runs each as `python -m <package> <module> <args...>` under the label `post-activation-user-jobs:`, with a closed stdin, the terminal repaired afterwards, and one error naming every job that exited non-zero. Two jobs sharing a name fail before any job runs. A failed job does not stop the list: the apply still runs its hooks, CA trust, and post-apply tail, then fails naming the jobs.
+
+Windows declares an empty `JOBS` tuple because its apply already runs as the logged-in user, so no step needs deferring; a Windows job also needs the `python -m nucleus_windows <module>` dispatcher in `src/nucleus_windows/__main__.py`.
