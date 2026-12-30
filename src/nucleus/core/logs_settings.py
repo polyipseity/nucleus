@@ -46,7 +46,7 @@ _LOGGING = ("definitions", "loggingEntry", "properties")
 """The schema every logging default comes from, under the checkout."""
 _SCHEMA = Path("src") / "nucleus_svc" / "services.schema.json"
 
-"""The size one service log rotates at, unlike ``RUN_LOG_LIMIT``, which caps a run log that never rotates."""
+"""The built-in fallback size one service log rotates at, which the schema's shipped ``maxSize`` default replaces on a healthy checkout."""
 ROTATION_MAX_SIZE = 10_000_000
 
 """The byte budget every run log stops growing at, which no schema value moves."""

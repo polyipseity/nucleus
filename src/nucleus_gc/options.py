@@ -242,7 +242,7 @@ _VALUE_HELP: Mapping[
         "--log-max-size": (
             (
                 "Log rotation max file size before rotation"
-                f" (default: {logs_settings.ROTATION_MAX_SIZE})."
+                f" (built-in fallback: {logs_settings.ROTATION_MAX_SIZE})."
             ),
             "BYTES",
             "bytes",
