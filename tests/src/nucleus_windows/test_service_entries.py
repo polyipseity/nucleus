@@ -1,12 +1,12 @@
 """Pin the Windows service entry points and their error statuses."""
 
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, repo, stream
 from nucleus_windows import misc, post_apply, service_entries
 
 """Public API of this test module (empty)."""
@@ -202,7 +202,7 @@ def test_harness_models_main_falls_back_to_the_managed_profile(
     monkeypatch.setenv("HOME", str(tmp_path / "other"))
     captured: list[Path] = []
 
-    def converge(
+    def converge_live(
         repo_root: Path,
         host: str,
         home: Path,
@@ -214,7 +214,7 @@ def test_harness_models_main_falls_back_to_the_managed_profile(
         del repo_root, host, enabled, master_key_file
         captured.append(home)
 
-    monkeypatch.setattr(service_entries.harness_models, "converge", converge)
+    monkeypatch.setattr(service_entries.harness_models, "converge_live", converge_live)
     assert (
         service_entries.harness_models_main(
             [
@@ -229,6 +229,53 @@ def test_harness_models_main_falls_back_to_the_managed_profile(
         == 0
     )
     assert captured == [tmp_path / "profile"]
+
+
+def test_harness_models_main_merges_the_live_checkout_not_the_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A snapshot --repo-root still merges the checkout the resolver answers."""
+    live = tmp_path / "live"
+    snapshot = tmp_path / "store" / "source"
+    live.mkdir()
+    snapshot.mkdir(parents=True)
+    roots: list[Path] = []
+
+    def converge(
+        repo_root: Path,
+        host: str,
+        home: Path,
+        *,
+        enabled: bool,
+        master_key_file: Path | None,
+        run: Callable[[Sequence[str]], int] | None = None,
+    ) -> None:
+        """Record the root the model slots are merged from."""
+        del host, home, enabled, master_key_file, run
+        roots.append(repo_root)
+
+    monkeypatch.setattr(repo, "repository_root", lambda: live)
+    # WHY the env pin: resolving a non-store hint publishes it, so the pin keeps
+    # that write from outliving the test.
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(live))
+    monkeypatch.setattr(service_entries.harness_models, "converge", converge)
+
+    assert (
+        service_entries.harness_models_main(
+            [
+                "--repo-root",
+                str(snapshot),
+                "--host",
+                "Windows",
+                "--home",
+                str(tmp_path / "profile"),
+                "--enabled",
+                "true",
+            ]
+        )
+        == 0
+    )
+    assert roots == [live]
 
 
 def test_cloud_drives_main_uses_the_managed_user_root(

@@ -11,7 +11,7 @@ from typing import cast
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import jsonio
+from nucleus.core import jsonio, repo
 from nucleus.core.jsonio import JSON
 from nucleus_utils import harness, main
 from nucleus_utils.harness import decide_call, request_approval
@@ -43,6 +43,24 @@ _UNKNOWN_TOP_LEVEL_NAMES = (
 
 """The repository root of this checkout."""
 _REPO_ROOT = Path(__file__).resolve().parents[4]
+
+"""The host key every provisioning test merges for."""
+_HOST = "MacBook"
+
+"""The registry the provisioning tests merge: one harness with a dotted slot."""
+_PROVISION_REGISTRY = jsonio.dumps(
+    {
+        "harnesses": [
+            {
+                "harness": "pi",
+                "path": "~/.pi/models.json",
+                "format": "json",
+                "slot": {"kind": "dotted-key", "path": "providers.litellm"},
+                "payload": "src/users/default/pi/litellm-models.json",
+            }
+        ]
+    }
+)
 
 
 def _invoke(*args: str) -> int:
@@ -318,3 +336,60 @@ def test_merge_models_round_trips_an_isolated_home(
 
     assert _invoke("harness", "merge-models", "--check", *common) != 0
     capsys.readouterr()
+
+
+def _checkout(root: Path, *, marker: str) -> Path:
+    """Return a checkout-shaped tree whose pi payload carries ``marker``."""
+    configs = root / "src" / "nucleus_utils" / "configs"
+    payload = root / "src" / "users" / "default" / "pi" / "litellm-models.json"
+    configs.mkdir(parents=True)
+    payload.parent.mkdir(parents=True)
+    (configs / "harness-models.json").write_text(_PROVISION_REGISTRY, encoding="utf-8")
+    payload.write_text(jsonio.dumps({"marker": marker}), encoding="utf-8")
+    return root
+
+
+def test_model_payloads_come_from_the_live_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store-snapshot argument still reads every payload from the live checkout."""
+    live = _checkout(tmp_path / "repo", marker="live")
+    snapshot = _checkout(tmp_path / "store" / "source", marker="snapshot")
+    home = tmp_path / "home"
+    monkeypatch.setattr(repo, "repository_root", lambda: live)
+    # WHY the env pin: resolving a non-store hint publishes it, so the pin keeps
+    # that write from outliving the test.
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(live))
+
+    assert _invoke("harness", "provision-models", str(snapshot), _HOST, str(home)) == 0
+
+    document = cast("Mapping[str, JSON]", jsonio.read(home / ".pi" / "models.json"))
+    assert document["providers"] == {"litellm": {"marker": "live"}}
+
+
+def test_an_unresolvable_checkout_is_one_error_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A checkout that cannot be resolved fails as this step's own single line."""
+    cause = "cannot determine the nucleus repository root"
+
+    def unresolved() -> Path:
+        """Refuse to name a checkout, as the repo owner does when none is found."""
+        raise repo.RepositoryError(cause)
+
+    monkeypatch.setattr(repo, "repository_root", unresolved)
+
+    assert (
+        _invoke(
+            "harness",
+            "provision-models",
+            "/nix/store/x-source",
+            _HOST,
+            str(tmp_path / "home"),
+        )
+        == 1
+    )
+
+    captured = capsys.readouterr()
+    assert cause in captured.err
+    assert len(captured.err.splitlines()) == 1

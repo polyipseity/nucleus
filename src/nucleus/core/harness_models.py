@@ -8,7 +8,9 @@ one ``--harness`` per installed target.
 The merge itself is invoked here, so the payload shape has one owner. What lives
 here is the path resolution and the decision to create a missing install
 directory: the registry row is the declaration of intent, so a missing directory
-must not silently downgrade a managed harness to an unmanaged one.
+must not silently downgrade a managed harness to an unmanaged one. Activation
+hands this step the flake's read-only store snapshot, so ``converge_live``
+resolves the checkout and the merge never reads payloads out of the store.
 """
 
 import sys
@@ -17,12 +19,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, merge_harness_models, output
+from nucleus.core import jsonio, merge_harness_models, output, repo
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 
 """Public API of this module."""
-__all__ = ("HarnessModelsError", "config_paths", "converge")
+__all__ = ("HarnessModelsError", "config_paths", "converge", "converge_live")
 
 """The command every reported line carries."""
 _LABEL = "harness-models"
@@ -179,6 +181,43 @@ def converge(
     if code != 0:
         raise HarnessModelsError(f"merge-harness-models exited {code}")
     _report(Level.NOTICE, f"merged model slots for {len(harnesses)} harness(es)")
+
+
+def converge_live(
+    repo_root: Path,
+    host: str,
+    home: Path,
+    *,
+    enabled: bool,
+    master_key_file: Path | None = None,
+    run: Callable[[Sequence[str]], int] | None = None,
+) -> None:
+    """Merge the live checkout's model slots, whatever root activation passes.
+
+    WHY the checkout: activation hands this step the flake's ``repoRoot``, a
+    read-only store snapshot, while the payloads the merge reads are edited in
+    the checkout, so the live root is resolved here rather than by each front
+    door. ``repo_root`` is load-bearing: it is the declared root, and
+    ``repo.live_root`` takes it as the input to its resolution.
+
+    Raises:
+        HarnessModelsError: When the checkout cannot be resolved, the registry is
+            missing, or the merge exits non-zero.
+    """
+    try:
+        checkout = repo.live_root(repo_root)
+    except repo.RepositoryError as cause:
+        # WHY translated: an unresolvable checkout is this step's own failure, so
+        # the front door reports one labelled line rather than a traceback.
+        raise HarnessModelsError(str(cause)) from cause
+    converge(
+        checkout,
+        host,
+        home,
+        enabled=enabled,
+        master_key_file=master_key_file,
+        run=run,
+    )
 
 
 def _report(level: Level | None, message: str) -> None:

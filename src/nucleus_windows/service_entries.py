@@ -1555,7 +1555,7 @@ def harness_models_main(
     home = parsed.get("--home")
     master = parsed.get("--master-key-file")
     try:
-        harness_models.converge(
+        harness_models.converge_live(
             Path(parsed["--repo-root"]),
             parsed["--host"],
             (
