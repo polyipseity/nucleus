@@ -979,7 +979,11 @@ def _user_path(argv: Sequence[str]) -> int:
 def rv_packages_main(
     argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> int:
-    """Sync the live checkout's rv project, rejecting an unusable root."""
+    """Sync the live checkout's rv project, rejecting an unusable root.
+
+    A failed sync answers 1 without a line of its own, because the core step
+    already reported it under its own label.
+    """
     parsed = _parse(argv, ("--repo-root", "--enabled"), optional=("--rv-exe",))
     if parsed is None:
         return 2
@@ -995,8 +999,9 @@ def rv_packages_main(
             report=report,
             stage=stage,
         )
-    except rv_packages.RvPackagesError as error:
-        _error(str(error))
+    except rv_packages.RvPackagesError:
+        # WHY no line here: the core step writes its own labelled error before it
+        # raises, so a line here would print one failure under two labels.
         return 1
     return 0
 

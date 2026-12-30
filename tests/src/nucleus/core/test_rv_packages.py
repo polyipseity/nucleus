@@ -404,6 +404,28 @@ def test_the_entry_point_reports_a_missing_repository_root(
     )
 
 
+def test_a_failed_sync_is_reported_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    restore_published_environment: None,
+) -> None:
+    """The core step writes the failure line, so the entry point does not repeat it."""
+    declared = tmp_path / "not-a-checkout"
+    declared.mkdir()
+    monkeypatch.setenv("NUCLEUS_REPO_ROOT", str(declared))
+    status = service_entries.rv_packages_main(
+        ("--repo-root", str(declared), "--enabled", "true")
+    )
+    assert status == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    lines = [line for line in captured.err.splitlines() if line.strip()]
+    assert len(lines) == 1
+    assert lines[0].startswith("rv-packages: error: ")
+    assert str(declared) in lines[0]
+
+
 @pytest.mark.skipif(
     sys.platform == "win32",
     reason="the child is a POSIX shell-script fake, which Windows cannot run",
