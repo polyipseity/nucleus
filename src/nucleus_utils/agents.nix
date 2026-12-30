@@ -237,9 +237,8 @@ in
           "${repoRoot}" "${effectiveUsername}"
     '';
 
-    # builtins.fetchGit checks the pinned rev out into the store at build time;
-    # activation only creates the symlink. A missing plugin is not a failed
-    # system state.
+    # WHY pkgs.fetchgit: it checks the pinned rev out into the store at build
+    # time; activation only links it, so a subpath the pin dropped fails the step.
     symlinkSuperpowersPlugin = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       "${nucleusApps.nucleus}/bin/nucleus" utils agents link-superpowers \
         "${superpowersSrc}"
@@ -280,12 +279,18 @@ in
             "${litellmMasterKeyPath}"
         '';
 
-    # WHY: rv runs on every host; the committed rv.lock keeps the package sync
-    # deterministic, and a missing lockfile is generated for the next commit.
-    provisionRvPackages = lib.hm.dag.entryAfter [ "provisionHarnessModels" ] ''
-      "${nucleusApps.nucleus}/bin/nucleus" packages sync-rv \
-        "${repoRoot}"
-    '';
+    # WHY Windows-only: this is the POSIX home-manager module, so today the gate
+    # stops the rv sync on macOS and NixOS: their R libraries come from the Nix
+    # R wrapper (nucleus_packages/r.nix), nothing on POSIX consumes rv-installed
+    # libraries, and the network sync to CRAN only adds a failure mode. The gate
+    # keeps the step for a future Windows home-manager configuration, which would
+    # still run it.
+    provisionRvPackages = lib.mkIf pkgs.stdenv.hostPlatform.isWindows (
+      lib.hm.dag.entryAfter [ "provisionHarnessModels" ] ''
+        "${nucleusApps.nucleus}/bin/nucleus" packages sync-rv \
+          "${repoRoot}"
+      ''
+    );
 
     # WHY: macOS sops-nix materializes secrets from an async LaunchAgent, so
     # entryAfter does not guarantee the file exists at read time. entryBetween

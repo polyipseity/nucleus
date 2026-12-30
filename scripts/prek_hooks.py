@@ -11,7 +11,12 @@ which runs the full suite including the ``pytest`` step and accepts no file
 arguments. The hook uses the same driver for ``nucleus_test`` on Windows, where
 no Nix is available, and ``nix run ./src#nucleus -- test`` everywhere else,
 where the store carries the tools.
+
+In a linked worktree, git finds the hook in the canonical ``.git/hooks``, and
+prek resolves the repository from that hook directory.
 """
+# WHY: a push from a linked worktree gates the canonical checkout's suite, so run
+# the test hook here first and push with `SKIP=repo-test`.
 
 import argparse
 import importlib

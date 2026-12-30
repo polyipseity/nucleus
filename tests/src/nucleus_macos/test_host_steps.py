@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import process, repo, stream
 from nucleus_apply import activation as apply_activation
 from nucleus_macos import (
     _support,
@@ -28,6 +28,7 @@ from nucleus_macos import (
     deploy_automator_workflows,
     disable_spotlight,
     install_rosetta,
+    linearmouse,
     remove_command_line_tools,
     set_linearmouse_prefs,
     set_utm_prefs,
@@ -422,6 +423,109 @@ def test_linearmouse_prefs_skip_without_the_app(
     recorded = record(monkeypatch)
     assert set_linearmouse_prefs.run(()) == 0
     assert recorded.calls == []
+
+
+def checkout(tmp_path: Path) -> Path:
+    """Create a directory that resolves as the live nucleus checkout."""
+    flake = tmp_path / "repo/src/flake.nix"
+    flake.parent.mkdir(parents=True)
+    flake.write_text("", encoding="utf-8")
+    return flake.parent.parent
+
+
+def point_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> Path:
+    """Serve ``home`` as the invoking user's home directory."""
+    monkeypatch.setattr(_support, "home", lambda: home)
+    return home
+
+
+def test_linearmouse_resolves_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both LinearMouse links resolve inside the live checkout, not a store path."""
+    live = checkout(tmp_path)
+    relative = "src/users/default/linearmouse/linearmouse.json"
+    source = live / relative
+    source.parent.mkdir(parents=True)
+    source.write_text("{}", encoding="utf-8")
+    home = point_home(monkeypatch, tmp_path / "home")
+    monkeypatch.setattr(repo, "repository_root", lambda: live)
+    assert linearmouse.run((relative,)) == 0
+    for config_dir in (
+        Path(".config/linearmouse"),
+        Path("Library/Application Support/linearmouse"),
+    ):
+        assert (home / config_dir / "linearmouse.json").resolve() == source.resolve()
+
+
+def test_linearmouse_links_twice_keeps_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second run keeps both links on the checkout and still succeeds."""
+    live = checkout(tmp_path)
+    relative = "src/users/default/linearmouse/linearmouse.json"
+    source = live / relative
+    source.parent.mkdir(parents=True)
+    source.write_text("{}", encoding="utf-8")
+    home = point_home(monkeypatch, tmp_path / "home")
+    monkeypatch.setattr(repo, "repository_root", lambda: live)
+    assert linearmouse.run((relative,)) == 0
+    assert linearmouse.run((relative,)) == 0
+    for config_dir in (
+        Path(".config/linearmouse"),
+        Path("Library/Application Support/linearmouse"),
+    ):
+        link = home / config_dir / "linearmouse.json"
+        assert link.is_symlink()
+        assert link.resolve() == source.resolve()
+
+
+def test_linearmouse_refuses_a_missing_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An absent source fails the step instead of linking to nothing."""
+    live = checkout(tmp_path)
+    point_home(monkeypatch, tmp_path / "home")
+    monkeypatch.setattr(repo, "repository_root", lambda: live)
+    relative = "src/users/default/linearmouse/linearmouse.json"
+    assert exit_status(lambda: linearmouse.run((relative,))) == 1
+    reported = capsys.readouterr().err
+    assert str(live / relative) in reported
+    assert relative in reported
+
+
+def test_linearmouse_refuses_an_absolute_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The store path that used to arrive here is refused rather than linked."""
+    point_home(monkeypatch, tmp_path / "home")
+    store = "/nix/store/00000000000000000000000000000000-source/src/users/default"
+    assert (
+        exit_status(lambda: linearmouse.run((f"{store}/linearmouse/linearmouse.json",)))
+        == 1
+    )
+    assert "repo-relative" in capsys.readouterr().err
+
+
+def test_linearmouse_reports_an_unresolvable_checkout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unresolvable checkout is one labelled line naming the cause."""
+    cause = "cannot determine the nucleus repository root"
+
+    def unresolvable() -> Path:
+        """Fail the way the shared resolver does with no checkout to find."""
+        raise repo.RepositoryError(cause)
+
+    monkeypatch.setattr(repo, "repository_root", unresolvable)
+    relative = "src/users/default/linearmouse/linearmouse.json"
+    assert exit_status(lambda: linearmouse.run((relative,))) == 1
+    reported = capsys.readouterr().err
+    assert "Traceback" not in reported
+    lines = [line for line in reported.splitlines() if line.strip()]
+    assert len(lines) == 1
+    assert lines[0].startswith(f"{linearmouse.NAME}: error: ")
+    assert cause in lines[0]
 
 
 def test_utm_prefs_write_every_declared_key(

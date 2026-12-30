@@ -13,6 +13,7 @@ have, so it is skipped there rather than failing on a missing binary.
 
 from nucleus.core.steps import Mode, Step
 from nucleus_check.checks import (
+    activation_sources,
     app_registry,
     code_formatting,
     completions_fresh,
@@ -77,6 +78,13 @@ _STEPS: tuple[tuple[int, str, Mode, StepFn, tuple[str, ...]], ...] = (
         "Log event schema validation",
         Mode.FULL,
         log_event_schemas.run,
+        (),
+    ),
+    (
+        17,
+        "Activation source closure",
+        Mode.FULL,
+        activation_sources.run,
         (),
     ),
 )

@@ -28,6 +28,23 @@ Scoped checks key off `context.has_args` and read the caller's paths from the `p
 
 Guarded POSIX scripts enforce their bash baseline through `src/nucleus_utils/shell/bash-guard.sh` instead of inline version checks. `scripts/bootstrap.sh` stays bash 3.2 compatible, and every other direct POSIX entry point declares its own floor. A preflight failure names the required version, the running bash, and copy-pastable remediation.
 
+## Linked worktrees
+
+Git keeps hooks in the canonical repository's `.git/hooks`, so a linked worktree has no `hooks` directory of its own and a push from the worktree runs the hook there. Prek resolves the repository from that hook directory, so the pre-push `repo-test` hook gates the canonical checkout's tree rather than the worktree's branch.
+
+`repo-test` is the only hook declared for the `pre-push` stage, so the pre-commit and commit-msg hooks do not run on a push (`prek.toml:8`, `prek.toml:45-46`, `prek.toml:86-88`). Its entry runs `scripts/prek_hooks.py test`, which derives the repository root from the script's own path (`scripts/prek_hooks.py:124`), so the wrapper itself needs no `NUCLEUS_REPO_ROOT`. It forwards the caller's environment to the suite (`scripts/prek_hooks.py:102-112`), though, and `nucleus test` reads `NUCLEUS_REPO_ROOT` first (`src/nucleus_test/cli.py:206`, `src/nucleus/core/repo.py:96`), so exporting it redirects which tree is tested.
+
+Run the test hook from the worktree before pushing, either directly through the wrapper or through prek against the worktree:
+
+- `python scripts/prek_hooks.py test`
+- `prek run repo-test --hook-stage pre-push --all-files`
+
+Then push with that hook skipped:
+
+`SKIP=repo-test git push <remote> <branch>`
+
+`SKIP` is prek's compatibility fallback for `PREK_SKIP`, a comma-separated list of hook IDs to skip (<https://prek.j178.dev/reference/environment-variables/#skip>). Skipping `repo-test` skips the entire pre-push gate because it is the only hook declared for that stage, so the hand-run above is the only check that runs.
+
 ## Stack specifics
 
 - Nix formatting is treefmt only. No separate `format-nix` hook.

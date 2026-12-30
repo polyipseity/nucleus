@@ -1,7 +1,9 @@
-"""``sync-rv``: the rv project's package lock, from either host's activation.
+"""``sync-rv``: the rv project's package lock, for Windows activation.
 
-The logic lives in :mod:`nucleus.core.rv_packages` because the Windows apply and
-both POSIX hosts answer the same question; this module is only the verb.
+The verb exists because Windows pre-installs R libraries through rv; POSIX hosts
+take R and its libraries from the Nix R wrapper, so their activation never calls
+it. The logic lives in :mod:`nucleus.core.rv_packages`; this module is only the
+verb.
 """
 
 from pathlib import Path
@@ -16,14 +18,20 @@ __all__ = ("run",)
 
 
 def run(parsed: Parsed) -> int:
-    """Sync the rv project below ``<repo-root>`` and return the step's status.
+    """Sync the live checkout's rv project and return the step's status.
+
+    Positional contract: ``<repo-root>`` is the declared root, which the live
+    resolution takes as its hint; activation passes the flake's store snapshot,
+    so the step resolves the checkout itself.
 
     Raises:
         console.PackagesError: When the project cannot be synced, because a
             host that declares the manifest but cannot sync it has a real gap.
     """
     try:
-        rv_owner.rv_packages(Path(core_cli.value(parsed, "repo-root")), enabled=True)
+        rv_owner.rv_packages_live(
+            Path(core_cli.value(parsed, "repo-root")), enabled=True
+        )
     except rv_owner.RvPackagesError as cause:
         # WHY reported: the owner already wrote the error line under its own
         # label, so main must not write it a second time.

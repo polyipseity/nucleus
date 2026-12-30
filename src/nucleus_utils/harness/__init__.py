@@ -102,7 +102,9 @@ def _provision_models(parsed: Parsed) -> int:
         else None
     )
     try:
-        harness_models.converge(
+        # WHY live: activation passes the flake's read-only store snapshot, while
+        # the registry and payloads are edited in the checkout.
+        harness_models.converge_live(
             Path(core_cli.value(parsed, "repo-root")),
             core_cli.value(parsed, "host"),
             Path(core_cli.value(parsed, "home")),

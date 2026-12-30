@@ -11,6 +11,9 @@ from tests.src.nucleus_utils.support import invoke_utils, point_home
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
 
+"""The repository this test file lives in, three levels up from its own directory."""
+_REPO = Path(__file__).resolve().parents[3]
+
 
 def _checkout(root: Path) -> Path:
     """Create a checkout whose agents and opencode overlays carry one entry each."""
@@ -203,7 +206,34 @@ def test_link_superpowers_refuses_a_real_directory(
     assert "is not a symlink" in capsys.readouterr().err
 
 
-def test_link_superpowers_opencode_skips_an_absent_plugin(
+def test_sync_pi_refuses_a_checkout_without_the_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pinned checkout that does not carry the extension stops the step, naming it."""
+    checkout = _checkout(tmp_path / "repo")
+    pi = checkout / "src" / "users" / "default" / "pi"
+    for entry in ("extensions", "npm"):
+        (pi / entry).mkdir(parents=True)
+    (pi / "settings.json").write_text("{}")
+    (pi / "npm" / "bunfig.toml").write_text("")
+    (pi / "web-search.json").write_text("{}")
+    _home(monkeypatch, tmp_path)
+    (tmp_path / "root" / "plugins" / "superpowers").mkdir(parents=True)
+    assert invoke_utils(agents, ("sync-pi", str(checkout))) == 1
+    assert ".pi/extensions/superpowers.ts" in capsys.readouterr().err
+
+
+def test_link_superpowers_opencode_refuses_a_checkout_without_the_plugin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A pinned checkout that does not carry the plugin stops the step, naming it."""
+    _home(monkeypatch, tmp_path)
+    (tmp_path / "root" / "plugins" / "superpowers").mkdir(parents=True)
+    assert invoke_utils(agents, ("link-superpowers-opencode",)) == 1
+    assert ".opencode/plugins/superpowers.js" in capsys.readouterr().err
+
+
+def test_link_superpowers_opencode_skips_an_absent_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A missing plugin is not a failed state, so nothing is linked."""
@@ -224,6 +254,16 @@ def test_link_superpowers_opencode_links_the_plugin(
     assert invoke_utils(agents, ("link-superpowers-opencode",)) == 0
     link = home / ".opencode" / "plugins" / "superpowers"
     assert link.resolve() == (plugin / "plugins" / "superpowers.js").resolve()
+
+
+def test_every_pi_seed_source_exists_in_the_real_checkout() -> None:
+    """Every seed source the activation resolves exists in this repository."""
+    missing = [
+        source
+        for source in (agents._pi_source(entry) for entry in agents._PI_SEEDS)
+        if not (_REPO / source).exists()
+    ]
+    assert missing == []
 
 
 def test_an_unknown_verb_exits_non_zero(capsys: pytest.CaptureFixture[str]) -> None:

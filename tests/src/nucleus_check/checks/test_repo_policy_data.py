@@ -164,7 +164,7 @@ def _release_fixture(
     )
     for name in (
         "src/users/default/bun/bunfig.toml",
-        "src/users/default/pi/bunfig.toml",
+        "src/users/default/pi/npm/bunfig.toml",
     ):
         _write(root, name, f"minimumReleaseAge = {bunfig}\n")
     _write(root, "src/users/default/uv/uv.toml", f'exclude-newer = "{uv}"\n')
@@ -1190,7 +1190,7 @@ def test_a_bun_release_age_mismatch_is_reported(
         "src/users/default/bun/bunfig.toml has minimumReleaseAge=10080, "
         "declaration has 432000\n"
         "check[13 Repository policy (data-driven)]: error: release age mismatch: "
-        "src/users/default/pi/bunfig.toml has minimumReleaseAge=10080, "
+        "src/users/default/pi/npm/bunfig.toml has minimumReleaseAge=10080, "
         "declaration has 432000\n"
     )
 
