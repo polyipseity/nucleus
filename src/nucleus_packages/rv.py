@@ -1,7 +1,9 @@
-"""``sync-rv``: the rv project's package lock, from either host's activation.
+"""``sync-rv``: the rv project's package lock, for Windows activation.
 
-The logic lives in :mod:`nucleus.core.rv_packages` because the Windows apply and
-both POSIX hosts answer the same question; this module is only the verb.
+The verb exists because Windows pre-installs R libraries through rv; POSIX hosts
+take R and its libraries from the Nix R wrapper, so their activation never calls
+it. The logic lives in :mod:`nucleus.core.rv_packages`; this module is only the
+verb.
 """
 
 from nucleus.core import rv_packages as rv_owner

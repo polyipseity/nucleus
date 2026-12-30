@@ -1,4 +1,4 @@
-"""Sync rv packages from a committed lockfile on every host.
+"""Sync rv packages from a committed lockfile on Windows.
 
 The logic lives here and each host keeps only its front door. An absent manifest
 is a no-op, a present manifest without rv is a hard error, and an absent
@@ -8,9 +8,11 @@ the pin. Activation hands the step the flake's read-only store snapshot, so
 ``rv_packages_live`` resolves the checkout and the sync never writes into the
 store.
 
-WHY rv at all: it is provisioned on every host. Windows pre-installs R libraries
-through rv while POSIX uses Nix, and the committed ``rv.lock`` keeps the sync
-deterministic wherever rv runs.
+WHY rv at all: the step runs only on Windows. Windows pre-installs R libraries
+through rv while POSIX takes R, its libraries, and their packages from the Nix R
+wrapper, so POSIX activation never invokes this sync. A committed ``rv.lock``
+keeps a Windows sync deterministic, and while it is absent the sync writes one
+and reports it for the next commit.
 """
 
 import os

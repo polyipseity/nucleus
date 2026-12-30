@@ -280,12 +280,17 @@ in
             "${litellmMasterKeyPath}"
         '';
 
-    # WHY: rv runs on every host; the committed rv.lock keeps the package sync
-    # deterministic, and a missing lockfile is generated for the next commit.
-    provisionRvPackages = lib.hm.dag.entryAfter [ "provisionHarnessModels" ] ''
-      "${nucleusApps.nucleus}/bin/nucleus" packages sync-rv \
-        "${repoRoot}"
-    '';
+    # WHY Windows-only: POSIX R libraries come from the Nix R wrapper
+    # (nucleus_packages/r.nix), nothing on POSIX reads RV_LIBRARY_DIR, and the
+    # sync needs network access to CRAN, so running it on macOS or NixOS only
+    # adds a failure mode. Windows has no Nix wrapper and still syncs through
+    # its own activation; the missing lockfile is generated for the next commit.
+    provisionRvPackages = lib.mkIf pkgs.stdenv.hostPlatform.isWindows (
+      lib.hm.dag.entryAfter [ "provisionHarnessModels" ] ''
+        "${nucleusApps.nucleus}/bin/nucleus" packages sync-rv \
+          "${repoRoot}"
+      ''
+    );
 
     # WHY: macOS sops-nix materializes secrets from an async LaunchAgent, so
     # entryAfter does not guarantee the file exists at read time. entryBetween
