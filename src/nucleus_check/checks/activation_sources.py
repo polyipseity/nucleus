@@ -13,7 +13,7 @@ set.
 
 import re
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from nucleus.core import harness_models, jsonio
 from nucleus.core.jsonio import JSON
@@ -105,12 +105,20 @@ def _source_problems(root: Path) -> tuple[str, ...]:
 
 def _sources() -> tuple[str, ...]:
     """Return the repo-relative paths the activation names from its own constants."""
-    return (
-        harness_models._REGISTRY.as_posix(),
-        _LINEARMOUSE,
-        *(agents._pi_source(entry) for entry in agents._PI_SEEDS),
-        agents._pi_source((agents._WEB_SEARCH,)),
+    return tuple(
+        _posix(path)
+        for path in (
+            harness_models._REGISTRY.as_posix(),
+            _LINEARMOUSE,
+            *(agents._pi_source(entry) for entry in agents._PI_SEEDS),
+            agents._pi_source((agents._WEB_SEARCH,)),
+        )
     )
+
+
+def _posix(path: str) -> str:
+    """Return a repo-relative path with POSIX separators on every host."""
+    return PurePosixPath(path.replace("\\", "/")).as_posix()
 
 
 def _payload_problems(root: Path) -> tuple[str, ...]:

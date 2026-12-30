@@ -7,6 +7,7 @@ import pytest
 
 from nucleus_check.checks import activation_sources
 from nucleus_check.registration import StepContext
+from nucleus_utils import agents
 from tests.src.nucleus_check.checks._steps import make_context
 
 """Public API of this test module (empty)."""
@@ -144,6 +145,28 @@ def test_a_missing_pi_seed_source_fails(
     (root / "src" / "users" / "default" / "pi" / "npm" / "bunfig.toml").unlink()
     assert activation_sources.run(_step(root), ()) == 1
     assert "src/users/default/pi/npm/bunfig.toml" in capsys.readouterr().err
+
+
+def test_a_host_spelled_pi_source_is_reported_posix(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A backslash-spelled seed source is reported with POSIX separators."""
+    root = _repo(tmp_path)
+    (root / "src" / "users" / "default" / "pi" / "settings.json").unlink()
+    original = agents._pi_source
+
+    def _backslash(entry: tuple[str, ...]) -> str:
+        if entry == ("settings.json",):
+            return r"src\users\default\pi\settings.json"
+        return original(entry)
+
+    monkeypatch.setattr(agents, "_pi_source", _backslash)
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "src/users/default/pi/settings.json" in reported
+    assert "src\\users\\default\\pi\\settings.json" not in reported
 
 
 def test_a_missing_harness_payload_fails(
