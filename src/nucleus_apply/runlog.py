@@ -55,15 +55,15 @@ class RunLog:
         """Open the log file under the run-log cap and install the console tee.
 
         Raises:
-            console.ApplyError: When the log cannot be claimed, so the run stops with
-                the command's own error type rather than an unexplained one.
+            console.ApplyError: When the log file cannot be opened or appended to, so
+                the run stops with the command's own error type.
         """
         try:
             self._handle = logs_settings.claim(self.path, _LABEL)
-        except logs_settings.LoggingDefaultError as error:
-            # WHY the command's own type: the POSIX boundary prints a traceback for
-            # every exception type it does not recognise, and an unreadable logging
-            # default is a condition the run reports, not a crash it survives.
+        except OSError as error:
+            # WHY the command's own type: opening the run log is the command's own
+            # step, so a failure there is the command's error naming the log and its
+            # reason rather than an ``OSError`` escaping to the boundary.
             raise console.ApplyError(str(error)) from error
         self._previous_out = sys.stdout
         self._previous_err = sys.stderr

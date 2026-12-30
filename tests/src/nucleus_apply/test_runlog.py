@@ -237,19 +237,19 @@ class _Sink(io.StringIO):
         return False
 
 
-def test_an_unreadable_logging_default_is_the_commands_own_error(
+def test_a_run_log_that_cannot_open_is_the_commands_own_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A run log no logging default can open fails with the command's error type."""
+    """A run log the filesystem refuses to open fails with the command's error type."""
 
     def fail(_path: Path, _label: str) -> logs_settings.CappedLog:
-        """Stand in for a claim the logging default makes impossible."""
-        raise logs_settings.LoggingDefaultError("no maxSize default")
+        """Stand in for a claim the log directory's permissions refuse."""
+        raise OSError("no space left on device")
 
     _log_for(tmp_path, monkeypatch)
     monkeypatch.setattr(runlog.logs_settings, "claim", fail)
     with (
-        pytest.raises(runlog.console.ApplyError, match="no maxSize default"),
+        pytest.raises(runlog.console.ApplyError, match="no space left on device"),
         runlog.RunLog.create(tmp_path),
     ):
         pass

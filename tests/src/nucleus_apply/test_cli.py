@@ -503,16 +503,71 @@ def test_each_host_selects_its_own_platforms_job_tuple(tmp_path: Path) -> None:
     assert nixos[1] is nixos_post_activation.JOBS
 
 
-def test_a_job_list_no_host_or_platform_carries_fails_the_phase(tmp_path: Path) -> None:
-    """An unnameable host, platform, or registry fails instead of running another's jobs."""
+def test_a_job_list_no_host_or_platform_carries_fails_the_helper(
+    tmp_path: Path,
+) -> None:
+    """An unnamed host or a platform with no tuple fails instead of running another's jobs."""
     root = tmp_path / "repo"
     _write_host_registry(root)
     with pytest.raises(cli.ApplyError, match="unknown host 'Linux'"):
         cli._jobs_for(root, "Linux")
     with pytest.raises(cli.ApplyError, match="no post-activation job list"):
         cli._jobs_for(root, "Windows")
-    with pytest.raises(cli.ApplyError, match="cannot read"):
-        cli._jobs_for(tmp_path / "elsewhere", "MacBook")
+
+
+@pytest.mark.parametrize(
+    ("damage", "pattern"),
+    [("absent", "cannot read"), ("malformed", "Expecting property name")],
+    ids=["absent", "malformed"],
+)
+def test_a_host_registry_the_phase_cannot_use_still_runs_the_later_phases(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch, damage: str, pattern: str
+) -> None:
+    """An absent or unparsable registry fails the phase after the hooks, CA trust, and tail."""
+    order: list[str] = []
+    root = empty_history.parent / "repo"
+    _write_host_registry(root)
+    registry = root / "src" / "nucleus" / "config" / "host-platform-registry.json"
+    if damage == "absent":
+        registry.unlink()
+    else:
+        registry.write_text("{", encoding="utf-8")
+    monkeypatch.setattr(
+        cli.rebuild, "install_repo_root", lambda *_a, **_k: order.append("repo-root")
+    )
+    monkeypatch.setattr(
+        cli.post_activation, "run", lambda *_a, **_k: order.append("post-activation")
+    )
+    monkeypatch.setattr(cli, "_prek_hooks", lambda *_a, **_k: order.append("prek"))
+    monkeypatch.setattr(cli, "_caddy_trust", lambda *_a, **_k: order.append("caddy"))
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_a, **_k: (
+            order.append("post-apply") or cli.post_apply.PostApply(True, ())
+        ),
+    )
+    run_state = cli._HistoryState(
+        root=root, host="NixOS", user="admin", phase="post-apply"
+    )
+    with pytest.raises(cli.ApplyError, match=pattern):
+        cli._post_rebuild(
+            run_state,
+            cli._Options(),
+            "sudo",
+            "NixOS",
+            sudo.SUDO_PREFIX,
+            report=stream.Report.for_command(("post-apply",), (), None),
+            stage="post-apply",
+            state=None,
+        )
+    # WHY no `post-activation`: the job list no longer resolves, and the phases after
+    # it are still owed, so only those three run.
+    assert order == ["repo-root", "prek", "caddy", "post-apply"]
+    entries = history.read_entries()
+    assert [(entry["result"], entry["phase"]) for entry in entries] == [
+        ("failure", "post-apply")
+    ]
 
 
 def test_darwin_threads_the_session_prefix_to_privileged_phases(

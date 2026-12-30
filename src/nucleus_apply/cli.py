@@ -1101,22 +1101,25 @@ def _post_rebuild(
     rebuild.install_repo_root(
         run.root, run.host, prefix=prefix, report=report, stage=stage
     )
-    failed_jobs: post_activation.PostActivationError | OSError | None = None
-    package, jobs = _jobs_for(run.root, run.host)
+    failed_post_rebuild: (
+        post_activation.PostActivationError | OSError | ApplyError | None
+    ) = None
     try:
+        package, jobs = _jobs_for(run.root, run.host)
         post_activation.run(
             jobs,
             package=package,
             report=report,
             stage=stage,
         )
-    except (post_activation.PostActivationError, OSError) as error:
-        # WHY caught and continued: one failed job must not skip the hooks, the
-        # CA trust or the post-apply tail, so the failure is recorded here and the
-        # run still fails once those phases have run. WHY ``OSError`` too: a job
-        # the runner cannot even spawn reports that way, and the phases after it
-        # are owed to a failed job just the same.
-        failed_jobs = error
+    except (ApplyError, post_activation.PostActivationError, OSError) as error:
+        # WHY caught and continued: one failed job, or a job list the registry
+        # cannot supply, must not skip the hooks, the CA trust or the post-apply
+        # tail, so the failure is recorded here and the run still fails once those
+        # phases have run. WHY ``OSError`` too: a job the runner cannot even spawn
+        # reports that way, and the phases after it are owed to a failed job just
+        # the same.
+        failed_post_rebuild = error
         run.record_failure()
     _prek_hooks(run.root, report=report, stage=stage)
     _caddy_trust(trust, prefix, report=report, stage=stage)
@@ -1133,9 +1136,10 @@ def _post_rebuild(
     if not outcome.ok:
         run.phase = f"post-apply:{','.join(outcome.failed)}"
         raise ApplyError(f"post-apply steps failed: {', '.join(outcome.failed)}", 1)
-    if failed_jobs is not None:
-        # WHY the error's own text: it already names every failed job and status.
-        raise ApplyError(str(failed_jobs), 1)
+    if failed_post_rebuild is not None:
+        # WHY the error's own text: it already names every failed job or the registry
+        # that could not supply them, so the run reports it rather than a second text.
+        raise ApplyError(str(failed_post_rebuild), 1)
     run.record_success()
 
 

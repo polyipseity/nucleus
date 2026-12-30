@@ -903,12 +903,12 @@ def test_a_run_log_that_fails_to_open_reports_one_line_and_status_one(
     _converging_apply(monkeypatch, tmp_path / "repo")
 
     def fail_claim(_path: Path, _label: str) -> logs_settings.CappedLog:
-        """Refuse to open the log, as a default the schema cannot supply does."""
-        raise logs_settings.LoggingDefaultError("run log limit is no integer")
+        """Refuse to open the log, as a log directory the run cannot write does."""
+        raise OSError("run log: the log directory is not writable")
 
     monkeypatch.setattr(runlog.logs_settings, "claim", fail_claim)
     assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 1
     err = capsys.readouterr().err
-    summary = "preflight: ApplyError: run log limit is no integer"
+    summary = "preflight: ApplyError: run log: the log directory is not writable"
     assert err.count(summary) == 1
     assert "Traceback (most recent call last)" not in err
