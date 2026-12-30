@@ -32,14 +32,18 @@ Guarded POSIX scripts enforce their bash baseline through `src/nucleus_utils/she
 
 Git keeps hooks in the canonical repository's `.git/hooks`, so a linked worktree has no `hooks` directory of its own and a push from the worktree runs the hook there. Prek resolves the repository from that hook directory, so the pre-push `repo-test` hook gates the canonical checkout's tree rather than the worktree's branch.
 
+`repo-test` is the only hook with a `pre-push` stage, since the others default to `pre-commit` (`prek.toml:8`, `prek.toml:86-88`), and its entry runs `scripts/prek_hooks.py test`, which derives the repository root from the script's own path (`scripts/prek_hooks.py:124`). Nothing on the push path reads `NUCLEUS_REPO_ROOT`.
+
 Run the test hook from the worktree before pushing, either directly through the wrapper or through prek against the worktree:
 
 - `python scripts/prek_hooks.py test`
 - `prek run repo-test --hook-stage pre-push --all-files`
 
-Then push with the canonical hook skipped and the worktree root handed to the hook environment:
+Then push with that hook skipped:
 
-`SKIP=repo-test NUCLEUS_REPO_ROOT="$(pwd -P)" git push <remote> <branch>`
+`SKIP=repo-test git push <remote> <branch>`
+
+`SKIP` is prek's compatibility fallback for `PREK_SKIP`, a comma-separated list of hook IDs to skip (<https://prek.j178.dev/reference/environment-variables/#skip>). Skipping `repo-test` skips the entire pre-push gate because it is the only hook declared for that stage, so the hand-run above is the only check that runs.
 
 ## Stack specifics
 
