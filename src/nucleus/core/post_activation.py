@@ -53,7 +53,7 @@ class Job:
 
 
 class PostActivationError(RuntimeError):
-    """A post-activation job failed, two jobs share a name, or the package cannot run."""
+    """A job failed, two jobs share a name, or the package cannot run."""
 
     def __init__(
         self, message: str, *, failures: Mapping[str, int] | None = None

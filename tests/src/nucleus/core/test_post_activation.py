@@ -329,6 +329,25 @@ def test_an_unimportable_package_is_a_hard_error(
     assert "a_package_that_is_not_importable" in str(raised.value)
 
 
+def test_a_package_that_breaks_while_importing_names_its_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An import that breaks inside the package reports its own cause."""
+    package = "post_activation_broken_probe"
+    directory = tmp_path / "repo-src" / package
+    directory.mkdir(parents=True)
+    (directory / "__init__.py").write_text(
+        "raise ImportError('probe cause')\n", encoding="utf-8"
+    )
+    monkeypatch.delitem(sys.modules, package, raising=False)
+    monkeypatch.syspath_prepend(str(tmp_path / "repo-src"))
+    with pytest.raises(post_activation.PostActivationError) as raised:
+        post_activation.run(
+            (post_activation.Job(name="broken", module="job"),), package=package
+        )
+    assert "probe cause" in str(raised.value)
+
+
 def test_a_duplicate_job_name_is_a_hard_error_before_anything_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
