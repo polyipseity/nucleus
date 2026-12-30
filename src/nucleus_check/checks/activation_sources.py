@@ -7,8 +7,9 @@ are imported from the code that uses them: the seeds from
 merge reads. The LinearMouse file and the rv entry are Nix-derived strings
 restated here from their owners, ``src/nucleus_macos/platform/default.nix`` and
 ``src/nucleus_utils/agents.nix``, because no Python import can read a Nix
-expression. Every failure is reported in one run, so one commit can fix the whole
-set.
+expression. The rv entry is required rather than tolerated: a module that drops
+it stops gating the Windows-only sync. Every failure is reported in one run, so
+one commit can fix the whole set.
 """
 
 import re
@@ -159,14 +160,15 @@ def _pinned(row: JSON) -> tuple[str, ...]:
 
 
 def _rv_problems(root: Path) -> tuple[str, ...]:
-    """Return the POSIX module's own failure, else its unguarded rv entry.
+    """Return the POSIX module's own failure, else its rv entry's guard verdict.
 
-    An entry the module no longer declares is the other passing state: a module
-    that never runs the sync cannot run it on POSIX, and a host that has no CRAN
-    reach has nothing to sync from. The declaration's window satisfies the rule in
-    code only, and only through ``lib.mkIf`` applied to the Windows host test
-    without negation: any other expression that mentions the test, the negated
-    test included, leaves the sync running on every host.
+    The declaration is required: a module that drops the entry stops gating the
+    Windows-only sync, and a host that has no CRAN reach has nothing to sync
+    from, so a missing declaration is a failure rather than a passing state. The
+    declaration's window satisfies the rule in code only, and only through
+    ``lib.mkIf`` applied to the Windows host test without negation: any other
+    expression that mentions the test, the negated test included, leaves the sync
+    running on every host.
     """
     module = _POSIX_MODULE.as_posix()
     path = root / _POSIX_MODULE
@@ -197,4 +199,10 @@ def _rv_problems(root: Path) -> tuple[str, ...]:
                     f"{guard['operator']}{_RV_TEST}, which negates the host test"
                 ),
             )
-    return ()
+        return ()
+    return (
+        (
+            f"{module}: no {_RV_ENTRY} declaration, so nothing gates the "
+            f"Windows-only rv sync on {_RV_TEST}"
+        ),
+    )

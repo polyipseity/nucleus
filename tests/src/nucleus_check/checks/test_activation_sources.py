@@ -19,6 +19,9 @@ _PAYLOADS = (
     "src/users/default/pi/litellm-models.json",
 )
 
+"""The repository root this test file lives under, so the step can read its module."""
+_REPO_ROOT = Path(__file__).resolve().parents[4]
+
 """A POSIX home-manager module whose rv entry sits behind the Windows host test."""
 _POSIX_MODULE = """\
 {
@@ -244,19 +247,31 @@ def test_a_commented_out_rv_guard_fails(
     assert "lib.mkIf" in reported
 
 
-def test_a_fully_commented_out_rv_declaration_passes(
+def test_a_fully_commented_out_rv_declaration_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A declaration only a comment holds is no declaration at all."""
+    """A declaration only a comment holds leaves the entry undeclared, so it fails."""
     root = _repo(tmp_path, module=_COMMENTED_OUT_DECLARATION_MODULE)
-    assert activation_sources.run(_step(root), ()) == 0
-    assert "every activation source resolves" in capsys.readouterr().out
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "no provisionRvPackages declaration" in reported
 
 
-def test_an_absent_rv_entry_passes(
+def test_an_absent_rv_entry_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A POSIX module that never runs the sync is the other passing state."""
+    """A module that drops the entry stops gating the sync, so it fails."""
     root = _repo(tmp_path, module="{ config = { }; }\n")
-    assert activation_sources.run(_step(root), ()) == 0
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "no provisionRvPackages declaration" in reported
+    assert "pkgs.stdenv.hostPlatform.isWindows" in reported
+
+
+def test_the_real_checkout_declares_the_expected_rv_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The checkout's own module passes the step, so the entry is declared and gated."""
+    context = make_context(tmp_path, repo_root=_REPO_ROOT, number=17)
+    assert activation_sources.run(context, ()) == 0
     assert "every activation source resolves" in capsys.readouterr().out
