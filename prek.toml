@@ -40,12 +40,18 @@ hooks = [
 # Note: Node.js must be available on developer machines to run this hook.
 [[repos]]
 repo = "https://github.com/alessandrojcm/commitlint-pre-commit-hook.git"
-rev = "1f6454da22d006d5bb0d2e65c96c43c23c8a534f"
+# WHY this revision: 9.24.0 requires `@commitlint/cli ^20.3.1`, whose bundled rules
+# cannot implement `header-breaking-change`, so 9.27.0 is the revision whose cli
+# major the pinned config below is built for.
+rev = "1f1ac45c93d1c2ce36b71330252c489a5f4f2724"
 hooks = [
+  # WHY the config is pinned: an unpinned `@commitlint/config-conventional`
+  # resolves newer than the bridge's cli, and the cli then aborts every message
+  # with "Found rules without implementation" instead of linting it.
   { id = "commitlint", stages = [
     "commit-msg",
   ], additional_dependencies = [
-    "@commitlint/config-conventional",
+    "@commitlint/config-conventional@21.3.0",
   ] },
 ]
 
