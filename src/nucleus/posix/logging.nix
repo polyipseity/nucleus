@@ -30,27 +30,10 @@ in
       description = "System-level log directory for nucleus services.";
     };
 
-    # Runtime tooling reads services.schema.json, not these options; they exist for
-    # build-time references and per-service overrides come from services.json.
+    # Runtime tooling reads services.schema.json for the logging defaults, so this
+    # block carries only the retention activation bakes into the service
+    # environment; per-service overrides come from services.json.
     rotation = {
-      maxSize = mkOption {
-        type = types.int;
-        default = 10000000; # bytes
-        description = "Maximum log file size in bytes before rotation (runtime source: services.schema.json definitions.loggingEntry.properties).";
-      };
-
-      maxFiles = mkOption {
-        type = types.int;
-        default = 4;
-        description = "Number of rotated archives to keep (runtime source: services.schema.json definitions.loggingEntry.properties).";
-      };
-
-      compress = mkOption {
-        type = types.bool;
-        default = true;
-        description = "Whether to compress rotated archives with gzip (runtime source: services.schema.json definitions.loggingEntry.properties).";
-      };
-
       # WHY: retention is not derived from modules.gc.expiry. They were one variable,
       # NUCLEUS_GC_EXPIRY, so raising GC retention silently raised log retention.
       expiry = mkOption {
