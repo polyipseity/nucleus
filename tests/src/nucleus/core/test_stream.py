@@ -4,6 +4,7 @@ import ast
 import importlib
 import io
 import os
+import pathlib
 import select
 import shlex
 import signal
@@ -20,6 +21,7 @@ import pytest
 from nucleus.core import (
     activation,
     dev_repos,
+    logs_settings,
     output,
     process,
     repo,
@@ -41,6 +43,9 @@ _PTY_BOOTSTRAP = (
     "os.setsid()\n"
     "fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
 )
+
+"""The log lines the fallback-versus-shared byte agreement is pinned on."""
+_LOG_LINES = ("test: ends in a newline\n", "test: does not end in a newline")
 
 """The child that answers the operator's interrupt the way the apply does."""
 _QUIET_INTERRUPT_CHILD = (
@@ -1479,6 +1484,48 @@ def test_finish_pumps_does_not_wait_for_blocking_raw_close() -> None:
         thread.join(timeout=5)
         finisher.join(timeout=5)
     assert not thread.is_alive()
+
+
+def _log_bytes(path: Path, *, shared: bool) -> bytes:
+    """Write :data:`_LOG_LINES` through a log for ``path`` and return the file's bytes."""
+    held = logs_settings.claim(path, "test") if shared else None
+    handle = stream._open_log(path)
+    try:
+        for line in _LOG_LINES:
+            handle.write(line)
+        handle.flush()
+    finally:
+        handle.close()
+        if held is not None:
+            held.close()
+    return path.read_bytes()
+
+
+def test_the_fallback_log_writes_the_bytes_the_shared_log_writes(
+    tmp_path: Path,
+) -> None:
+    """A log with no capping run log behind it holds the bytes a capped one holds."""
+    shared = _log_bytes(tmp_path / "shared.log", shared=True)
+    fallback = _log_bytes(tmp_path / "fallback.log", shared=False)
+    # WHY the expected bytes as well: neither a line that ends in a bare newline
+    # nor a line that ends in nothing may pick up a terminator of its own.
+    assert shared == fallback == "".join(_LOG_LINES).encode("utf-8")
+
+
+def test_the_fallback_log_matches_the_shared_log_where_linesep_translates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fallback holds the shared bytes on a platform whose separator is CRLF."""
+    # WHY the reference io implementation with a patched separator: ``_io``
+    # translates to the separator built into the platform, so the pure-Python
+    # ``_pyio`` reading an ``os.linesep`` of CRLF is how a translating platform is
+    # reproduced here, and both logs then open through it.
+    pyio = importlib.import_module("_pyio")
+    monkeypatch.setattr(os, "linesep", "\r\n")
+    monkeypatch.setattr(pathlib, "io", pyio)
+    shared = _log_bytes(tmp_path / "shared.log", shared=True)
+    fallback = _log_bytes(tmp_path / "fallback.log", shared=False)
+    assert shared == fallback == "".join(_LOG_LINES).encode("utf-8")
 
 
 def test_log_open_failure_leaves_no_child_running(tmp_path: Path) -> None:

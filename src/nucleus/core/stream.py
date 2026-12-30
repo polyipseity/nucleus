@@ -882,7 +882,11 @@ def _open_log(path: Path) -> _LogSink:
     shared = logs_settings.join(path)
     if shared is not None:
         return shared
-    return path.open("a", encoding="utf-8")
+    # WHY no newline translation: the shared capped log this falls back from
+    # opens with ``newline=""``, so a fallback that translated newlines would
+    # write a different file than the shared path on a platform whose separator
+    # is not one LF.
+    return path.open("a", encoding="utf-8", newline="")
 
 
 def _close(handle: _LogSink | None) -> None:

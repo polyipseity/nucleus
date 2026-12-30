@@ -96,15 +96,6 @@ class RunLog:
             stream.write(text)
             stream.flush()
 
-    def write_log_only(self, text: str) -> None:
-        """Write ``text`` to the log without writing it to the console."""
-        handle = self._handle
-        if handle is None:
-            return
-        with self._lock:
-            handle.write(text)
-            handle.flush()
-
 
 class tee:
     """A console stream that also appends every write to the run log."""
