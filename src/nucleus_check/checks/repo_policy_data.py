@@ -721,7 +721,7 @@ _RELEASE_AGES = RELEASE_AGES
 """The bun configurations that enforce ``minimumReleaseAge``."""
 _BUN_FILES = (
     "src/users/default/bun/bunfig.toml",
-    "src/users/default/pi/bunfig.toml",
+    "src/users/default/pi/npm/bunfig.toml",
 )
 
 """The uv configuration that enforces its own release age."""

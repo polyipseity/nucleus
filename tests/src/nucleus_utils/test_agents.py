@@ -11,6 +11,9 @@ from tests.src.nucleus_utils.support import invoke_utils, point_home
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
 
+"""The repository this test file lives in, three levels up from its own directory."""
+_REPO = Path(__file__).resolve().parents[3]
+
 
 def _checkout(root: Path) -> Path:
     """Create a checkout whose agents and opencode overlays carry one entry each."""
@@ -224,6 +227,16 @@ def test_link_superpowers_opencode_links_the_plugin(
     assert invoke_utils(agents, ("link-superpowers-opencode",)) == 0
     link = home / ".opencode" / "plugins" / "superpowers"
     assert link.resolve() == (plugin / "plugins" / "superpowers.js").resolve()
+
+
+def test_every_pi_seed_source_exists_in_the_real_checkout() -> None:
+    """Every seed source the activation resolves exists in this repository."""
+    missing = [
+        source
+        for source in (agents._pi_source(entry) for entry in agents._PI_SEEDS)
+        if not (_REPO / source).exists()
+    ]
+    assert missing == []
 
 
 def test_an_unknown_verb_exits_non_zero(capsys: pytest.CaptureFixture[str]) -> None:
