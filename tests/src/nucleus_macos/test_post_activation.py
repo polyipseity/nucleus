@@ -1,4 +1,4 @@
-"""The macOS post-activation job list that replaced the Nix option."""
+"""The macOS post-activation job list: its order, names, and immutability."""
 
 import dataclasses
 import importlib
@@ -12,7 +12,7 @@ from nucleus_macos import post_activation
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The job names in the order the removed Nix option declared them (20, 50, 55)."""
+"""The job names in the order the jobs run: universal access, Safari, Passwords."""
 _EXPECTED_NAMES = (
     "macos-configure-universal-access",
     "macos-configure-safari-defaults",
@@ -20,7 +20,7 @@ _EXPECTED_NAMES = (
 )
 
 
-def test_the_jobs_keep_the_nix_order() -> None:
+def test_the_jobs_run_universal_access_safari_then_passwords() -> None:
     """The three jobs run universal access, safari defaults, then passwords defaults."""
     assert tuple(job.name for job in post_activation.JOBS) == _EXPECTED_NAMES
 
