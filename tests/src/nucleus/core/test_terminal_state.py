@@ -59,8 +59,8 @@ _JOB_READY_ENV = "TERMINAL_STATE_JOB_READY"
 """The environment variable naming the file the interrupted runner reports its outcome in."""
 _OUTCOME_ENV = "TERMINAL_STATE_OUTCOME"
 
-"""The outcomes a real interrupt may end the run with, never a plain return."""
-_INTERRUPTED = ("KeyboardInterrupt", "PostActivationError")
+"""The outcome a real interrupt ends the run with, never a plain return or the failure path."""
+_INTERRUPTED = ("KeyboardInterrupt",)
 
 """The repository's ``src`` directory, so a child process imports the package under test."""
 _REPO_SRC = str(Path(__file__).resolve().parents[4] / "src")
@@ -243,6 +243,10 @@ try:
 except BaseException as error:
     outcome = type(error).__name__
 pathlib.Path(os.environ["TERMINAL_STATE_OUTCOME"]).write_text(outcome, encoding="utf-8")
+# WHY the status: an interrupt that reached the run leaves this child with the
+# shell's SIGINT status, while the ordinary failure path raises and exits zero,
+# so the test can tell a delivered interrupt from a swallowed one.
+raise SystemExit(130 if outcome == "KeyboardInterrupt" else 0)
 """
 
 """The job the probe package runs: it breaks the terminal, then exits non-zero."""
@@ -615,19 +619,38 @@ def test_a_real_interrupt_leaves_the_terminal_repaired_and_the_job_gone(
             )
         )
         assert process.poll() is not None, bytes(seen)
+        # WHY the bytes already collected: the repair escape normally arrives
+        # during the pump above, so a condition that saw only what this pump
+        # reads would sit here until the whole deadline passed.
+        earlier = bytes(seen)
         seen.extend(
-            _pump(master, until=lambda text: _AUTOWRAP_ON in text, deadline=deadline)
+            _pump(
+                master,
+                until=lambda text: _AUTOWRAP_ON in earlier + text,
+                deadline=deadline,
+            )
         )
         job = int(ready.read_text(encoding="utf-8"))
         restored = termios.tcgetattr(master)
     finally:
         if process.poll() is None:
+            # WHY the whole group: the runner made itself a session leader over
+            # the job it started, so killing only the runner on this failure path
+            # would leave that job to its 300-second sleep, with nobody left to
+            # reap it or repair the terminal it broke.
+            try:
+                os.kill(-process.pid, signal.Signals["SIGKILL"])
+            except ProcessLookupError:
+                pass
             process.kill()
             process.wait()
         os.close(slave)
         os.close(master)
     assert outcome.exists(), bytes(seen)
     assert outcome.read_text(encoding="utf-8").strip() in _INTERRUPTED
+    # WHY the status: a run that turned the interrupt into its ordinary failure
+    # path exits zero, so only the interrupted status proves it reached the run.
+    assert process.returncode == 130
     # WHY after the runner exited: the runner is the job's parent, so the job is
     # gone only once the runner has ended it and collected it.
     assert _gone(job, deadline=time.monotonic() + _DEADLINE)
