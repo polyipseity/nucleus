@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 import traceback
+import types
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -50,6 +52,15 @@ _JOB_COUNT_ENV = "TERMINAL_STATE_JOB_COUNT"
 
 """The package name the terminal-breaking probe job answers to."""
 _PROBE_PACKAGE = "terminal_state_probe"
+
+"""The environment variable naming the file an interrupted job marks its change in."""
+_JOB_READY_ENV = "TERMINAL_STATE_JOB_READY"
+
+"""The environment variable naming the file the interrupted runner reports its outcome in."""
+_OUTCOME_ENV = "TERMINAL_STATE_OUTCOME"
+
+"""The outcomes a real interrupt may end the run with, never a plain return."""
+_INTERRUPTED = ("KeyboardInterrupt", "PostActivationError")
 
 """The repository's ``src`` directory, so a child process imports the package under test."""
 _REPO_SRC = str(Path(__file__).resolve().parents[4] / "src")
@@ -187,6 +198,52 @@ print(f"terminal writes: {len(writer.writes)}")
 
 """The descriptor that names the terminal a forked child owns."""
 _STDIN = 0
+
+"""The job the interrupt test runs: it breaks its terminal, marks it, then sleeps.
+
+The sleep outlives the whole test budget, so the run is only ever ended by the
+interrupt and never by the job finishing on its own.
+"""
+_SLEEPING_JOB_MODULE = """
+import os
+import pathlib
+import termios
+import time
+
+descriptor = os.open("/dev/tty", os.O_RDWR)
+attributes = termios.tcgetattr(descriptor)
+attributes[1] &= ~termios.OPOST
+attributes[3] &= ~(termios.ECHO | termios.ICANON)
+termios.tcsetattr(descriptor, termios.TCSANOW, attributes)
+os.write(descriptor, b"\\x1b[?7l\\x1b[?25l")
+os.close(descriptor)
+pathlib.Path(os.environ["TERMINAL_STATE_JOB_READY"]).write_text(
+    str(os.getpid()), encoding="utf-8"
+)
+time.sleep(300)
+"""
+
+"""The forked child that runs the sleeping job list through the real runner."""
+_INTERRUPTED_RUN_CHILD = """
+import fcntl
+import os
+import pathlib
+import termios
+
+from nucleus.core import post_activation
+
+os.setsid()
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+outcome = "returned"
+try:
+    post_activation.run(
+        (post_activation.Job(name="sleeper", module="job"),),
+        package="terminal_state_probe",
+    )
+except BaseException as error:
+    outcome = type(error).__name__
+pathlib.Path(os.environ["TERMINAL_STATE_OUTCOME"]).write_text(outcome, encoding="utf-8")
+"""
 
 """The job the probe package runs: it breaks the terminal, then exits non-zero."""
 _PROBE_MODULE = """
@@ -361,14 +418,57 @@ def _run_in_terminal(script: str) -> tuple[int, bytes]:
     return status, output
 
 
-def _probe_source(tmp_path: Path) -> Path:
-    """Write the probe package whose one job breaks the terminal and fails."""
+def _probe_source(tmp_path: Path, body: str = _PROBE_MODULE) -> Path:
+    """Write the probe package whose one job is ``body`` and return its source root."""
     source = tmp_path / "probe-src"
     package = source / _PROBE_PACKAGE
-    package.mkdir(parents=True)
+    package.mkdir(parents=True, exist_ok=True)
     (package / "__init__.py").write_text("", encoding="utf-8")
-    (package / "__main__.py").write_text(_PROBE_MODULE, encoding="utf-8")
+    (package / "__main__.py").write_text(body, encoding="utf-8")
     return source
+
+
+def _termios() -> types.ModuleType:
+    """Return this host's ``termios`` module, which Windows does not bind."""
+    return importlib.import_module("termios")
+
+
+def _pump(master: int, *, until: Callable[[bytes], bool], deadline: float) -> bytes:
+    """Return the pseudo-terminal output read until ``until`` holds or ``deadline`` passes.
+
+    The master is non-blocking and every wait is capped by the remaining budget, so
+    a child that writes nothing and exits nothing cannot stall this loop.
+    """
+    os.set_blocking(master, False)
+    seen = bytearray()
+    while not until(bytes(seen)) and time.monotonic() < deadline:
+        ready, _, _ = select.select([master], [], [], _SLICE)
+        if not ready:
+            continue
+        try:
+            chunk = os.read(master, _READ_SIZE)
+        except BlockingIOError:
+            continue
+        except OSError:
+            # WHY: both operating systems signal a closed slave through the master.
+            break
+        if not chunk:
+            break
+        seen.extend(chunk)
+    return bytes(seen)
+
+
+def _gone(pid: int, *, deadline: float) -> bool:
+    """Return whether ``pid`` stops naming a live process before ``deadline``."""
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        time.sleep(_SLICE)
+    return False
 
 
 def _findings(path: Path) -> list[str]:
@@ -455,6 +555,85 @@ def test_a_failed_job_leaves_the_terminal_restored(
     assert status == 0, output
     assert _findings(report) == ["failed=True", "restored=True"]
     assert output.rindex(_AUTOWRAP_ON) > output.index(_AUTOWRAP_OFF)
+
+
+@_pty_required
+def test_a_real_interrupt_leaves_the_terminal_repaired_and_the_job_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A SIGINT that really interrupts the run repairs the terminal and ends the job."""
+    ready = tmp_path / "job-ready"
+    outcome = tmp_path / "outcome"
+    monkeypatch.setenv(_JOB_READY_ENV, str(ready))
+    monkeypatch.setenv(_OUTCOME_ENV, str(outcome))
+    source = _probe_source(tmp_path, _SLEEPING_JOB_MODULE)
+    env = _environment()
+    env["PYTHONPATH"] = os.pathsep.join((str(source), env["PYTHONPATH"]))
+    termios = _termios()
+    pty = importlib.import_module("pty")
+    # WHY the member check: the pseudo-terminal module exists only on POSIX, and a
+    # type checker that reads every platform sees its members as possibly missing.
+    if not hasattr(pty, "openpty"):
+        raise RuntimeError("this host has no pseudo-terminal to open")
+    # WHY the slave stays open in this process: its attributes are read here, by
+    # the test, so the repair is asserted on the device and not on the word of the
+    # child that performed it.
+    master, slave = pty.openpty()
+    baseline = termios.tcgetattr(slave)
+    process = subprocess.Popen(
+        (sys.executable, "-c", _INTERRUPTED_RUN_CHILD),
+        cwd=tmp_path,
+        env=env,
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        close_fds=True,
+    )
+    seen = bytearray()
+    deadline = time.monotonic() + _DEADLINE
+    try:
+        seen.extend(_pump(master, until=lambda text: ready.exists(), deadline=deadline))
+        # WHY the interrupt waits for the marker: it must land while the job holds
+        # the terminal broken, so the run is only interrupted once that is true.
+        assert ready.exists(), bytes(seen)
+        # WHY the master reads the terminal here: the slave descriptor stops naming
+        # the device once the interrupted session leader exits, while the master
+        # keeps reporting the same line settings.
+        assert termios.tcgetattr(master) != baseline, bytes(seen)
+        # WHY the negative pid: the runner made itself a session leader, so
+        # ``-pid`` names its whole group and ``os.kill`` needs no member that
+        # Windows lacks.
+        os.kill(-process.pid, signal.SIGINT)
+        # WHY the drain runs while the runner is still alive: the one failure line
+        # and the job's traceback both go to this fake terminal, and a runner whose
+        # writes fill the buffer cannot reach its own exit to be collected.
+        seen.extend(
+            _pump(
+                master,
+                until=lambda _text: process.poll() is not None,
+                deadline=deadline,
+            )
+        )
+        assert process.poll() is not None, bytes(seen)
+        seen.extend(
+            _pump(master, until=lambda text: _AUTOWRAP_ON in text, deadline=deadline)
+        )
+        job = int(ready.read_text(encoding="utf-8"))
+        restored = termios.tcgetattr(master)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        os.close(slave)
+        os.close(master)
+    assert outcome.exists(), bytes(seen)
+    assert outcome.read_text(encoding="utf-8").strip() in _INTERRUPTED
+    # WHY after the runner exited: the runner is the job's parent, so the job is
+    # gone only once the runner has ended it and collected it.
+    assert _gone(job, deadline=time.monotonic() + _DEADLINE)
+    assert restored == baseline
+    assert _AUTOWRAP_OFF in seen
+    assert seen.rindex(_AUTOWRAP_ON) > seen.index(_AUTOWRAP_OFF)
 
 
 @_pty_required
