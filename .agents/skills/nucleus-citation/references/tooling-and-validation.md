@@ -28,6 +28,19 @@ Scoped checks key off `context.has_args` and read the caller's paths from the `p
 
 Guarded POSIX scripts enforce their bash baseline through `src/nucleus_utils/shell/bash-guard.sh` instead of inline version checks. `scripts/bootstrap.sh` stays bash 3.2 compatible, and every other direct POSIX entry point declares its own floor. A preflight failure names the required version, the running bash, and copy-pastable remediation.
 
+## Linked worktrees
+
+Git keeps hooks in the canonical repository's `.git/hooks`, so a linked worktree has no `hooks` directory of its own and a push from the worktree runs the hook there. Prek resolves the repository from that hook directory, so the pre-push `repo-test` hook gates the canonical checkout's tree rather than the worktree's branch.
+
+Run the test hook from the worktree before pushing, either directly through the wrapper or through prek against the worktree:
+
+- `python scripts/prek_hooks.py test`
+- `prek run repo-test --hook-stage pre-push --all-files`
+
+Then push with the canonical hook skipped and the worktree root handed to the hook environment:
+
+`SKIP=repo-test NUCLEUS_REPO_ROOT="$(pwd -P)" git push <remote> <branch>`
+
 ## Stack specifics
 
 - Nix formatting is treefmt only. No separate `format-nix` hook.
