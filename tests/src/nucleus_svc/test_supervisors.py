@@ -37,6 +37,23 @@ class Recording:
         return process.Completed(tuple(argv), 0, self.answers.get(tuple(argv), ""), "")
 
 
+def _capture_stream(
+    monkeypatch: pytest.MonkeyPatch, *, stdout: str
+) -> list[dict[str, object]]:
+    """Record each ``stream.run`` option set and answer ``stdout`` with success."""
+    calls: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the options and answer ``stdout``."""
+        calls.append(options)
+        return process.Completed(
+            argv=tuple(argv), returncode=0, stdout=stdout, stderr=""
+        )
+
+    monkeypatch.setattr(stream, "run", fake)
+    return calls
+
+
 @pytest.fixture
 def launchd(monkeypatch: pytest.MonkeyPatch) -> Recording:
     """Stub the manager and the plist probe so the backend reads a running job."""
@@ -177,6 +194,27 @@ def test_systemd_reads_the_restart_counter(monkeypatch: pytest.MonkeyPatch) -> N
     assert backend.generation("redis.service") == 7
 
 
+def test_a_stopped_user_job_probe_stays_hidden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stopped per-user job's ``launchctl print`` answer is parsed, never shown."""
+    calls = _capture_stream(monkeypatch, stdout="state = exited\nlast exit code = 1\n")
+    monkeypatch.setattr(context, "elevated", lambda: False)
+    monkeypatch.setattr(supervisor, "session_uid", lambda **kwargs: 501)
+    monkeypatch.setattr(
+        supervisor, "service_enabled", lambda *args, **kwargs: "enabled"
+    )
+    monkeypatch.setattr(supervisor, "_launchctl_list_line", lambda *args: "")
+    entry = {"type": "macos-launchctl", "service": "local.example", "scope": "user"}
+
+    supervisor._macos_status(entry, "local.example")
+
+    (call,) = calls
+    assert call["display"] is stream.Display.HIDDEN
+    assert call["reason"] is stream.HiddenReason.PROTOCOL
+    assert call["label"] == "svc"
+
+
 def test_systemd_treats_masked_as_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     """A masked unit reads as switched off."""
     answers: dict[tuple[str, ...], str] = {
@@ -297,7 +335,7 @@ def test_systemd_backend_threads_scope_prefix_through_every_operation(
 def test_supervisor_read_probes_stay_hidden_and_actions_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Read-only probes hide with the background reason; actions stay live."""
+    """Read-only probes hide, a parsed dump stays out of the log, actions stream."""
     seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def run(argv: tuple[str, ...], **options: object) -> process.Completed:
@@ -346,8 +384,14 @@ def test_supervisor_read_probes_stay_hidden_and_actions_stream(
     assert len(seen) == 10
     for argv, options in seen:
         assert options["display"] is stream.Display.HIDDEN, argv
-        assert options["reason"] is stream.HiddenReason.BACKGROUND, argv
         assert options["label"] == "svc", argv
+        expected = (
+            stream.HiddenReason.PROTOCOL
+            if argv == ("launchctl", "list")
+            else stream.HiddenReason.BACKGROUND
+        )
+        assert options["reason"] is expected, argv
+    assert sum(argv == ("launchctl", "list") for argv, _options in seen) == 2
 
     seen.clear()
     supervisor.service_enable("system/local.x", ("sudo", "-n"))

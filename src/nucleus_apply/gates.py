@@ -6,7 +6,6 @@ gate before the rebuild and starts each missing job after it. The probes mirror 
 """
 
 import shutil
-import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -50,17 +49,16 @@ def clear(
     for target in targets:
         enabled = stream.run(
             command_argv(root / "src", "svc", "enable", target),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label=_LABEL,
+            reason=stream.HiddenReason.BACKGROUND,
             env=sudo.with_noninteractive_env({}),
             check=False,
             report=report,
             stage=stage,
         )
         if not enabled.ok:
-            console.die(
-                f"could not clear managed service enable gates for {host}", label=_LABEL
-            )
+            console.die(f"could not enable {target}", label=_LABEL)
     return targets
 
 
@@ -93,15 +91,16 @@ def repair(
             console.say(f"starting {target} after rebuild", label=_LABEL)
             started = stream.run(
                 command_argv(root / "src", "svc", "start", target),
-                display=stream.Display.LIVE,
+                display=stream.Display.HIDDEN,
                 label=_LABEL,
+                reason=stream.HiddenReason.BACKGROUND,
                 env=sudo.with_noninteractive_env({}),
                 check=False,
                 report=report,
                 stage=stage,
             )
             if not started.ok:
-                console.die(f"could not start {target} after rebuild", label=_LABEL)
+                console.die(f"could not start {target}", label=_LABEL)
 
 
 def _registry(root: Path) -> Mapping[str, jsonio.JSON]:
@@ -300,15 +299,14 @@ def _probe(
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> process.Completed:
-    """Run one state probe live, keeping its parsed output off parent stdout."""
+    """Run one state probe hidden, keeping its parsed output off every sink."""
     return stream.run(
         argv,
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label=_PROBE_LABEL,
+        reason=stream.HiddenReason.PROTOCOL,
         env=sudo.with_noninteractive_env({}),
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
         report=report,
         stage=stage,
     )
