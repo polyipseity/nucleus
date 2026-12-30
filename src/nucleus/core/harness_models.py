@@ -9,8 +9,9 @@ The merge itself is invoked here, so the payload shape has one owner. What lives
 here is the path resolution and the decision to create a missing install
 directory: the registry row is the declaration of intent, so a missing directory
 must not silently downgrade a managed harness to an unmanaged one. Activation
-hands this step the flake's read-only store snapshot, so ``converge_live``
-resolves the checkout and the merge never reads payloads out of the store.
+hands this step the flake's read-only store snapshot, while the payload files the
+merge reads are edited in the checkout, so ``converge_live`` resolves the
+checkout and the merge reads the payloads from there.
 """
 
 import sys
