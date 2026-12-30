@@ -485,6 +485,27 @@ def test_linearmouse_refuses_an_absolute_source(
     assert "repo-relative" in capsys.readouterr().err
 
 
+def test_linearmouse_reports_an_unresolvable_checkout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unresolvable checkout is one labelled line naming the cause."""
+    cause = "cannot determine the nucleus repository root"
+
+    def unresolvable() -> Path:
+        """Fail the way the shared resolver does with no checkout to find."""
+        raise repo.RepositoryError(cause)
+
+    monkeypatch.setattr(repo, "repository_root", unresolvable)
+    relative = "src/users/default/linearmouse/linearmouse.json"
+    assert exit_status(lambda: linearmouse.run((relative,))) == 1
+    reported = capsys.readouterr().err
+    assert "Traceback" not in reported
+    lines = [line for line in reported.splitlines() if line.strip()]
+    assert len(lines) == 1
+    assert lines[0].startswith(f"{linearmouse.NAME}: error: ")
+    assert cause in lines[0]
+
+
 def test_utm_prefs_write_every_declared_key(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
