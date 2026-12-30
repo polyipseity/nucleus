@@ -6,7 +6,6 @@ child started from this command sees the same environment.
 
 import os
 import shutil
-import sys
 from pathlib import Path
 
 from nucleus.core import (
@@ -182,11 +181,10 @@ def is_root(*, report: stream.Report | None = None, stage: str = "preflight") ->
     return (
         stream.run(
             ("id", "-u"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
             label=_STREAM_LABEL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
         ).stdout.strip()
@@ -198,11 +196,10 @@ def login_name(*, report: stream.Report | None = None, stage: str = "preflight")
     """Return the invoking user's login name, as ``id -un`` reports it."""
     return stream.run(
         ("id", "-un"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_STREAM_LABEL,
         check=True,
-        out=sys.stderr,
-        err=sys.stderr,
         report=report,
         stage=stage,
     ).stdout.strip()

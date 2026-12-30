@@ -7,7 +7,6 @@ interrupted apply still leaves every earlier entry readable.
 
 import json
 import stat
-import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -306,22 +305,13 @@ def _git(
     report: stream.Report | None = None,
     stage: str = "post-apply",
 ) -> process.Completed:
-    """Run one ``git -C root`` probe whose failure is an answer, not an error.
-
-    The probe streams live to stderr and keeps the child visible; git's
-    ``No tags can describe...`` line on a checkout with no reachable tag is an
-    intentional diagnostic of the history probe, not noise to suppress.
-    """
-    # WHY stderr stays live: a checkout with no reachable tag makes git
-    # describe print "No tags can describe...", and that line is an intentional
-    # history diagnostic rather than a failure to suppress or hide.
+    """Run one ``git -C root`` probe as a protocol read whose failure is an answer, not an error."""
     return stream.run(
         ("git", "-C", str(root), *arguments),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_STREAM_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
         report=report,
         stage=stage,
     )
