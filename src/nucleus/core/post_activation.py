@@ -12,6 +12,7 @@ could not be a Python entry point, and a job that read the terminal could stall
 the tail of the apply.
 """
 
+import importlib
 import os
 import sys
 from collections.abc import Mapping, Sequence
@@ -59,7 +60,9 @@ class PostActivationError(RuntimeError):
     ) -> None:
         """Store ``message`` plus every failed job name with its exit status."""
         super().__init__(message)
-        self.failures: Mapping[str, int] = MappingProxyType(dict(failures or {}))
+        self.failures: Mapping[str, int] = MappingProxyType(
+            {} if failures is None else dict(failures)
+        )
 
 
 def run(
@@ -75,13 +78,20 @@ def run(
     that declares no job has no gap to close.
 
     Raises:
-        PostActivationError: When the package cannot be resolved, or one or more
-            jobs exited non-zero. A failure is collected rather than raised
-            immediately, so every later job still runs.
+        PostActivationError: When two jobs share a name, the package cannot be
+            resolved, or one or more jobs exited non-zero. A failure is collected
+            rather than raised immediately, so every later job still runs.
     """
     if not jobs:
         _emit(_NO_JOB)
         return
+    # WHY before any job runs: a failure is reported by name, so two jobs sharing
+    # one would collapse into a line that names neither of them.
+    names: set[str] = set()
+    for job in jobs:
+        if job.name in names:
+            _fail(f"the job name {job.name!r} is declared more than once")
+        names.add(job.name)
     _emit(f"{len(jobs)} {_JOB}")
     source = _source_root(package)
     failures: dict[str, int] = {}
@@ -99,17 +109,31 @@ def _source_root(package: str) -> Path:
     """Return the directory that puts ``package`` on a child's import path.
 
     Raises:
-        PostActivationError: When ``package`` is not importable or has no file, so
-            its directory would have to be guessed.
+        PostActivationError: When ``package`` cannot be imported, is not a package,
+            or has no file, so its directory would have to be guessed.
     """
-    module = sys.modules.get(package)
-    origin = None if module is None else module.__file__
+    # WHY import it instead of reading ``sys.modules``: an installed package the
+    # apply has not imported yet is importable, and its jobs can run.
+    try:
+        module = importlib.import_module(package)
+    except ImportError:
+        _fail(f"the package {package!r} is not importable, so its jobs cannot run")
+    origin = module.__file__
     # WHY the empty check too: a module with a blank file name cannot be resolved.
     if origin is None or origin == "":
-        _fail(f"the package {package!r} is not importable, so its jobs cannot run")
+        _fail(f"the package {package!r} has no file, so its jobs cannot run")
+    path = Path(origin).resolve()
+    # WHY: ``parents[1]`` is the package directory's parent only when the origin is
+    # the package's ``__init__.py``; a single-file module would resolve to its
+    # grandparent and half-work.
+    if path.name != "__init__.py":
+        _fail(
+            f"the module {package!r} is not a package: its file is {path.name!r},"
+            " not '__init__.py', so its jobs cannot run"
+        )
     # WHY parents[1]: ``-m <package>`` resolves the package from the directory
     # above the package's own module file, which is the directory to export.
-    return Path(origin).resolve().parents[1]
+    return path.parents[1]
 
 
 def _run_job(
@@ -137,8 +161,10 @@ def _environment(source: Path) -> dict[str, str]:
     its packages from the apply's environment keeps working.
     """
     root = str(source)
-    inherited = os.environ.get(_PATH_ENV, "")
-    return {_PATH_ENV: f"{root}{os.pathsep}{inherited}" if inherited else root}
+    inherited = os.environ.get(_PATH_ENV)
+    if inherited is None:
+        return {_PATH_ENV: root}
+    return {_PATH_ENV: f"{root}{os.pathsep}{inherited}"}
 
 
 def _failure_message(failures: Mapping[str, int]) -> str:

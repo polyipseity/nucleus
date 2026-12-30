@@ -10,13 +10,22 @@ from types import ModuleType
 
 import pytest
 
-from nucleus.core import post_activation
+from nucleus.core import post_activation, stream
 
 """Public API of this test module (empty: no symbols are exported)."""
 __all__: tuple[str, ...] = ()
 
 """The package name the recording child answers to."""
 _PACKAGE = "post_activation_probe"
+
+"""A second package name, installed on disk but never imported by the tests."""
+_UNIMPORTED_PACKAGE = "post_activation_lazy_probe"
+
+"""The module name whose run answers with one console line, so a gated line shows."""
+_LOUD = "loud"
+
+"""The line the loud module prints, so a test can see whether it was forwarded."""
+_LOUD_LINE = "loud job ran"
 
 """The environment variable naming the file the recording child appends to."""
 _RECORD_ENV = "POST_ACTIVATION_RECORD"
@@ -37,6 +46,9 @@ _MAIN = (
     "import sys\n"
     f"_STATUS = {_STATUS!r}\n"
     "module = sys.argv[1] if len(sys.argv) > 1 else ''\n"
+    f"_LOUD, _LOUD_LINE = {_LOUD!r}, {_LOUD_LINE!r}\n"
+    "if module == _LOUD:\n"
+    "    print(_LOUD_LINE, flush=True)\n"
     "entry = {\n"
     "    'module': module,\n"
     "    'args': sys.argv[2:],\n"
@@ -66,7 +78,9 @@ _PROBE = (
 _REPO_SRC = str(Path(__file__).resolve().parents[4] / "src")
 
 
-def _install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def _install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, package: str = _PACKAGE
+) -> Path:
     """Write the recording package, register it, and return the record file.
 
     The package is registered in ``sys.modules`` with a real ``__file__``, so the
@@ -74,13 +88,13 @@ def _install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     child imports the same directory from disk.
     """
     root = tmp_path / "repo-src"
-    package = root / _PACKAGE
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_text("", encoding="utf-8")
-    (package / "__main__.py").write_text(_MAIN, encoding="utf-8")
-    module = ModuleType(_PACKAGE)
-    module.__file__ = str(package / "__init__.py")
-    monkeypatch.setitem(sys.modules, _PACKAGE, module)
+    directory = root / package
+    directory.mkdir(parents=True)
+    (directory / "__init__.py").write_text("", encoding="utf-8")
+    (directory / "__main__.py").write_text(_MAIN, encoding="utf-8")
+    module = ModuleType(package)
+    module.__file__ = str(directory / "__init__.py")
+    monkeypatch.setitem(sys.modules, package, module)
     records = tmp_path / "records.jsonl"
     monkeypatch.setenv(_RECORD_ENV, str(records))
     return records
@@ -149,7 +163,7 @@ def test_pythonpath_carries_the_directory_that_imports_the_package(
     )
     entry = _records(records)[0]
     first = str(entry["pythonpath"]).split(os.pathsep)[0]
-    assert first == str(tmp_path / "repo-src")
+    assert first == str((tmp_path / "repo-src").resolve())
 
 
 def test_a_job_reading_stdin_sees_eof_under_a_held_open_stdin(
@@ -166,7 +180,7 @@ def test_a_job_reading_stdin_sees_eof_under_a_held_open_stdin(
         env=_environment(tmp_path / "repo-src"),
     )
     try:
-        status = probe.wait(timeout=120)
+        status = probe.wait(timeout=30)
     except subprocess.TimeoutExpired:
         probe.kill()
         probe.wait()
@@ -246,6 +260,37 @@ def test_a_host_without_jobs_reports_it_and_succeeds(
     )
 
 
+def test_the_count_line_is_the_only_line_a_hidden_stage_prints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The forwarded report hides the child of a hidden stage and the stage picks it."""
+    records = _install(tmp_path, monkeypatch)
+    job = post_activation.Job(name="talker", module=_LOUD)
+    post_activation.run(
+        (job,),
+        package=_PACKAGE,
+        report=stream.Report(
+            verbose_stages=frozenset({"post-apply"}),
+            log_path=None,
+            stream_failure_tail=False,
+        ),
+        stage="post-apply",
+    )
+    loud = capsys.readouterr().out
+    post_activation.run(
+        (job,),
+        package=_PACKAGE,
+        report=stream.Report(
+            verbose_stages=frozenset(), log_path=None, stream_failure_tail=False
+        ),
+        stage="post-apply",
+    )
+    quiet = capsys.readouterr().out
+    assert [entry["module"] for entry in _records(records)] == [_LOUD, _LOUD]
+    assert _LOUD_LINE in loud
+    assert quiet == "post-activation-user-jobs: 1 post-activation user job(s)\n"
+
+
 def test_declared_order_is_preserved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -276,6 +321,53 @@ def test_an_unimportable_package_is_a_hard_error(
             package="a_package_that_is_not_importable",
         )
     assert "a_package_that_is_not_importable" in str(raised.value)
+
+
+def test_a_duplicate_job_name_is_a_hard_error_before_anything_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two jobs sharing a name are rejected before the first one starts."""
+    records = _install(tmp_path, monkeypatch)
+    with pytest.raises(post_activation.PostActivationError) as raised:
+        post_activation.run(
+            (
+                post_activation.Job(name="twice", module="job"),
+                post_activation.Job(name="twice", module="job"),
+            ),
+            package=_PACKAGE,
+        )
+    assert "twice" in str(raised.value)
+    assert not records.is_file()
+
+
+def test_a_single_file_module_is_not_a_package_and_is_a_hard_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An origin that is not ``__init__.py`` is rejected instead of resolving blindly."""
+    single = tmp_path / "post_activation_single.py"
+    single.write_text("", encoding="utf-8")
+    module = ModuleType("post_activation_single")
+    module.__file__ = str(single)
+    monkeypatch.setitem(sys.modules, "post_activation_single", module)
+    with pytest.raises(post_activation.PostActivationError) as raised:
+        post_activation.run(
+            (post_activation.Job(name="single", module="job"),),
+            package="post_activation_single",
+        )
+    assert "not a package" in str(raised.value)
+
+
+def test_a_package_that_was_not_imported_yet_is_imported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An installed package the apply has not imported resolves instead of hard-failing."""
+    records = _install(tmp_path, monkeypatch, _UNIMPORTED_PACKAGE)
+    monkeypatch.delitem(sys.modules, _UNIMPORTED_PACKAGE)
+    monkeypatch.syspath_prepend(str(tmp_path / "repo-src"))
+    post_activation.run(
+        (post_activation.Job(name="lazy", module="job"),), package=_UNIMPORTED_PACKAGE
+    )
+    assert [entry["module"] for entry in _records(records)] == ["job"]
 
 
 def test_job_is_frozen_and_hashable() -> None:
