@@ -23,7 +23,16 @@ from typing import NoReturn
 from nucleus import Invocation
 from nucleus.core import activation as core_activation
 from nucleus.core import cli as core_cli
-from nucleus.core import jsonio, output, platform_, process, space, stream, sudo
+from nucleus.core import (
+    jsonio,
+    output,
+    platform_,
+    post_activation,
+    process,
+    space,
+    stream,
+    sudo,
+)
 from nucleus.core.cli import (
     CommandSpec,
     Option,
@@ -47,11 +56,11 @@ from nucleus_apply import (
     rebuild,
     runlog,
     store,
-    terminal,
 )
 from nucleus_apply.console import ApplyError
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import cli as macos_cli
+from nucleus_macos import post_activation as macos_post_activation
 from nucleus_svc import caddy_trust
 
 """Public API of this module."""
@@ -1081,7 +1090,15 @@ def _post_rebuild(
     rebuild.install_repo_root(
         run.root, run.host, prefix=prefix, report=report, stage=stage
     )
-    terminal.run(env.user_root(), report=report, stage=stage)
+    # WHY only macOS: the job list is macOS-only, and this phase also runs the
+    # NixOS and standalone Home Manager orders, which have no job to run.
+    if platform.system() == "Darwin":
+        post_activation.run(
+            macos_post_activation.JOBS,
+            package="nucleus_macos",
+            report=report,
+            stage=stage,
+        )
     _prek_hooks(run.root, report=report, stage=stage)
     _caddy_trust(trust, prefix, report=report, stage=stage)
     outcome = post_apply.run(

@@ -190,7 +190,6 @@ _MODULE_DESTINATION_PATHS = (
     "src/nucleus_utils/git.nix",
     "src/nucleus_utils/hermes-agent.nix",
     "src/nucleus_utils/pwsh.nix",
-    "src/nucleus_utils/terminal-activations.nix",
     "src/nucleus_utils/wallpapers.nix",
     "src/nucleus_utils/shell/agent-env-vars.nix",
     "src/nucleus_utils/shell/aliases.nix",

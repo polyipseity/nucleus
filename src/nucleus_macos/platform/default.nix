@@ -367,27 +367,6 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     '';
   };
 
-  # WHY terminal-activations (last resort): Full Disk Access is lost inside the
-  # sudo process tree of darwin-rebuild switch, so these run in the user's
-  # terminal context where the TCC grant is inherited.
-  nucleus.terminalActivations = {
-    macos-configure-passwords-defaults = {
-      # WHY terminal-activations (last resort): the PassKit daemon reverts writes
-      # made during darwin-rebuild switch, so the .policy domain values only
-      # persist from a live user-terminal context.
-      command = macosStep "passwords_defaults" [ ];
-      order = 55;
-    };
-    macos-configure-safari-defaults = {
-      command = macosStep "safari_defaults" [ ];
-      order = 50;
-    };
-    macos-configure-universal-access = {
-      command = macosStep "universal_access" [ ];
-      order = 20;
-    };
-  };
-
   # gui-env-path
   # Single activation-time mechanism for macOS GUI environment variables:
   # launchctl setenv PATH with dedup, launchctl setenv for every non-PATH var

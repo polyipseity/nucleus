@@ -318,7 +318,9 @@ def _stub_darwin(
         lambda *a, **k: order.append("rebuild"),
     )
     monkeypatch.setattr(cli.gates, "repair", lambda *a, **k: order.append("repair"))
-    monkeypatch.setattr(cli.terminal, "run", lambda *a, **k: order.append("terminal"))
+    monkeypatch.setattr(
+        cli.post_activation, "run", lambda *a, **k: order.append("post-activation")
+    )
     monkeypatch.setattr(cli, "_prek_hooks", lambda r, **kwargs: order.append("prek"))
     monkeypatch.setattr(
         cli, "_caddy_trust", lambda _mode, _prefix, **kwargs: order.append("caddy")
@@ -360,7 +362,7 @@ def test_darwin_runs_every_phase_in_order(
         "repair",
         "sudo-verify",
         "repo-root",
-        "terminal",
+        "post-activation",
         "prek",
         "caddy",
         "post-apply",
@@ -427,7 +429,7 @@ def test_darwin_threads_the_session_prefix_to_privileged_phases(
         "repair",
         lambda _root, _host, _targets, **k: record("repair", k),
     )
-    monkeypatch.setattr(cli.terminal, "run", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli.post_activation, "run", lambda *_a, **_k: None)
     monkeypatch.setattr(cli, "_prek_hooks", lambda _root, **_k: None)
     monkeypatch.setattr(
         cli,
@@ -1854,6 +1856,9 @@ _TEST_DYNAMIC_ALLOWLIST = {
     ),
     ("nucleus_logs.store", "_msvcrt_locking", "import_module"): (
         "Windows-only msvcrt locking import in the shared append lock"
+    ),
+    ("nucleus.core.post_activation", "_source_root", "import_module"): (
+        "host package the caller names as a literal, resolved to its parent dir"
     ),
 }
 
