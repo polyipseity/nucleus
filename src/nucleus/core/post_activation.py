@@ -53,7 +53,7 @@ class Job:
 
 
 class PostActivationError(RuntimeError):
-    """A post-activation job failed, or the package that holds them cannot run."""
+    """A post-activation job failed, two jobs share a name, or the package cannot run."""
 
     def __init__(
         self, message: str, *, failures: Mapping[str, int] | None = None
@@ -116,8 +116,13 @@ def _source_root(package: str) -> Path:
     # apply has not imported yet is importable, and its jobs can run.
     try:
         module = importlib.import_module(package)
-    except ImportError:
-        _fail(f"the package {package!r} is not importable, so its jobs cannot run")
+    except ImportError as error:
+        # WHY the error text: an import that breaks inside the package is a
+        # different defect from a missing one, and only the text tells them apart.
+        _fail(
+            f"the package {package!r} is not importable ({error}),"
+            " so its jobs cannot run"
+        )
     origin = module.__file__
     # WHY the empty check too: a module with a blank file name cannot be resolved.
     if origin is None or origin == "":
@@ -162,7 +167,9 @@ def _environment(source: Path) -> dict[str, str]:
     """
     root = str(source)
     inherited = os.environ.get(_PATH_ENV)
-    if inherited is None:
+    # WHY the empty check too: a set-but-empty value would otherwise append a bare
+    # separator, which is not the same path the absent case hands the child.
+    if inherited is None or inherited == "":
         return {_PATH_ENV: root}
     return {_PATH_ENV: f"{root}{os.pathsep}{inherited}"}
 

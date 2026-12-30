@@ -113,11 +113,11 @@ def _records(records: Path) -> list[dict[str, object]]:
 
 def _environment(src_root: Path) -> dict[str, str]:
     """Return the environment that lets ``src_root`` and this repository import."""
-    inherited = os.environ.get("PYTHONPATH", "")
-    path = os.pathsep.join(
-        entry for entry in (_REPO_SRC, str(src_root), inherited) if entry
-    )
-    return {**os.environ, "PYTHONPATH": path}
+    entries = [_REPO_SRC, str(src_root)]
+    inherited = os.environ.get("PYTHONPATH")
+    if inherited is not None and inherited != "":
+        entries.append(inherited)
+    return {**os.environ, "PYTHONPATH": os.pathsep.join(entries)}
 
 
 def test_the_job_runs_as_a_package_module_under_this_interpreter(
@@ -164,6 +164,12 @@ def test_pythonpath_carries_the_directory_that_imports_the_package(
     entry = _records(records)[0]
     first = str(entry["pythonpath"]).split(os.pathsep)[0]
     assert first == str((tmp_path / "repo-src").resolve())
+    monkeypatch.setenv("PYTHONPATH", "")
+    post_activation.run(
+        (post_activation.Job(name="path", module="job"),), package=_PACKAGE
+    )
+    empty = _records(records)[1]
+    assert empty["pythonpath"] == first
 
 
 def test_a_job_reading_stdin_sees_eof_under_a_held_open_stdin(
