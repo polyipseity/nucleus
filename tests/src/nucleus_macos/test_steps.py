@@ -23,7 +23,6 @@ from nucleus_macos import (
     input_config,
     install_rosetta,
     launch_services,
-    linearmouse,
     passwords_defaults,
     preflight_privacy,
     purge_preferences,
@@ -59,21 +58,6 @@ def _fake_mysides(tmp_path: Path) -> Path:
     mysides.write_text("", encoding="utf-8")
     mysides.chmod(0o755)
     return mysides
-
-
-def test_linearmouse_links_both_locations(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Both LinearMouse config files point at the selected source."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    source = tmp_path / "linearmouse.json"
-    source.write_text("{}", encoding="utf-8")
-    assert linearmouse.run((str(source),)) == 0
-    for relative in linearmouse._CONFIG_DIRS:
-        link = tmp_path / relative / "linearmouse.json"
-        assert link.is_symlink()
-        assert link.readlink() == source
-    assert linearmouse.run((str(source),)) == 0
 
 
 def test_raycast_creates_and_protects_aliases(

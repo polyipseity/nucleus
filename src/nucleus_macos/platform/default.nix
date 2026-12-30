@@ -215,12 +215,14 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     # linearmouse-config
     # check-suppress:config-method: method 1 (writable symlink) -- repo changes take effect without rebuild.
     # Creates out-of-store symlinks for LinearMouse's runtime config files
-    # pointing into the repository tree. Resolves the repo root at activation
-    # time so the link survives repo relocations and rebuilds without stale
-    # store paths.
+    # pointing into the live checkout. The step receives the repo-relative path
+    # and resolves the repository root at activation time, so the link never
+    # names a store snapshot and survives repo relocations and rebuilds.
     # check-suppress:config-method: method 1 (writable symlink) -- linearmouse/linearmouse.json is symlinked by the macosConfigureLinearmouse step (nucleus_macos.linearmouse)
     macosConfigureLinearmouse = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      ${macosStep "linearmouse" [ (lib.escapeShellArg linearmouseConfigFile) ]}
+      ${macosStep "linearmouse" [
+        (lib.escapeShellArg "${overlay.toRepoRelPath linearmouseConfigFile}")
+      ]}
     '';
 
     macosConfigureLaunchServices = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
