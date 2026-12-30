@@ -307,7 +307,33 @@ def test_the_live_entry_point_syncs_the_checkout_not_the_snapshot(
         (project / "rv.lock").write_text("version = 1\n")
         return runner(argv)
 
-    rv_packages.rv_packages_live(enabled=True, rv_exe=binary, run=sync)
+    rv_packages.rv_packages_live(
+        Path("/nix/store/abc/nucleus"), enabled=True, rv_exe=binary, run=sync
+    )
+    assert runner.calls == [(binary, "sync")]
+    assert runner.cwds == [project]
+
+
+def test_a_declared_checkout_is_the_hint_for_the_live_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    restore_published_environment: None,
+) -> None:
+    """A non-store declared root is published, so the sync runs in that checkout."""
+    _library(monkeypatch, tmp_path)
+    declared = _project(tmp_path / "declared")
+    (declared / "src" / "flake.nix").write_text("[inputs]\n", encoding="utf-8")
+    project = declared / "src" / "lockfiles"
+    binary = _rv(tmp_path)
+    runner = _Runner()
+
+    def sync(argv: Sequence[str]) -> int:
+        """Write a non-empty lockfile, as rv would, then answer zero."""
+        (project / "rv.lock").write_text("version = 1\n")
+        return runner(argv)
+
+    rv_packages.rv_packages_live(declared, enabled=True, rv_exe=binary, run=sync)
+    assert os.environ["NUCLEUS_REPO_ROOT"] == str(declared)
     assert runner.calls == [(binary, "sync")]
     assert runner.cwds == [project]
 
@@ -328,7 +354,12 @@ def test_an_unresolvable_checkout_is_reported_once(
 
     monkeypatch.setattr(repo, "repository_root", unresolved)
     with pytest.raises(rv_packages.RvPackagesError, match=re.escape(cause)):
-        rv_packages.rv_packages_live(enabled=True, rv_exe=_rv(tmp_path), run=_Runner())
+        rv_packages.rv_packages_live(
+            Path("/nix/store/abc/nucleus"),
+            enabled=True,
+            rv_exe=_rv(tmp_path),
+            run=_Runner(),
+        )
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == f"rv-packages: error: {cause}\n"
@@ -338,17 +369,19 @@ def test_the_entry_point_passes_the_enabled_flag_and_the_binary(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The entry point reads ``--enabled`` and ``--rv-exe`` for the live sync."""
-    recorded: list[tuple[bool, str]] = []
+    recorded: list[tuple[Path, bool, str]] = []
     monkeypatch.setattr(
         rv_packages,
         "rv_packages_live",
-        lambda *, enabled, rv_exe, **kwargs: recorded.append((enabled, rv_exe)),
+        lambda repo_root, *, enabled, rv_exe, **kwargs: recorded.append(
+            (repo_root, enabled, rv_exe)
+        ),
     )
     status = service_entries.rv_packages_main(
         ("--repo-root", os.getcwd(), "--enabled", "true", "--rv-exe", "C:\\rv.exe")
     )
     assert status == 0
-    assert recorded == [(True, "C:\\rv.exe")]
+    assert recorded == [(Path(os.getcwd()), True, "C:\\rv.exe")]
     assert capsys.readouterr() == ("", "")
 
 

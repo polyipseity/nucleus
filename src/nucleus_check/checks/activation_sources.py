@@ -1,12 +1,14 @@
 """Step 17: every repository path the activation names exists in the checkout.
 
 A step that names a path the tree does not hold aborts a switch partway through,
-and no other step reads those paths. The names are imported from the code that
-uses them rather than restated here: the Pi seeds from
-:mod:`nucleus_utils.agents`, the payload pins from the harness-model registry the
-merge reads, the LinearMouse file from the overlay selection, and the rv entry
-from the POSIX Home Manager module. Every failure is reported in one run, so one
-commit can fix the whole set.
+and no other step reads those paths. The Pi seeds and the harness payload pins
+are imported from the code that uses them: the seeds from
+:mod:`nucleus_utils.agents` and the pins from the harness-model registry the
+merge reads. The LinearMouse file and the rv entry are Nix-derived strings
+restated here from their owners, ``src/nucleus_macos/platform/default.nix`` and
+``src/nucleus_utils/agents.nix``, because no Python import can read a Nix
+expression. Every failure is reported in one run, so one commit can fix the whole
+set.
 """
 
 import re
@@ -23,7 +25,11 @@ from nucleus_utils import agents
 """Public API of this module."""
 __all__ = ("run",)
 
-"""The LinearMouse config the macOS activation links instead of deploying a copy."""
+"""
+The LinearMouse config the macOS activation links instead of deploying a copy.
+
+The path is selected by ``src/nucleus_macos/platform/default.nix``.
+"""
 _LINEARMOUSE = "src/users/default/linearmouse/linearmouse.json"
 
 """The POSIX Home Manager module whose activation entries this step reads."""
@@ -52,8 +58,13 @@ unterminated block comment in the window runs to its end, which drops the rest.
 """
 _RV_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)|#[^\n]*", re.DOTALL)
 
-"""The entry's assignment on a line of its own, which opens the declaration."""
-_RV_DECLARATION = re.compile(rf"\s*{_RV_ENTRY}\s*=")
+"""
+The entry's assignment on a line of its own, which opens the declaration.
+
+The leading whitespace is anchored at the line's start, so a declaration that a
+leading ``#`` comments out does not open one.
+"""
+_RV_DECLARATION = re.compile(rf"^\s*{_RV_ENTRY}\s*=")
 
 """How many lines from the declaration the wrapping host test may sit below."""
 _RV_WINDOW = 2

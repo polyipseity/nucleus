@@ -5,8 +5,8 @@ is a no-op, a present manifest without rv is a hard error, and an absent
 lockfile is generated and reported as needing a commit. A present lockfile is
 synced with ``--locked``, so drift fails the apply instead of quietly rewriting
 the pin. Activation hands the step the flake's read-only store snapshot, so
-``rv_packages_live`` resolves the checkout and the sync never writes into the
-store.
+``rv_packages_live`` resolves the checkout from the declared root and the sync
+never writes into the store.
 
 WHY rv at all: the step runs only on Windows. Windows pre-installs R libraries
 through rv while POSIX takes R, its libraries, and their packages from the Nix R
@@ -104,6 +104,7 @@ def rv_packages(
 
 
 def rv_packages_live(
+    repo_root: Path,
     *,
     enabled: bool,
     rv_exe: str = "",
@@ -116,13 +117,15 @@ def rv_packages_live(
     WHY the checkout: activation hands this step the flake's ``repoRoot``, a
     read-only store snapshot, while the sync writes its lockfile into the
     project, so the live root is resolved here rather than by each front door.
+    ``repo_root`` is load-bearing: it is the declared root, and
+    ``repo.live_root`` takes it as the input to its resolution.
 
     Raises:
         RvPackagesError: When the checkout cannot be resolved, rv is missing, the
             sync fails, or it leaves no usable lockfile behind.
     """
     try:
-        checkout = repo.repository_root()
+        checkout = repo.live_root(repo_root)
     except repo.RepositoryError as cause:
         # WHY translated: an unresolvable checkout is this step's own failure, so
         # it must report one labelled line rather than escape as a traceback.

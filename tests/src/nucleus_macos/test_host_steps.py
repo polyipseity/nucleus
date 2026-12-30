@@ -458,6 +458,28 @@ def test_linearmouse_resolves_the_checkout(
         assert (home / config_dir / "linearmouse.json").resolve() == source.resolve()
 
 
+def test_linearmouse_links_twice_keeps_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second run keeps both links on the checkout and still succeeds."""
+    live = checkout(tmp_path)
+    relative = "src/users/default/linearmouse/linearmouse.json"
+    source = live / relative
+    source.parent.mkdir(parents=True)
+    source.write_text("{}", encoding="utf-8")
+    home = point_home(monkeypatch, tmp_path / "home")
+    monkeypatch.setattr(repo, "repository_root", lambda: live)
+    assert linearmouse.run((relative,)) == 0
+    assert linearmouse.run((relative,)) == 0
+    for config_dir in (
+        Path(".config/linearmouse"),
+        Path("Library/Application Support/linearmouse"),
+    ):
+        link = home / config_dir / "linearmouse.json"
+        assert link.is_symlink()
+        assert link.resolve() == source.resolve()
+
+
 def test_linearmouse_refuses_a_missing_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

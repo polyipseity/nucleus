@@ -1323,10 +1323,11 @@ def test_rv_packages_entry_threads_report_and_stage_to_the_core_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A Windows service entry rejects an unusable root and threads report and stage."""
-    seen: list[tuple[stream.Report | None, str]] = []
+    seen: list[tuple[Path, stream.Report | None, str]] = []
     report = stream.Report(frozenset(), tmp_path / "apply.log")
 
     def fake(
+        repo_root: Path,
         *,
         enabled: bool,
         rv_exe: str,
@@ -1334,9 +1335,9 @@ def test_rv_packages_entry_threads_report_and_stage_to_the_core_step(
         report: stream.Report | None = None,
         stage: str = "",
     ) -> None:
-        """Record the threaded options without touching rv."""
+        """Record the declared root and threaded options without touching rv."""
         del enabled, rv_exe, run
-        seen.append((report, stage))
+        seen.append((repo_root, report, stage))
 
     monkeypatch.setattr(service_entries.rv_packages, "rv_packages_live", fake)
     assert (
@@ -1354,7 +1355,7 @@ def test_rv_packages_entry_threads_report_and_stage_to_the_core_step(
         stage="post-apply",
     )
     assert status == 0
-    assert seen == [(report, "post-apply")]
+    assert seen == [(tmp_path, report, "post-apply")]
 
 
 def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(

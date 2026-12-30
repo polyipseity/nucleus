@@ -1003,6 +1003,7 @@ def rv_packages_main(
         return 2
     try:
         rv_packages.rv_packages_live(
+            repo_root,
             enabled=_flag(parsed["--enabled"]),
             rv_exe=parsed.get("--rv-exe", ""),
             report=report,

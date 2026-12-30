@@ -66,6 +66,17 @@ _COMMENTED_MODULE = """\
 }
 """
 
+"""A POSIX home-manager module whose rv declaration is commented out entirely."""
+_COMMENTED_OUT_DECLARATION_MODULE = """\
+{
+  config = {
+    # provisionRvPackages = lib.mkIf pkgs.stdenv.hostPlatform.isWindows ''
+    #   nucleus packages sync-rv "${repoRoot}"
+    # '';
+  };
+}
+"""
+
 
 @pytest.fixture(autouse=True)
 def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -207,6 +218,15 @@ def test_a_commented_out_rv_guard_fails(
     assert "provisionRvPackages" in reported
     assert "provisionRvPackages =" in reported
     assert "lib.mkIf" in reported
+
+
+def test_a_fully_commented_out_rv_declaration_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A declaration only a comment holds is no declaration at all."""
+    root = _repo(tmp_path, module=_COMMENTED_OUT_DECLARATION_MODULE)
+    assert activation_sources.run(_step(root), ()) == 0
+    assert "every activation source resolves" in capsys.readouterr().out
 
 
 def test_an_absent_rv_entry_passes(
