@@ -2,6 +2,8 @@
 
 import dataclasses
 import importlib
+import subprocess
+import sys
 from dataclasses import FrozenInstanceError
 
 import pytest
@@ -52,3 +54,32 @@ def test_the_job_list_is_immutable() -> None:
     for field in dataclasses.fields(job):
         with pytest.raises(FrozenInstanceError):
             setattr(job, field.name, ())
+
+
+def test_the_production_entry_point_hands_its_arguments_to_the_step() -> None:
+    """``python -m nucleus_macos`` runs the named step with exactly the rest."""
+    named = subprocess.run(
+        (sys.executable, "-m", "nucleus_macos", "universal_access", "extra"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    # WHY the usage error: the step rejects an argument vector that is not empty,
+    # so this line proves the extra word travelled past the dispatcher as argv[0].
+    assert named.returncode == 1
+    assert named.stderr.strip() == (
+        "macos-configure-universal-access: error: usage:"
+        " macos-configure-universal-access"
+    )
+    unnamed = subprocess.run(
+        (sys.executable, "-m", "nucleus_macos"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    # WHY the status and the line: a dispatcher handed its whole ``sys.argv`` would
+    # import the entry point's own path and trace instead of reporting this.
+    assert unnamed.returncode == 2
+    assert unnamed.stderr.strip() == (
+        "nucleus apply internal macos: error: no step module given"
+    )
