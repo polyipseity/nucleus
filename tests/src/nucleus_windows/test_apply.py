@@ -11,11 +11,11 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import process, stream, sudo
+from nucleus.core import logs_settings, process, stream, sudo
 from nucleus.core.jsonio import JSON
 from nucleus.dsc import apply as dsc_apply
 from nucleus.dsc import document as dsc_document
-from nucleus_apply import runlog
+from nucleus_apply import console, runlog
 from nucleus_windows import apply as apply_module
 from nucleus_windows import user_registry
 
@@ -865,3 +865,50 @@ def test_a_usage_error_is_written_to_the_run_log(
     log = next((tmp_path / "logs").glob("apply-*.log"))
     content = log.read_text(encoding="utf-8")
     assert content.count("apply: error: unknown option '--mystery'") == 1
+
+
+def _converging_apply(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """Install a checkout root and a convergence that succeeds without a step."""
+    root.mkdir()
+    monkeypatch.setattr(apply_module.log_management, "repo_root", lambda: root)
+    monkeypatch.setattr(apply_module, "_apply", lambda *_args, **_kwargs: None)
+
+
+def test_a_run_log_that_fails_to_close_reports_one_line_and_status_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A log whose close raises is one F1 summary and status 1, never a traceback."""
+    _converging_apply(monkeypatch, tmp_path / "repo")
+
+    def fail_close(_log: logs_settings.CappedLog) -> None:
+        """Refuse to close the log, as a full or unwritable one does."""
+        raise console.ApplyError("the run log is unwritable")
+
+    monkeypatch.setattr(logs_settings.CappedLog, "close", fail_close)
+    assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 1
+    err = capsys.readouterr().err
+    summary = "preflight: ApplyError: the run log is unwritable"
+    assert err.count(summary) == 1
+    assert "Traceback (most recent call last)" not in err
+
+
+def test_a_run_log_that_fails_to_open_reports_one_line_and_status_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A log whose open raises is one F1 summary and status 1, never a traceback."""
+    _converging_apply(monkeypatch, tmp_path / "repo")
+
+    def fail_claim(_path: Path, _label: str) -> logs_settings.CappedLog:
+        """Refuse to open the log, as a default the schema cannot supply does."""
+        raise logs_settings.LoggingDefaultError("run log limit is no integer")
+
+    monkeypatch.setattr(runlog.logs_settings, "claim", fail_claim)
+    assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 1
+    err = capsys.readouterr().err
+    summary = "preflight: ApplyError: run log limit is no integer"
+    assert err.count(summary) == 1
+    assert "Traceback (most recent call last)" not in err

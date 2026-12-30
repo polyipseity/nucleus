@@ -443,25 +443,22 @@ def main(invocation: Invocation) -> int:
     try:
         log = runlog.RunLog.create(log_management.repo_root())
         state.log = log
-    except Exception as error:  # noqa: BLE001 - pre-log failure boundary
-        return _report_failure(error, state)
-    with log:
-        try:
+        with log:
             try:
                 parsed = core_cli.parse_invocation(
                     COMMAND_SPEC, invocation, allow_hidden=True
                 )
+                if parsed.help:
+                    return core_cli.write_help(COMMAND_SPEC, parsed.command)
+                options = _apply_options(parsed)
+                _apply(options, log=log, state=state)
+                return 0
             except UsageError as error:
                 return core_cli.fail_usage(COMMAND_SPEC, error)
-            if parsed.help:
-                return core_cli.write_help(COMMAND_SPEC, parsed.command)
-            options = _apply_options(parsed)
-            _apply(options, log=log, state=state)
-            return 0
-        except UsageError as error:
-            return core_cli.fail_usage(COMMAND_SPEC, error)
-        except Exception as error:  # noqa: BLE001 - top-level failure boundary
-            return _report_failure(error, state)
+            except Exception as error:  # noqa: BLE001 - top-level failure boundary
+                return _report_failure(error, state)
+    except Exception as error:  # noqa: BLE001 - run-log failure boundary
+        return _report_failure(error, state)
 
 
 def _report_failure(error: Exception, state: _RunState) -> int:
