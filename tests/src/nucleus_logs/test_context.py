@@ -83,7 +83,12 @@ def test_the_cap_is_independent_of_the_rotation_threshold(
 
 def test_the_size_fallback_is_the_rotation_constant() -> None:
     """The logs size fallback is the rotation constant, never the run-log budget."""
-    assert cli._DEFAULT_MAX_SIZE == str(context.ROTATION_MAX_SIZE)
+    assert cli._DEFAULT_MAX_SIZE == str(logs_settings.ROTATION_MAX_SIZE)
+
+
+def test_the_rotation_constant_has_one_owner() -> None:
+    """The rotation threshold lives in the core reader, not in this command's context."""
+    assert not hasattr(context, "ROTATION_MAX_SIZE")
 
 
 def test_a_default_the_schema_cannot_supply_stays_the_commands_own_error(

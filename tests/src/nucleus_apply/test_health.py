@@ -310,3 +310,39 @@ def test_health_store_audit_skips_the_session_when_audit_will_not_run(
         prefix=sudo.SUDO_PREFIX,
     )
     assert seen == []
+
+
+def test_the_log_size_default_comes_from_the_shared_reader(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The log check rotates at the size the shared reader answers, under the apply label."""
+    user_root = tmp_path / "user-logs"
+    system_root = tmp_path / "system-logs"
+    subdir = user_root / "demo"
+    subdir.mkdir(parents=True)
+    system_root.mkdir()
+    (subdir / "stdout.log").write_text("x" * 2048, encoding="utf-8")
+    monkeypatch.setattr(health.env, "log_dir", lambda root: user_root)
+    monkeypatch.setattr(health.env, "system_log_dir", lambda root: system_root)
+    monkeypatch.setattr(
+        health.env,
+        "services_document",
+        lambda root: {"demo": {"logging": {"dirs": {"user": ["demo"]}}}},
+    )
+    seen: list[tuple[Path | None, str, str, str]] = []
+
+    def reader(root: Path | None, field: str, fallback: str, command: str) -> str:
+        """Record the shared read and answer the configured size."""
+        seen.append((root, field, fallback, command))
+        return "1024"
+
+    monkeypatch.setattr(health.logs_settings, "logging_default", reader)
+    health._check_log_health(tmp_path)
+    assert seen == [
+        (tmp_path, "maxSize", str(health.logs_settings.ROTATION_MAX_SIZE), "apply")
+    ]
+    captured = capsys.readouterr()
+    assert "exceeds maxSize (1024 bytes); rotating now" in captured.out
+    assert "health: logs ok\n" in captured.out

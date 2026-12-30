@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from nucleus.core import cli as core_cli
-from nucleus.core import jsonio, stream
+from nucleus.core import jsonio, logs_settings, stream
 from nucleus_svc import console, context, entries
 from nucleus_svc import registry as registry_module
 
@@ -366,7 +366,9 @@ def _effective(document: Mapping[str, jsonio.JSON], key: str) -> dict[str, jsoni
     logging = context.object_of(service.get("logging")) or {}
     return {
         "capture": _first(host.get("capture"), logging.get("capture"), "all"),
-        "maxSize": _first(host.get("maxSize"), logging.get("maxSize"), 10000000),
+        "maxSize": _first(
+            host.get("maxSize"), logging.get("maxSize"), logs_settings.ROTATION_MAX_SIZE
+        ),
         "maxFiles": _first(host.get("maxFiles"), logging.get("maxFiles"), 4),
         "compress": _first(host.get("compress"), logging.get("compress"), True),
         "sanitize": _first(host.get("sanitize"), logging.get("sanitize"), True),

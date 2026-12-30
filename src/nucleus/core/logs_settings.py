@@ -3,13 +3,9 @@
 ``nucleus logs rotate`` takes its threshold from ``maxSize`` in
 ``src/nucleus_svc/services.schema.json``, and this module is the reader every
 command shares, so two commands cannot disagree about one field's name, its
-scalar rendering, or its warning.
-
-Two readers stay outside it on purpose, because their severity contracts differ:
-``src/nucleus_gc/logs.py`` abandons the run when a default it needs is unreadable
-or of the wrong shape, and ``src/nucleus_apply/health.py`` answers a built-in
-size when the schema carries none. A shared reader cannot serve both without
-downgrading the first failure to a warning or turning the second into one.
+scalar rendering, or its warning. The reader has two modes: ``nucleus logs`` and
+``nucleus apply`` read it tolerantly and keep a built-in fallback with a warning,
+while ``nucleus gc`` reads it strictly and abandons the run on the same faults.
 
 The run log file the apply console tee and the hidden-stage reporter both append
 to is handed out here as well: its byte budget, the bytes it drops, and the one
@@ -31,6 +27,7 @@ from nucleus.core.output import Level
 
 """Public API of this module."""
 __all__ = (
+    "ROTATION_MAX_SIZE",
     "RUN_LOG_LIMIT",
     "CappedLog",
     "LoggingDefaultError",
@@ -49,12 +46,15 @@ _LOGGING = ("definitions", "loggingEntry", "properties")
 """The schema every logging default comes from, under the checkout."""
 _SCHEMA = Path("src") / "nucleus_svc" / "services.schema.json"
 
+"""The size one service log rotates at, unlike ``RUN_LOG_LIMIT``, which caps a run log that never rotates."""
+ROTATION_MAX_SIZE = 10_000_000
+
 """The byte budget every run log stops growing at, which no schema value moves."""
 RUN_LOG_LIMIT = 10_000_000
 
 
 class LoggingDefaultError(Exception):
-    """A logging default the schema carries is not the shape its field needs."""
+    """A logging default the schema cannot supply, or supplies in a shape no field can use."""
 
 
 class CappedLog:
@@ -180,15 +180,31 @@ def join(path: Path) -> CappedLog | None:
 
 
 def logging_default(
-    root: Path | None, field: str, fallback: str, command: str = _COMMAND
+    root: Path | None,
+    field: str,
+    fallback: str,
+    command: str = _COMMAND,
+    *,
+    strict: bool = False,
 ) -> str:
     """Return the schema default of ``field`` as text, or ``fallback`` with a warning.
 
     ``root`` is the checkout the caller resolved, and ``None`` is a checkout it
-    could not resolve. A missing, unreadable, or defaultless schema warns under
-    ``command`` and answers ``fallback``, while a default of the wrong shape raises.
+    could not resolve.
+
+    Two modes read the one schema. Tolerant mode, the default, warns under
+    ``command`` and answers ``fallback`` when the checkout is unresolvable, the
+    schema is missing or unreadable, or the schema carries no default. Strict mode
+    raises :class:`LoggingDefaultError` for those instead of warning, so a caller
+    that cannot continue on a built-in value abandons the run rather than guessing.
+    A default that is ``null`` or ``false`` means ``fallback`` in both modes, and a
+    default of any other non-scalar shape raises in both.
+
+    Raises:
+        LoggingDefaultError: When the default ``field`` names is not a scalar, or
+            when ``strict`` is set and the schema cannot supply one at all.
     """
-    value = _value(root, field, fallback, command)
+    value = _value(root, field, fallback, command, strict)
     return fallback if value is None else _scalar_text(value, field)
 
 
@@ -201,14 +217,15 @@ def run_log_limit() -> int:
 
 
 def _value(
-    root: Path | None, field: str, fallback: str, command: str
+    root: Path | None, field: str, fallback: str, command: str, strict: bool
 ) -> jsonio.JSON | None:
-    """Return the schema default of ``field``, warning when there is none to return.
+    """Return the schema default of ``field``, warning or raising when there is none to return.
 
     A default that is ``null`` or ``false`` counts as an absent one, because a
-    falsy threshold is no threshold.
+    falsy threshold is no threshold, and it falls back in both modes.
     """
     if root is None:
+        _strict_only(strict, f"{field} default unreadable: no repo root resolved")
         _warn(
             command,
             f"repo root unresolvable; using the built-in {field} default {fallback}",
@@ -216,6 +233,7 @@ def _value(
         return None
     schema = root / _SCHEMA
     if not schema.is_file():
+        _strict_only(strict, f"{field} default unreadable: {schema} not found")
         _warn(
             command,
             f"services.schema.json not found; using the built-in {field} default"
@@ -225,14 +243,20 @@ def _value(
     try:
         document = jsonio.read(schema)
     except (OSError, ValueError) as error:
+        _strict_only(strict, f"{field} default unreadable: {schema} ({error})")
         _warn(
             command,
             f"services.schema.json is unreadable ({error}); using the built-in"
             f" {field} default {fallback}",
         )
         return None
-    node = _logging_default(document, field)
-    if node is None or node is False:
+    declared, node = _logging_default(document, field)
+    if not declared:
+        _strict_only(
+            strict,
+            f"{field} default unreadable: {schema} carries no {field} default",
+        )
+    if not declared or node is None or node is False:
         _warn(
             command,
             f"services.schema.json has no {field} default; using the built-in"
@@ -242,15 +266,21 @@ def _value(
     return node
 
 
-def _logging_default(document: jsonio.JSON, field: str) -> jsonio.JSON:
-    """Return the logging default of ``field``, or ``None`` when the schema has none."""
+def _logging_default(document: jsonio.JSON, field: str) -> tuple[bool, jsonio.JSON]:
+    """Return whether the schema declares a ``field`` default, and the value it carries."""
     node: jsonio.JSON = document
     for key in (*_LOGGING, field, "default"):
         object_node = _object(node)
         if object_node is None or key not in object_node:
-            return None
+            return False, None
         node = object_node[key]
-    return node
+    return True, node
+
+
+def _strict_only(strict: bool, message: str) -> None:
+    """Raise ``message`` when the read is strict, leaving the tolerant caller its warning."""
+    if strict:
+        raise LoggingDefaultError(message)
 
 
 def _scalar_text(value: jsonio.JSON, field: str) -> str:

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 
 from nucleus.core import cli as core_cli
+from nucleus.core import logs_settings
 from nucleus.core.cli import CommandSpec, Option, Parsed, Positional, Subcommand
 from nucleus_logs import cli as logs_cli
 
@@ -239,7 +240,10 @@ _VALUE_HELP: Mapping[
 ] = MappingProxyType(
     {
         "--log-max-size": (
-            "Log rotation max file size before rotation (default: 10000000).",
+            (
+                "Log rotation max file size before rotation"
+                f" (default: {logs_settings.ROTATION_MAX_SIZE})."
+            ),
             "BYTES",
             "bytes",
             None,

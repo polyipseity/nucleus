@@ -3,7 +3,8 @@
 Every resolver here covers the host name, the log roots, and the rotation
 defaults the services schema supplies. The log-root templates and their errors
 come from :mod:`nucleus.core.services`, and the defaults from
-:mod:`nucleus.core.logs_settings`, whose own run-log budget none of them moves.
+:mod:`nucleus.core.logs_settings`, which owns the fallback sizes as well as its
+own run-log budget.
 """
 
 import os
@@ -14,7 +15,6 @@ from nucleus_logs import console
 
 """Public API of this module."""
 __all__ = (
-    "ROTATION_MAX_SIZE",
     "SCOPES",
     "host_name",
     "repository_root",
@@ -23,9 +23,6 @@ __all__ = (
     "system_log_dir",
     "user_log_dir",
 )
-
-"""The rotation size ``nucleus logs`` and ``nucleus gc`` fall back to with no schema value."""
-ROTATION_MAX_SIZE = 10_000_000
 
 """The scopes ``--scope`` accepts, as the usage line spells them."""
 SCOPES = ("user", "system")

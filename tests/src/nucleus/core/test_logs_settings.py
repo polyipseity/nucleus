@@ -1,6 +1,7 @@
 """Tests for the logging-default reader the commands share, and the run-log cap."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -22,10 +23,21 @@ _REPOSITORY = Path(__file__).resolve().parents[4]
 """The rotation fallback the command passes when no checkout resolves."""
 _FALLBACK = "10000000"
 
+"""The one module that owns the rotation size, and so may spell it."""
+_OWNER = "src/nucleus/core/logs_settings.py"
+
+"""A ten-million literal, bounded so a longer number cannot match as a substring."""
+_ROTATION_SIZE = re.compile(r"(?<![\d_])10_?000_?000(?![\d_])")
+
+
+def _schema_file(root: Path) -> Path:
+    """Return the logging schema path inside ``root``."""
+    return root / "src" / "nucleus_svc" / "services.schema.json"
+
 
 def _schema(root: Path, properties: dict[str, object]) -> Path:
     """Write a checkout whose logging entry carries ``properties`` and return it."""
-    schema = root / "src" / "nucleus_svc" / "services.schema.json"
+    schema = _schema_file(root)
     schema.parent.mkdir(parents=True)
     (root / "src" / "flake.nix").touch()
     document: dict[str, object] = {
@@ -101,8 +113,7 @@ def test_an_unreadable_schema_warns_and_keeps_the_fallback(
 ) -> None:
     """A schema that is not JSON warns and keeps the fallback instead of crashing."""
     root = _checkout(tmp_path / "repo")
-    schema = root / "src" / "nucleus_svc" / "services.schema.json"
-    schema.write_text("{not json", encoding="utf-8")
+    _schema_file(root).write_text("{not json", encoding="utf-8")
     assert logs_settings.logging_default(root, "maxSize", _FALLBACK) == _FALLBACK
     assert capsys.readouterr().err.startswith(
         "logs: warning: services.schema.json is unreadable"
@@ -119,3 +130,55 @@ def test_a_schema_without_the_size_default_warns_and_keeps_the_fallback(
         "logs: warning: services.schema.json has no maxSize default; using the"
         " built-in default 10000000\n"
     )
+
+
+def test_a_strict_read_raises_where_the_tolerant_read_warns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each fault the tolerant mode warns about stops the strict mode instead."""
+    missing = tmp_path / "missing"
+    (missing / "src" / "nucleus_svc").mkdir(parents=True)
+    (missing / "src" / "flake.nix").touch()
+    unreadable = _checkout(tmp_path / "unreadable")
+    _schema_file(unreadable).write_text("{not json", encoding="utf-8")
+    defaultless = _schema(tmp_path / "defaultless", {"maxFiles": {"default": 4}})
+    for root in (None, missing, unreadable, defaultless):
+        assert logs_settings.logging_default(root, "maxSize", _FALLBACK) == _FALLBACK
+        with pytest.raises(logs_settings.LoggingDefaultError):
+            logs_settings.logging_default(root, "maxSize", _FALLBACK, strict=True)
+    assert capsys.readouterr().err.count("logs: warning:") == 4
+
+
+@pytest.mark.parametrize("value", [None, False])
+def test_a_null_or_false_default_means_the_fallback_in_both_modes(
+    value: object, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A schema that deliberately carries no threshold falls back even under strict."""
+    root = _checkout(tmp_path / "repo", value)
+    assert logs_settings.logging_default(root, "maxSize", _FALLBACK) == _FALLBACK
+    assert (
+        logs_settings.logging_default(root, "maxSize", _FALLBACK, strict=True)
+        == _FALLBACK
+    )
+    assert capsys.readouterr().err.count("logs: warning:") == 2
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_a_non_scalar_default_raises_in_both_modes(
+    strict: bool, tmp_path: Path
+) -> None:
+    """A default the rotation flag cannot be passed as raises whatever the mode."""
+    root = _checkout(tmp_path / "repo", ["big"])
+    with pytest.raises(logs_settings.LoggingDefaultError):
+        logs_settings.logging_default(root, "maxSize", _FALLBACK, strict=strict)
+
+
+def test_no_other_module_spells_the_rotation_size() -> None:
+    """The rotation size is spelled once, in the one module that owns it."""
+    offenders = [
+        path.relative_to(_REPOSITORY).as_posix()
+        for path in sorted((_REPOSITORY / "src").rglob("*.py"))
+        if path.relative_to(_REPOSITORY).as_posix() != _OWNER
+        and _ROTATION_SIZE.search(path.read_text(encoding="utf-8")) is not None
+    ]
+    assert offenders == []

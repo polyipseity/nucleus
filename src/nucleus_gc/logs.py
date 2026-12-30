@@ -3,25 +3,20 @@
 import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import cast
 
-from nucleus.core import jsonio, stream, sudo
+from nucleus.core import logs_settings, stream, sudo
 from nucleus.core.command import command_argv
 from nucleus_gc import console, context
 from nucleus_gc.options import Options
-from nucleus_logs import context as logs_context
 
 """Public API of this module."""
 __all__ = ("rotate_and_expire",)
-
-"""The schema location of the logging defaults."""
-_LOGGING = ("definitions", "loggingEntry", "properties")
 
 """The fallback each logging default uses when absent or false."""
 _FALLBACKS: Mapping[str, str] = {
     "compress": "true",
     "maxFiles": "4",
-    "maxSize": str(logs_context.ROTATION_MAX_SIZE),
+    "maxSize": str(logs_settings.ROTATION_MAX_SIZE),
 }
 
 
@@ -36,10 +31,9 @@ def rotate_and_expire(
     if not services.is_file():
         console.say("services.json not found; skipping log rotation")
         return 0
-    schema = root / "src" / "nucleus_svc" / "services.schema.json"
-    max_size = options.log_max_size or _default(schema, "maxSize")
-    max_files = options.log_max_files or _default(schema, "maxFiles")
-    compress = options.log_compress or _default(schema, "compress")
+    max_size = options.log_max_size or _default(root, "maxSize")
+    max_files = options.log_max_files or _default(root, "maxFiles")
+    compress = options.log_compress or _default(root, "compress")
     user_dir = context.log_dir(root)
     system_dir = context.system_log_dir(root)
     expiry = os.environ.get("NUCLEUS_LOG_EXPIRY") or "7d"
@@ -161,22 +155,17 @@ def _escalate(
     ).returncode
 
 
-def _default(schema: Path, field: str) -> str:
-    """Return the logging default for ``field``, falling back when absent or false."""
-    document = jsonio.read(schema)
-    node: jsonio.JSON = document
-    for key in (*_LOGGING, field, "default"):
-        if not isinstance(node, Mapping):
-            console.error(f"{schema}: no logging default for '{field}'")
-        try:
-            # WHY the cast: the recursive `JSON` alias loses its type arguments.
-            node = cast("Mapping[str, jsonio.JSON]", node)[key]
-        except KeyError:
-            console.error(f"{schema}: no logging default for '{field}'")
-    if node is None or node is False:
-        return _FALLBACKS[field]
-    if isinstance(node, bool):
-        return "true"
-    if isinstance(node, (int, str)):
-        return str(node)
-    console.error(f"{schema}: logging default '{field}' is not a scalar")
+def _default(root: Path, field: str) -> str:
+    """Return the logging default for ``field``, abandoning the run when the schema cannot supply one.
+
+    WHY the strict read: this step hands the value to the rotation children as the
+    only threshold they get, so a built-in guess would rotate the operator's logs
+    at a size no schema declares. The shared reader raises instead, and the error
+    line abandons the step.
+    """
+    try:
+        return logs_settings.logging_default(
+            root, field, _FALLBACKS[field], "gc", strict=True
+        )
+    except logs_settings.LoggingDefaultError as error:
+        console.error(str(error))

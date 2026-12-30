@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import logs_settings
 from nucleus_svc import cli, logview
 
 from .conftest import Runner
@@ -228,6 +229,19 @@ def test_log_config_prints_the_merged_block(
         "  compress: true\n"
         "  sanitize: true\n"
     )
+
+
+def test_log_config_takes_its_size_fallback_from_the_rotation_constant(
+    macos: None,
+    repo: Path,
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A service with no size of its own shows the one rotation fallback, wherever it moves."""
+    monkeypatch.setattr(logs_settings, "ROTATION_MAX_SIZE", 4096)
+    assert _run("log-config", "demo-agent") == 0
+    assert "  maxSize: 4096\n" in capsys.readouterr().out
 
 
 def test_log_config_json_keeps_nulls(
