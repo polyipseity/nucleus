@@ -18,6 +18,9 @@ _REPO = pathlib.Path(__file__).resolve().parents[3]
 """The manifest file name the deleted reader consumed."""
 _MANIFEST = "terminal-activations.list"
 
+"""The text suffixes a manifest reader or writer can be reintroduced in."""
+_SUFFIXES = (".py", ".nix", ".json", ".yml", ".ps1", ".sh", ".txt")
+
 
 def _paths_at(root: pathlib.Path) -> apply_module._Paths:
     """Return the paths record rooted at ``root``, with no executables."""
@@ -93,11 +96,18 @@ def test_the_rebuild_phase_runs_the_shared_runner_for_windows(
     assert steps[-3:] == ["wifi-mac", "post-activation-jobs", "agent-host-shell"]
 
 
+def test_a_job_would_need_the_module_dispatcher() -> None:
+    """A job needs the ``python -m nucleus_windows <module>`` dispatcher macOS has."""
+    package = pathlib.Path(post_activation.__file__).resolve().parent
+    assert not post_activation.JOBS or (package / "__main__.py").is_file()
+
+
 def test_no_source_reads_a_terminal_activation_manifest() -> None:
     """Nothing under ``src`` names the manifest the deleted reader consumed."""
     offenders = [
         str(path.relative_to(_REPO))
-        for path in sorted((_REPO / "src").rglob("*.py"))
+        for suffix in _SUFFIXES
+        for path in sorted((_REPO / "src").rglob(f"*{suffix}"))
         if _MANIFEST in path.read_text(encoding="utf-8")
     ]
     assert offenders == []

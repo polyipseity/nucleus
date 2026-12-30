@@ -1740,8 +1740,8 @@ def _services(
     _service(
         "wifi-mac", "--enabled", _enabled(options.system), report=report, stage=stage
     )
-    # WHY in process: the job list is the Windows arm of the runner macOS uses,
-    # and no Windows job needs the deferral a service entry would give it.
+    # WHY in process: the job list is the Windows arm of the runner macOS uses, and
+    # a service-entry hop would only add indirection around the same in-process call.
     post_activation.run(
         windows_post_activation.JOBS,
         package="nucleus_windows",

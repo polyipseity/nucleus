@@ -3,7 +3,9 @@
 The macOS arm of the shared runner defers steps that only persist in a live user
 session. The Windows apply already runs as the logged-in user, so it defers
 nothing; this module exists so the apply names a job list on every host, and the
-list stays the place a Windows job appears when one is needed.
+list stays the place a Windows job appears when one is needed. A job here also needs
+``src/nucleus_windows/__main__.py``, the ``python -m nucleus_windows <module>``
+dispatcher ``src/nucleus_macos/__main__.py`` provides.
 """
 
 from nucleus.core.post_activation import Job
