@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, stream, sudo
+from nucleus.core import jsonio, logs_settings, stream, sudo
 from nucleus.core.command import command_argv
 from nucleus_gc import console, context
 from nucleus_gc.options import Options
@@ -20,7 +20,7 @@ _LOGGING = ("definitions", "loggingEntry", "properties")
 _FALLBACKS: Mapping[str, str] = {
     "compress": "true",
     "maxFiles": "4",
-    "maxSize": "10000000",
+    "maxSize": str(logs_settings.RUN_LOG_LIMIT),
 }
 
 
