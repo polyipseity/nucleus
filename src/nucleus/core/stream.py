@@ -956,11 +956,14 @@ def _emit_failure_tail(
         summary = f"{summary}, log: {log_path}"
     lines: list[str] = []
     if tail:
-        lines.extend(
-            f"{label}: {line}" if line else f"{label}:" for line in tail.split("\n")
-        )
+        if label:
+            lines.extend(
+                f"{label}: {line}" if line else f"{label}:" for line in tail.split("\n")
+            )
+        else:
+            lines.extend(tail.split("\n"))
     if failure_hint is not None:
-        lines.append(f"{label}: {failure_hint}")
+        lines.append(f"{label}: {failure_hint}" if label else failure_hint)
     message = summary if not lines else f"{summary}\n" + "\n".join(lines)
     output.emit(
         label,
@@ -1087,7 +1090,5 @@ def _reap(child: subprocess.Popen[bytes], *, label: str, err_sink: TextIO) -> No
     try:
         child.wait(timeout=_REAP_GRACE)
     except subprocess.TimeoutExpired:
-        forward_text(
-            err_sink,
-            f"{label}: process {child.pid} survived SIGKILL and was left behind\n",
-        )
+        survivor = f"process {child.pid} survived SIGKILL and was left behind"
+        forward_text(err_sink, f"{label}: {survivor}\n" if label else f"{survivor}\n")

@@ -246,13 +246,11 @@ def test_every_step_uses_the_shared_report_and_stage(
         assert options["label"] == ""
 
 
-def test_a_nucleus_child_is_not_double_labelled(
+def test_a_nucleus_child_line_carries_only_its_own_label(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A nucleus step keeps its own label instead of taking the post-apply prefix."""
+    """A nucleus step's whole line reaches the console with its own label alone."""
     assert post_apply._Steps(tmp_path)._logged(
         (sys.executable, "-c", "print('ai: sync completed')"), report=None
     )
-    out = capsys.readouterr().out
-    assert "ai: sync completed" in out
-    assert "post-apply: ai:" not in out
+    assert capsys.readouterr().out == "ai: sync completed\n"

@@ -176,6 +176,7 @@ def test_run_elevated_uses_central_strict_prefix_and_environment(
         ),
     )
     assert runner.calls == [expected]
+    assert runner.options[0]["label"] == ""
 
 
 def test_forwarded_env_includes_the_strict_marker() -> None:

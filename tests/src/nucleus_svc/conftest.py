@@ -24,6 +24,7 @@ class Runner:
     def __init__(self) -> None:
         """Start with no calls, no rules, and a failing default."""
         self.calls: list[tuple[str, ...]] = []
+        self.options: list[dict[str, object]] = []
         self.rules: list[tuple[tuple[str, ...], tuple[int, str, str]]] = []
 
     def rule(
@@ -32,10 +33,11 @@ class Runner:
         """Answer every argv starting with ``prefix``."""
         self.rules.insert(0, (tuple(prefix), (code, out, err)))
 
-    def __call__(self, argv: Sequence[str], **_options: object) -> process.Completed:
-        """Record ``argv`` and return its canned reply."""
+    def __call__(self, argv: Sequence[str], **options: object) -> process.Completed:
+        """Record ``argv`` and its options and return the canned reply."""
         key = tuple(argv)
         self.calls.append(key)
+        self.options.append(dict(options))
         for prefix, answer in self.rules:
             if key[: len(prefix)] == prefix:
                 code, out, err = answer

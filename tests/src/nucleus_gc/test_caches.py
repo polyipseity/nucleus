@@ -185,16 +185,22 @@ def test_ollama_skips_are_reported(
 def test_ollama_delegates_to_the_ai_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The manifest-driven sync owns which models go."""
+    """The manifest-driven sync owns which models go and labels its own lines."""
     monkeypatch.setattr(caches.shutil, "which", lambda name: f"/bin/{name}")
     recorded: list[tuple[str, ...]] = []
+    labels: list[object] = []
     monkeypatch.setattr(
         caches.stream,
         "run",
-        lambda argv, **_options: recorded.append(argv) or _completed(argv, 6),
+        lambda argv, **options: (
+            recorded.append(argv)
+            or labels.append(options["label"])
+            or _completed(argv, 6)
+        ),
     )
     assert caches.ollama(tmp_path) == 6
     assert recorded == [command_argv(tmp_path / "src", "ai", "sync", "--gc-only")]
+    assert labels == [""]
 
 
 def test_the_sccache_directory_follows_the_windows_local_app_data(

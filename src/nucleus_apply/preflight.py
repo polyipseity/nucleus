@@ -135,7 +135,7 @@ def linux_builder(
     if stream.run(
         command_argv(root / "src", "svc", "status", "linux-builder"),
         display=stream.Display.LIVE,
-        label="linux-builder",
+        label="",
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
@@ -146,7 +146,7 @@ def linux_builder(
     if stream.run(
         command_argv(root / "src", "svc", "start", "linux-builder"),
         display=stream.Display.LIVE,
-        label="linux-builder",
+        label="",
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
@@ -169,7 +169,7 @@ def stop_linux_builder(
     stream.run(
         command_argv(root / "src", "svc", "stop", "linux-builder"),
         display=stream.Display.LIVE,
-        label="linux-builder",
+        label="",
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,

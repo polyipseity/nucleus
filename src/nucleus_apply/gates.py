@@ -50,7 +50,7 @@ def clear(
         enabled = stream.run(
             command_argv(root / "src", "svc", "enable", target),
             display=stream.Display.HIDDEN,
-            label=_LABEL,
+            label="",
             reason=stream.HiddenReason.BACKGROUND,
             env=sudo.with_noninteractive_env({}),
             check=False,
@@ -92,7 +92,7 @@ def repair(
             started = stream.run(
                 command_argv(root / "src", "svc", "start", target),
                 display=stream.Display.HIDDEN,
-                label=_LABEL,
+                label="",
                 reason=stream.HiddenReason.BACKGROUND,
                 env=sudo.with_noninteractive_env({}),
                 check=False,

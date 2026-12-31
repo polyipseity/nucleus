@@ -216,7 +216,7 @@ def run_elevated(arguments: Sequence[str]) -> int:
         completed = stream.run(
             argv,
             display=stream.Display.LIVE,
-            label="svc",
+            label="",
             check=False,
         )
     except OSError as error:

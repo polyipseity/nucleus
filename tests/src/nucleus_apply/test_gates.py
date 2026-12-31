@@ -348,7 +348,7 @@ def test_repair_reports_a_failed_start(
 def test_gates_hide_enable_and_start_actions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Gate clear and repair archive their own summary under the enable label."""
+    """Gate clear and repair archive svc's own lines without an enable prefix."""
     _write_registry(tmp_path)
     monkeypatch.setattr(
         gates.registry_module.supervisor, "live_instances", lambda entry, **kwargs: ()
@@ -365,7 +365,7 @@ def test_gates_hide_enable_and_start_actions(
     gates.clear(tmp_path, "MacBook")
     assert calls[0]["display"] is stream.Display.HIDDEN
     assert calls[0]["reason"] is stream.HiddenReason.BACKGROUND
-    assert calls[0]["label"] == "enable"
+    assert calls[0]["label"] == ""
     assert calls[0]["check"] is False
     env = calls[0]["env"]
     assert isinstance(env, Mapping)
@@ -376,7 +376,7 @@ def test_gates_hide_enable_and_start_actions(
     gates.repair(tmp_path, "MacBook", ("caddy",), prefix=sudo.SUDO_PREFIX)
     assert calls[0]["display"] is stream.Display.HIDDEN
     assert calls[0]["reason"] is stream.HiddenReason.BACKGROUND
-    assert calls[0]["label"] == "enable"
+    assert calls[0]["label"] == ""
     assert calls[0]["check"] is False
     env = calls[0]["env"]
     assert isinstance(env, Mapping)

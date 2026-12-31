@@ -441,11 +441,11 @@ def _builder(
     report: stream.Report | None = None,
     stage: str = "health",
 ) -> process.Completed:
-    """Run one ``svc`` action against the linux-builder instance."""
+    """Run one ``svc`` action against the linux-builder instance unlabelled."""
     return stream.run(
         command_argv(root / "src", "svc", action, "linux-builder"),
         display=stream.Display.LIVE,
-        label=_LABEL,
+        label="",
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,

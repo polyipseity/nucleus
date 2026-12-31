@@ -213,6 +213,31 @@ def test_unwritable_system_scope_without_a_session_is_a_concrete_error(
     assert len(calls) == 2
 
 
+def test_logs_children_keep_their_own_label(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every logs child runs unlabelled so its own gc prefix is not repeated."""
+    labels: list[object] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the label each child carries and answer success."""
+        labels.append(options["label"])
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(logs.stream, "run", run)
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "user-logs"))
+    monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "system-logs"))
+    monkeypatch.setattr(logs.os, "access", lambda _path, _mode: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    assert (
+        logs.rotate_and_expire(
+            checkout, options.Options(), sudo_prefix=sudo.SUDO_PREFIX
+        )
+        == 0
+    )
+    assert labels == ["", "", ""]
+
+
 def test_last_failure_is_returned(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

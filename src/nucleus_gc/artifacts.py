@@ -109,7 +109,7 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
     return stream.run(
         command_argv(root / "src", "vm", *arguments),
         display=stream.Display.LIVE,
-        label="gc",
+        label="",
         check=False,
     ).returncode
 

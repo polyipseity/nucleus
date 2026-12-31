@@ -297,7 +297,7 @@ def test_preflight_host_key_generation_streams_and_fails_loudly(
 def test_preflight_linux_builder_streams_start_and_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The builder probes, start, and stop all stream live under one label."""
+    """The builder probes, start, and stop run unlabelled so svc labels its own lines."""
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
@@ -315,7 +315,7 @@ def test_preflight_linux_builder_streams_start_and_stop(
     ]
     for _, options in calls:
         assert options["display"] is stream.Display.LIVE
-        assert options["label"] == "linux-builder"
+        assert options["label"] == ""
         assert options["check"] is False
         _assert_strict_env(options)
 

@@ -270,6 +270,38 @@ def test_end_tree_reports_a_signal_the_process_cannot_receive(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_end_tree_reports_a_refused_signal_without_an_empty_label(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An empty label omits the prefix so the error line starts at its level."""
+    child = subprocess.Popen((sys.executable, "-c", "import time; time.sleep(30)"))
+
+    def refuse(_pid: int, _number: int) -> None:
+        """Refuse every signal the way the kernel refuses one this run may not send."""
+        raise PermissionError(1, "Operation not permitted")
+
+    try:
+        with pytest.MonkeyPatch.context() as context:
+            context.setattr(process.os, "kill", refuse)
+            process.end_tree(child, label="", grace=0.0)
+        error = capsys.readouterr().err
+    finally:
+        child.kill()
+        child.wait(timeout=5)
+
+    assert error.splitlines() == [
+        (
+            f"error: could not signal process {child.pid} with signal"
+            f" {int(signal.SIGTERM)}"
+        ),
+        (
+            f"error: could not signal process {child.pid} with signal"
+            f" {int(signal.SIGKILL)}"  # ty: ignore[possibly-missing-attribute] - POSIX-only signal
+        ),
+    ]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
 def test_end_tree_treats_a_vanished_process_as_nothing_to_do(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

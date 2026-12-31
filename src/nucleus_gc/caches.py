@@ -112,7 +112,7 @@ def ollama(root: Path) -> int:
     return stream.run(
         command_argv(root / "src", "ai", "sync", "--gc-only"),
         display=stream.Display.LIVE,
-        label="gc",
+        label="",
         check=False,
     ).returncode
 

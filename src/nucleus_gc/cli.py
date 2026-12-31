@@ -449,6 +449,6 @@ def _dispatch_user(
             *command_argv(root / "src", "gc", *arguments),
         ),
         display=stream.Display.LIVE,
-        label="gc",
+        label="",
         check=False,
     ).returncode

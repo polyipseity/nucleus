@@ -145,13 +145,15 @@ def test_vm_step_removes_leftovers_and_delegates(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Packer leftovers go first, then the VM command owns the rest."""
+    """Packer leftovers go first, then the VM command owns the rest unlabelled."""
     recorded: list[tuple[str, ...]] = []
+    labels: list[object] = []
     monkeypatch.setattr(
         artifacts.stream,
         "run",
-        lambda argv, **_options: (
+        lambda argv, **options: (
             recorded.append(tuple(argv))
+            or labels.append(options["label"])
             or process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
         ),
     )
@@ -159,6 +161,7 @@ def test_vm_step_removes_leftovers_and_delegates(
     names = {path.name for path in removal.paths}
     assert names == {"Packer", ".tmpbuild"}
     assert recorded == [command_argv(vm_repo / "src", "vm", "gc", "--gc-data")]
+    assert labels == [""]
     out = capsys.readouterr()
     assert "removed temporary VM Packer directory 'UTM/Packer'" in out.out
     assert "removing stale Packer temporary build directory: UTM/.tmpbuild" in out.err

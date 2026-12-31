@@ -101,7 +101,7 @@ def _rotate(
             compress,
         ),
         display=stream.Display.LIVE,
-        label="gc",
+        label="",
         check=False,
     ).returncode
 
@@ -113,7 +113,7 @@ def _expire(root: Path, scope: str, *, expiry: str) -> int:
             root / "src", "logs", "expire", "--scope", scope, "--expiry", expiry
         ),
         display=stream.Display.LIVE,
-        label="gc",
+        label="",
         check=False,
     ).returncode
 
@@ -150,7 +150,7 @@ def _escalate(
             ),
         ),
         display=stream.Display.LIVE,
-        label="gc",
+        label="",
         check=False,
     ).returncode
 

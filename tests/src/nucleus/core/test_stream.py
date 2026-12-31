@@ -375,16 +375,38 @@ def test_an_empty_label_forwards_the_line_unprefixed() -> None:
 def test_an_empty_label_writes_the_line_and_blank_lines_verbatim_to_the_log(
     tmp_path: Path,
 ) -> None:
-    """An empty label logs the child's lines verbatim, an empty line included."""
+    """An empty label logs the child's lines verbatim and prints nothing."""
     log = tmp_path / "apply.log"
+    out, err = io.StringIO(), io.StringIO()
     stream.run(
         _python("print('ai: 2 models installed'); print()"),
         display=stream.Display.LIVE,
         label="",
         stage="post-apply",
         report=stream.Report(frozenset(), log),
+        out=out,
+        err=err,
     )
     assert log.read_text(encoding="utf-8") == "ai: 2 models installed\n\n"
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+
+
+def test_reap_reports_a_survivor_without_a_label_prefix() -> None:
+    """An unlabelled survivor line starts at the fact rather than a colon."""
+
+    class _Stuck:
+        """A child whose wait never collects it."""
+
+        pid = 4242
+
+        def wait(self, timeout: float = 0.0) -> int:
+            """Refuse to collect the child within the reap grace."""
+            raise subprocess.TimeoutExpired((), timeout)
+
+    err = io.StringIO()
+    stream._reap(cast(subprocess.Popen[bytes], _Stuck()), label="", err_sink=err)
+    assert err.getvalue() == "process 4242 survived SIGKILL and was left behind\n"
 
 
 def test_concurrent_streams_write_atomic_prefixed_lines() -> None:
@@ -1268,6 +1290,29 @@ def test_logless_report_emits_bounded_failure_tail_and_hint() -> None:
     assert "x" * 4096 in text
     assert "x" * 4097 not in text
     assert text.splitlines()[-1] == f"bootstrap: {hint}"
+
+
+def test_hidden_failure_tail_omits_an_empty_label(tmp_path: Path) -> None:
+    """An unlabelled hidden failure starts at its level and keeps raw tail lines."""
+    hint = "run again with --verbose for full output"
+    log_path = tmp_path / "run.log"
+    report = stream.Report.for_command(("deps",), (), log_path, failure_hint=hint)
+    argv = _python("import sys; print('child line'); sys.exit(1)")
+    err = io.StringIO()
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="",
+        stage="deps",
+        report=report,
+        out=io.StringIO(),
+        err=err,
+    )
+    assert err.getvalue().splitlines() == [
+        f"error: hidden child failed with status 1: {shlex.join(argv)}, log: {log_path}",
+        "child line",
+        hint,
+    ]
 
 
 def test_logless_report_summary_omits_log_path() -> None:

@@ -267,10 +267,10 @@ def format_message(
 
     The command and the level marker are bold, the marker also coloured; an
     error and a warning follow the marker with a colon, a notice and a dry run
-    with a space. Styles follow the palette
-    of the stream ``level`` selects, so a line for stderr stays plain when only
-    stdout colour is enabled. The message takes the semantic pass: single-quoted
-    spans blue and URLs underline-cyan.
+    with a space. An empty command omits the ``<command>:`` prefix. Styles follow
+    the palette of the stream ``level`` selects, so a line for stderr stays plain
+    when only stdout colour is enabled. The message takes the semantic pass:
+    single-quoted spans blue and URLs underline-cyan.
     """
     active = paint if paint is not None else palette()
     enabled = (
@@ -279,7 +279,8 @@ def format_message(
     parts: list[str] = []
     if timestamp is not None:
         parts.append(f"{_paint(enabled, Style.DIM, timestamp)} ")
-    parts.append(f"{_paint(enabled, Style.BOLD, command)}: ")
+    if command:
+        parts.append(f"{_paint(enabled, Style.BOLD, command)}: ")
     if level is not None:
         marker = _paint_emphatic(enabled, _LEVEL_STYLE[level], _LEVEL_MARKER[level])
         parts.append(f"{marker}{': ' if level in _COLON_MARKERS else ' '}")

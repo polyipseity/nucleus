@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process, stream, sudo
+from nucleus.core.command import command_argv
 from nucleus_apply import store
 
 """Public API of this test module (empty)."""
@@ -53,7 +54,12 @@ def test_store_audit_streams_gc_and_restart_operations(
     assert gc_options["label"] == "store"
     assert gc_options["check"] is False
     _assert_strict_env(gc_options)
-    for argv, options in calls[1:]:
+    builder_argv, builder_options = calls[1]
+    assert builder_argv == command_argv(
+        tmp_path / "src", "svc", "status", "linux-builder"
+    )
+    assert builder_options["label"] == ""
+    for _argv, options in calls[2:]:
         assert options["display"] is stream.Display.LIVE
         assert options["label"] == "store"
         assert options["check"] is False
