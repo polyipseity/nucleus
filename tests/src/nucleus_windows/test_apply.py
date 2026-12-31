@@ -860,6 +860,25 @@ def test_a_shown_failure_summary_names_the_log_after_a_comma(
     )
 
 
+def test_the_post_apply_summary_names_the_phase_and_step_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed post-apply entry reports the phase, the step, and the log once each."""
+    post_apply_entry = apply_module._post_apply
+    _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
+    monkeypatch.setattr(apply_module, "_post_apply", post_apply_entry)
+    monkeypatch.setattr(apply_module.service_entries, "run", lambda *_a, **_k: 1)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    arguments = Invocation("apply", ("--verbose=post-apply",), frozenset(), {})
+    assert apply_module.main(arguments) == 1
+    err = capsys.readouterr().err
+    log = next((tmp_path / "logs").glob("apply-*.log"))
+    assert f"apply: error: post-apply: post-apply failed, log: {log}" in err
+    assert err.count("post-apply") == 2
+
+
 @pytest.mark.parametrize(
     ("verbose", "shown"),
     (("--verbose=preflight", False), ("--verbose=rebuild", True)),

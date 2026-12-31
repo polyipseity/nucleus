@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process, repo, stream
+from nucleus.core.command import command_argv
 from nucleus_windows import misc, post_apply, service_entries
 
 """Public API of this test module (empty)."""
@@ -98,8 +99,27 @@ def test_post_apply_fails_the_entry_when_a_step_failed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failed post-apply step answers non-zero instead of reading as a success."""
-    monkeypatch.setattr(post_apply, "post_apply", lambda *_args, **_options: ("svc",))
+    monkeypatch.setattr(post_apply, "post_apply", lambda *_args, **_options: ("gc",))
     assert service_entries.post_apply_main(("--repo-root", str(tmp_path))) == 1
+
+
+def test_the_verification_step_runs_the_verify_verb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The verification step asks ``nucleus svc verify`` instead of bare help."""
+    seen: list[tuple[str, ...]] = []
+
+    def fake_child(
+        argv: tuple[str, ...], *, report: stream.Report | None, stage: str
+    ) -> process.Completed:
+        """Record the child argv and answer the inactive-service status."""
+        del report, stage
+        seen.append(argv)
+        return process.Completed(argv=argv, returncode=1, stdout="", stderr="")
+
+    monkeypatch.setattr(service_entries, "_run_post_apply_child", fake_child)
+    assert service_entries._run_step("svc", tmp_path) is False
+    assert seen == [command_argv(tmp_path / "src", "svc", "verify")]
 
 
 @pytest.mark.parametrize(

@@ -342,6 +342,26 @@ def test_a_permission_reply_without_a_policy_names_that_answer(
     )
 
 
+def test_an_unreachable_server_is_named_as_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A status 0 is an unreachable server, never a reply the server gave."""
+    server = _Server()
+    server.add("owner", "secret", is_admin=False)
+    server.me_status = 0
+    _patched(monkeypatch, server)
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.admin_token(
+            _server(),
+            (jellyfin_accounts.Credentials("owner", "secret"),),
+            lambda _s: None,
+        )
+    assert str(raised.value) == (
+        "signed in to Jellyfin as owner but apply could not read its permissions, "
+        "the server could not be reached at /Users/Me"
+    )
+
+
 def test_an_open_wizard_that_never_finishes_names_the_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

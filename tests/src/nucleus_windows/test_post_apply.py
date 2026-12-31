@@ -105,16 +105,15 @@ def test_a_failing_step_is_reported_and_the_rest_still_run(
     assert failed == ("ai", "vm-sync")
 
 
-def test_a_failed_required_step_is_one_error_naming_its_cause(
+def test_a_failed_verification_warns_and_never_fails_the_run(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A failed service check fails the run once, as an error naming what it found."""
+    """An inactive service warns like POSIX does and leaves the verification unrecorded."""
     failed, _calls = _run(tmp_path, failing=("svc",))
-    assert failed == ("svc",)
+    assert failed == ()
     err = capsys.readouterr().err
     assert err == (
-        "svc: error: svc failed: some services are inactive, check Event Viewer "
-        "for details\n"
+        "svc: warning: svc failed: nucleus svc verify reported inactive services\n"
     )
 
 

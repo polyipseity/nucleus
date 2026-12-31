@@ -278,7 +278,7 @@ class _ApplyError(RuntimeError):
         message: str,
         *,
         step: str = "",
-        operation: str = "",
+        operation: str | None = None,
         status: int | None = None,
         completed: process.Completed | None = None,
     ) -> None:
@@ -472,7 +472,9 @@ def _report_failure(error: Exception, state: _RunState) -> int:
         detail: str | None = None
     elif isinstance(error, _ApplyError):
         completed = error.completed
-        operation = error.operation or error.step or state.step
+        operation = (
+            error.operation if error.operation is not None else error.step or state.step
+        )
         status = error.status
         message = str(error)
         step = error.step or state.step
@@ -498,10 +500,17 @@ def _report_failure(error: Exception, state: _RunState) -> int:
     ):
         _traceback(error)
     prefix = f"{state.stage}: "
-    if step:
+    repeated = bool(step) and step == state.stage
+    if step and not repeated:
+        # WHY the step is dropped when it repeats the stage: the entry that runs a
+        # phase is named after it, so printing both would name one thing twice.
         prefix += f"{step}: "
     if detail is None and status is not None:
-        detail = f"{operation} failed with exit status {status}"
+        detail = (
+            f"{operation} failed with exit status {status}"
+            if operation
+            else f"{step} failed"
+        )
     if detail is None:
         detail = message
     hidden = state.report is None or not state.report.shows(state.stage)
@@ -1771,7 +1780,7 @@ def _post_apply(
     ):
         if wanted:
             arguments.append(flag)
-    _service("post-apply", *arguments, report=report, stage=stage)
+    _service("post-apply", *arguments, report=report, stage=stage, operation="")
 
 
 def _identity_arguments(paths: _Paths) -> tuple[str, ...]:
@@ -1828,14 +1837,18 @@ def _service(
     *arguments: str,
     report: stream.Report | None = None,
     stage: str = "rebuild",
+    operation: str | None = None,
 ) -> None:
     """Converge one service step, failing the apply when it does not answer zero.
+
+    ``operation`` overrides the argv text the summary shows. The post-apply entry
+    passes an empty one, because its name already is the phase.
 
     Raises:
         _ApplyError: When the step reported a non-zero status.
     """
     argv = (service, *arguments)
-    operation = shlex.join(argv)
+    described = shlex.join(argv) if operation is None else operation
     try:
         status = service_entries.run(argv, report=report, stage=stage)
     except process.CommandFailed as error:
@@ -1851,7 +1864,7 @@ def _service(
         raise _ApplyError(
             f"{service} failed with status {status}",
             step=service,
-            operation=operation,
+            operation=described,
             status=status,
         )
 

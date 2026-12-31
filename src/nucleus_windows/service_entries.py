@@ -895,7 +895,7 @@ _POST_APPLY_FLAGS = ("--no-ai-sync", "--no-vm-sync", "--replica-sync", "--vm-set
 _POST_APPLY_STEPS = {
     "ai": ("ai", "sync"),
     "replica-sync": ("cloud", "sync"),
-    "svc": ("svc",),
+    "svc": ("svc", "verify"),
     "vm-setup": ("vm", "setup", "--accept-gsi-license"),
     "vm-sync": ("vm", "sync"),
 }

@@ -372,6 +372,11 @@ def _admin_state(server: Server, token: str) -> _Policy:
 
 def _unread_message(account: Credentials, status: int) -> str:
     """Return the message for a sign-in whose administrator policy was unreadable."""
+    if status == 0:
+        return (
+            f"signed in to Jellyfin as {account.username} but apply could not read its "
+            "permissions, the server could not be reached at /Users/Me"
+        )
     if status == 200:
         return (
             f"signed in to Jellyfin as {account.username} but apply could not read its "

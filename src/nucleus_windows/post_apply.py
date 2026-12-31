@@ -2,9 +2,11 @@
 
 The system configuration has already been applied by the time this runs, so a
 failure never aborts the sequence: the step reports its own cause once and the
-entry point fails at the end. Two steps decide from a probe rather than from a
-flag: the model sync needs ``ollama`` on the path, and the replica sync needs
-``rclone``, so a host that has neither skips them and says so.
+entry point fails at the end. The service verification is the exception, as it
+is on POSIX: an inactive instance is a warning that leaves the apply standing.
+Two steps decide from a probe rather than from a flag: the model sync needs
+``ollama`` on the path, and the replica sync needs ``rclone``, so a host that
+has neither skips them and says so.
 """
 
 import sys
@@ -74,16 +76,17 @@ def post_apply(
 def _verify_services(
     repo_root: Path, run: Callable[[str, Path], bool]
 ) -> tuple[str, ...]:
-    """Verify the managed services the rebuild just converged."""
-    if _attempt(
+    """Verify the managed services, warning without failing the run when any is inactive."""
+    # WHY nothing is recorded: ``nucleus svc verify`` answers 1 for an inactive
+    # instance, and an inactive instance warns and leaves the apply standing on
+    # POSIX, so this step reports and never fails the entry point.
+    _attempt(
         run,
         "svc",
         repo_root,
-        reason="some services are inactive, check Event Viewer for details",
-        required=True,
-    ):
-        return ()
-    return ("svc",)
+        reason="nucleus svc verify reported inactive services",
+    )
+    return ()
 
 
 def _sync_models(
@@ -183,22 +186,20 @@ def _attempt(
     repo_root: Path,
     *,
     reason: str,
-    required: bool = False,
 ) -> bool:
-    """Run one step and report a failure once as an error or a warning.
+    """Run one step and report a failure once as a warning naming the cause.
 
     The cause is the exception text when the step raised and ``reason`` when it
     answered a failure, so the reader sees one line per failed step and never a
     claim that the apply succeeded.
     """
-    level = Level.ERROR if required else Level.WARNING
     try:
         succeeded = run(name, repo_root)
     except (OSError, RuntimeError) as failure:
-        _report(name, f"{name} failed: {failure}", level)
+        _report(name, f"{name} failed: {failure}", Level.WARNING)
         return False
     if not succeeded:
-        _report(name, f"{name} failed: {reason}", level)
+        _report(name, f"{name} failed: {reason}", Level.WARNING)
     return succeeded
 
 
