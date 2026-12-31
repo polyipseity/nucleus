@@ -1573,21 +1573,46 @@ def test_a_silent_hidden_stage_reports_no_output_yet(
 
 
 def test_a_partial_line_counts_as_output(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A child writing without a terminator has produced output, so the age is real."""
     clock = _FakeClock()
     monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
-    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
     sink = io.StringIO()
-    # WHY the interval outlasts the child's startup: the fake clock advances only
-    # on a poll sleep, so a short interval can beat the child's first byte and
-    # then the heartbeat would rightly say no output yet.
+    release = tmp_path / "release"
+    seen = threading.Event()
+    original_touch = stream._Activity.touch
+
+    def record_touch(activity: stream._Activity) -> None:
+        """Record that a pump read the child's bytes."""
+        original_touch(activity)
+        seen.set()
+
+    monkeypatch.setattr(stream._Activity, "touch", record_touch)
+
+    def sleep(seconds: float) -> None:
+        """Hold the fake clock until the pump sees the bytes, then release after the heartbeat."""
+        # WHY the held clock and the release gate: the heartbeat advances on fake
+        # poll counts, so only the child's own bytes and the heartbeat's line may
+        # decide when the fake clock moves and when the child ends.
+        if not seen.is_set():
+            _REAL_SLEEP(seconds)
+            return
+        clock.sleep(seconds)
+        if not release.exists() and (
+            "last output " in sink.getvalue() or "no output yet" in sink.getvalue()
+        ):
+            release.write_text("release", encoding="utf-8")
+
+    monkeypatch.setattr(stream.time, "sleep", sleep)
     stream.run(
         _python(
-            "import sys, time; sys.stdout.write('building'); "
-            "sys.stdout.flush(); time.sleep(0.6)"
+            "import pathlib, sys, time; "
+            "sys.stdout.write('building'); sys.stdout.flush(); "
+            "deadline = time.monotonic() + 5\n"
+            f"while not pathlib.Path({str(release)!r}).exists() "
+            "and time.monotonic() < deadline: time.sleep(0.01)"
         ),
         display=stream.Display.LIVE,
         label="apply",
@@ -2399,8 +2424,18 @@ def test_an_interrupt_reaches_a_grouped_child_exactly_once(
         signals.append((child.pid, number))
         deliver(child, number, label=label)
 
-    def interrupt(_seconds: float) -> None:
-        """Raise the operator's interrupt on the first supervision poll."""
+    out = io.StringIO()
+    raised: list[bool] = []
+
+    def interrupt(seconds: float) -> None:
+        """Wait for the child's readiness line, then raise the interrupt once."""
+        if raised:
+            _REAL_SLEEP(seconds)
+            return
+        deadline = time.monotonic() + 10
+        while "CHILD READY" not in out.getvalue() and time.monotonic() < deadline:
+            _REAL_SLEEP(0.02)
+        raised.append(True)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(process, "signal_tree", spy)
@@ -2408,13 +2443,18 @@ def test_an_interrupt_reaches_a_grouped_child_exactly_once(
 
     with pytest.raises(KeyboardInterrupt):
         stream.run(
-            _python("import time; time.sleep(60)"),
+            _python(
+                "import signal, sys, time\n"
+                "signal.signal(signal.SIGINT, lambda *_args: sys.exit(130))\n"
+                "print('CHILD READY', flush=True)\n"
+                "time.sleep(60)\n"
+            ),
             display=stream.Display.LIVE,
             label="test",
             # WHY a timeout: it is what puts the child in a group of its own,
             # which is the only case the terminal no longer signals.
             timeout=60.0,
-            out=io.StringIO(),
+            out=out,
             err=io.StringIO(),
         )
 
