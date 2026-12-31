@@ -322,11 +322,14 @@ def format_done(command: str, *, paint: Palette | None = None) -> str:
     """Return the closing ``done`` line: a bold label, then a bold green ``done``.
 
     ``done`` is not a level: it prints no message and no separator, so the
-    marker is the whole line after ``<command>: ``.
+    marker is the whole line after ``<command>: ``. An empty command prints the
+    marker alone, with no label and no colon.
     """
     active = paint if paint is not None else palette()
-    label = _paint(active.stdout_enabled, Style.BOLD, command)
     marker = _paint_emphatic(active.stdout_enabled, Style.GREEN, _DONE_MARKER)
+    if not command:
+        return marker
+    label = _paint(active.stdout_enabled, Style.BOLD, command)
     return f"{label}: {marker}"
 
 

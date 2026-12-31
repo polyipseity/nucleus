@@ -193,6 +193,12 @@ def test_format_message_is_plain_with_a_disabled_palette() -> None:
     assert line == "apply: built"
 
 
+def test_format_message_omits_the_command_prefix_when_the_command_is_empty() -> None:
+    """An empty command starts the line at its message or its level marker."""
+    assert format_message("", "built", paint=PLAIN) == "built"
+    assert format_message("", "built", level=Level.ERROR, paint=PLAIN) == "error: built"
+
+
 def test_format_message_dims_the_timestamp() -> None:
     """The timestamp is dim, space-separated, and comes before the command."""
     line = format_message(
@@ -412,6 +418,20 @@ def test_format_done_prints_the_label_then_the_green_marker(
 ) -> None:
     """`nuc_done` prints no message and no separator, so the marker ends the line."""
     assert format_done("gc", paint=paint) == expected
+
+
+@pytest.mark.parametrize(
+    ("paint", "expected"),
+    [
+        (COLOURED, f"{ESC}[1m{ESC}[32mdone{ESC}[0m"),
+        (PLAIN, "done"),
+    ],
+)
+def test_format_done_omits_the_label_when_the_command_is_empty(
+    paint: Palette, expected: str
+) -> None:
+    """An empty command prints the done marker alone, with no leading colon."""
+    assert format_done("", paint=paint) == expected
 
 
 @pytest.mark.parametrize(

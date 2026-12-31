@@ -271,7 +271,7 @@ def test_end_tree_reports_a_signal_the_process_cannot_receive(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
 def test_end_tree_reports_a_refused_signal_without_an_empty_label(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An empty label omits the prefix so the error line starts at its level."""
     child = subprocess.Popen((sys.executable, "-c", "import time; time.sleep(30)"))
