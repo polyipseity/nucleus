@@ -841,7 +841,7 @@ def test_a_hidden_service_failure_has_one_summary_and_console_only_tail(
     captured = capsys.readouterr()
     log = next((tmp_path / "logs").glob("apply-*.log"))
     content = log.read_text(encoding="utf-8")
-    summary = "rebuild: caddy: caddy --enabled true failed with exit status 3"
+    summary = "rebuild: caddy --enabled true failed with exit status 3"
     assert captured.err.count(summary) == 1
     assert captured.err.count("failed with exit status 3") == 1
     assert "exited with status" not in captured.err
@@ -884,10 +884,7 @@ def test_a_shown_failure_summary_names_the_log_after_a_comma(
     assert apply_module.main(arguments) == 1
     err = capsys.readouterr().err
     log = next((tmp_path / "logs").glob("apply-*.log"))
-    assert (
-        f"rebuild: caddy: caddy --enabled true failed with exit status 3, log: {log}"
-        in err
-    )
+    assert f"rebuild: caddy --enabled true failed with exit status 3, log: {log}" in err
 
 
 def test_the_post_apply_summary_names_the_phase_and_step_once(
@@ -895,7 +892,7 @@ def test_the_post_apply_summary_names_the_phase_and_step_once(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failed post-apply entry reports the phase, the step, and the log once each."""
+    """A failed post-apply entry names the failed step and the log once each."""
     post_apply_entry = apply_module._post_apply
     _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
     monkeypatch.setattr(apply_module, "_post_apply", post_apply_entry)
@@ -905,8 +902,8 @@ def test_the_post_apply_summary_names_the_phase_and_step_once(
     assert apply_module.main(arguments) == 1
     err = capsys.readouterr().err
     log = next((tmp_path / "logs").glob("apply-*.log"))
-    assert f"apply: error: post-apply: post-apply failed, log: {log}" in err
-    assert err.count("post-apply") == 2
+    assert f"apply: error: post-apply failed, log: {log}" in err
+    assert err.count("post-apply") == 1
 
 
 @pytest.mark.parametrize(

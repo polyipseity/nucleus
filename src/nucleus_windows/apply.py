@@ -499,12 +499,6 @@ def _report_failure(error: Exception, state: _RunState) -> int:
         and state.report.shows(state.stage)
     ):
         _traceback(error)
-    prefix = f"{state.stage}: "
-    repeated = bool(step) and step == state.stage
-    if step and not repeated:
-        # WHY the step is dropped when it repeats the stage: the entry that runs a
-        # phase is named after it, so printing both would name one thing twice.
-        prefix += f"{step}: "
     if detail is None and status is not None:
         detail = (
             f"{operation} failed with exit status {status}"
@@ -513,6 +507,14 @@ def _report_failure(error: Exception, state: _RunState) -> int:
         )
     if detail is None:
         detail = message
+    # WHY a name the detail opens with is dropped from the prefix: the detail
+    # already names the failed phase or step, so prefixing it names one thing twice.
+    labels = tuple(dict.fromkeys((state.stage, step)))
+    prefix = "".join(
+        f"{name}: "
+        for name in labels
+        if name and detail != name and not detail.startswith(f"{name} ")
+    )
     hidden = state.report is None or not state.report.shows(state.stage)
     suffix = f", log: {state.log.path}" if state.log is not None and not hidden else ""
     _emit(f"{prefix}{detail}{suffix}", Level.ERROR)
