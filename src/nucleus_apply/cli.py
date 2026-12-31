@@ -524,7 +524,7 @@ def _report_failure(error: Exception, state: _RunState) -> int:
 def _failure_summary(detail: str, state: _RunState) -> None:
     """Emit the final F1 error line naming the stage, detail, and run log."""
     phase = state.history.phase if state.history is not None else state.stage
-    suffix = f"; log: {state.log.path}" if state.log is not None else ""
+    suffix = f", log: {state.log.path}" if state.log is not None else ""
     _write_error(f"{phase}: {detail}{suffix}")
 
 
@@ -533,7 +533,7 @@ def _report_command_failure(error: process.CommandFailed, state: _RunState) -> i
     completed = error.completed
     operation = shlex.join(completed.argv)
     phase = state.history.phase if state.history is not None else state.stage
-    suffix = f"; log: {state.log.path}" if state.log is not None else ""
+    suffix = f", log: {state.log.path}" if state.log is not None else ""
     _write_error(
         f"{phase}: {operation} failed with exit status {completed.returncode}{suffix}"
     )
@@ -1136,8 +1136,9 @@ def _post_rebuild(
         stage=stage,
     )
     if not outcome.ok:
-        run.phase = f"post-apply:{','.join(outcome.failed)}"
-        raise ApplyError(f"post-apply steps failed: {', '.join(outcome.failed)}", 1)
+        # WHY the phase stays ``post-apply``: the record and the summary below
+        # both name the phase, and the step belongs in the detail once.
+        raise ApplyError(f"{outcome.failed[0]} failed", 1)
     if failed_post_rebuild is not None:
         # WHY the error's own text: it already names every failed job or the registry
         # that could not supply them, so the run reports it rather than a second text.

@@ -1534,6 +1534,23 @@ def test_apply_failure_summary_never_formats_bare_semicolon(
     assert summary.count(f"log: {log}") == 1
 
 
+def test_the_summary_names_the_failed_post_apply_step_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed post-apply step is one error line naming the phase and step once."""
+    _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_args, **_options: cli.post_apply.PostApply(False, ("jellyfin-sync",)),
+    )
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert err[-1].startswith("apply: error: post-apply: jellyfin-sync failed, log: ")
+    assert err[-1].count("jellyfin-sync") == 1
+    assert ";" not in err[-1]
+
+
 def test_rebuild_failure_reports_command_status_tail_and_log_without_empty_detail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

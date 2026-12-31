@@ -1,8 +1,9 @@
 """The post-apply steps: model, replica, VM, and GC refreshes after a rebuild.
 
-Each step is best-effort by design. The system apply already succeeded, so one
-failed refresh warns and is named in the recorded failure list instead of
-failing the whole apply.
+No step raises past its own phase, so one failure never hides the steps after
+it. Each failed step records its name, and the run reports the first failure
+once at the end. A required step reports its own diagnosis as an error and
+records the name without a second line.
 """
 
 import os
@@ -42,14 +43,12 @@ class _Steps:
     failed: list[str] = field(default_factory=list)
 
     def jellyfin(self) -> None:
-        """Sync the Jellyfin mirror from every user's declarations, best effort."""
+        """Sync the Jellyfin mirror from every user's declarations."""
         try:
             jellyfin.sync(self.root, report=self.report, stage="post-apply")
-        except console.ApplyError as error:
-            console.warn(
-                f"Jellyfin sync failed: {error} (system apply succeeded)",
-                label="jellyfin-sync",
-            )
+        except console.ApplyError:
+            # WHY no line here: the sync reported the cause as an error, so the
+            # recorded name is all the run summary still owes the reader.
             self.failed.append("jellyfin-sync")
 
     def models(self, *, enabled: bool) -> None:
@@ -65,9 +64,7 @@ class _Steps:
         console.say("post-apply AI model sync", label="ai")
         if not self._logged(self._command("ai", "sync"), report=self.report):
             console.warn(
-                "nucleus ai sync exited with an error; model sync incomplete "
-                "(system apply succeeded)",
-                label="ai",
+                "ai-sync failed: nucleus ai sync exited with an error", label="ai"
             )
             self.failed.append("ai-sync")
 
@@ -89,8 +86,7 @@ class _Steps:
         console.say("post-apply replica sync", label="replica-sync")
         if not self._logged(self._command("cloud", "sync"), report=self.report):
             console.warn(
-                "nucleus cloud sync exited with an error; replica sync incomplete "
-                "(system apply succeeded)",
+                "replica-sync failed: nucleus cloud sync exited with an error",
                 label="replica-sync",
             )
             self.failed.append("replica-sync")
@@ -103,8 +99,7 @@ class _Steps:
                 self._command("vm", "setup", "--accept-gsi-license"), report=self.report
             ):
                 console.warn(
-                    "nucleus vm setup exited with an error; VM setup incomplete "
-                    "(system apply succeeded)",
+                    "vm failed: nucleus vm setup exited with an error",
                     label="nucleus vm",
                 )
                 self.failed.append("vm")
@@ -118,9 +113,7 @@ class _Steps:
         console.say("post-apply VM config refresh (sync)", label="nucleus vm")
         if not self._logged(self._command("vm", "sync"), report=self.report):
             console.warn(
-                "nucleus vm sync exited with an error; VM sync incomplete "
-                "(system apply succeeded)",
-                label="nucleus vm",
+                "vm failed: nucleus vm sync exited with an error", label="nucleus vm"
             )
             self.failed.append("vm")
 
@@ -128,11 +121,7 @@ class _Steps:
         """Collect caches and generations so a rebuild does not leave them to pile up."""
         console.say("post-apply garbage collection", label="gc")
         if not self._logged(self._command("gc"), report=self.report):
-            console.warn(
-                "nucleus gc exited with an error; GC incomplete "
-                "(system apply succeeded)",
-                label="gc",
-            )
+            console.warn("gc failed: nucleus gc exited with an error", label="gc")
             self.failed.append("gc")
 
     def manual(self, manual_host: str) -> None:

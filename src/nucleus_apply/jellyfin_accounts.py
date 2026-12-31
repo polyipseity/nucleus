@@ -215,7 +215,8 @@ def admin_token(
     if unread:
         raise JellyfinError(
             f"signed in to Jellyfin as {unread[0].username} but apply could not read "
-            f"its permissions, check that {server.base_url} answers /Users/Me"
+            "its permissions, check that the Jellyfin dashboard lists the account "
+            "as an administrator"
         )
     bootstrap = credentials[0]
     if _wizard_complete(server):

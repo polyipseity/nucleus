@@ -66,9 +66,9 @@ def test_a_failed_step_warns_and_names_its_phase(
     assert outcome.ok is False
     assert outcome.failed == ("ai-sync", "vm", "gc")
     err = capsys.readouterr().err
-    assert "ai: warning: nucleus ai sync exited with an error" in err
-    assert "nucleus vm: warning: nucleus vm sync exited with an error" in err
-    assert "gc: warning: nucleus gc exited with an error" in err
+    assert "ai: warning: ai-sync failed: nucleus ai sync exited with an error" in err
+    assert "nucleus vm: warning: vm failed: nucleus vm sync exited with an error" in err
+    assert "gc: warning: gc failed: nucleus gc exited with an error" in err
 
 
 def test_steps_run_in_order(
@@ -153,14 +153,14 @@ def test_missing_tools_skip_the_sync(
     ]
 
 
-def test_a_failed_jellyfin_sync_warns_and_names_its_phase(
+def test_a_required_post_apply_step_is_never_downgraded(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A Jellyfin convergence the server refused is reported and never raised."""
+    """A Jellyfin convergence the server refused records its step without a second line."""
 
     def fail(_root: Path, **kwargs: object) -> None:
-        """Refuse the convergence the way a missing administrator does."""
-        raise console.ApplyError("no admin Jellyfin account configured")
+        """Raise the reported failure the convergence already diagnosed."""
+        raise console.ApplyError("no Jellyfin account is declared", reported=True)
 
     monkeypatch.setattr(post_apply.jellyfin, "sync", fail)
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
@@ -168,9 +168,7 @@ def test_a_failed_jellyfin_sync_warns_and_names_its_phase(
     outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     assert outcome.ok is False
     assert outcome.failed == ("jellyfin-sync",)
-    assert "jellyfin-sync: warning: Jellyfin sync failed: no admin" in (
-        capsys.readouterr().err
-    )
+    assert capsys.readouterr().err == ""
 
 
 def test_the_jellyfin_sync_runs_first(

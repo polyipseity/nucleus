@@ -315,7 +315,7 @@ def test_an_unread_permission_is_named_apart_from_a_failed_sign_in(
         )
     assert str(raised.value) == (
         "signed in to Jellyfin as owner but apply could not read its permissions, "
-        "check that http://127.0.0.1:8096 answers /Users/Me"
+        "check that the Jellyfin dashboard lists the account as an administrator"
     )
 
 
