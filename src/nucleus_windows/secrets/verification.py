@@ -130,14 +130,14 @@ def check_managed_ssh_private_key(
     if not private_key_path.is_file():
         raise SecretVerificationError(
             f"{_ERROR}managed SSH private key at '{private_key_path}' does not exist "
-            "or is not a regular file, fix the SOPS value or re-run the secret "
+            "or is not a regular file; fix the SOPS value or re-run the secret "
             "materialization."
         )
     header_line = _first_line(private_key_path)
     if not _PRIVATE_KEY_HEADER.fullmatch(header_line):
         raise SecretVerificationError(
             f"{_ERROR}managed SSH private key at '{private_key_path}' does not start "
-            f"with an OpenSSH private key header, found: '{header_line}', "
+            f"with an OpenSSH private key header (found: '{header_line}'); "
             "ssh-keygen -l would accept a public key file here, so this is rejected "
             "before the probe. Fix the SOPS value or re-run the secret "
             "materialization."
@@ -160,8 +160,8 @@ def check_managed_ssh_private_key(
     diagnostic = completed.stderr.strip() or _NO_DIAGNOSTIC
     raise SecretVerificationError(
         f"{_ERROR}managed SSH private key at '{private_key_path}' is not a valid "
-        "OpenSSH private key, ssh-keygen -l reported no fingerprint, so OpenSSH "
-        f"cannot read it: {diagnostic}, fix the SOPS value or re-run the secret "
+        "OpenSSH private key (ssh-keygen -l reported no fingerprint, so OpenSSH "
+        f"cannot read it): {diagnostic}; fix the SOPS value or re-run the secret "
         "materialization."
     )
 
@@ -242,7 +242,7 @@ def verify_secrets(
     managed_fingerprint = _read(managed_gpg_keys_manifest).strip()
     if not managed_fingerprint:
         raise SecretVerificationError(
-            f"{_ERROR}managed-gpg-keys manifest is empty, gpg-import may have failed."
+            f"{_ERROR}managed-gpg-keys manifest is empty; gpg-import may have failed."
         )
     all_secret_key_fingerprints = _secret_key_listing(
         gpg_exe, report=report, stage=stage
@@ -252,7 +252,7 @@ def verify_secrets(
             f"{_ERROR}managed GPG key {managed_fingerprint} not in keyring after "
             "materialization."
         )
-    _emit(f"[2/5] GPG key presence: OK, {managed_fingerprint}", None)
+    _emit(f"[2/5] GPG key presence: OK ({managed_fingerprint})", None)
 
     # 3. GPG SOPS recipient check for all SOPS files.
     #
@@ -279,7 +279,7 @@ def verify_secrets(
     if gpg_failures:
         raise SecretVerificationError(
             f"{_ERROR}GPG SOPS decryption check failed for: "
-            f"{', '.join(gpg_failures)}, managed GPG key may not be registered in "
+            f"{', '.join(gpg_failures)}; managed GPG key may not be registered in "
             ".sops.yaml."
         )
     _emit("[3/5] GPG SOPS recipient check: OK", None)
@@ -307,21 +307,21 @@ def verify_secrets(
     if ssh_failures:
         raise SecretVerificationError(
             f"{_ERROR}personal SSH key age-backend SOPS decryption check failed "
-            f"for: {', '.join(ssh_failures)}, SSH key may not be registered in "
+            f"for: {', '.join(ssh_failures)}; SSH key may not be registered in "
             ".sops.yaml as an age recipient."
         )
-    _emit(f"[4/5] SSH age SOPS recipient check: OK, {ssh_age_public_key}", None)
+    _emit(f"[4/5] SSH age SOPS recipient check: OK ({ssh_age_public_key})", None)
 
     # 5. Machine SSH host key existence, advisory only.
     _emit("[5/5] checking machine SSH host key...", None)
     if not host_key_path.exists():
         _emit(
-            f"{host_key_path} missing, this machine cannot be the primary SOPS age "
+            f"{host_key_path} missing; this machine cannot be the primary SOPS age "
             "recipient until the host key is registered in .sops.yaml.",
             Level.WARNING,
         )
     else:
-        _emit(f"[5/5] machine SSH host key: present, {host_key_path}", None)
+        _emit(f"[5/5] machine SSH host key: present ({host_key_path})", None)
 
     _emit("post-apply secret verification passed.", None)
 
@@ -387,7 +387,7 @@ def _run_probe(
     except TimeoutError as error:
         raise SecretVerificationError(
             f"{_ERROR}ssh-keygen did not exit within {timeout_seconds} s while "
-            f"probing managed SSH private key '{private_key_path}', refusing to "
+            f"probing managed SSH private key '{private_key_path}'; refusing to "
             "continue, because an unbounded wait would stall apply."
         ) from error
 

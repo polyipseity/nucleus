@@ -217,7 +217,7 @@ def test_a_missing_host_key_only_warns(
     assert paths["sops_yaml_path"].read_text(encoding="utf-8") == _SOPS_YAML
     err = capsys.readouterr().err
     assert (
-        f"sops: warning: {paths['host_key']} not found; "
+        f"sops: warning: {paths['host_key']} not found, "
         "skipping machine age key auto-registration."
     ) in err
 
@@ -234,7 +234,7 @@ def test_an_already_registered_key_skips_rewrapping(
     _register(paths)
     assert paths["sops_yaml_path"].read_text(encoding="utf-8") == registered
     assert (
-        "machine age key already registered in .sops.yaml; skipping auto-registration."
+        "machine age key already registered in .sops.yaml, skipping auto-registration."
     ) in capsys.readouterr().out
 
 
