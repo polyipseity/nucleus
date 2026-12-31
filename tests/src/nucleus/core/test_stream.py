@@ -1505,6 +1505,9 @@ def test_a_partial_line_counts_as_output(
     monkeypatch.setattr(stream.time, "sleep", clock.sleep)
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
     sink = io.StringIO()
+    # WHY the interval outlasts the child's startup: the fake clock advances only
+    # on a poll sleep, so a short interval can beat the child's first byte and
+    # then the heartbeat would rightly say no output yet.
     stream.run(
         _python(
             "import sys, time; sys.stdout.write('building'); "
@@ -1514,7 +1517,7 @@ def test_a_partial_line_counts_as_output(
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=0.2,
+        progress_seconds=1.0,
         out=sink,
         err=sink,
     )
