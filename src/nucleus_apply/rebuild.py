@@ -6,7 +6,6 @@ the same labels so an operator's log reads the same.
 
 import os
 import platform
-import sys
 from pathlib import Path
 
 from nucleus.core import process, stream, sudo
@@ -125,7 +124,7 @@ def pre_build(
             user = (
                 target_user
                 or os.environ.get("NUCLEUS_USERNAME")
-                or _login(report=report, stage=stage)
+                or env.login_name(report=report, stage=stage)
             )
             console.say(
                 f"pre-building home-manager derivation closure for {user}...",
@@ -357,21 +356,6 @@ def _whole_seconds(name: str, default: int) -> int:
         # WHY status 2: a configuration mistake aborts with status 2.
         console.error(f"store lock deadline must be whole seconds, got '{raw}'", code=2)
     return int(raw)
-
-
-def _login(*, report: stream.Report | None = None, stage: str = "preflight") -> str:
-    """Return the invoking user's login name, as ``id -un`` reports it."""
-    return stream.run(
-        ("id", "-un"),
-        display=stream.Display.LIVE,
-        label="apply",
-        env=sudo.with_noninteractive_env({}),
-        check=True,
-        out=sys.stderr,
-        err=sys.stderr,
-        report=report,
-        stage=stage,
-    ).stdout.strip()
 
 
 def _require(completed: process.Completed) -> None:

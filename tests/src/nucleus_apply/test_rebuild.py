@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process, stream, sudo
-from nucleus_apply import nix, rebuild
+from nucleus_apply import env, nix, rebuild
 from nucleus_apply.console import ApplyError
 
 """Public API of this test module (empty)."""
@@ -496,10 +496,10 @@ def test_install_repo_root_passes_only_repo_path_to_tee(
         assert env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
-def test_login_probe_streams_live_to_stderr_with_report(
+def test_login_probe_reads_the_name_without_printing_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The login-name probe streams live under apply, routed to stderr with stage."""
+    """The login-name probe reads the name as a hidden protocol probe."""
     calls: list[dict[str, object]] = []
     report = stream.Report(frozenset(), None)
 
@@ -509,15 +509,12 @@ def test_login_probe_streams_live_to_stderr_with_report(
         calls.append(options)
         return _completed(0, "admin\n")
 
-    monkeypatch.setattr(rebuild.stream, "run", fake)
-    assert rebuild._login(report=report, stage="rebuild") == "admin"
-    assert calls[0]["display"] is stream.Display.LIVE
-    assert calls[0]["label"] == "apply"
+    monkeypatch.setattr(env.stream, "run", fake)
+    assert env.login_name(report=report, stage="rebuild") == "admin"
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert calls[0]["label"] == "env"
     assert calls[0]["check"] is True
-    assert calls[0]["out"] is sys.stderr
-    assert calls[0]["err"] is sys.stderr
+    assert "out" not in calls[0] and "err" not in calls[0]
     assert calls[0]["report"] is report
     assert calls[0]["stage"] == "rebuild"
-    env = calls[0]["env"]
-    assert isinstance(env, Mapping)
-    assert env[sudo.NONINTERACTIVE_ENV] == "1"

@@ -9,7 +9,6 @@ stderr stays available for the signature check. The repair's ordering is
 
 import os
 import shlex
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
@@ -130,12 +129,11 @@ def _nixpkgs(
     try:
         completed = stream.run(
             ("nix", "eval", "--raw", "--impure", installable),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
             label="apply",
             env=sudo.with_noninteractive_env({}),
             check=True,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
         )
