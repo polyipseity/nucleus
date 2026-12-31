@@ -409,6 +409,74 @@ def test_reap_reports_a_survivor_without_a_label_prefix() -> None:
     assert err.getvalue() == "process 4242 survived SIGKILL and was left behind\n"
 
 
+def test_reap_reports_a_survivor_after_a_wait_is_interrupted_once() -> None:
+    """A wait interrupted once still times out into the survivor report instead of aborting."""
+
+    class _InterruptedStuck:
+        """A child whose first wait is interrupted and whose retry times out."""
+
+        pid = 4242
+
+        def __init__(self) -> None:
+            """Record each timeout the reap asks for."""
+            self.waits: list[float] = []
+
+        def wait(self, timeout: float = 0.0) -> int:
+            """Raise the operator's interrupt once, then time out like an expired grace."""
+            self.waits.append(timeout)
+            if len(self.waits) == 1:
+                raise KeyboardInterrupt
+            raise subprocess.TimeoutExpired((), timeout)
+
+    stuck = _InterruptedStuck()
+    err = io.StringIO()
+    try:
+        stream._reap(cast(subprocess.Popen[bytes], stuck), label="apply", err_sink=err)
+    except KeyboardInterrupt:
+        pytest.fail("_reap let an interrupted wait abort the reap")
+    assert (
+        err.getvalue() == "apply: process 4242 survived SIGKILL and was left behind\n"
+    )
+    assert len(stuck.waits) == 2
+
+
+def test_reap_collects_a_child_after_a_wait_is_interrupted_once() -> None:
+    """A wait interrupted once is retried until the child is collected with no report."""
+    child = subprocess.Popen((sys.executable, "-c", "pass"))
+    real_wait = child.wait
+    waits: list[float] = []
+
+    class _InterruptedOnce:
+        """A real child whose first wait is interrupted before collection."""
+
+        pid = child.pid
+
+        def wait(self, timeout: float = 0.0) -> int:
+            """Interrupt the first wait, then collect the child for real."""
+            waits.append(timeout)
+            if len(waits) == 1:
+                raise KeyboardInterrupt
+            return real_wait(timeout=timeout)
+
+    err = io.StringIO()
+    try:
+        try:
+            stream._reap(
+                cast(subprocess.Popen[bytes], _InterruptedOnce()),
+                label="apply",
+                err_sink=err,
+            )
+        except KeyboardInterrupt:
+            pytest.fail("_reap let an interrupted wait abort the reap")
+        assert err.getvalue() == ""
+        assert child.poll() is not None
+        assert len(waits) == 2
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+
+
 def test_concurrent_streams_write_atomic_prefixed_lines() -> None:
     """Two concurrent live children never interleave a line body."""
     shared = io.StringIO()

@@ -1087,8 +1087,20 @@ def _reap(child: subprocess.Popen[bytes], *, label: str, err_sink: TextIO) -> No
     caller is about to re-raise. WHY the report: a process left behind is a fact
     the operator has to learn, and silence here is what hid the negative-pid bug.
     """
-    try:
-        child.wait(timeout=_REAP_GRACE)
-    except subprocess.TimeoutExpired:
-        survivor = f"process {child.pid} survived SIGKILL and was left behind"
-        forward_text(err_sink, f"{label}: {survivor}\n" if label else f"{survivor}\n")
+    deadline = time.monotonic() + _REAP_GRACE
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            child.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            break
+        except KeyboardInterrupt:
+            # WHY: a second operator interrupt while cleaning up must not leave
+            # the child uncollected or suppress the survivor report; the grace
+            # deadline still bounds the wait.
+            continue
+        return
+    survivor = f"process {child.pid} survived SIGKILL and was left behind"
+    forward_text(err_sink, f"{label}: {survivor}\n" if label else f"{survivor}\n")

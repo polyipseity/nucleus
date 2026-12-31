@@ -174,6 +174,50 @@ def test_end_tree_still_stops_child_groups_on_posix_and_uses_taskkill_on_windows
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_end_tree_delivers_sigkill_when_the_grace_sleep_is_interrupted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A second interrupt during the grace sleep still ends the group with SIGKILL."""
+    ready = tmp_path / "ready"
+    script = (
+        "import pathlib, signal, time; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        f"pathlib.Path({str(ready)!r}).write_text('ready', encoding='utf-8'); "
+        "time.sleep(30)"
+    )
+    child = subprocess.Popen((sys.executable, "-c", script), process_group=0)
+    deadline = time.monotonic() + 5
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert ready.exists()
+    calls = _recording_kill(monkeypatch)
+    real_sleep = time.sleep
+    interrupted: list[bool] = []
+    expected_kill = int(signal.Signals["SIGKILL"])
+
+    def interrupt_once(seconds: float) -> None:
+        """Raise the operator's interrupt on the first sleep, then sleep for real."""
+        if interrupted:
+            real_sleep(seconds)
+            return
+        interrupted.append(True)
+        raise KeyboardInterrupt
+
+    try:
+        monkeypatch.setattr(process.time, "sleep", interrupt_once)
+        try:
+            process.end_tree(child, label="apply", grace=0.2)
+        except KeyboardInterrupt:
+            pytest.fail("end_tree let the second interrupt skip SIGKILL")
+        assert calls == [(-child.pid, signal.SIGTERM), (-child.pid, expected_kill)]
+        assert child.wait(timeout=5) == -expected_kill
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
 def test_end_tree_signals_an_ungrouped_child_by_its_own_pid(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
