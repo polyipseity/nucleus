@@ -758,14 +758,20 @@ def test_lock_watch_never_expires_without_the_start_marker() -> None:
     assert waits == []
 
 
-def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age() -> None:
-    """Expiry ends the tree and reports how long the wait and about how old output was."""
+def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expiry ends the tree, reports the wait, and erases the progress line first."""
     argv = _python("import time; print('LOCK', flush=True); time.sleep(30)")
     waits: list[int] = []
     expired: list[stream.WaitExpired] = []
+    snapshots: list[str] = []
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    err = io.StringIO()
 
     def expire(wait: stream.WaitExpired) -> NoReturn:
-        """Record the expiry and raise the caller's verdict."""
+        """Record the expiry and the console it ran with, then end the run."""
+        snapshots.append(err.getvalue())
         expired.append(wait)
         raise SystemExit(124)
 
@@ -783,12 +789,17 @@ def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age() -> Non
             argv,
             display=stream.Display.LIVE,
             label="test",
+            stage="rebuild",
+            report=stream.Report(frozenset(), None),
+            progress_seconds=10.0,
             watch=watch,
             out=io.StringIO(),
-            err=io.StringIO(),
+            err=err,
         )
     assert raised.value.code == 124
     assert time.monotonic() - started < 10
+    assert "rebuild: LOCK" in snapshots[0]
+    assert snapshots[0].endswith("\r\x1b[K")
     assert waits[0] == 0
     assert len(expired) == 1
     assert expired[0].argv == argv
@@ -1483,6 +1494,33 @@ def test_a_silent_hidden_stage_reports_no_output_yet(
     assert "no output yet" in written
     assert "last output" not in written
     assert "\r" not in written
+
+
+def test_a_partial_line_counts_as_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child writing without a terminator has produced output, so the age is real."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+    stream.run(
+        _python(
+            "import sys, time; sys.stdout.write('building'); "
+            "sys.stdout.flush(); time.sleep(0.6)"
+        ),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=0.2,
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    assert "last output " in written
+    assert "no output yet" not in written
 
 
 def test_the_transient_line_is_cleared_when_the_run_ends(

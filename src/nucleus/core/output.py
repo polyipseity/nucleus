@@ -298,8 +298,9 @@ def emit(
 ) -> None:
     """Write one F1 line to stderr for errors and warnings, and to stdout otherwise."""
     stream = stderr if level in _STDERR_LEVELS else stdout
-    stream.write(format_message(command, message, level=level, paint=palette) + "\n")
-    stream.flush()
+    write_text(
+        stream, format_message(command, message, level=level, paint=palette) + "\n"
+    )
 
 
 def format_stream_line(label: str, text: str, palette: Palette) -> str:

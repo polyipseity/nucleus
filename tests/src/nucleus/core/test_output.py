@@ -89,6 +89,13 @@ def test_a_transient_line_replaces_a_glyph_the_console_cannot_encode() -> None:
     assert stream.getvalue() == "\r\x1b[Krebuild: ? built"
 
 
+def test_an_emitted_message_replaces_a_glyph_the_console_cannot_encode() -> None:
+    """An F1 message reaches a console that cannot encode the glyph it carries."""
+    stream = _AsciiTerminal()
+    emit("apply", "done ✓", palette=PLAIN, stdout=stream, stderr=io.StringIO())
+    assert stream.getvalue() == "apply: done ?\n"
+
+
 class _NonCallableIsatty:
     """A sink whose ``isatty`` attribute is truthy but not callable."""
 

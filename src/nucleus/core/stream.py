@@ -447,7 +447,7 @@ def _supervise(
         if progress is None:
             return
         text = activity.text()
-        if text != "" and text != progress.last_text:
+        if text is not None and text != "" and text != progress.last_text:
             output.transient(f"{progress.label}: {text}", stream=err_sink)
             progress.last_text = text
             progress.shown = True
@@ -455,9 +455,9 @@ def _supervise(
             return
         clear_progress()
         last = (
-            "no output yet"
-            if text is None
-            else f"last output {output.duration(activity.age())} ago"
+            f"last output {output.duration(activity.age())} ago"
+            if activity.seen()
+            else "no output yet"
         )
         forward_text(
             err_sink,
@@ -633,17 +633,20 @@ class _Activity:
         self._lock = threading.Lock()
         self._at = time.monotonic()
         self._text: str | None = None
+        self._seen = False
 
     def touch(self) -> None:
         """Record the current time as the latest child output."""
         with self._lock:
             self._at = time.monotonic()
+            self._seen = True
 
     def note(self, line: str) -> None:
         """Record ``line`` as the newest child output at the current time."""
         with self._lock:
             self._at = time.monotonic()
             self._text = line
+            self._seen = True
 
     def age(self) -> float:
         """Return how many seconds have passed since the latest child output."""
@@ -654,6 +657,11 @@ class _Activity:
         """Return the newest child line, or ``None`` before the child writes one."""
         with self._lock:
             return self._text
+
+    def seen(self) -> bool:
+        """Return whether the child produced any output, complete line or not."""
+        with self._lock:
+            return self._seen
 
 
 class _Progress:
