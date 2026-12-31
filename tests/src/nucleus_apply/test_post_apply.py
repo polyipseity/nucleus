@@ -208,20 +208,31 @@ def test_the_jellyfin_sync_runs_first(
     assert len(order) == 2
 
 
+@pytest.mark.parametrize("body", ["manual body\n", "manual body"])
 def test_the_manual_is_bracketed_by_its_own_lines(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
 ) -> None:
-    """The manual is bracketed by its own lines so it cannot read as apply output."""
+    """The dispatched manual is bracketed by its own lines so it cannot read as apply output."""
     manual = tmp_path / "src" / "nucleus_macos" / "host" / "MANUAL.md"
     manual.parent.mkdir(parents=True)
-    manual.write_text("manual body\n", encoding="utf-8")
-    post_apply._Steps(tmp_path).manual("MacBook")
+    manual.write_text(body, encoding="utf-8")
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    post_apply.run(tmp_path, ai_sync=False, vm_sync=False, manual_host="MacBook")
     out = capsys.readouterr().out
-    assert out.startswith(
+    assert out == (
+        "ai: --no-ai-sync set; skipping post-apply model sync\n"
+        "replica-sync: skipping post-apply replica sync "
+        "(default; pass --replica-sync to run now)\n"
+        "nucleus vm: --no-vm-sync set; skipping post-apply VM config refresh\n"
+        "gc: post-apply garbage collection\n"
         "manual: steps apply cannot run, everything else is converged\n"
+        "manual body\n"
+        "manual: end of manual steps\n"
     )
-    assert out.endswith("manual: end of manual steps\n")
-    assert "manual body" in out
 
 
 def test_every_step_uses_the_shared_report_and_stage(

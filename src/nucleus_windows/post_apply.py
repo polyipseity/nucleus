@@ -72,10 +72,11 @@ def post_apply(
 def _verify_services(
     repo_root: Path, run: Callable[[str, Path], bool]
 ) -> tuple[str, ...]:
-    """Verify the managed services, warning without failing the run when any is inactive."""
-    # WHY nothing is recorded: ``nucleus svc verify`` answers 1 for an inactive
-    # instance, and an inactive instance warns and leaves the apply standing on
-    # POSIX, so this step reports and never fails the entry point.
+    """Verify the managed services, warning without failing the run when any is reported."""
+    # WHY nothing is recorded: ``nucleus svc verify`` answers 1 for every instance
+    # it reports, whether inactive, configured but not loaded, unqueryable, or in
+    # error, and that warn-only answer leaves the apply standing on POSIX, so this
+    # step reports and never fails the entry point.
     _attempt(
         run,
         "svc",

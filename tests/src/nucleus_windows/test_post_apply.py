@@ -108,7 +108,7 @@ def test_a_failing_step_is_reported_and_the_rest_still_run(
 def test_a_failed_verification_warns_and_never_fails_the_run(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An inactive service warns like POSIX does and leaves the verification unrecorded."""
+    """A failed verification warns without failing the run and is not recorded."""
     failed, _calls = _run(tmp_path, failing=("svc",))
     assert failed == ()
     err = capsys.readouterr().err
@@ -167,15 +167,15 @@ def test_a_non_zero_collector_status_is_named(
 def test_the_windows_manual_uses_the_same_bracket(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The manual display is bracketed on its own lines, not by dash banners."""
-    path = tmp_path / "MANUAL.md"
-    path.write_text("# manual\n", encoding="utf-8")
-    post_apply._print_manual(path)
-    out = capsys.readouterr().out.splitlines()
-    assert out[0] == "manual: steps apply cannot run, everything else is converged"
-    assert out[-1] == "manual: end of manual steps"
-    assert "# manual" in out
-    assert not any(line.startswith("---") for line in out)
+    """The dispatched manual display is bracketed on its own lines, not by dash banners."""
+    _run(tmp_path, manual=True)
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[-3:] == [
+        "manual: steps apply cannot run, everything else is converged",
+        "# manual",
+        "manual: end of manual steps",
+    ]
+    assert not any(line.startswith("---") for line in printed)
 
 
 def test_no_manual_prints_nothing(
