@@ -182,7 +182,7 @@ def _manifest_matches(context: StepContext) -> bool:
     report.print_step_message(
         context,
         "completions-fresh: nucleus-apps manifest build+cmp: "
-        f"{_duration(started)} ({state})",
+        f"{_duration(started)}, {state}",
     )
     return True
 
@@ -587,7 +587,7 @@ def _skip_provider(context: StepContext, command: str, provider: str, why: str) 
     and the phase would otherwise read as a clean check of that provider.
     """
     report.print_step_message(
-        context, f"nucleus {command}: skipped provider ({why}): {provider}"
+        context, f"nucleus {command}: skipped provider, {why}: {provider}"
     )
 
 

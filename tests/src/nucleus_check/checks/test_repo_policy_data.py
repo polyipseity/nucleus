@@ -197,7 +197,7 @@ def test_a_dummy_literal_must_be_registered(
         "check[13 Repository policy (data-driven)]: error: unregistered dummy API key literal "
         f"'{_UNREGISTERED}' at notes.md:1 (register it in "
         "src/nucleus_check/dummy-keys.json or use a registered value)\n"
-        "check[13 Repository policy (data-driven)]: error: dummy key uniformity check failed with 1 error(s)\n"
+        "check[13 Repository policy (data-driven)]: error: dummy key uniformity check failed, error count 1\n"
     )
 
 
@@ -378,7 +378,7 @@ def test_agents_policy_reports_a_missing_opener(
     assert captured.err == (
         f"check[13 Repository policy (data-driven)]: error: {_INSTRUCTIONS}: missing YAML frontmatter "
         "opener\n"
-        "check[13 Repository policy (data-driven)]: error: agents policy check failed with 1 error(s)\n"
+        "check[13 Repository policy (data-driven)]: error: agents policy check failed, error count 1\n"
     )
 
 
@@ -401,7 +401,7 @@ def test_agents_policy_reports_each_missing_field(
         "field\n"
         f"check[13 Repository policy (data-driven)]: error: {_INSTRUCTIONS}: missing applyTo frontmatter "
         "field\n"
-        "check[13 Repository policy (data-driven)]: error: agents policy check failed with 3 error(s)\n"
+        "check[13 Repository policy (data-driven)]: error: agents policy check failed, error count 3\n"
     )
 
 
@@ -419,7 +419,7 @@ def test_agents_policy_reports_a_dangling_instruction_link(
     assert captured.err == (
         "check[13 Repository policy (data-driven)]: error: AGENTS.md references missing instruction files:\n"
         "check[13 Repository policy (data-driven)]: error:   .agents/instructions/gone.instructions.md\n"
-        "check[13 Repository policy (data-driven)]: error: agents policy check failed with 1 error(s)\n"
+        "check[13 Repository policy (data-driven)]: error: agents policy check failed, error count 1\n"
     )
 
 
@@ -437,7 +437,7 @@ def test_agents_policy_reports_a_missing_index(
     assert captured.out == ""
     assert captured.err == (
         "check[13 Repository policy (data-driven)]: error: AGENTS.md: not found\n"
-        "check[13 Repository policy (data-driven)]: error: agents policy check failed with 1 error(s)\n"
+        "check[13 Repository policy (data-driven)]: error: agents policy check failed, error count 1\n"
     )
 
 
@@ -1482,7 +1482,7 @@ def test_the_step_fails_and_keeps_checking_after_a_rule_fails(
 
     captured = capsys.readouterr()
     assert code == 1
-    assert "dummy key uniformity check failed with 1 error(s)" in captured.err
+    assert "dummy key uniformity check failed, error count 1" in captured.err
     assert "--- agents policy ---" in captured.out
     assert captured.err.endswith(
         "check[13 Repository policy (data-driven)]: error: repository policy (data-driven) check failed\n"

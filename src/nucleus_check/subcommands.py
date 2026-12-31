@@ -64,7 +64,7 @@ def shell(
     if paths:
         return code_formatting.run_shell(context, paths)
     if scoped:
-        report.print_step_message(context, "no shell scripts to check (scoped mode).")
+        report.print_step_message(context, "no shell scripts to check in scoped mode.")
         return 0
     files = _tracked_shell(repo_root, context)
     if files is None:

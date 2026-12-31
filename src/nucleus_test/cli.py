@@ -240,13 +240,13 @@ def _host_capabilities_met(step: Step[RunContext]) -> bool:
 def _announce_pin() -> None:
     """Write the ``nix pinning`` lines that report the pin state before dispatch."""
     if bool(os.environ.get("NUCLEUS_PINNED_NIXPKGS")):
-        report.print_message("nix pinning: pinned (NUCLEUS_PINNED_NIXPKGS set)")
+        report.print_message("nix pinning: pinned, NUCLEUS_PINNED_NIXPKGS set")
         return
     report.print_message(
-        "nix pinning: unpinned (will resolve from flakeInputs when needed)"
+        "nix pinning: unpinned, will resolve from flakeInputs when needed"
     )
     report.print_message(
         "nix pinning hint: if fetch/GC/403 blocks resolution, rerun with "
-        'NUCLEUS_PINNED_NIXPKGS="$NIX_PATH_PIN" nucleus test '
-        "(no NIX_PATH=, no nix_path prefix)"
+        'NUCLEUS_PINNED_NIXPKGS="$NIX_PATH_PIN" nucleus test, '
+        "without NIX_PATH= or a nix_path prefix"
     )

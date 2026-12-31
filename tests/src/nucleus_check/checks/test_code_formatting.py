@@ -389,7 +389,7 @@ def test_sandbox_skips_validation_before_reading_the_template(
     captured = capsys.readouterr()
     assert code == 0
     assert (
-        "[notice] Packer validation skipped (SRT sandbox blocks Unix sockets)"
+        "[notice] Packer validation skipped, SRT sandbox blocks Unix sockets"
         in captured.out
     )
     assert "iso_checksum resolves to 'none'" not in captured.err

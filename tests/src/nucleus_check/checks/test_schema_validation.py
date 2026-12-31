@@ -126,7 +126,7 @@ def test_step_07_names_the_file_without_a_schema(
     assert captured.err == (
         f"check[07 Schema validation (JSON/YAML)]: error: Missing $schema in "
         f"{Path('src/nucleus/broken.json')}\n"
-        "check[07 Schema validation (JSON/YAML)]: error: schema validation failed with 1 error(s)\n"
+        "check[07 Schema validation (JSON/YAML)]: error: schema validation failed, error count 1\n"
     )
 
 
@@ -146,7 +146,7 @@ def test_step_07_rejects_an_empty_schema_value(
     assert captured.err == (
         f"check[07 Schema validation (JSON/YAML)]: error: Invalid $schema in "
         f"{Path('src/nucleus/empty.json')}: must be a non-empty string\n"
-        "check[07 Schema validation (JSON/YAML)]: error: schema validation failed with 1 error(s)\n"
+        "check[07 Schema validation (JSON/YAML)]: error: schema validation failed, error count 1\n"
     )
 
 
@@ -197,7 +197,7 @@ def test_step_07_counts_a_failed_validator_batch_and_reports_its_stderr(
     )
     assert captured.err == (
         "check[07 Schema validation (JSON/YAML)]: ::error::Schema validation failed\n"
-        "check[07 Schema validation (JSON/YAML)]: error: schema validation failed with 1 error(s)\n"
+        "check[07 Schema validation (JSON/YAML)]: error: schema validation failed, error count 1\n"
     )
     assert "ok -- validation done\n" in captured.out
     assert "schema validation passed." not in captured.out

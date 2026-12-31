@@ -56,7 +56,7 @@ def test_step_05_passes_a_lockfile_whose_sections_share_no_package(
     assert captured.out == (
         "check[05 Lockfile validation]: lockfile.json consistency: no overlapping packages "
         "across sections\n"
-        "check[05 Lockfile validation]: lifecycle-allowlist.json: valid (entry count: 2)\n"
+        "check[05 Lockfile validation]: lifecycle-allowlist.json: valid, entry count 2\n"
         "check[05 Lockfile validation]: lockfile.json validation passed\n"
     )
     assert captured.err == ""
@@ -85,12 +85,12 @@ def test_step_05_names_both_sections_that_share_a_package(
     assert captured.err == (
         'check[05 Lockfile validation]: error: ERROR: package "shared" appears in both bun\n'
         'check[05 Lockfile validation]: error: ERROR: package "shared" appears in both uv\n'
-        "check[05 Lockfile validation]: error: lockfile.json has 1 overlapping package(s) "
-        "across sections\n"
+        "check[05 Lockfile validation]: error: lockfile.json has overlapping packages "
+        "across sections: 1\n"
     )
     assert (
         captured.out
-        == "check[05 Lockfile validation]: lifecycle-allowlist.json: valid (entry count: 2)\n"
+        == "check[05 Lockfile validation]: lifecycle-allowlist.json: valid, entry count 2\n"
     )
 
 
@@ -136,8 +136,8 @@ def test_step_05_names_the_allowlist_field_without_a_justification(
         "empty or non-string justification\n"
         'check[05 Lockfile validation]: error: WARNING: lifecycle-allowlist.json: "number" has '
         "empty or non-string justification\n"
-        "check[05 Lockfile validation]: error: lifecycle-allowlist.json validation failed with "
-        "2 error(s)\n"
+        "check[05 Lockfile validation]: error: lifecycle-allowlist.json validation failed, "
+        "error count 2\n"
     )
 
 

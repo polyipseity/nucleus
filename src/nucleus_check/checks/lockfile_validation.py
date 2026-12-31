@@ -92,7 +92,7 @@ def _section_errors(context: StepContext) -> int:
         packages = len({package for _, package in overlaps})
         report.print_step_error(
             context,
-            f"lockfile.json has {packages} overlapping package(s) across sections",
+            f"lockfile.json has overlapping packages across sections: {packages}",
         )
         return 1
     report.print_step_message(
@@ -130,11 +130,11 @@ def _allowlist_errors(context: StepContext) -> int:
     if invalid:
         report.print_step_error(
             context,
-            f"lifecycle-allowlist.json validation failed with {len(invalid)} error(s)",
+            f"lifecycle-allowlist.json validation failed, error count {len(invalid)}",
         )
         return 1
     report.print_step_message(
-        context, f"lifecycle-allowlist.json: valid (entry count: {len(body)})"
+        context, f"lifecycle-allowlist.json: valid, entry count {len(body)}"
     )
     return 0
 

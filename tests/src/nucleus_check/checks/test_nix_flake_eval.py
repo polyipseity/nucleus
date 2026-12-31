@@ -214,7 +214,7 @@ def test_step_03_passes_every_phase_and_reports_its_timings(
     assert code == 0
     assert captured.err == ""
     assert "nix-flake-eval: pin:" in captured.out
-    assert "(computed)" in captured.out
+    assert ", computed" in captured.out
     assert "nix flake evaluation passed." in captured.out
     assert "nix devShell evaluation passed." in captured.out
     assert "generated nucleus app manifest matches its derivation." in captured.out
@@ -223,7 +223,7 @@ def test_step_03_passes_every_phase_and_reports_its_timings(
     assert "hermetic eval: nixos toplevel passed" in captured.out
     assert "nixf-tidy lint passed." not in captured.out
     assert "0 Nix files in scope — nothing to lint." in captured.out
-    assert "managed nix config keys passed (1 keys)." in captured.out
+    assert "managed nix config keys passed, key count 1." in captured.out
 
 
 def _bodies(output: str) -> tuple[str, ...]:
@@ -245,7 +245,7 @@ def _bodies(output: str) -> tuple[str, ...]:
         ),
         (
             "generated winget allow-list matches its derivation.",
-            "nix-flake-eval: winget-packages build+cmp (aarch64-darwin): ",
+            "nix-flake-eval: winget-packages build+cmp for aarch64-darwin: ",
         ),
     ),
 )
@@ -286,7 +286,7 @@ def test_step_03_reports_a_failed_package_eval_and_keeps_going(
     assert code == 1
     assert "nix flake evaluation passed." not in captured.out
     assert "nix devShell evaluation passed." in captured.out
-    assert "managed nix config keys passed (1 keys)." in captured.out
+    assert "managed nix config keys passed, key count 1." in captured.out
 
 
 def test_step_03_fails_a_config_key_mismatch_and_names_the_key(
@@ -325,7 +325,7 @@ def test_step_03_reuses_the_shared_manifest_result_and_says_so(
     assert code == 0
     assert "generated nucleus app manifest matches its derivation." in captured.out
     assert "nucleus-apps build+cmp:" in captured.out
-    assert "(reused)" in captured.out
+    assert ", reused" in captured.out
     assert not any("nucleus-apps" in call for call in _recorded(tmp_path))
 
 
@@ -344,7 +344,7 @@ def test_step_03_reuses_a_pre_pinned_nixpkgs_and_skips_the_pin_build(
     captured = capsys.readouterr()
     assert code == 0
     assert "nix-flake-eval: pin:" in captured.out
-    assert "(reused)" in captured.out
+    assert ", reused" in captured.out
     assert not any("flakeInputs" in call for call in _recorded(tmp_path))
 
 
@@ -363,7 +363,7 @@ def test_step_03_scoped_run_without_nix_files_skips_evaluation(
     assert code == 0
     assert "0 Nix files in scope — nothing to evaluate." in captured.out
     assert "nix flake evaluation passed." not in captured.out
-    assert "managed nix config keys passed (1 keys)." in captured.out
+    assert "managed nix config keys passed, key count 1." in captured.out
 
 
 def test_step_03_skips_the_config_check_under_a_nix_that_lacks_the_setting(
@@ -503,7 +503,7 @@ def test_step_03_names_a_hermetic_eval_that_reads_the_environment(
 
     captured = capsys.readouterr()
     assert code == 1
-    assert "hermetic eval regressed to env-var dependency (darwin toplevel)" in (
+    assert "hermetic eval regressed to env-var dependency, darwin toplevel" in (
         captured.err
     )
 
@@ -527,7 +527,7 @@ def test_step_03_names_a_poisoned_eval_cache_record(
 
     captured = capsys.readouterr()
     assert code == 1
-    assert "hermetic eval hit a poisoned eval-cache record (darwin toplevel)" in (
+    assert "hermetic eval hit a poisoned eval-cache record for darwin toplevel" in (
         captured.err
     )
 
@@ -587,7 +587,7 @@ def test_step_03_reports_a_failed_system_probe_and_evaluates_no_attribute(
 
     captured = capsys.readouterr()
     assert code == 1
-    assert "nix config show system failed (exit 1)" in captured.err
+    assert "nix config show system failed, exit 1" in captured.err
     assert "Permission denied" in captured.err
     assert "path:./src#packages." not in captured.err
     assert ".drvPath" not in captured.err
@@ -638,7 +638,7 @@ def test_step_03_prints_a_failed_nixf_tidy_run_own_output(
 
     captured = capsys.readouterr()
     assert code == 1
-    assert "src/one.nix: nixf-tidy failed (exit 1):" in captured.err
+    assert "src/one.nix: nixf-tidy failed, exit 1:" in captured.err
     assert "partial output" in captured.err
     assert "error: parse error at 1:1" in captured.err
     assert "nixf-tidy lint passed." not in captured.out

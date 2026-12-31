@@ -162,8 +162,8 @@ def test_step_12_pins_the_release_ages_reference_as_a_fixture(
         "check[12 Repository policy (pattern-based)]: error: release-ages.json : referenced but no "
         "'# check-suppress:config-method' comment found on or before reference "
         "lines\n"
-        "check[12 Repository policy (pattern-based)]: error: config method compliance check failed with 1 "
-        "error(s)\n"
+        "check[12 Repository policy (pattern-based)]: error: config method compliance check failed, "
+        "error count 1\n"
         "check[12 Repository policy (pattern-based)]: error: repository policy (pattern-based) check failed\n"
     )
 
@@ -508,6 +508,49 @@ def test_message_wording_reports_every_console_helper(tmp_path: Path) -> None:
         6,
         7,
     ]
+
+
+def test_message_wording_resolves_mapping_constant_values(tmp_path: Path) -> None:
+    """Mapping and plain dict constants resolve to every string value they hold."""
+    _write(
+        tmp_path,
+        "src/module.py",
+        "from types import MappingProxyType\n"
+        "_HINTS: Mapping[str, str] = MappingProxyType({'a': 'one (two)', 'b': 'clean'})\n"
+        "_OTHER = {'x': 'clean; text'}\n"
+        "console.say(_HINTS[state])\n"
+        "console.warn(_OTHER[key])\n",
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/module.py",)
+    )
+
+    assert [finding.line for finding in scanned.report.findings] == [4, 5]
+
+
+def test_message_wording_reports_local_console_helpers(tmp_path: Path) -> None:
+    """The watchdog and step-report emitters are scanned as console writers."""
+    _write(
+        tmp_path,
+        "src/nucleus_svc/watchdog.py",
+        "_notice('a; b')\n_info('did (x)')\n",
+    )
+    _write(
+        tmp_path,
+        "src/checks/step.py",
+        "report.print_step_error(context, 'failed; hard')\n"
+        "report.print_step_message(context, 'done (clean)')\n"
+        "report.print_message('nix pinning: unpinned (now)')\n",
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path),
+        True,
+        ("src/nucleus_svc/watchdog.py", "src/checks/step.py"),
+    )
+
+    assert [finding.line for finding in scanned.report.findings] == [1, 2, 1, 2, 3]
 
 
 def test_message_wording_reports_exception_and_direct_write_literals(

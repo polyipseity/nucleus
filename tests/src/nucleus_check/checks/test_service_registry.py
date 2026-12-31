@@ -111,7 +111,7 @@ def test_step_08_rejects_an_unknown_service_type(
         "type 'not-a-service-type'\n"
         "check[08 Service registry validation]: error: services.json: 'caddy' host 'Windows' missing "
         "required fields for type 'not-a-service-type'\n"
-        "check[08 Service registry validation]: error: services.json validation failed with 2 error(s)\n"
+        "check[08 Service registry validation]: error: services.json validation failed, error count 2\n"
     )
 
 
@@ -145,7 +145,7 @@ def test_step_08_requires_the_carrier_name_an_autostart_needs(
     assert captured.err == (
         "check[08 Service registry validation]: error: services.json: 'hermes-agent' host 'Windows' "
         "missing required fields for type 'windows-user-autostart'\n"
-        "check[08 Service registry validation]: error: services.json validation failed with 1 error(s)\n"
+        "check[08 Service registry validation]: error: services.json validation failed, error count 1\n"
     )
 
 
@@ -208,7 +208,7 @@ def test_step_08_rejects_the_retired_platforms_key(
     assert captured.err == (
         "check[08 Service registry validation]: error: services.json: legacy 'platforms' key found — use "
         "'hosts' with platform ref\n"
-        "check[08 Service registry validation]: error: services.json validation failed with 1 error(s)\n"
+        "check[08 Service registry validation]: error: services.json validation failed, error count 1\n"
     )
 
 
@@ -235,7 +235,7 @@ def test_step_08_requires_a_justification_for_a_user_scoped_host(
     assert captured.err == (
         "check[08 Service registry validation]: error: services.json: 'caddy' host 'MacBook' is "
         "user-scoped but missing justification\n"
-        "check[08 Service registry validation]: error: services.json validation failed with 1 error(s)\n"
+        "check[08 Service registry validation]: error: services.json validation failed, error count 1\n"
     )
 
 
@@ -290,5 +290,5 @@ def test_step_08_names_the_user_file_that_references_an_unknown_service(
     assert captured.err == (
         "check[08 Service registry validation]: error: src/users/me/services.json: user 'me' "
         "references unknown service 'ghost'\n"
-        "check[08 Service registry validation]: error: services.json validation failed with 1 error(s)\n"
+        "check[08 Service registry validation]: error: services.json validation failed, error count 1\n"
     )

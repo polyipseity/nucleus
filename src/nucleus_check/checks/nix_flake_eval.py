@@ -177,8 +177,8 @@ def _pin(session: _Session) -> bool:
             report.print_step_error(
                 session.context,
                 "hint: if nixpkgs fetch/GC/403 blocks resolution, pre-pin and "
-                'rerun with NUCLEUS_PINNED_NIXPKGS="$NIX_PATH_PIN" <script> '
-                "(no NIX_PATH=, no nix_path prefix)",
+                'rerun with NUCLEUS_PINNED_NIXPKGS="$NIX_PATH_PIN" <script>, '
+                "without NIX_PATH= or a nix_path prefix",
             )
             ok = False
         elif not (Path(out) / "nixpkgs").is_dir():
@@ -195,7 +195,7 @@ def _pin(session: _Session) -> bool:
         session.environment["NIX_PATH"] = f"nixpkgs={pinned}"
     report.print_step_message(
         session.context,
-        f"nix-flake-eval: pin: {_duration(started)} ({state})",
+        f"nix-flake-eval: pin: {_duration(started)}, {state}",
     )
     return ok
 
@@ -215,7 +215,7 @@ def _flake_eval(session: _Session) -> tuple[bool, str | None]:
     if not shown.ok:
         report.print_step_error(
             session.context,
-            f"nix config show system failed (exit {shown.returncode}): cannot "
+            f"nix config show system failed, exit {shown.returncode}: cannot "
             "evaluate the package set or the dev shell without a host system:",
         )
         _show(session.context, shown.stderr)
@@ -279,7 +279,7 @@ def _nucleus_apps(session: _Session) -> bool:
         report.print_step_error(
             session.context,
             "src/nucleus_check/completions/nucleus-apps.json is stale — regenerate it "
-            "from its derivation (see .agents/instructions/nucleus-apps.instructions.md)",
+            "from its derivation, see .agents/instructions/nucleus-apps.instructions.md",
         )
         ok = False
     else:
@@ -290,7 +290,7 @@ def _nucleus_apps(session: _Session) -> bool:
         ok = False
     report.print_step_message(
         session.context,
-        f"nix-flake-eval: nucleus-apps build+cmp: {_duration(started)} ({state})",
+        f"nix-flake-eval: nucleus-apps build+cmp: {_duration(started)}, {state}",
     )
     return ok
 
@@ -320,12 +320,12 @@ def _winget(session: _Session, system: str) -> bool:
         report.print_step_message(
             session.context,
             "winget allow-list freshness not checked: ./src#winget-packages is "
-            f"an aarch64-darwin derivation (host system: {system}).",
+            f"an aarch64-darwin derivation, host system {system}.",
         )
         report.print_step_message(
             session.context,
-            "nix-flake-eval: winget-packages build+cmp (aarch64-darwin): "
-            f"{_duration(started)} (not checked)",
+            "nix-flake-eval: winget-packages build+cmp for aarch64-darwin: "
+            f"{_duration(started)}, not checked",
         )
         return True
     completed = _run_nix(
@@ -347,8 +347,8 @@ def _winget(session: _Session, system: str) -> bool:
         report.print_step_error(
             session.context,
             "src/nucleus_windows/host/system/winget-packages.json is stale — regenerate "
-            "it from its derivation (see "
-            ".agents/instructions/winget-dsc.instructions.md)",
+            "it from its derivation, see "
+            ".agents/instructions/winget-dsc.instructions.md",
         )
         ok = False
     else:
@@ -358,7 +358,7 @@ def _winget(session: _Session, system: str) -> bool:
         )
     report.print_step_message(
         session.context,
-        "nix-flake-eval: winget-packages build+cmp (aarch64-darwin): "
+        "nix-flake-eval: winget-packages build+cmp for aarch64-darwin: "
         f"{_duration(started)}",
     )
     return ok
@@ -385,7 +385,7 @@ def _hermetic(session: _Session) -> bool:
         if completed.ok:
             report.print_step_message(
                 context,
-                f"hermetic eval: {target} toplevel passed ({_duration(started)})",
+                f"hermetic eval: {target} toplevel passed, {_duration(started)}",
             )
             continue
         output = completed.stdout + completed.stderr
@@ -394,20 +394,20 @@ def _hermetic(session: _Session) -> bool:
         if _ENV_REGRESSION.search(output):
             report.print_step_error(
                 context,
-                f"hermetic eval regressed to env-var dependency ({target} toplevel):",
+                f"hermetic eval regressed to env-var dependency, {target} toplevel:",
             )
         elif "evaluation of cached failed attribute" in output:
             report.print_step_error(
                 context,
-                "hermetic eval hit a poisoned eval-cache record "
-                f"({target} toplevel): an earlier evaluation of this attribute "
+                "hermetic eval hit a poisoned eval-cache record for "
+                f"{target} toplevel: an earlier evaluation of this attribute "
                 "failed and Nix refuses to trust a later success. Clear the "
                 "stale record, or fix the impure fetch that failed:",
             )
         else:
             report.print_step_error(
                 context,
-                f"hermetic eval failed for an unexpected reason ({target} toplevel):",
+                f"hermetic eval failed for an unexpected reason, {target} toplevel:",
             )
         _show(context, output)
         ok = False
@@ -435,7 +435,7 @@ def _nixf_tidy(session: _Session) -> bool:
         if not completed.ok:
             report.print_step_error(
                 context,
-                f"{relative}: nixf-tidy failed (exit {completed.returncode}):",
+                f"{relative}: nixf-tidy failed, exit {completed.returncode}:",
             )
             _show(session.context, completed.stdout + completed.stderr)
             failed += 1
@@ -529,7 +529,7 @@ def _config_keys(context: StepContext, session: _Session) -> bool:
     if unknown:
         return False
     report.print_step_message(
-        context, f"managed nix config keys passed ({len(keys)} keys)."
+        context, f"managed nix config keys passed, key count {len(keys)}."
     )
     return True
 
@@ -654,8 +654,8 @@ def _run_nix(
         return completed
     report.print_step_warning(
         session.context,
-        f"detected {_EVAL_CACHE_SIGNATURE} (NixOS/nix PR #15616, "
-        "keep-derivations GC); retrying once with eval-cache = false",
+        f"detected {_EVAL_CACHE_SIGNATURE} from NixOS/nix PR #15616 "
+        "keep-derivations GC, retrying once with eval-cache = false",
     )
     retry = dict(active)
     existing = retry.get("NIX_CONFIG", "")

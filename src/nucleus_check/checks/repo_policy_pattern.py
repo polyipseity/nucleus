@@ -8,6 +8,11 @@ rest read ``git ls-files``. What the rules share is the policy engine,
 :mod:`nucleus_check.policy`, which supplies the located finding, the annotation
 reader, and the file lists.
 
+The message wording rule's emitter names form a closed list. When a new local
+console writer is introduced, add its function name to ``_MESSAGE_HELPERS`` in
+this module and cover it in the message wording tests; keep the set to names the
+tree actually defines as message emitters.
+
 The printed text is the check's public output: the report lines, the helper
 messages, and the per-rule summaries. A rule whose matches all carry an
 accepting annotation reports nothing but still counts them, which is what keeps
@@ -591,7 +596,9 @@ _MESSAGE_HELPERS = frozenset(
         "_error",
         "_fail",
         "_fail_with_output",
+        "_info",
         "_log",
+        "_notice",
         "_report",
         "_require_command",
         "_say",
@@ -608,6 +615,13 @@ _MESSAGE_HELPERS = frozenset(
         "fail",
         "info",
         "notice",
+        "print_error",
+        "print_message",
+        "print_notice",
+        "print_step_error",
+        "print_step_message",
+        "print_step_notice",
+        "print_step_warning",
         "report",
         "say",
         "warn",
@@ -879,9 +893,9 @@ def _next_significant_index(tokens: Sequence[tokenize.TokenInfo], index: int) ->
 
 def _module_string_constants(
     tokens: Sequence[tokenize.TokenInfo],
-) -> Mapping[str, str]:
-    """Return the module-level pure-string assignments by name."""
-    constants: dict[str, str] = {}
+) -> Mapping[str, tuple[str, ...]]:
+    """Return the module-level pure-string and mapping assignments by name."""
+    constants: dict[str, tuple[str, ...]] = {}
     indentation = 0
     index = 0
     while index < len(tokens):
@@ -897,19 +911,175 @@ def _module_string_constants(
         if indentation != 0 or token.type != tokenize.NAME:
             index += 1
             continue
-        equals = _next_significant_index(tokens, index + 1)
-        if (
-            equals < 0
-            or tokens[equals].type != tokenize.OP
-            or tokens[equals].string != "="
-        ):
+        equals = _assignment_equals(tokens, index)
+        if equals < 0:
             index += 1
             continue
-        end, value = _constant_string_value(tokens, equals + 1)
-        if value is not None:
-            constants[token.string] = value
+        end, values = _constant_values(tokens, equals + 1)
+        if values is not None:
+            constants[token.string] = values
         index = max(index + 1, end)
     return MappingProxyType(constants)
+
+
+def _assignment_equals(tokens: Sequence[tokenize.TokenInfo], index: int) -> int:
+    """Return the ``=`` index of the module assignment at ``index``, or -1."""
+    position = index + 1
+    while position < len(tokens) and tokens[position].type in {
+        tokenize.COMMENT,
+        tokenize.NL,
+    }:
+        position += 1
+    if position >= len(tokens):
+        return -1
+    token = tokens[position]
+    if token.type == tokenize.OP and token.string == "=":
+        return position
+    if not (token.type == tokenize.OP and token.string == ":"):
+        return -1
+    depth = 0
+    position += 1
+    while position < len(tokens):
+        current = tokens[position]
+        if current.type == tokenize.NEWLINE and depth == 0:
+            return -1
+        if current.type == tokenize.OP:
+            if current.string in "([{":
+                depth += 1
+            elif current.string in ")]}":
+                depth = max(0, depth - 1)
+            elif current.string == "=" and depth == 0:
+                return position
+        position += 1
+    return -1
+
+
+def _constant_values(
+    tokens: Sequence[tokenize.TokenInfo], start: int
+) -> tuple[int, tuple[str, ...] | None]:
+    """Return the statement end and pure string values of one constant RHS."""
+    position = _next_significant_index(tokens, start)
+    if position < 0:
+        return len(tokens) - 1, None
+    token = tokens[position]
+    if token.type == tokenize.OP and token.string == "{":
+        end, values = _dict_string_values(tokens, position)
+        if values is None:
+            return end, None
+        return _statement_end(tokens, end + 1), values
+    if token.type == tokenize.NAME and token.string == "MappingProxyType":
+        opening = _next_significant_index(tokens, position + 1)
+        brace = _next_significant_index(tokens, opening + 1) if opening >= 0 else -1
+        if (
+            opening >= 0
+            and tokens[opening].string == "("
+            and brace >= 0
+            and tokens[brace].string == "{"
+        ):
+            end, values = _dict_string_values(tokens, brace)
+            if values is not None:
+                closing = _next_significant_index(tokens, end + 1)
+                if closing >= 0 and tokens[closing].string == ")":
+                    return _statement_end(tokens, closing + 1), values
+    end, value = _constant_string_value(tokens, start)
+    if value is None:
+        return end, None
+    return end, (value,)
+
+
+def _dict_string_values(
+    tokens: Sequence[tokenize.TokenInfo], brace: int
+) -> tuple[int, tuple[str, ...] | None]:
+    """Return the index of a dict literal's closing brace and its string values."""
+    values: list[str] = []
+    depth = 0
+    entry_start = brace + 1
+    position = brace
+    while position < len(tokens):
+        token = tokens[position]
+        if token.type == tokenize.OP:
+            if token.string in "([{":
+                depth += 1
+            elif token.string in ")]}":
+                depth -= 1
+                if depth == 0:
+                    if entry_start < position:
+                        value = _dict_entry_value(tokens, entry_start, position)
+                        if value is not None:
+                            values.append(value)
+                    return position, tuple(values)
+            elif token.string == "," and depth == 1:
+                value = _dict_entry_value(tokens, entry_start, position)
+                if value is not None:
+                    values.append(value)
+                entry_start = position + 1
+        elif token.type == tokenize.NEWLINE and depth == 0:
+            return position, None
+        position += 1
+    return position, None
+
+
+def _dict_entry_value(
+    tokens: Sequence[tokenize.TokenInfo], start: int, end: int
+) -> str | None:
+    """Return one dict entry's pure string value, or ``None``."""
+    depth = 0
+    position = start
+    while position < end:
+        token = tokens[position]
+        if token.type == tokenize.OP:
+            if token.string in "([{":
+                depth += 1
+            elif token.string in ")]}":
+                depth -= 1
+            elif token.string == ":" and depth == 0:
+                return _pure_string_value(tokens, position + 1, end)
+        position += 1
+    return None
+
+
+def _pure_string_value(
+    tokens: Sequence[tokenize.TokenInfo], start: int, end: int
+) -> str | None:
+    """Return the text of a pure string expression in ``start:end``, or ``None``."""
+    parts: list[str] = []
+    has_text = False
+    for token in tokens[start:end]:
+        if token.type in _MESSAGE_TEXT_TOKENS:
+            parts.append(token.string)
+            has_text = True
+        elif (
+            token.type
+            in {
+                tokenize.COMMENT,
+                tokenize.FSTRING_END,
+                tokenize.FSTRING_START,
+                tokenize.NL,
+            }
+            or token.type == tokenize.OP
+            and token.string in {"(", ")", "+"}
+        ):
+            pass
+        else:
+            return None
+    if not has_text:
+        return None
+    return "".join(parts)
+
+
+def _statement_end(tokens: Sequence[tokenize.TokenInfo], start: int) -> int:
+    """Return the index of the NEWLINE ending the statement at ``start``."""
+    depth = 0
+    for position in range(start, len(tokens)):
+        token = tokens[position]
+        if token.type == tokenize.OP:
+            if token.string in "([{":
+                depth += 1
+            elif token.string in ")]}":
+                depth = max(0, depth - 1)
+        elif token.type == tokenize.NEWLINE and depth == 0:
+            return position
+    return len(tokens) - 1
 
 
 def _constant_string_value(
@@ -961,7 +1131,7 @@ def _call_message_literals(
     name: str,
     receiver: str | None,
     path: str,
-    constants: Mapping[str, str],
+    constants: Mapping[str, tuple[str, ...]],
 ) -> tuple[str, ...]:
     """Return the literal text of one call's message arguments.
 
@@ -1031,7 +1201,7 @@ def _literal_text(
     tokens: Sequence[tokenize.TokenInfo],
     start: int,
     end: int,
-    constants: Mapping[str, str],
+    constants: Mapping[str, tuple[str, ...]],
 ) -> tuple[str, ...]:
     """Return the literal text and known constant text in one argument range."""
     parts: list[str] = []
@@ -1039,7 +1209,7 @@ def _literal_text(
         if part.type in _MESSAGE_TEXT_TOKENS:
             parts.append(part.string)
         elif part.type == tokenize.NAME and part.string in constants:
-            parts.append(constants[part.string])
+            parts.extend(constants[part.string])
     return tuple(parts)
 
 
@@ -1813,72 +1983,72 @@ _RULES = (
     _Rule(
         "activation naming policy",
         _activation_naming,
-        "activation naming policy check failed with {count} error(s)",
+        "activation naming policy check failed, error count {count}",
     ),
     _Rule(
         "config method compliance",
         _config_method,
-        "config method compliance check failed with {count} error(s)",
+        "config method compliance check failed, error count {count}",
     ),
     _Rule(
         "logging format policy",
         _logging_format,
-        "logging format policy check failed with {count} error(s)",
+        "logging format policy check failed, error count {count}",
     ),
     _Rule(
         "message wording policy",
         _message_wording,
-        "message wording policy check failed with {count} error(s)",
+        "message wording policy check failed, error count {count}",
     ),
     _Rule(
         "removed skip mechanism",
         _removed_skip_mechanism,
-        "skip mechanism removal check failed with {count} error(s)",
+        "skip mechanism removal check failed, error count {count}",
     ),
     _Rule(
         "nix file structure",
         _nix_file_structure,
-        "nix file structure check failed with {count} error(s)",
+        "nix file structure check failed, error count {count}",
     ),
     _Rule(
         "log capture pair policy",
         _log_capture_pair,
-        "log capture pair policy check failed with {count} error(s)",
+        "log capture pair policy check failed, error count {count}",
     ),
     _Rule(
         "envrc ban policy",
         _envrc_ban,
-        "envrc ban policy check failed with {count} error(s)",
+        "envrc ban policy check failed, error count {count}",
     ),
     _Rule(
         "prompt template contract",
         _prompt_template_contract,
-        "prompt template contract failed with {count} error(s)",
+        "prompt template contract failed, error count {count}",
     ),
     _Rule(
         "python interpreter policy",
         _python_interpreter_policy,
-        "python interpreter policy check failed with {count} error(s)",
+        "python interpreter policy check failed, error count {count}",
     ),
     _Rule(
         "instruction skill scope",
         _instruction_skill_scope,
-        "instruction skill scope check failed with {count} error(s)",
+        "instruction skill scope check failed, error count {count}",
     ),
     _Rule(
         "curl provisioning policy",
         _curl_artifact_provisioning,
-        "curl provisioning policy check failed with {count} error(s)",
+        "curl provisioning policy check failed, error count {count}",
     ),
     _Rule(
         "yaml extension policy",
         _yaml_extension,
-        "yaml extension policy check failed with {count} error(s)",
+        "yaml extension policy check failed, error count {count}",
     ),
     _Rule(
         "fixture shape policy",
         _fixture_shape,
-        "fixture shape policy check failed with {count} error(s)",
+        "fixture shape policy check failed, error count {count}",
     ),
 )
 

@@ -89,7 +89,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
         report.print_step_error(context, problem)
     if problems:
         report.print_step_error(
-            context, f"activation source closure failed with {len(problems)} error(s)"
+            context, f"activation source closure failed, error count {len(problems)}"
         )
         return 1
     report.print_step_message(context, "every activation source resolves.")

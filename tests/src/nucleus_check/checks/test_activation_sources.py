@@ -200,7 +200,7 @@ def test_every_missing_source_is_reported_in_one_run(
     assert "src/users/default/pi/settings.json" in reported
     assert "src/users/default/pi/web-search.json" in reported
     assert "src/users/default/linearmouse/linearmouse.json" in reported
-    assert "3 error(s)" in reported
+    assert "error count 3" in reported
 
 
 def test_an_unguarded_rv_entry_fails(

@@ -84,7 +84,7 @@ def test_shell_scoped_with_no_paths_checks_nothing(
     captured = capsys.readouterr()
     assert code == 0
     assert calls == []
-    assert "no shell scripts to check (scoped mode)." in captured.out
+    assert "no shell scripts to check in scoped mode." in captured.out
 
 
 def test_shell_reports_a_git_failure_and_fails(

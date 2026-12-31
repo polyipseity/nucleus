@@ -112,8 +112,8 @@ def _pin(context: RunContext) -> bool:
             report.print_step_error(
                 context,
                 "hint: if nixpkgs fetch/GC/403 blocks resolution, pre-pin and "
-                'rerun with NUCLEUS_PINNED_NIXPKGS="$NIX_PATH_PIN" nucleus test '
-                "(no NIX_PATH=, no nix_path prefix)",
+                'rerun with NUCLEUS_PINNED_NIXPKGS="$NIX_PATH_PIN" nucleus test, '
+                "without NIX_PATH= or a nix_path prefix",
             )
             report.print_step_output(context, completed)
             return False
@@ -151,8 +151,8 @@ def _guard(context: RunContext) -> bool:
             report.print_step_warning(
                 context,
                 f"{path}: Nix tests are only counted via builtins.length but never "
-                "forced — assertions are silently skipped (see "
-                ".agents/instructions/testing.instructions.md)",
+                "forced — assertions are silently skipped, see "
+                ".agents/instructions/testing.instructions.md",
             )
             hits += 1
     if hits:
