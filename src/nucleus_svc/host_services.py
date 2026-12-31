@@ -112,12 +112,12 @@ def warning(
         if _type_of(entry) == "windows-schtask":
             return (
                 "the scheduled task stays enabled and fires again at its next "
-                "trigger; use --disable to stop it for good"
+                "trigger, use --disable to stop it for good"
             )
         return ""
     if action == "start" and enabled is False:
         return (
-            "the service is not enabled, so it will not start on its own; "
+            "the service is not enabled, so it will not start on its own, "
             "use --enable to enable it"
         )
     return ""

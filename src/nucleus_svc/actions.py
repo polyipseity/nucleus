@@ -50,12 +50,12 @@ def warning(action: str, entry: Mapping[str, jsonio.JSON], enabled: bool | None)
         if entry.get("onDemand") is True:
             return ""
         return (
-            "launchd restarts a persistent job after a stop; use --disable to "
+            "launchd restarts a persistent job after a stop, use --disable to "
             "stop it for good"
         )
     if action == "start" and enabled is False:
         return (
-            "the service is not enabled, so it will not start on its own; "
+            "the service is not enabled, so it will not start on its own, "
             "use --enable to enable it"
         )
     if svc_type in host_services.SERVICE_TYPES:

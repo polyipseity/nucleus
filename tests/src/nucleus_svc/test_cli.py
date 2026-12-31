@@ -336,7 +336,7 @@ def test_start_warns_when_the_job_is_not_enabled(
     runner.rule(("launchctl", "start", "local.demo-agent"), code=0)
     assert _run("start", "demo-agent") == 0
     assert (
-        "the service is not enabled, so it will not start on its own; use --enable"
+        "the service is not enabled, so it will not start on its own, use --enable"
         in capsys.readouterr().err
     )
 
@@ -362,7 +362,7 @@ def test_stop_warns_that_launchd_restarts_a_persistent_job(
     assert _run("stop", "demo-agent") == 1
     captured = capsys.readouterr()
     assert (
-        "launchd restarts a persistent job after a stop; use --disable" in captured.err
+        "launchd restarts a persistent job after a stop, use --disable" in captured.err
     )
     assert runner.ran("launchctl", "kill", "SIGTERM", "gui/501/local.demo-agent")
 

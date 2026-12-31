@@ -293,7 +293,7 @@ def test_registry_reports_an_unknown_instance_with_the_prefix(
     row = loaded.resolve(("local.cloud-mount.Nope",))[0]
     assert row.is_error
     assert row.error == (
-        "no such instance (prefix 'local.cloud-mount.'); run 'nucleus svc list'"
+        "no such instance with prefix 'local.cloud-mount.', run 'nucleus svc list'"
     )
 
 
