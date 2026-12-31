@@ -1773,7 +1773,10 @@ def _post_apply(
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> None:
-    """Run the best-effort post-apply steps: verification, syncs, and GC."""
+    """Run the post-apply steps: verification, syncs, and GC.
+
+    A failing step raises ``_ApplyError`` and fails the apply.
+    """
     arguments = ["--repo-root", str(paths.repo_root)]
     for flag, wanted in (
         ("--no-ai-sync", options.no_ai_sync),
