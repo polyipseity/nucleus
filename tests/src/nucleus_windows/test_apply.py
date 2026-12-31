@@ -734,6 +734,37 @@ def test_apply_threads_one_report_and_phase_stage_into_every_step(
     ]
 
 
+def test_a_converging_windows_apply_closes_with_done(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A successful Windows apply ends with the closing done line."""
+    _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 0
+    out = capsys.readouterr().out
+    assert out.rstrip().endswith("apply: done")
+
+
+def test_a_failed_windows_apply_prints_no_done(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed Windows apply prints no closing done line."""
+
+    def services(*_args: object, **_kwargs: object) -> None:
+        """Fail the rebuild stage."""
+        raise apply_module._ApplyError("rebuild broke")
+
+    _failure_phases(monkeypatch, tmp_path, services=services)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 1
+    out = capsys.readouterr().out
+    assert "apply: done" not in out
+
+
 def test_a_service_step_receives_the_report_and_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -707,6 +707,7 @@ def _apply(
         record.record_failure()
         raise
     record.record_success()
+    _emit("done", None)
 
 
 def _preflight(
