@@ -105,8 +105,8 @@ def repository_root() -> Path:
     if is_checkout(root):
         return root
     raise RepositoryError(
-        "cannot determine the nucleus repository root; set NUCLEUS_REPO_ROOT to a "
-        f"checkout (checked {repo_root_file()} and the package at {root})"
+        "cannot determine the nucleus repository root, set NUCLEUS_REPO_ROOT to a "
+        f"checkout, checked {repo_root_file()} and the package at {root}"
     )
 
 

@@ -69,7 +69,7 @@ def run(parsed: core_cli.Parsed) -> int:
         rows, document, name, host, replica_filter, dry_run, environment
     )
     if failures:
-        console.error(f"completed with {failures} failures")
+        console.error(f"completed with failure count {failures}")
     console.say("completed successfully")
     return 0
 
@@ -138,13 +138,13 @@ def _sync_replicas(
         # operator should discover after the run.
         if not local_path:
             console.error_line(
-                f"[{display}] replica declares no localPath; sync is refused"
+                f"[{display}] replica declares no localPath, sync is refused"
             )
             failures += 1
             continue
         if Path(local_path).is_absolute():
             console.error_line(
-                f"[{display}] localPath '{local_path}' is absolute; sync is refused"
+                f"[{display}] localPath '{local_path}' is absolute, sync is refused"
             )
             failures += 1
             continue
@@ -427,12 +427,12 @@ def _set_tree_writable(local_dir: Path, dry_run: bool) -> bool:
     if dry_run:
         if sys.platform == "win32":
             console.dry_run(
-                f"unlock replica tree {local_dir} "
-                "(remove deny + clear read-only attributes)"
+                f"unlock replica tree {local_dir}, "
+                "remove deny + clear read-only attributes"
             )
         else:
             console.dry_run(
-                f"unlock replica tree {local_dir} (owner write for sync run)"
+                f"unlock replica tree {local_dir}, owner write for sync run"
             )
         return True
     # WHY the deny ACL: Windows has no mode bits, so a locked replica tree
@@ -462,9 +462,9 @@ def _set_tree_read_only(local_dir: Path, dry_run: bool) -> bool:
         return True
     if dry_run:
         if sys.platform == "win32":
-            console.dry_run(f"lock replica tree {local_dir} (deny write/create/delete)")
+            console.dry_run(f"lock replica tree {local_dir}, deny write/create/delete")
         else:
-            console.dry_run(f"lock replica tree {local_dir} (remove write perms)")
+            console.dry_run(f"lock replica tree {local_dir}, remove write perms")
         return True
     if sys.platform == "win32":
         return (
@@ -552,7 +552,7 @@ def _ensure_icloud_symlink(relative_path: str, dry_run: bool) -> bool:
     replica = context.home() / relative_path
     if not native.is_dir():
         console.error_line(
-            f"[iCloud] native target missing at {native}; "
+            f"[iCloud] native target missing at {native}, "
             "cannot protect iCloudReplica symlink"
         )
         return False
@@ -565,13 +565,13 @@ def _ensure_icloud_symlink(relative_path: str, dry_run: bool) -> bool:
         if current == native.resolve():
             return True
         console.error_line(
-            f"[iCloud] {replica} must symlink to {native} (found {current}); "
+            f"[iCloud] {replica} must symlink to {native}, found {current}, "
             "fix manually and re-run sync"
         )
         return False
     if replica.exists():
         console.error_line(
-            f"[iCloud] {replica} exists and is not the native iCloud symlink; "
+            f"[iCloud] {replica} exists and is not the native iCloud symlink, "
             "fix manually and re-run sync"
         )
         return False

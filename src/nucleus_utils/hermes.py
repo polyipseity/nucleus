@@ -82,7 +82,7 @@ def run_restore(parsed: Parsed) -> int:
     ):
         sys.stderr.write(
             f"{_RESTORE_LABEL}: refusing to import {newest} because live "
-            "state.db is newer than the archive; rerun with --force\n"
+            "state.db is newer than the archive, rerun with --force\n"
         )
         return 1
     hermes = shutil.which("hermes")

@@ -119,7 +119,7 @@ def test_no_interfaces_warns(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert system_posture.wifi_mac_randomization(enabled=True) == ()
     assert warned == [
-        "WlanSvc registry path not found; skipping Wi-Fi MAC randomization."
+        "WlanSvc registry path not found, skipping Wi-Fi MAC randomization."
     ]
 
 
@@ -249,7 +249,7 @@ def test_a_missing_caddy_warns(
     )
     assert system_posture.trust_caddy_local_ca(tmp_path, enabled=True) is False
     assert warned == [
-        "caddy binary not found in PATH; skipping local CA trust convergence."
+        "caddy binary not found in PATH, skipping local CA trust convergence."
     ]
 
 

@@ -306,7 +306,7 @@ def register_machine_age_key(
     fs.write_text_atomic(sops_yaml, _with_recipient(text, recipient))
     if recipient not in fs.read_text(sops_yaml):
         raise RecipientError(
-            "failed to insert machine age key into .sops.yaml; is the marker "
+            "failed to insert machine age key into .sops.yaml, is the marker "
             "comment present?"
         )
     secrets_dir = repo_root.joinpath(*_USER_SECRETS)

@@ -241,7 +241,7 @@ def _launchd(
                 if not supervisor.bootout_wait(service_target, prefix):
                     console.error_line(
                         f"{name} — launchctl bootout did not unload "
-                        f"{service_target}; service not reloaded"
+                        f"{service_target}, service not reloaded"
                     )
                     return False
                 loaded, output = supervisor.bootstrap_plist(
@@ -376,7 +376,7 @@ def _wait_released(name: str, mount: str) -> bool:
         return True
     console.error_line(
         f"{name} — mount point {mount} is still mounted after "
-        f"{CLOUD_MOUNT_RELEASE_TIMEOUT:g}s; not reloading the agent over a stale volume"
+        f"{CLOUD_MOUNT_RELEASE_TIMEOUT:g}s, not reloading the agent over a stale volume"
     )
     return False
 
@@ -398,7 +398,7 @@ def _wait_attached(
         console.say(f"{name} — {mount} is mounted")
         return True
     console.error_line(
-        f"{name}: {mount} did not attach within {budget:g}s; "
+        f"{name}: {mount} did not attach within {budget:g}s, "
         f"check 'nucleus cloud status' and 'nucleus svc logs {name}'"
     )
     return False

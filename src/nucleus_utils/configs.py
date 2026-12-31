@@ -121,7 +121,7 @@ def _converge_toolchain_links(parsed: Parsed, printer: Printer) -> int:
             continue
         if link.exists() and not link.is_symlink():
             raise ConfigStepError(
-                f"{link} exists and is not a symlink; refusing to clobber it"
+                f"{link} exists and is not a symlink, refusing to clobber it"
             )
         unprotect_symlink(printer.command, link)
         link.unlink(missing_ok=True)
@@ -135,7 +135,7 @@ def _converge_toolchain_links(parsed: Parsed, printer: Printer) -> int:
             continue
         unprotect_symlink(printer.command, entry)
         entry.unlink()
-        print(f"toolchains: removed stale symlink {entry.name} (no longer declared)")
+        print(f"toolchains: removed stale symlink {entry.name}, no longer declared")
     return 0
 
 

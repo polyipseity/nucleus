@@ -45,7 +45,7 @@ def run(argv: Sequence[str]) -> int:
     try:
         shutil.rmtree(CLT_DIR)
     except OSError as cause:
-        _log(log_file, f"failed to remove {CLT_DIR} ({cause})")
+        _log(log_file, f"failed to remove {CLT_DIR}, {cause}")
         _support.fail(_LABEL, f"failed to remove {CLT_DIR}.")
     _log(log_file, f"removed {CLT_DIR}")
     _support.say(_LABEL, f"removed {CLT_DIR}.")

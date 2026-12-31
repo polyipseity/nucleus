@@ -185,9 +185,9 @@ def create_directory(path: Path, label: str, emitted: bool) -> bool:
         path.mkdir(parents=True, exist_ok=True)
     except PermissionError as cause:
         emitted = fda_warning(label, str(path), emitted)
-        fail(label, f"failed to create {path} ({cause}).")
+        fail(label, f"failed to create {path}, {cause}.")
     except OSError as cause:
-        fail(label, f"failed to create {path} ({cause}).")
+        fail(label, f"failed to create {path}, {cause}.")
     return emitted
 
 
@@ -197,9 +197,9 @@ def create_file(path: Path, label: str, emitted: bool) -> bool:
         path.touch()
     except PermissionError as cause:
         emitted = fda_warning(label, str(path), emitted)
-        fail(label, f"failed to create {path} ({cause}).")
+        fail(label, f"failed to create {path}, {cause}.")
     except OSError as cause:
-        fail(label, f"failed to create {path} ({cause}).")
+        fail(label, f"failed to create {path}, {cause}.")
     return emitted
 
 
@@ -220,9 +220,9 @@ def make_writable(path: Path, label: str, emitted: bool) -> bool:
                     os.chmod(child, os.stat(child).st_mode | stat.S_IWUSR)
     except PermissionError as cause:
         emitted = fda_warning(label, str(path), emitted)
-        fail(label, f"failed to make {path} writable ({cause}).")
+        fail(label, f"failed to make {path} writable, {cause}.")
     except OSError as cause:
-        fail(label, f"failed to make {path} writable ({cause}).")
+        fail(label, f"failed to make {path} writable, {cause}.")
     return emitted
 
 
@@ -236,4 +236,4 @@ def remove_tree(path: Path, label: str) -> None:
         else:
             shutil.rmtree(path)
     except OSError as cause:
-        fail(label, f"failed to remove {path} ({cause}).")
+        fail(label, f"failed to remove {path}, {cause}.")

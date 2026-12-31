@@ -123,7 +123,7 @@ def _prepare_disk(
     expected = provision_marker.fingerprint(vm, resolved.vms_dir, credentials)
     if options.force and target.is_file():
         console.warn(
-            f"recreating data disk for {vm.id!r}, --force destroys existing data"
+            f"recreating data disk for {vm.id!r}, --force permanently destroys existing data"
         )
         if options.dry_run:
             console.dry_run(f"rm -f {target} {marker}")
@@ -221,7 +221,7 @@ def _inject_nixos(
         f"injecting NixOS guest identity into {vm.id!r}, qemu-nbd + nixos-enter"
     )
     if options.dry_run:
-        console.dry_run(f"qemu-nbd attach {target}; nixos-enter apply {guest_nix}")
+        console.dry_run(f"qemu-nbd attach {target}, nixos-enter apply {guest_nix}")
         return
     nbd = _free_nbd()
     partition = Path(f"{nbd}p2")
@@ -325,8 +325,8 @@ def _inject_windows(
     console.say(f"injecting Windows guest identity into {vm.id!r}, libguestfs offline")
     if options.dry_run:
         console.dry_run(
-            f"virt-customize --in-place -a {target} --hostname {vm.hostname} "
-            "(guest user, password, ssh key)"
+            f"virt-customize --in-place -a {target} --hostname {vm.hostname}, "
+            "guest user, password, ssh key"
         )
         return
     argv = [
@@ -368,7 +368,7 @@ def _inject_macos(resolved: context.Context, options: Options, vm: manifest.Vm) 
     if registered:
         console.say(
             f"re-cloning macOS VM {vm.id!r} from type base {vm.type!r}, "
-            "--force destroys existing state"
+            "--force permanently destroys existing state"
         )
         if options.dry_run:
             console.dry_run(f"tart delete {vm.id}")

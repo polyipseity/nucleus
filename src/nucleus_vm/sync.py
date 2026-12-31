@@ -183,7 +183,9 @@ def _selected(resolved: context.Context, options: Options) -> tuple[manifest.Vm,
     known = {vm.id for vm in resolved.vms}
     unknown = sorted(wanted - known)
     if unknown:
-        raise console.VmError(f"unknown VM(s): {', '.join(unknown)}")
+        raise console.VmError(
+            f"unknown {'VM' if len(unknown) == 1 else 'VMs'}: {', '.join(unknown)}"
+        )
     return tuple(vm for vm in resolved.vms if vm.id in wanted)
 
 

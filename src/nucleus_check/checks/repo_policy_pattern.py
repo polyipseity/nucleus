@@ -17,9 +17,10 @@ accepting annotation reports nothing but still counts them, which is what keeps
 import io
 import re
 import tokenize
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
+from types import MappingProxyType
 
 from nucleus.core.pssa import POWERSHELL_PATHSPECS, POWERSHELL_SUFFIXES
 from nucleus_check import report
@@ -576,15 +577,79 @@ def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
 _MESSAGE_PYTHON = re.compile(r"\.py$")
 
 """The PowerShell and DSC files the message wording scan reads."""
-_MESSAGE_POWERSHELL = re.compile(r"\.(ps1|dsc\.yml)$")
+_MESSAGE_POWERSHELL = re.compile(r"\.(ps1|ps1\.in|psm1|dsc\.yml)$")
 
 """The repository subtree whose messages the wording rule governs."""
 _MESSAGE_PREFIX = "src/"
 
 """The emit helpers whose message text is nucleus-owned."""
 _MESSAGE_HELPERS = frozenset(
-    {"say", "warn", "notice", "error", "die", "done", "_say", "_report", "emit"}
+    {
+        "_console_error",
+        "_diagnostic",
+        "_emit",
+        "_error",
+        "_fail",
+        "_fail_with_output",
+        "_log",
+        "_report",
+        "_require_command",
+        "_say",
+        "_status",
+        "_usage_error",
+        "_warn",
+        "_write_error",
+        "die",
+        "done",
+        "dry_run",
+        "emit",
+        "error",
+        "error_line",
+        "fail",
+        "info",
+        "notice",
+        "report",
+        "say",
+        "warn",
+    }
 )
+
+"""The exception class name endings whose constructor text is nucleus-owned."""
+_MESSAGE_EXCEPTION_SUFFIXES = ("Error", "Exception")
+
+"""The keyword arguments that carry something other than message text."""
+_MESSAGE_NON_TEXT_KEYWORDS = frozenset(
+    {
+        "code",
+        "command",
+        "end",
+        "file",
+        "flush",
+        "label",
+        "level",
+        "output_format",
+        "paint",
+        "palette",
+        "sep",
+        "stderr",
+        "stdout",
+    }
+)
+
+"""The activation helper names whose first positional argument is a label."""
+_MESSAGE_LABEL_FIRST = frozenset({"error", "fail", "_emit", "notice", "say", "warn"})
+
+"""The files whose bare activation helpers take the label first."""
+_MESSAGE_LABEL_FIRST_PATHS = frozenset(
+    {
+        "src/nucleus/core/activation.py",
+        "src/nucleus_macos/_support.py",
+        "src/nucleus_nixos/_support.py",
+    }
+)
+
+"""The stream names whose ``write`` call carries direct message text."""
+_MESSAGE_STREAMS = frozenset({"stderr", "stdout"})
 
 """The marker that exempts one call from the wording rule."""
 _MESSAGE_SUPPRESS = "message_wording"
@@ -607,8 +672,11 @@ _MESSAGE_IGNORED_TOKENS = frozenset(
 """The punctuation a nucleus message may not carry, paired with its name."""
 _MESSAGE_FORBIDDEN = ((";", "semicolon"), ("(", "parenthesis"), (")", "parenthesis"))
 
-"""The PowerShell F1 writers whose string literals are nucleus messages."""
-_MESSAGE_WRITERS = re.compile(r"Write-(Host|Output)\b")
+"""The PowerShell writers whose string literals are nucleus messages."""
+_MESSAGE_WRITERS = re.compile(
+    r"(?:Write-(?:Host|Output|Warning|Error|Information|Verbose|Debug|NucleusShell[A-Za-z]+)"
+    r"|\[Console\]::(?:Out|Error)\.Write(?:Line)?)\b"
+)
 
 """A PowerShell string literal a writer line may carry."""
 _MESSAGE_PS_STRING = re.compile(r"'[^']*'|\"[^\"]*\"")
@@ -674,26 +742,36 @@ def _message_python_findings(tree: Tree, path: str, title: str) -> list[Finding]
         tokens = tuple(tokenize.generate_tokens(io.StringIO(text).readline))
     except (tokenize.TokenError, IndentationError) as error:
         raise TreeError(f"{path}: cannot tokenize: {error}") from error
+    constants = _module_string_constants(tokens)
     findings: list[Finding] = []
     index = 0
     while index < len(tokens):
         token = tokens[index]
-        if token.type != tokenize.NAME or token.string not in _MESSAGE_HELPERS:
+        if token.type != tokenize.NAME:
             index += 1
             continue
-        if _previous_significant(tokens, index) == "def":
+        receiver = _message_receiver(tokens, index)
+        if not _is_message_call(tokens, index, token.string, receiver):
             index += 1
             continue
-        opening = index + 1
+        opening = _next_significant_index(tokens, index + 1)
         if (
-            opening >= len(tokens)
+            opening < 0
             or tokens[opening].type != tokenize.OP
             or tokens[opening].string != "("
         ):
             index += 1
             continue
         closing = _call_end(tokens, opening)
-        literals = _call_message_literals(tokens, opening, closing, token.string)
+        literals = _call_message_literals(
+            tokens,
+            opening,
+            closing,
+            token.string,
+            receiver,
+            path,
+            constants,
+        )
         for kind in _forbidden_kinds(literals):
             findings.append(
                 Finding(
@@ -726,40 +804,184 @@ def _message_powershell_findings(tree: Tree, path: str, title: str) -> list[Find
     return findings
 
 
+def _is_message_call(
+    tokens: Sequence[tokenize.TokenInfo],
+    index: int,
+    name: str,
+    receiver: str | None,
+) -> bool:
+    """Return whether the name at ``index`` is a nucleus message call."""
+    previous = _previous_significant(tokens, index)
+    if previous in {"class", "def", "except", "from", "import"}:
+        return False
+    if name in _MESSAGE_HELPERS or name == "print":
+        return True
+    if name == "write":
+        return receiver in _MESSAGE_STREAMS
+    if _in_raise_statement(tokens, index):
+        return True
+    return name.endswith(_MESSAGE_EXCEPTION_SUFFIXES)
+
+
+def _in_raise_statement(tokens: Sequence[tokenize.TokenInfo], index: int) -> bool:
+    """Return whether the token at ``index`` sits in a ``raise`` statement."""
+    position = index - 1
+    while position >= 0:
+        token = tokens[position]
+        if token.type == tokenize.NEWLINE:
+            return False
+        if token.type not in _MESSAGE_IGNORED_TOKENS and token.string == "raise":
+            return True
+        position -= 1
+    return False
+
+
+def _message_receiver(tokens: Sequence[tokenize.TokenInfo], index: int) -> str | None:
+    """Return the attribute receiver before ``index``, or ``None``."""
+    previous = _previous_significant_index(tokens, index)
+    if previous < 0 or tokens[previous].string != ".":
+        return None
+    owner = _previous_significant_index(tokens, previous)
+    if owner >= 0 and tokens[owner].type == tokenize.NAME:
+        return tokens[owner].string
+    return None
+
+
 def _previous_significant(
     tokens: Sequence[tokenize.TokenInfo], index: int
 ) -> str | None:
     """Return the nearest significant token before ``index``, or ``None``."""
+    previous = _previous_significant_index(tokens, index)
+    return None if previous < 0 else tokens[previous].string
+
+
+def _previous_significant_index(
+    tokens: Sequence[tokenize.TokenInfo], index: int
+) -> int:
+    """Return the index of the nearest significant token before ``index``."""
     position = index - 1
     while position >= 0:
-        token = tokens[position]
-        if token.type not in _MESSAGE_IGNORED_TOKENS:
-            return token.string
+        if tokens[position].type not in _MESSAGE_IGNORED_TOKENS:
+            return position
         position -= 1
-    return None
+    return -1
+
+
+def _next_significant_index(tokens: Sequence[tokenize.TokenInfo], index: int) -> int:
+    """Return the index of the nearest significant token at or after ``index``."""
+    position = index
+    while position < len(tokens):
+        if tokens[position].type not in _MESSAGE_IGNORED_TOKENS:
+            return position
+        position += 1
+    return -1
+
+
+def _module_string_constants(
+    tokens: Sequence[tokenize.TokenInfo],
+) -> Mapping[str, str]:
+    """Return the module-level pure-string assignments by name."""
+    constants: dict[str, str] = {}
+    indentation = 0
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token.type == tokenize.INDENT:
+            indentation += 1
+            index += 1
+            continue
+        if token.type == tokenize.DEDENT:
+            indentation = max(0, indentation - 1)
+            index += 1
+            continue
+        if indentation != 0 or token.type != tokenize.NAME:
+            index += 1
+            continue
+        equals = _next_significant_index(tokens, index + 1)
+        if (
+            equals < 0
+            or tokens[equals].type != tokenize.OP
+            or tokens[equals].string != "="
+        ):
+            index += 1
+            continue
+        end, value = _constant_string_value(tokens, equals + 1)
+        if value is not None:
+            constants[token.string] = value
+        index = max(index + 1, end)
+    return MappingProxyType(constants)
+
+
+def _constant_string_value(
+    tokens: Sequence[tokenize.TokenInfo], start: int
+) -> tuple[int, str | None]:
+    """Return the statement end and the pure string value of one assignment."""
+    depth = 0
+    parts: list[str] = []
+    position = start
+    while position < len(tokens):
+        token = tokens[position]
+        if token.type == tokenize.OP:
+            if token.string in "([{":
+                depth += 1
+            elif token.string in ")]}":
+                depth -= 1
+            elif (
+                token.string == ";"
+                and depth == 0
+                or token.string not in {",", "+"}
+                or depth != 0
+            ):
+                return position, None
+        elif token.type in _MESSAGE_TEXT_TOKENS:
+            parts.append(token.string)
+        elif (
+            token.type
+            in {
+                tokenize.FSTRING_END,
+                tokenize.FSTRING_START,
+                tokenize.NL,
+            }
+            or token.type == tokenize.COMMENT
+        ):
+            pass
+        elif token.type == tokenize.NEWLINE:
+            if depth == 0:
+                return position, "".join(parts)
+        else:
+            return position, None
+        position += 1
+    return position, None
 
 
 def _call_message_literals(
-    tokens: Sequence[tokenize.TokenInfo], opening: int, closing: int, name: str
+    tokens: Sequence[tokenize.TokenInfo],
+    opening: int,
+    closing: int,
+    name: str,
+    receiver: str | None,
+    path: str,
+    constants: Mapping[str, str],
 ) -> tuple[str, ...]:
     """Return the literal text of one call's message arguments.
 
-    A keyword argument such as ``label=`` is not message text, and ``emit``
-    takes its F1 label as its first positional argument.
+    Only keywords that carry non-message data such as ``label=`` are skipped.
+    The activation helpers and ``emit`` take a label first, so their first
+    positional argument is skipped as well.
     """
     literals: list[str] = []
     positional = 0
     for start, end in _argument_ranges(tokens, opening, closing):
-        if _is_keyword_argument(tokens, start, end):
+        keyword = _keyword_name(tokens, start, end)
+        if keyword is not None:
+            if keyword in _MESSAGE_NON_TEXT_KEYWORDS:
+                continue
+            literals.extend(_literal_text(tokens, start, end, constants))
             continue
         positional += 1
-        if name == "emit" and positional == 1:
+        if _message_label_first(name, receiver, path) and positional == 1:
             continue
-        literals.extend(
-            part.string
-            for part in tokens[start:end]
-            if part.type in _MESSAGE_TEXT_TOKENS
-        )
+        literals.extend(_literal_text(tokens, start, end, constants))
     return tuple(literals)
 
 
@@ -786,20 +1008,48 @@ def _argument_ranges(
     return tuple(ranges)
 
 
-def _is_keyword_argument(
+def _keyword_name(
     tokens: Sequence[tokenize.TokenInfo], start: int, end: int
-) -> bool:
-    """Return whether the argument range is a keyword argument."""
+) -> str | None:
+    """Return the keyword name of an argument range, or ``None``."""
     significant = [
         token
         for token in tokens[start:end]
         if token.type not in _MESSAGE_IGNORED_TOKENS
     ]
-    return (
+    if (
         len(significant) >= 2
         and significant[0].type == tokenize.NAME
         and significant[1].type == tokenize.OP
         and significant[1].string == "="
+    ):
+        return significant[0].string
+    return None
+
+
+def _literal_text(
+    tokens: Sequence[tokenize.TokenInfo],
+    start: int,
+    end: int,
+    constants: Mapping[str, str],
+) -> tuple[str, ...]:
+    """Return the literal text and known constant text in one argument range."""
+    parts: list[str] = []
+    for part in tokens[start:end]:
+        if part.type in _MESSAGE_TEXT_TOKENS:
+            parts.append(part.string)
+        elif part.type == tokenize.NAME and part.string in constants:
+            parts.append(constants[part.string])
+    return tuple(parts)
+
+
+def _message_label_first(name: str, receiver: str | None, path: str) -> bool:
+    """Return whether the first positional argument of the call is a label."""
+    if name in {"emit", "fail"}:
+        return True
+    return name in _MESSAGE_LABEL_FIRST and (
+        (receiver is not None and receiver.endswith("support"))
+        or path in _MESSAGE_LABEL_FIRST_PATHS
     )
 
 

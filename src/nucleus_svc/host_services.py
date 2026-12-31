@@ -304,7 +304,7 @@ def _autostart_action(entry: Mapping[str, jsonio.JSON], verb: str) -> bool:
     if verb in {"unblock", "verify"}:
         return True
     raise HostServiceError(
-        f"{name} is a logon carrier (windows-user-autostart); it has no "
+        f"{name} is a logon carrier, windows-user-autostart, it has no "
         f"'{verb}' action — logon runs it and nothing else starts or stops it"
     )
 

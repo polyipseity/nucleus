@@ -481,6 +481,175 @@ def test_message_wording_reports_a_powershell_writer_literal(tmp_path: Path) -> 
     assert [finding.line for finding in scanned.report.findings] == [1, 2]
 
 
+def test_message_wording_reports_every_console_helper(tmp_path: Path) -> None:
+    """The console helpers outside the original set are scanned too."""
+    _write(
+        tmp_path,
+        "src/module.py",
+        "console.error_line('first; second')\n"
+        "console.dry_run('did (a thing)')\n"
+        "console.info('notice; here')\n"
+        "console.report('x; y')\n"
+        "_fail_with_output('(failed)')\n"
+        "_emit('message; text', None)\n"
+        "fail('label', 'message (detail)')\n",
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/module.py",)
+    )
+
+    assert [finding.line for finding in scanned.report.findings] == [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+    ]
+
+
+def test_message_wording_reports_exception_and_direct_write_literals(
+    tmp_path: Path,
+) -> None:
+    """Exception text, literal writes, and constants written to a stream are messages."""
+    _write(
+        tmp_path,
+        "src/module.py",
+        "def explode() -> None:\n"
+        '    raise ValueError("bad (value)")\n'
+        'sys.stderr.write("warning; detail\\n")\n'
+        '_WARNING = "constant (line)"\n'
+        'sys.stderr.write(_WARNING + "\\n")\n'
+        'print("plain (text)")\n',
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/module.py",)
+    )
+
+    assert [finding.line for finding in scanned.report.findings] == [2, 3, 5, 6]
+
+
+def test_message_wording_scans_only_message_keywords(tmp_path: Path) -> None:
+    """A keyword carrying message text is scanned while a label keyword is not."""
+    _write(
+        tmp_path,
+        "src/module.py",
+        'console.say(message="a; b")\nconsole.say("clean", label="label; (x)")\n',
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/module.py",)
+    )
+
+    assert [finding.line for finding in scanned.report.findings] == [1]
+
+
+def test_message_wording_skips_a_label_first_argument(tmp_path: Path) -> None:
+    """A literal label is not a message, whether bare or on an activation helper."""
+    _write(
+        tmp_path,
+        "src/module.py",
+        'output.emit("cmd; (x)", "clean")\n'
+        'emit("cmd", "message (x)")\n'
+        'fail("label; (x)", "clean")\n'
+        'macos_support.fail("label", "message; text")\n',
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/module.py",)
+    )
+
+    assert [finding.line for finding in scanned.report.findings] == [2, 4]
+
+
+def test_message_wording_skips_a_definition_default(tmp_path: Path) -> None:
+    """A default in a helper definition is not a call message."""
+    _write(
+        tmp_path,
+        "src/module.py",
+        'def say(message: str = "a; (b)") -> None:\n    pass\n',
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/module.py",)
+    )
+
+    assert scanned.report.findings == ()
+
+
+def test_message_wording_reads_a_dsc_file(tmp_path: Path) -> None:
+    """A DSC configuration's literal writer is scanned."""
+    _write(
+        tmp_path,
+        "src/nucleus_windows/host/task.dsc.yml",
+        "Write-Output 'a; b'\n",
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/nucleus_windows/host/task.dsc.yml",)
+    )
+
+    assert [finding.line for finding in scanned.report.findings] == [1]
+
+
+def test_message_wording_reads_profile_templates_and_every_ps_verb(
+    tmp_path: Path,
+) -> None:
+    """A profile template and its warning, error, and log writers are scanned."""
+    _write(
+        tmp_path,
+        "src/nucleus_utils/shell/profile.ps1.in",
+        'Write-Warning "a; b"\n'
+        'Write-Error "did (x)"\n'
+        'Write-NucleusShellError "x; y"\n'
+        "Write-NucleusShellLog -Message 'log; text'\n",
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/nucleus_utils/shell/profile.ps1.in",)
+    )
+
+    assert [finding.line for finding in scanned.report.findings] == [1, 2, 3, 4]
+
+
+def test_message_wording_exempts_the_bootstrap_powershell_helper(
+    tmp_path: Path,
+) -> None:
+    """The bootstrap PowerShell helper keeps its text verbatim."""
+    path = "src/nucleus_utils/shell/bootstrap-output.ps1"
+    _write(tmp_path, path, "Write-Output 'a; b'\n")
+
+    scanned = repo_policy_pattern._message_wording(_tree(tmp_path), True, (path,))
+
+    assert scanned.report.findings == ()
+
+
+def test_message_wording_accepts_a_marker_on_the_same_line(tmp_path: Path) -> None:
+    """A marker on the finding line exempts both a Python call and a PowerShell line."""
+    _write(
+        tmp_path,
+        "src/module.py",
+        "console.say('a; b')  # check-suppress:message_wording: quoted upstream text\n",
+    )
+    _write(
+        tmp_path,
+        "src/apply.ps1",
+        "Write-Warning 'a; b'  # check-suppress:message_wording: quoted upstream text\n",
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path),
+        True,
+        ("src/module.py", "src/apply.ps1"),
+    )
+
+    assert scanned.report.findings == ()
+    assert scanned.report.totals.suppressed == 2
+
+
 def test_removed_skip_mechanism_reports_any_scoped_file(tmp_path: Path) -> None:
     """Every readable scoped file is scanned, whatever its name."""
     _write(tmp_path, "tests/probe.py", f"value = '{_SKIP_TOKEN}'\n")

@@ -183,5 +183,5 @@ def test_option_only_missing_action_exits_two_with_usage(
     assert cli.main(invocation) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "logs: error: missing action (" in captured.err
+    assert "logs: error: missing action, " in captured.err
     assert "usage: nucleus logs " in captured.err

@@ -422,7 +422,7 @@ def test_add_restart_reports_the_reason(
     store.add_restart("loud", "crash-loop")
 
     assert capsys.readouterr().out == (
-        "service-health: recorded restart for loud (crash-loop)\n"
+        "service-health: recorded restart for loud, crash-loop\n"
     )
 
 

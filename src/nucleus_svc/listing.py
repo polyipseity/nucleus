@@ -219,7 +219,7 @@ def render_verify(
             continue
         if _unqueryable(row, elevated, sudo_available):
             console.error_line(
-                f"{row.instance} — system-domain operations require sudo; "
+                f"{row.instance} — system-domain operations require sudo, "
                 "run as root or with sudo"
             )
             any_inactive = True
@@ -348,7 +348,7 @@ def _print_blocked_note(status: Mapping[str, jsonio.JSON]) -> None:
     if not bool(blocked):
         return
     remedy = status.get("blockedRemedy")
-    print(f"{'':<20} blocked ({blocked}): {'' if remedy is None else remedy}")
+    print(f"{'':<20} blocked, {blocked}: {'' if remedy is None else remedy}")
 
 
 def _cell(value: jsonio.JSON, fallback: str) -> str:

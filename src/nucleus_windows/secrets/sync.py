@@ -324,8 +324,8 @@ def _sync_ssh_key(
                     stage=stage,
                 )
                 _emit(
-                    "  Flushed SSH agent due to key rotation "
-                    f"({previous} -> {fingerprint})",
+                    "  Flushed SSH agent due to key rotation, "
+                    f"{previous} -> {fingerprint}",
                     None,
                 )
         public_manifest.write_text(

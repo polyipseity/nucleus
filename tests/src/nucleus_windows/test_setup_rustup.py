@@ -16,7 +16,7 @@ __all__ = ()
 
 """The missing-rustup line, spelled with the step label and an error level."""
 _MISSING_RUSTUP = (
-    "Invoke-RustupSetup: error: rustup not found on PATH; ensure "
+    "Invoke-RustupSetup: error: rustup not found on PATH, ensure "
     "Rustlang.Rustup was installed by WinGet DSC before calling this function\n"
 )
 
@@ -272,7 +272,7 @@ def test_a_failing_removal_reports_and_stops(
     captured = capsys.readouterr()
     assert captured.err == (
         "rustup: error: 'rustup toolchain remove beta-x86_64-pc-windows-msvc' "
-        "failed (exit 5)\n"
+        "failed, exit 5\n"
     )
     assert captured.out == (
         "rustup: removing toolchain 'beta-x86_64-pc-windows-msvc'\n"
@@ -292,7 +292,7 @@ def test_a_failing_install_reports_and_stops(
     assert _actions(calls) == ["toolchain list", "toolchain install stable"]
     captured = capsys.readouterr()
     assert captured.err == (
-        "rustup: error: 'rustup toolchain install stable' failed (exit 2)\n"
+        "rustup: error: 'rustup toolchain install stable' failed, exit 2\n"
     )
     assert captured.out == "rustup: installing toolchain 'stable'\n"
 
@@ -310,7 +310,7 @@ def test_a_failing_default_reports_and_stops(
     setup_rustup.setup_rustup(repo_root=_repo(tmp_path))
     assert _actions(calls) == ["toolchain list", "default none"]
     captured = capsys.readouterr()
-    assert captured.err == "rustup: error: 'rustup default none' failed (exit 7)\n"
+    assert captured.err == "rustup: error: 'rustup default none' failed, exit 7\n"
     assert captured.out == (
         _CONVERGED + "rustup: setting global default toolchain to none\n"
     )

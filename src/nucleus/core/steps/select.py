@@ -104,7 +104,7 @@ def select[ContextT](
         step = by_key.get(token)
         if step is None:
             raise UsageError(
-                f"unknown step {label} '{token}' in --only-steps (known: {known})"
+                f"unknown step {label} '{token}' in --only-steps, known: {known}"
             )
         if token not in seen:
             chosen.append(step)

@@ -139,7 +139,7 @@ def test_a_missing_executable_is_an_error_rather_than_a_skip(tmp_path, monkeypat
             run=lambda *a: pytest.fail("never"),
         )
     assert str(raised.value) == (
-        f"prek executable not found; cannot install the Git hooks declared by {marker}"
+        f"prek executable not found, cannot install the Git hooks declared by {marker}"
     )
 
 

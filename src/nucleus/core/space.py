@@ -52,7 +52,8 @@ def load(path: Path | None = None) -> Policy:
     unknown = sorted(set(body) - _ALLOWED_KEYS)
     if unknown:
         raise SpaceError(
-            f"space policy '{selected}' has unsupported key(s): {', '.join(unknown)}"
+            f"space policy '{selected}' has unsupported keys, "
+            f"count {len(unknown)}: {', '.join(unknown)}"
         )
     schema = body.get("$schema")
     if schema is not None and not isinstance(schema, str):
@@ -61,8 +62,8 @@ def load(path: Path | None = None) -> Policy:
     maximum_free = _bytes(body, "maxFreeBytes", selected)
     if maximum_free < minimum_free:
         raise SpaceError(
-            f"space policy '{selected}' requires maxFreeBytes ({maximum_free}) "
-            f">= minFreeBytes ({minimum_free})"
+            f"space policy '{selected}' requires maxFreeBytes {maximum_free} "
+            f">= minFreeBytes {minimum_free}"
         )
     return Policy(min_free_bytes=minimum_free, max_free_bytes=maximum_free)
 

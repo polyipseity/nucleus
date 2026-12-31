@@ -123,7 +123,7 @@ def register_step(
     expected = "|".join(sorted(_REQUIREMENTS))
     for token in requires:
         if token not in _REQUIREMENTS:
-            raise ValueError(f"unknown requires token '{token}' (expected {expected})")
+            raise ValueError(f"unknown requires token '{token}', expected {expected}")
     REGISTRY.register(
         Step(
             number=number,

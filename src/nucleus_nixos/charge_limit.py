@@ -33,12 +33,12 @@ def _write_threshold(path: Path, value: int) -> None:
     try:
         path.write_text(f"{value}\n", encoding="utf-8")
     except OSError as cause:
-        _support.fail(NAME, f"failed to write '{value}' to {path} ({cause}).")
+        _support.fail(NAME, f"failed to write '{value}' to {path}, {cause}.")
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError as cause:
         _support.fail(
-            NAME, f"failed to read back {path} after writing '{value}' ({cause})."
+            NAME, f"failed to read back {path} after writing '{value}', {cause}."
         )
     current, separator, _rest = raw.partition("\n")
     # WHY no separator: an unterminated line is an incomplete readback, which is

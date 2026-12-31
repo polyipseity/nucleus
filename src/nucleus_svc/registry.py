@@ -260,7 +260,7 @@ def scope_of_document(
     if scope == "system":
         return "system"
     raise console.SvcError(
-        f"service {target!r} declares scope {scope!r}; expected 'user' or 'system'"
+        f"service {target!r} declares scope {scope!r}, expected 'user' or 'system'"
     )
 
 
@@ -284,7 +284,7 @@ def scope_of_entry(entry: Mapping[str, jsonio.JSON]) -> health_records.Scope:
     if value == "system":
         return "system"
     raise console.SvcError(
-        f"service row declares scope {value!r}; expected 'user' or 'system'"
+        f"service row declares scope {value!r}, expected 'user' or 'system'"
     )
 
 

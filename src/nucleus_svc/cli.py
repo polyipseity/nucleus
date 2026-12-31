@@ -426,7 +426,7 @@ def _run(parsed: Parsed, invocation: Invocation) -> int:
         return daemons.run(parsed)
     if parsed.command[:1] == ("health",) and len(parsed.command) < 2:
         raise core_cli.UsageError(
-            "missing action (clear, field, is-blocked, set-blocked, state-file)",
+            "missing action, clear, field, is-blocked, set-blocked, state-file",
             core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         )
     if parsed.command == ("reset-health",):
@@ -478,7 +478,7 @@ def _run(parsed: Parsed, invocation: Invocation) -> int:
     options = _resolve_domain(options, elevated, sudo_available)
     if not options.action and not options.list_services:
         raise core_cli.UsageError(
-            f"missing action ({_ACTION_LIST})",
+            f"missing action, {_ACTION_LIST}",
             core_cli.render_usage(COMMAND_SPEC),
         )
     registry = registry_module.Registry.load(host, sudo_prefix=())
@@ -517,7 +517,7 @@ def _run_reset_health(options: _Options, elevated: bool, sudo_available: bool) -
     command = ("nucleus", "svc", "reset-health", "--system")
     if not sudo_available:
         raise console.SvcError(
-            f"{health_cli.elevation_required(command)}; sudo is not on PATH"
+            f"{health_cli.elevation_required(command)}, sudo is not on PATH"
         )
     session = sudo.SudoSession()
     session.start()
@@ -689,8 +689,8 @@ def _act(
             continue
         if row.row_class == "pseudo":
             console.error_line(
-                f"{row.key} — no instances found "
-                f"(prefix '{entries.text(row.entry, 'service')}')"
+                f"{row.key} — no instances found, "
+                f"prefix '{entries.text(row.entry, 'service')}'"
             )
             overall = 1
             continue
@@ -701,7 +701,7 @@ def _act(
             and entries.text(row.entry, "type") not in host_services.SERVICE_TYPES
         ):
             console.error_line(
-                f"{row.instance} — system-domain operations require sudo; "
+                f"{row.instance} — system-domain operations require sudo, "
                 "run as root or with sudo"
             )
             overall = 1
@@ -724,8 +724,8 @@ def _act(
         if row.row_class == "configured":
             if row.instance in options.names:
                 console.error_line(
-                    f"{row.instance} — configured but not loaded (run "
-                    "'nucleus apply', or start it with the service manager)"
+                    f"{row.instance} — configured but not loaded, run "
+                    "'nucleus apply', or start it with the service manager"
                 )
                 overall = 1
             else:

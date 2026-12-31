@@ -466,6 +466,6 @@ def enable_agent(
     )
     if not completed.ok:
         raise GitSshError(
-            f"failed to enable the ssh-agent service (exit {completed.returncode}): "
+            f"failed to enable the ssh-agent service, exit {completed.returncode}: "
             f"{completed.stderr}"
         )

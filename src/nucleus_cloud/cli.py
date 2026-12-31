@@ -260,7 +260,7 @@ def _dispatch(parsed: Parsed) -> int:
         return _list_replicas(parsed)
     if not parsed.command:
         raise core_cli.UsageError(
-            "missing action (setup, reset, provision-directories, sync, status, restart)",
+            "missing action, setup, reset, provision-directories, sync, status, restart",
             core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         )
     match parsed.command:

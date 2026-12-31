@@ -258,7 +258,7 @@ def _reject_v0_2(
         if key == "properties" and not node_path:
             raise DocumentError(
                 f"{path}:{line}: v0.2 'properties' wrapper is not valid in a "
-                "DSC v3 document; 'resources' belongs at the root"
+                "DSC v3 document, 'resources' belongs at the root"
             )
         hint = _V0_2_HINTS.get(key)
         detail = f"; {hint}" if bool(hint) else ""
@@ -331,8 +331,8 @@ def _resources(
         if first is not None:
             raise DocumentError(
                 f"{path}:{locations.key(*resource_path, 'name')}: {where}"
-                f"duplicate resource name '{name}' "
-                f"(first declared at {_path_text(first)})"
+                f"duplicate resource name '{name}', "
+                f"first declared at {_path_text(first)}"
             )
         seen[name] = resource_path
         resource_type = _required_string(

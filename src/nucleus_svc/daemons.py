@@ -86,8 +86,8 @@ def run(parsed: Parsed) -> int:
     if len(parsed.command) < 2:
         raise usage_error(
             parsed,
-            "missing action (caddy, camilladsp-heartbeat, camilladsp-run, "
-            "jellyfin, litellm-daemon, rclone-mount, replica-sync, watchdog)",
+            "missing action, caddy, camilladsp-heartbeat, camilladsp-run, "
+            "jellyfin, litellm-daemon, rclone-mount, replica-sync, watchdog",
         )
     name = parsed.command[1]
     if name not in verbs:
@@ -208,7 +208,7 @@ def litellm_daemon(parsed: Parsed) -> int:
     if log_config and not Path(log_config).is_file():
         _error(
             _LITELLM,
-            f"LITELLM_LOG_CONFIG={log_config} does not exist after {deadline}s; "
+            f"LITELLM_LOG_CONFIG={log_config} does not exist after {deadline}s, "
             "home.activation.seedLitellmConfig did not converge",
         )
         return 1
@@ -246,7 +246,7 @@ def rclone_mount(parsed: Parsed) -> int:
     if len(parsed.command) < 3:
         raise usage_error(
             parsed,
-            "missing action (rclone-mount clean, rclone-mount mount)",
+            "missing action, rclone-mount clean, rclone-mount mount",
         )
     mode = parsed.command[2]
     if mode == "clean":
@@ -459,10 +459,10 @@ def _posix_tools() -> bool:
     mount = shutil.which("mount")
     umount = shutil.which("umount")
     if mount is None:
-        _error(_RCLONE, "mount(8) must be resolvable on PATH")
+        _error(_RCLONE, "mount must be resolvable on PATH")
         return False
     if umount is None:
-        _error(_RCLONE, "umount(8) must be resolvable on PATH")
+        _error(_RCLONE, "umount must be resolvable on PATH")
         return False
     prefix = f"{Path(mount).parent}:{Path(umount).parent}"
     os.environ["PATH"] = f"{prefix}:{os.environ.get('PATH', '')}"
@@ -545,7 +545,7 @@ def _windows_mount(instance: str, log_file: Path, arguments: tuple[str, ...]) ->
     while True:
         code = _stream(("rclone", "mount", *arguments), log_file)
         print(
-            f"{instance}: rclone exited with status {code}; "
+            f"{instance}: rclone exited with status {code}, "
             f"retrying in {_RETRY_SECONDS}s",
             flush=True,
         )
@@ -605,6 +605,6 @@ def _replace(argv: tuple[str, ...], label: str) -> int:
     try:
         os.execvpe(argv[0], list(argv), os.environ)
     except OSError as error:
-        _error(label, f"{argv[0]} could not be started ({error}).")
+        _error(label, f"{argv[0]} could not be started, {error}.")
         return 1
     return 1

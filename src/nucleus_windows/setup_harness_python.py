@@ -117,7 +117,7 @@ def setup_harness_python(
         if not completed.ok:
             _fail(
                 _UV_COMMAND,
-                f"'uv venv {venv_dir}' failed (exit {completed.returncode})",
+                f"'uv venv {venv_dir}' failed, exit {completed.returncode}",
             )
         if not interpreter.is_file():
             _fail(_COMMAND, f"uv venv did not create '{venv_python}'")
@@ -134,8 +134,8 @@ def setup_harness_python(
     if not completed.ok:
         _fail(
             _UV_COMMAND,
-            f"'uv pip install --python {venv_python} {spec}' failed "
-            f"(exit {completed.returncode})",
+            f"'uv pip install --python {venv_python} {spec}' failed, "
+            f"exit {completed.returncode}",
         )
 
     _prepend_session(venv_scripts_dir)
@@ -195,7 +195,7 @@ def _uv_executable(environ: Mapping[str, str], uv_path: str | None) -> str:
     if not uv:
         _fail(
             _COMMAND,
-            "uv not found on PATH; install uv before setting up the harness "
+            "uv not found on PATH, install uv before setting up the harness "
             "Python venv",
         )
     return uv

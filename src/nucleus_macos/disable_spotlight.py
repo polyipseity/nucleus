@@ -70,7 +70,7 @@ def run(argv: Sequence[str]) -> int:
         )
         if applied.returncode != 0:
             _support.fail(
-                _LABEL, "hotkey changes applied; log out/in once to fully activate."
+                _LABEL, "hotkey changes applied, log out/in once to fully activate."
             )
     disabled = _support.run(("/usr/bin/mdutil", "-i", "off", "/"))
     if disabled.returncode != 0:

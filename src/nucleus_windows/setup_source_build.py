@@ -231,8 +231,8 @@ def _converge(
     if _falsy(pin):
         _emit(
             _COMMAND,
-            f"no lockfile pin for '{package.id}'; skipping build "
-            "(add to lockfile.json source-builds)",
+            f"no lockfile pin for '{package.id}', skipping build. "
+            "Add it to lockfile.json source-builds",
             Level.WARNING,
         )
         return
@@ -247,7 +247,7 @@ def _converge(
     if missing is not None:
         _emit(
             _COMMAND,
-            f"missing build dependency '{missing}' for '{package.id}'; skipping. "
+            f"missing build dependency '{missing}' for '{package.id}', skipping. "
             f"Ensure {missing} is installed via Scoop before calling "
             "Invoke-SourceBuild.",
             Level.WARNING,

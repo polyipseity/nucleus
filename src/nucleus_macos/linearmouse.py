@@ -40,7 +40,7 @@ def run(argv: Sequence[str]) -> int:
     if not source.exists():
         _support.fail(
             NAME,
-            f"source path does not exist: {source} (repo-relative path: {relative})",
+            f"source path does not exist: {source}, repo-relative path: {relative}",
         )
     for relative_directory in _CONFIG_DIRS:
         directory = _support.home() / relative_directory
@@ -54,7 +54,7 @@ def run(argv: Sequence[str]) -> int:
         elif link.exists():
             _support.fail(
                 NAME,
-                f"{link} exists and is not a symlink; merge any wanted settings into "
+                f"{link} exists and is not a symlink, merge any wanted settings into "
                 "the checkout file and remove it, then re-run apply",
             )
         link.symlink_to(source)

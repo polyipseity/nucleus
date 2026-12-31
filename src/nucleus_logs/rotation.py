@@ -50,8 +50,8 @@ def rotate(
     keep = _integer(max_files, "--max-files")
     if dry_run:
         console.dry_run(
-            f"would rotate logs in '{directory}' larger than {max_size} bytes "
-            f"(keeping {max_files} archives, compress={compress})"
+            f"would rotate logs in '{directory}' larger than {max_size} bytes, "
+            f"keeping {max_files} archives, compress={compress}"
         )
         return
     for path in _rotation_candidates(directory):
@@ -132,7 +132,7 @@ def rotate_file(
     directory = path.parent
     if not os.access(path, os.W_OK) or not os.access(directory, os.W_OK):
         raise console.LogsError(
-            f"log rotation requires write access to '{path}' and '{directory}'; "
+            f"log rotation requires write access to '{path}' and '{directory}', "
             "run as root or with sudo"
         )
     if max_files > 0:

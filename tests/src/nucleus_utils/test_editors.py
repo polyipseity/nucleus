@@ -407,7 +407,7 @@ def test_an_extension_directory_that_is_a_symlink_is_refused(
     (channel / "extensions").symlink_to(elsewhere)
     assert _sync_extensions("sync-cursor-extensions", store) == 1
     assert (
-        f"Cursor extensions: {channel / 'extensions'} is a symlink; "
+        f"Cursor extensions: {channel / 'extensions'} is a symlink, "
         "remove it, recreate a directory, and re-apply"
     ) in capsys.readouterr().err
 

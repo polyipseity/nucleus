@@ -69,9 +69,9 @@ def test_a_source_without_either_overlay_is_an_error_naming_both(
         resolve_user_config_source("test-user", "git", "gitconfig", "NixOS", root)
     assert str(raised.value) == (
         "Resolve-UserConfigSource: no source found for user 'test-user', "
-        "config 'git', extension 'gitconfig' (tried "
+        "config 'git', extension 'gitconfig', tried "
         f"'{root / 'src/users/test-user/git/NixOS.gitconfig'}' and "
-        f"'{root / 'src/users/default/git/NixOS.gitconfig'}')"
+        f"'{root / 'src/users/default/git/NixOS.gitconfig'}'"
     )
 
 
@@ -104,8 +104,8 @@ def test_only_the_first_segment_is_overlay_merged(tmp_path: Path) -> None:
         resolve_user_config_file("test-user", "app", "presets/preset.json", root)
     assert str(raised.value) == (
         "Resolve-UserConfigFile: no source found for user 'test-user', "
-        "config 'app', relative path 'presets/preset.json' (resolved "
-        f"'{root / 'src/users/test-user/app/presets/preset.json'}')"
+        "config 'app', relative path 'presets/preset.json', resolved "
+        f"'{root / 'src/users/test-user/app/presets/preset.json'}'"
     )
 
 
@@ -127,9 +127,9 @@ def test_a_relative_path_without_any_entry_is_an_error_naming_both(
         resolve_user_config_file("test-user", "app", "missing/settings.json", root)
     assert str(raised.value) == (
         "Resolve-UserConfigFile: no first-level entry for user 'test-user', "
-        "config 'app', relative path 'missing/settings.json' (tried "
+        "config 'app', relative path 'missing/settings.json', tried "
         f"'{root / 'src/users/test-user/app/missing'}' and "
-        f"'{root / 'src/users/default/app/missing'}')"
+        f"'{root / 'src/users/default/app/missing'}'"
     )
 
 
@@ -164,9 +164,9 @@ def test_a_missing_first_level_entry_is_an_error_naming_both(tmp_path: Path) -> 
         )
     assert str(raised.value) == (
         "Resolve-UserConfigFirstLevelEntry: no source found for user "
-        "'test-user', config 'wallpapers', entry 'missing' (tried "
+        "'test-user', config 'wallpapers', entry 'missing', tried "
         f"'{root / 'src/users/test-user/wallpapers/missing'}' and "
-        f"'{root / 'src/users/default/wallpapers/missing'}')"
+        f"'{root / 'src/users/default/wallpapers/missing'}'"
     )
 
 
@@ -233,9 +233,9 @@ def test_a_wallpaper_list_without_its_entry_is_an_error(tmp_path: Path) -> None:
         wallpaper_unencrypted_file_list("test-user", root)
     assert str(raised.value) == (
         "Resolve-UserConfigFirstLevelEntry: no source found for user "
-        "'test-user', config 'wallpapers', entry 'wallpapers' (tried "
+        "'test-user', config 'wallpapers', entry 'wallpapers', tried "
         f"'{root / 'src/users/test-user/wallpapers/wallpapers'}' and "
-        f"'{root / 'src/users/default/wallpapers/wallpapers'}')"
+        f"'{root / 'src/users/default/wallpapers/wallpapers'}'"
     )
 
 
@@ -258,8 +258,8 @@ def test_a_missing_encrypted_blob_is_an_error_naming_the_resolution(
         resolve_wallpaper_encrypted_blob("test-user", "missing.sops", root)
     assert str(raised.value) == (
         "Resolve-UserConfigFile: no source found for user 'test-user', "
-        "config 'wallpapers', relative path 'encrypted/missing.sops' (resolved "
-        f"'{root / 'src/users/test-user/wallpapers/encrypted/missing.sops'}')"
+        "config 'wallpapers', relative path 'encrypted/missing.sops', resolved "
+        f"'{root / 'src/users/test-user/wallpapers/encrypted/missing.sops'}'"
     )
 
 
@@ -282,6 +282,6 @@ def test_a_missing_unencrypted_wallpaper_is_an_error_naming_the_resolution(
         resolve_wallpaper_unencrypted_file("test-user", "missing.png", root)
     assert str(raised.value) == (
         "Resolve-UserConfigFile: no source found for user 'test-user', "
-        "config 'wallpapers', relative path 'wallpapers/missing.png' (resolved "
-        f"'{root / 'src/users/test-user/wallpapers/wallpapers/missing.png'}')"
+        "config 'wallpapers', relative path 'wallpapers/missing.png', resolved "
+        f"'{root / 'src/users/test-user/wallpapers/wallpapers/missing.png'}'"
     )

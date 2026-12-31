@@ -85,9 +85,9 @@ def initialize_ssh_host_key(
         return True
     if not _service_known("sshd", report=report, stage=stage):
         _emit(
-            "sshd service not installed; SSH host key cannot be generated yet.  "
-            "Keys will be generated when sshd is available (enable the OpenSSH "
-            "Server Windows optional feature)."
+            "sshd service not installed, SSH host key cannot be generated yet.  "
+            "Keys will be generated when sshd is available, enable the OpenSSH "
+            "Server Windows optional feature."
         )
         return False
     was_running = _service_running("sshd", report=report, stage=stage)

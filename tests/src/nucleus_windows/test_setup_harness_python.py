@@ -250,7 +250,7 @@ def test_a_missing_uv_on_path_reports_and_raises(
             lockfile_path=_lockfile(tmp_path), user_root=_root(tmp_path)
         )
     assert capsys.readouterr().err == (
-        "Invoke-HarnessPythonSetup: error: uv not found on PATH; install uv before "
+        "Invoke-HarnessPythonSetup: error: uv not found on PATH, install uv before "
         "setting up the harness Python venv\n"
     )
 
@@ -276,7 +276,7 @@ def test_a_failed_venv_reports_and_raises(
     venv_dir = _venv_dir(tmp_path)
     _calls, uv = _fake_uv(monkeypatch, tmp_path, failures={f"venv {venv_dir}": 5})
     with pytest.raises(
-        setup_harness_python.HarnessPythonSetupError, match=r"failed \(exit 5\)"
+        setup_harness_python.HarnessPythonSetupError, match=r"failed, exit 5"
     ):
         setup_harness_python.setup_harness_python(
             lockfile_path=_lockfile(tmp_path),
@@ -284,7 +284,7 @@ def test_a_failed_venv_reports_and_raises(
             uv_path=str(uv),
         )
     assert capsys.readouterr().err == (
-        f"uv: error: 'uv venv {venv_dir}' failed (exit 5)\n"
+        f"uv: error: 'uv venv {venv_dir}' failed, exit 5\n"
     )
 
 
@@ -318,14 +318,14 @@ def test_a_failed_pip_install_reports_and_raises(
     action = f"pip install --python {_venv_python(tmp_path)} pyyaml=={_PIN}"
     _calls, uv = _fake_uv(monkeypatch, tmp_path, failures={action: 7})
     with pytest.raises(
-        setup_harness_python.HarnessPythonSetupError, match=r"failed \(exit 7\)"
+        setup_harness_python.HarnessPythonSetupError, match=r"failed, exit 7"
     ):
         setup_harness_python.setup_harness_python(
             lockfile_path=_lockfile(tmp_path),
             user_root=_root(tmp_path),
             uv_path=str(uv),
         )
-    assert capsys.readouterr().err == f"uv: error: 'uv {action}' failed (exit 7)\n"
+    assert capsys.readouterr().err == f"uv: error: 'uv {action}' failed, exit 7\n"
 
 
 def test_a_malformed_lockfile_raises(tmp_path: Path) -> None:

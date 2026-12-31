@@ -100,7 +100,7 @@ def _ensure_disk(vm: manifest.Vm, resolved: context.Context, options: Options) -
     if not target.is_file():
         base = resolved.system_image(vm.type)
         if options.dry_run:
-            console.dry_run(f"ensure data disk: {target} (overlay on {base})")
+            console.dry_run(f"ensure data disk: {target}, overlay on {base}")
             return True
         target.parent.mkdir(parents=True, exist_ok=True)
         disk.create(target, base)
@@ -214,7 +214,7 @@ def _ensure_android_userdata(
     target = resolved.disk(vm.id)
     wanted = sizes.parse_size(vm.disk_size)
     if options.dry_run:
-        console.dry_run(f"ensure Android userdata disk: {target} ({wanted} bytes)")
+        console.dry_run(f"ensure Android userdata disk: {target}, {wanted} bytes")
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     if not target.is_file():

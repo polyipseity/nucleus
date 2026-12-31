@@ -174,8 +174,8 @@ def test_an_unpinned_package_is_skipped_with_a_warning(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "Invoke-SourceBuild: warning: no lockfile pin for 'ncdu'; skipping build "
-        "(add to lockfile.json source-builds)\n"
+        "Invoke-SourceBuild: warning: no lockfile pin for 'ncdu', skipping build. "
+        "Add it to lockfile.json source-builds\n"
     )
 
 
@@ -190,7 +190,7 @@ def test_a_missing_build_dependency_is_skipped_with_a_warning(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "Invoke-SourceBuild: warning: missing build dependency 'zig' for 'ncdu'; "
+        "Invoke-SourceBuild: warning: missing build dependency 'zig' for 'ncdu', "
         "skipping. Ensure zig is installed via Scoop before calling "
         "Invoke-SourceBuild.\n"
     )
@@ -427,6 +427,6 @@ def test_an_absent_lockfile_answers_no_pins(
     monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path, lockfile=False))
     assert capsys.readouterr().err == (
-        "Invoke-SourceBuild: warning: no lockfile pin for 'ncdu'; skipping build "
-        "(add to lockfile.json source-builds)\n"
+        "Invoke-SourceBuild: warning: no lockfile pin for 'ncdu', skipping build. "
+        "Add it to lockfile.json source-builds\n"
     )

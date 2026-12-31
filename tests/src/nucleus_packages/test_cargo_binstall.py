@@ -209,7 +209,7 @@ def test_a_missing_cargo_binstall_argument_is_an_error(
 
     assert _invoke(argv) == 2
     assert runner.calls == []
-    assert "arg 5) is required" in capsys.readouterr().err
+    assert "arg 5 is required" in capsys.readouterr().err
 
 
 def test_a_failed_install_returns_the_child_status(

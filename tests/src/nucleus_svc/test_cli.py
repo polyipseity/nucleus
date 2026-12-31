@@ -89,7 +89,7 @@ def test_missing_action_reports_it_and_the_usage(
     """
     assert _run("--json") == 2
     captured = capsys.readouterr()
-    assert "missing action (list, status, start, stop" in captured.err
+    assert "missing action, list, status, start, stop" in captured.err
     assert "usage: nucleus svc " in captured.err
 
 

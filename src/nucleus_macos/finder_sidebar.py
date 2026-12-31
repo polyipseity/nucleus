@@ -64,7 +64,7 @@ def run(argv: Sequence[str]) -> int:
     if failed:
         _support.fail(
             NAME,
-            "Finder favorites were partially updated; if stale entries persist, "
+            "Finder favorites were partially updated, if stale entries persist, "
             "log out and log back in once.",
         )
     _support.say(NAME, "Finder favorites updated automatically.")
@@ -208,7 +208,7 @@ def _managed_count(value: str) -> int:
     except ValueError:
         _support.fail(NAME, f"managed-count must be a whole number, not '{value}'.")
     if count < 0:
-        _support.fail(NAME, f"managed-count must not be negative (got {count}).")
+        _support.fail(NAME, f"managed-count must not be negative, got {count}.")
     return count
 
 
@@ -227,7 +227,7 @@ def _id(flag: str) -> str:
     reason = f": {detail}" if detail else ""
     _support.fail(
         NAME,
-        f"/usr/bin/id {flag} produced no value (exit {completed.returncode}){reason}.",
+        f"/usr/bin/id {flag} produced no value, exit {completed.returncode}{reason}.",
     )
 
 

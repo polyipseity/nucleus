@@ -80,7 +80,7 @@ def rv_packages(
     project_dir = repo_root.joinpath(*_PROJECT_DIR.parts)
     manifest = project_dir / _MANIFEST
     if not manifest.is_file():
-        _emit(f"no rv manifest at {manifest}; skipping")
+        _emit(f"no rv manifest at {manifest}, skipping")
         return
     binary = rv_exe.strip() or shutil.which("rv") or ""
     if not binary or not Path(binary).is_file():
@@ -95,7 +95,7 @@ def rv_packages(
             _sync(call, (binary, "sync", "--locked"), verb="rv sync --locked")
         else:
             _sync(call, (binary, "sync"), verb="rv sync")
-            _emit(f"generated {lockfile}; commit it", Level.NOTICE)
+            _emit(f"generated {lockfile}, commit it", Level.NOTICE)
     if not lockfile.is_file():
         _fail(f"rv sync completed but rv.lock is still missing: {lockfile}")
     if lockfile.stat().st_size == 0:

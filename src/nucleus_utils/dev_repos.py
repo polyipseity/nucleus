@@ -56,7 +56,7 @@ def run(parsed: Parsed) -> int:
     if failures:
         report(
             Level.WARNING,
-            f"completed with {failures} non-fatal error(s); see messages above.",
+            f"completed with non-fatal errors: {failures}, see messages above.",
         )
     return 0
 

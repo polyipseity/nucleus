@@ -141,7 +141,7 @@ def setup_scoop(
     if not (Path(shims) / _SCOOP_CMD).exists():
         _emit(
             _PROBE_COMMAND,
-            f"scoop not found at '{shims}\\{_SCOOP_CMD}'; ensure the ScoopInstall "
+            f"scoop not found at '{shims}\\{_SCOOP_CMD}', ensure the ScoopInstall "
             "DSC bootstrap ran before calling this function",
             Level.ERROR,
         )
@@ -175,7 +175,7 @@ def setup_scoop(
         if not completed.ok:
             _emit(
                 _COMMAND,
-                f"'scoop uninstall {name}' failed (exit {completed.returncode})",
+                f"'scoop uninstall {name}' failed, exit {completed.returncode}",
                 Level.ERROR,
             )
             return
@@ -195,7 +195,7 @@ def setup_scoop(
         if not completed.ok:
             _emit(
                 _COMMAND,
-                f"'scoop install {spec}' failed (exit {completed.returncode})",
+                f"'scoop install {spec}' failed, exit {completed.returncode}",
                 Level.ERROR,
             )
             return
@@ -355,7 +355,7 @@ def _add_bucket(
     if not completed.ok:
         _emit(
             _COMMAND,
-            f"failed to add bucket '{bucket}' (exit {completed.returncode})",
+            f"failed to add bucket '{bucket}', exit {completed.returncode}",
             Level.ERROR,
         )
         return False

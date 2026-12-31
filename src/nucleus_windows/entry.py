@@ -110,23 +110,23 @@ _DRIVER = (
 
 """The message a cancelled or failed elevation prompt reports."""
 _CANCELLED = (
-    "User cancelled the elevation prompt (UAC). nucleus apply requires elevation "
+    "User cancelled the UAC elevation prompt. nucleus apply requires elevation "
     "for system configuration."
 )
 
 """The message the refused already-elevated session reports."""
 _REFUSED = (
-    "This command must not be run as Administrator. Run as a regular user "
-    "(elevation is managed internally when needed)."
+    "This command must not be run as Administrator. Run as a regular user. "
+    "Elevation is managed internally when needed."
 )
 
 """The message the internal parameter document reports outside an Administrator session."""
-_PARAMS_REQUIRES_ADMIN = "The elevated apply parameters require elevation; run from an Administrator session."
+_PARAMS_REQUIRES_ADMIN = "The elevated apply parameters require elevation, run from an Administrator session."
 
 """The message a noninteractive or consoleless UAC relaunch reports."""
 _ELEVATION_UNAVAILABLE = (
-    "Cannot request elevation: an interactive console is required "
-    "(noninteractive mode or no console window attached)."
+    "Cannot request elevation: an interactive console is required in "
+    "noninteractive mode or when no console window is attached."
 )
 
 
@@ -282,7 +282,7 @@ def _options_from_parsed(parsed: Parsed) -> _Options:
         stream.Report.for_command(_STAGES, verbose, None)
     except ValueError as error:
         raise UsageError(
-            f"invalid --verbose value: {error}; valid stages: {', '.join(_STAGES)}",
+            f"invalid --verbose value: {error}, valid stages: {', '.join(_STAGES)}",
             core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         ) from error
     return _Options(
@@ -536,7 +536,7 @@ def _record_machine_repo_root(root: Path) -> None:
     if _machine_repo_root() == value:
         return
     _write_machine_repo_root(value)
-    _emit(f"set {_REPO_ROOT}={value} (Machine scope)", None)
+    _emit(f"set {_REPO_ROOT}={value}, Machine scope", None)
     _clear_user_repo_root()
     _broadcast_environment_change()
 

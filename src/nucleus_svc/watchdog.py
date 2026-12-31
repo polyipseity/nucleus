@@ -404,7 +404,7 @@ def _while_live(
             _repair(instance, target, adapter)
             return "repaired-liveness"
         if verdict is None:
-            _warn(f"{instance} liveness probe unreadable; not restarting")
+            _warn(f"{instance} liveness probe unreadable, not restarting")
     return "live"
 
 
@@ -414,7 +414,7 @@ def _repair(instance: str, target: str, adapter: _Supervisor) -> None:
     if status == _TIMED_OUT:
         _warn(f"repair of {instance} timed out after {REPAIR_TIMEOUT_SECONDS}s")
     elif status != 0:
-        _warn(f"could not repair {instance} (status {status})")
+        _warn(f"could not repair {instance}, status {status}")
 
 
 def _bounded_repair(adapter: _Supervisor, target: str) -> int:

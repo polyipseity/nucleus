@@ -416,7 +416,7 @@ def _winget_install(
     if _is_winget_no_applicable_upgrade(completed.returncode):
         console.info(
             f"Package '{identifier}' is already installed at the requested "
-            "version (or newer available version is not applicable)."
+            "version, or newer available version is not applicable."
         )
         return
     pin = "the latest release" if version is None else f"version {version}"

@@ -186,7 +186,7 @@ def _repository(
     name = _text(entry, "name")
     target = _text(entry, "target")
     if not name or not target:
-        failures.report("repository entry is missing 'name' or 'target'; skipping")
+        failures.report("repository entry is missing 'name' or 'target', skipping")
         return
     resolved = resolve_path(home, target)
     if confine_to_home:
@@ -219,9 +219,7 @@ def _repo_root(name: str, failures: _Failures) -> Path | None:
     try:
         return repo.repository_root()
     except repo.RepositoryError as cause:
-        failures.report(
-            f"repository '{name}' has no repo-root symlink target ({cause})"
-        )
+        failures.report(f"repository '{name}' has no repo-root symlink target, {cause}")
         return None
 
 
@@ -305,8 +303,8 @@ def _clone(repository: Repository, effects: Effects, failures: _Failures) -> Non
     cloned = effects.git(("clone", url, str(target)))
     if not cloned.ok:
         failures.report(
-            f"failed to clone {repository.name} from {url} "
-            f"(exit {cloned.returncode}): {cloned.output}"
+            f"failed to clone {repository.name} from {url}, "
+            f"exit {cloned.returncode}: {cloned.output}"
         )
         return
     _clone_directory_submodules(target, False, repository.name, effects, failures)
@@ -333,8 +331,8 @@ def _verify_remote(
     )
     if not updated.ok:
         failures.report(
-            f"failed to update remote for {repository.name} "
-            f"(exit {updated.returncode}): {updated.output}"
+            f"failed to update remote for {repository.name}, "
+            f"exit {updated.returncode}: {updated.output}"
         )
 
 
@@ -347,7 +345,7 @@ def _submodule_directory(
     """Provision one ``submoduleDirectories`` entry, expanding a pattern."""
     declared = _text(entry, "path")
     if not declared:
-        failures.report("submodule directory entry is missing 'path'; skipping")
+        failures.report("submodule directory entry is missing 'path', skipping")
         return
     resolved = resolve_path(home, declared)
     recursive = entry.get("recursive") is True
@@ -401,8 +399,8 @@ def _clone_directory_submodules(
         initialized = effects.git(tuple(arguments))
         if not initialized.ok:
             failures.report(
-                f"failed to initialize submodule {path} in {label} "
-                f"(exit {initialized.returncode}): {initialized.output}"
+                f"failed to initialize submodule {path} in {label}, "
+                f"exit {initialized.returncode}: {initialized.output}"
             )
             continue
         qualifier = " (recursive)" if recursive else ""
@@ -468,7 +466,7 @@ def _submodule_branch(
     if branch is None:
         failures.report(
             f"could not resolve branch for freshly initialized submodule {path} "
-            f"in {label} (leaving detached)"
+            f"in {label}, leaving detached"
         )
         return
     checked = effects.git(("-C", str(target), "checkout", branch))
@@ -491,7 +489,7 @@ def _submodule_branch(
         return
     failures.report(
         f"failed to switch freshly initialized submodule {path} to branch "
-        f"'{branch}' in {label} (exit {created.returncode}): {created.output}"
+        f"'{branch}' in {label}, exit {created.returncode}: {created.output}"
     )
 
 

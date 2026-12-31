@@ -157,7 +157,7 @@ def _provision(request: _Request) -> bool:
     if not _has_wallpapers(request.pictures):
         _fail(
             request.pictures,
-            f"no decrypted wallpapers found in {request.pictures}; "
+            f"no decrypted wallpapers found in {request.pictures}, "
             "cannot apply wallpaper gallery.",
         )
     _assign(request)
@@ -177,7 +177,7 @@ def _prepare(pictures: Path) -> None:
     if pictures.is_symlink():
         _fail(
             pictures,
-            f"wallpaper directory path {pictures} is a symlink; "
+            f"wallpaper directory path {pictures} is a symlink, "
             "refusing to manage wallpapers there.",
         )
     if pictures.exists() and not pictures.is_dir():
@@ -228,7 +228,7 @@ def _copy_items(request: _Request) -> bool:
         target = request.pictures / item.wallpaper
         if not secret.is_file():
             _warn(
-                f"missing decrypted secret at {secret}; cannot apply wallpaper gallery."
+                f"missing decrypted secret at {secret}, cannot apply wallpaper gallery."
             )
             return False
         if target.parent != request.pictures:
@@ -280,7 +280,7 @@ def _link_plain(request: _Request) -> None:
         if not source.is_file():
             _fail(
                 request.pictures,
-                f"wallpaper source {source} is missing; cannot link {entry.name}.",
+                f"wallpaper source {source} is missing, cannot link {entry.name}.",
             )
         try:
             ensure_symlink(_LABEL, source, target)
@@ -349,7 +349,7 @@ def _assign_macos(request: _Request) -> None:
     if request.desktoppr is None or not os.access(request.desktoppr, os.X_OK):
         _fail(
             request.pictures,
-            f"{_LABEL}: desktoppr is not executable at {request.desktoppr}; "
+            f"{_LABEL}: desktoppr is not executable at {request.desktoppr}, "
             "cannot set macOS wallpaper gallery.",
         )
     if not resolved.is_dir():
@@ -418,7 +418,7 @@ def _converge_lock_screen(request: _Request, folder: Path) -> None:
         # WHY a warning: macOS locking the store is not a convergence this verb
         # can repair, and failing a whole apply over a wallpaper would be worse.
         _warn(
-            "macOS refused write access to the wallpaper store; set a screen saver "
+            "macOS refused write access to the wallpaper store, set a screen saver "
             f"that uses {folder} once in System Settings > Wallpaper > Screen Saver "
             "to sync the lock screen."
         )
@@ -426,7 +426,7 @@ def _converge_lock_screen(request: _Request, folder: Path) -> None:
     _fail(
         request.pictures,
         f"{_LABEL}: failed to sync the macOS lock-screen wallpaper with the desktop "
-        f"wallpaper (exit {completed.returncode}).",
+        f"wallpaper, exit {completed.returncode}.",
     )
 
 
@@ -542,7 +542,7 @@ def _chmod(path: Path, mode: int, *, message: str) -> None:
     try:
         path.chmod(mode)
     except OSError as cause:
-        raise WallpaperError(f"{message} ({cause.strerror})") from cause
+        raise WallpaperError(f"{message}, {cause.strerror}") from cause
 
 
 def _chflags(path: Path, *, immutable: bool, message: str) -> None:
@@ -563,7 +563,7 @@ def _chflags(path: Path, *, immutable: bool, message: str) -> None:
         check=False,
     )
     if not completed.ok:
-        raise WallpaperError(f"{message} ({completed.stderr.strip()})")
+        raise WallpaperError(f"{message}, {completed.stderr.strip()}")
 
 
 def _same_bytes(left: Path, right: Path) -> bool:

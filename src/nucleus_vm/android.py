@@ -176,7 +176,7 @@ def wait_fastboot(guest: Android, *, timeout: float | None = None) -> None:
         guest.poll(step)
         elapsed += step
     raise NotReady(
-        f"timed out waiting for fastboot on {serial}; enter fastboot from recovery "
+        f"timed out waiting for fastboot on {serial}, enter fastboot from recovery "
         "and retry"
     )
 
@@ -229,7 +229,7 @@ def _wait_state(
         step = min(guest.tick(), deadline - elapsed)
         guest.poll(step)
         elapsed += step
-    raise NotReady(f"timed out waiting for {message} on {serial} (state: {feature})")
+    raise NotReady(f"timed out waiting for {message} on {serial}, state: {feature}")
 
 
 def wait_authorized(guest: Android, *, timeout: float | None = None) -> None:
@@ -318,9 +318,7 @@ def wait_boot_completed(guest: Android, *, timeout: float | None = None) -> None
         step = min(guest.tick(), deadline - elapsed)
         guest.poll(step)
         elapsed += step
-    raise NotReady(
-        f"timed out waiting for boot completion on {serial} (state: {state})"
-    )
+    raise NotReady(f"timed out waiting for boot completion on {serial}, state: {state}")
 
 
 """What to say while waiting for a finished boot, per ADB state."""
@@ -392,8 +390,8 @@ def _single_android(options: Options, action: str) -> manifest.Vm:
             continue
         if vm.type != "Android":
             raise console.VmError(
-                f"{action} is only supported for Android VMs "
-                f"({vm_id!r} is type {vm.type})"
+                f"{action} is only supported for Android VMs, "
+                f"{vm_id!r} is type {vm.type}"
             )
         return vm
     raise console.VmError(f"VM {vm_id!r} not found in manifest")

@@ -63,7 +63,7 @@ def test_disabled_writes_nothing(
     pi_trust.set_pi_project_trust(repo_root=repo, enabled=False)
     assert not _trust_file(home).exists()
     assert capsys.readouterr().out == (
-        "pi-project-trust: Set-PiProjectTrust: disabled; skipping\n"
+        "pi-project-trust: Set-PiProjectTrust: disabled, skipping\n"
     )
 
 
@@ -78,7 +78,7 @@ def test_missing_path_list_warns(
     assert not _trust_file(home).exists()
     assert capsys.readouterr().err == (
         f"pi-project-trust: warning: Set-PiProjectTrust: trust-paths.json not found "
-        f"at {missing}; skipping\n"
+        f"at {missing}, skipping\n"
     )
 
 
@@ -123,8 +123,7 @@ def test_trusts_every_directory(
         + "\n"
     )
     assert capsys.readouterr().out == (
-        f"pi-project-trust: Set-PiProjectTrust: trusted 2 path(s) in "
-        f"{_trust_file(home)}\n"
+        f"pi-project-trust: Set-PiProjectTrust: trusted paths in {_trust_file(home)}: 2\n"
     )
 
 
@@ -148,7 +147,7 @@ def test_skips_a_non_directory(
     pi_trust.set_pi_project_trust(repo_root=_repo(tmp_path, [str(missing)]))
     assert not _trust_file(home).exists()
     assert capsys.readouterr().out == (
-        f"pi-project-trust: Set-PiProjectTrust: skipping {missing} (not a directory)\n"
+        f"pi-project-trust: Set-PiProjectTrust: skipping {missing}, not a directory\n"
     )
 
 
@@ -293,7 +292,7 @@ def test_vscode_disabled_writes_nothing(
     )
     assert _stored(database) is None
     assert capsys.readouterr().out == (
-        "vscode-workspace-trust: Set-VSCodeWorkspaceTrust: disabled; skipping\n"
+        "vscode-workspace-trust: Set-VSCodeWorkspaceTrust: disabled, skipping\n"
     )
 
 
@@ -309,7 +308,7 @@ def test_vscode_missing_path_list_warns(
     assert _stored(database) is None
     assert capsys.readouterr().err == (
         f"vscode-workspace-trust: warning: Set-VSCodeWorkspaceTrust: "
-        f"trust-paths.json not found at {missing}; skipping\n"
+        f"trust-paths.json not found at {missing}, skipping\n"
     )
 
 
@@ -379,8 +378,8 @@ def test_vscode_trusts_every_directory(
     assert _stored(stable) == expected
     assert _stored(insiders) == expected
     assert capsys.readouterr().out == (
-        f"vscode-workspace-trust: trusted 2 path(s) in {stable}\n"
-        f"vscode-workspace-trust: trusted 2 path(s) in {insiders}\n"
+        f"vscode-workspace-trust: trusted paths in {stable}: 2\n"
+        f"vscode-workspace-trust: trusted paths in {insiders}: 2\n"
     )
 
 
@@ -415,7 +414,7 @@ def test_vscode_skips_a_missing_path(
     vscode_trust.set_vscode_workspace_trust(repo_root=_repo(tmp_path, [str(missing)]))
     assert _stored(database) is None
     assert capsys.readouterr().out == (
-        f"vscode-workspace-trust: skipping {missing} (not a directory)\n"
+        f"vscode-workspace-trust: skipping {missing}, not a directory\n"
     )
 
 
@@ -749,8 +748,8 @@ def test_extension_sync_prunes_unmanaged_and_stale_folders(
     assert not unmanaged.exists()
     assert capsys.readouterr().out == (
         "vscode-extensions: pruned stale version folder: "
-        "charliermarsh.ruff-0.9.0 (stable)\n"
-        "vscode-extensions: pruned non-managed folder: someone.else-1.0.0 (stable)\n"
+        "charliermarsh.ruff-0.9.0, stable\n"
+        "vscode-extensions: pruned non-managed folder: someone.else-1.0.0, stable\n"
     )
 
 
@@ -796,7 +795,7 @@ def test_extension_install_failure_reports_and_raises(
             repo_root=_lockfile(tmp_path, {}), enabled=True
         )
     expected = (
-        "VS Code extension install failed: asvetliakov.vscode-neovim (exit 1) — boom"
+        "VS Code extension install failed: asvetliakov.vscode-neovim, exit 1 — boom"
     )
     assert str(raised.value) == expected
     assert capsys.readouterr().err == f"vscode-extensions: error: {expected}\n"
@@ -814,7 +813,7 @@ def test_extension_uninstall_failure_reports_and_raises(
             repo_root=_lockfile(tmp_path, {}), enabled=False
         )
     expected = (
-        "VS Code extension uninstall failed: asvetliakov.vscode-neovim (exit 3) — gone"
+        "VS Code extension uninstall failed: asvetliakov.vscode-neovim, exit 3 — gone"
     )
     assert str(raised.value) == expected
     assert capsys.readouterr().err == f"vscode-extensions: error: {expected}\n"
@@ -1109,7 +1108,7 @@ def test_vscode_config_missing_source_raises(
         vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
     assert str(raised.value) == (
         "Resolve-UserConfigFile: no first-level entry for user 'me', config 'vscode', "
-        f"relative path 'keybindings.Windows.json' (tried '{tried}' and '{default}')"
+        f"relative path 'keybindings.Windows.json', tried '{tried}' and '{default}'"
     )
 
 
@@ -1166,7 +1165,7 @@ def test_vscode_config_missing_file_in_a_present_entry_raises(
         vscode_config._resolve_file(repo, "me", "snippets/nested.json")
     assert str(raised.value) == (
         "Resolve-UserConfigFile: no source found for user 'me', config 'vscode', "
-        f"relative path 'snippets/nested.json' (resolved '{resolved}')"
+        f"relative path 'snippets/nested.json', resolved '{resolved}'"
     )
 
 
@@ -1183,7 +1182,7 @@ def test_vscode_config_missing_directory_entry_raises(
         vscode_config.sync_vscode_config(repo_root=repo, enabled=True, username="me")
     assert str(raised.value) == (
         "Resolve-UserConfigFirstLevelEntry: no source found for user 'me', "
-        f"config 'vscode', entry 'snippets' (tried '{per_user}' and '{default}')"
+        f"config 'vscode', entry 'snippets', tried '{per_user}' and '{default}'"
     )
 
 
@@ -1573,7 +1572,7 @@ def test_cursor_install_failure_warns_and_carries_on(
     )
     assert len(calls) == len(cursor_manifest._MANAGED)
     expected = (
-        "Cursor extension install failed: asvetliakov.vscode-neovim (exit 1) — boom"
+        "Cursor extension install failed: asvetliakov.vscode-neovim, exit 1 — boom"
     )
     lines = capsys.readouterr().err.splitlines()
     assert len(lines) == len(cursor_manifest._MANAGED)
@@ -1592,7 +1591,7 @@ def test_cursor_uninstall_failure_warns_and_carries_on(
     )
     assert len(calls) == len(cursor_manifest._MANAGED)
     expected = (
-        "Cursor extension uninstall failed: asvetliakov.vscode-neovim (exit 3) — gone"
+        "Cursor extension uninstall failed: asvetliakov.vscode-neovim, exit 3 — gone"
     )
     lines = capsys.readouterr().err.splitlines()
     assert len(lines) == len(cursor_manifest._MANAGED)

@@ -72,8 +72,8 @@ def instance_id_prefix(host_entry: Mapping[str, JSON]) -> str:
     service = _text(host_entry.get("service"))
     if not service:
         raise ServiceInstanceError(
-            "Get-NucleusInstanceIdPrefix: host entry has no service prefix "
-            f"(type '{_text(host_entry.get('type'))}')"
+            "Get-NucleusInstanceIdPrefix: host entry has no service prefix, "
+            f"type '{_text(host_entry.get('type'))}'"
         )
     return instance_id(_text(host_entry.get("taskPath")), service)
 
@@ -165,8 +165,8 @@ def configured_instance_list(
         effective = Path(from_environment) if from_environment.strip() else None
     if effective is None:
         raise ServiceInstanceError(
-            "Get-NucleusConfiguredInstanceList: no repository root "
-            "(pass -RepoRoot or set NUCLEUS_REPO_ROOT)"
+            "Get-NucleusConfiguredInstanceList: no repository root, "
+            "pass -RepoRoot or set NUCLEUS_REPO_ROOT"
         )
 
     # WHY: no separate loader check is needed; a missing user tree raises

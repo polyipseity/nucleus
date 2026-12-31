@@ -379,7 +379,7 @@ def _build_android(
     """Prepare one Android guest's system, userdata, and optional GSI images."""
     if vm.share_dev_dir:
         raise console.VmError(
-            f"shareDevDir is not supported for Android VM {vm.id!r}; Android does "
+            f"shareDevDir is not supported for Android VM {vm.id!r}, Android does "
             "not support host filesystem sharing via QEMU"
         )
     type_src = resolved.src_dir / _ANDROID_TYPE
@@ -456,7 +456,7 @@ def _release_tag(asset: str) -> str:
             if found is not None:
                 return cast("str", found.group(1))
     raise console.VmError(
-        f"failed to resolve jqssun release tag for {asset} (no Location header)"
+        f"failed to resolve jqssun release tag for {asset}, no Location header"
     )
 
 
@@ -546,7 +546,7 @@ def _android_gsi(options: Options, vm: manifest.Vm, type_src: Path) -> None:
         return
     if not options.accept_gsi_license:
         raise console.VmError(
-            f"GSI license not accepted for {vm.id!r}; see "
+            f"GSI license not accepted for {vm.id!r}, see "
             "https://developer.android.com/license"
         )
     console.say("GSI license: https://developer.android.com/license")
@@ -577,7 +577,7 @@ def _credentials(resolved: context.Context):
     """Return the guest credentials, which every identity-baking build needs."""
     if resolved.credentials is None:
         raise console.VmError(
-            "guest credentials not resolved; cannot build an image that bakes "
+            "guest credentials not resolved, cannot build an image that bakes "
             "guest identity"
         )
     return resolved.credentials

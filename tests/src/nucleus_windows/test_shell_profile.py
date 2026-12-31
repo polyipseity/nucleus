@@ -239,17 +239,17 @@ def test_shared_profile_warnings_route_through_shell_log() -> None:
         'Write-NucleusShellWarning "managed cargo is unavailable',
         'Write-NucleusShellWarning "managed rustc is unavailable',
         'Write-NucleusShellWarning "managed uv is unavailable',
-        'Write-NucleusShellError "srt (sandbox-runtime) is required',
+        'Write-NucleusShellError "srt, the sandbox runtime, is required',
         'Write-NucleusShellError "pi is not installed',
     ):
         assert prefix in text, prefix
     env_log = (
         "Write-NucleusShellLog -Level 'warning' -Message "
-        "'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'"
+        "'env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported'"
     )
     env_print = (
         "[Console]::Error.WriteLine('nucleus: shell: warning: "
-        "env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported')"
+        "env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported')"
     )
     assert env_log in text
     assert text.index(env_log) < text.index(env_print)

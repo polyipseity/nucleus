@@ -448,7 +448,7 @@ def test_repair_refuses_to_bootstrap_without_a_command_line(
         repair_managed_service_set(path, "Windows", ("caddy",))
 
     assert str(raised.value) == (
-        "Repair-ManagedServiceSet: no SCM definition for 'caddy'; "
+        "Repair-ManagedServiceSet: no SCM definition for 'caddy', "
         "cannot bootstrap without a binary path"
     )
 

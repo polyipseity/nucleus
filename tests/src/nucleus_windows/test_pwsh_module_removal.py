@@ -678,7 +678,7 @@ def test_invoke_powershell_module_setup_records_a_failed_removal(
             repo_root=_lockfile(tmp_path, _pins()), module_path=per_user
         )
     assert str(raised.value) == (
-        "Invoke-PowerShellModuleSetup: 1 module convergence failure(s), so this "
+        "Invoke-PowerShellModuleSetup: module convergence failures: 1, so this "
         "host is not fully converged. Every sweepable copy was still removed and "
         f"every reachable pin still installed. Failures:\r\n{failure}"
     )
@@ -703,7 +703,8 @@ def test_invoke_powershell_module_setup_records_a_failed_grant(
 
     monkeypatch.setattr(pwsh_module_removal, "enable_module_tree_removal", refuse)
     with pytest.raises(
-        pwsh_module_removal.PwshModuleRemovalError, match="1 module convergence"
+        pwsh_module_removal.PwshModuleRemovalError,
+        match="module convergence failures: 1",
     ):
         pwsh_module_removal.invoke_powershell_module_setup(
             repo_root=_lockfile(tmp_path, _pins()), module_path=per_user
@@ -788,7 +789,7 @@ def test_invoke_powershell_module_setup_records_a_pin_that_did_not_land(
             repo_root=_lockfile(tmp_path, _pins()), module_path=per_user
         )
     assert str(raised.value) == (
-        "Invoke-PowerShellModuleSetup: 1 module convergence failure(s), so this "
+        "Invoke-PowerShellModuleSetup: module convergence failures: 1, so this "
         "host is not fully converged. Every sweepable copy was still removed and "
         f"every reachable pin still installed. Failures:\r\n{failure}"
     )

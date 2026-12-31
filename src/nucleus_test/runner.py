@@ -130,8 +130,8 @@ def preflight(
             raise RunnerError(f"{tool} is required but was not found in PATH")
     if not _modules_available():
         raise RunnerError(
-            f"{_PYTHON} is missing a package the test runtime needs "
-            f"({', '.join(_REQUIRED_MODULES)})"
+            f"{_PYTHON} is missing a package the test runtime needs: "
+            f"{', '.join(_REQUIRED_MODULES)}"
         )
 
 

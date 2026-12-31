@@ -108,5 +108,5 @@ def main(invocation: Invocation) -> int:
 def _run(parsed: Parsed) -> int:
     """Run the selected verb with its parsed values."""
     if len(parsed.command) != 1:
-        raise usage_error(parsed, "missing action (managed-package verb)")
+        raise usage_error(parsed, "missing action, managed-package verb")
     return _VERBS[parsed.command[0]](parsed)

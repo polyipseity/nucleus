@@ -210,7 +210,7 @@ def _run(
             continue
         if step.prepare(repo_root) != 0:
             raise runner.RunnerError(
-                f"step {step.number:02d} ({step.id}) could not prepare its inputs"
+                f"step {step.number:02d}, {step.id} could not prepare its inputs"
             )
     settings = runner.Options(
         only=options.only,

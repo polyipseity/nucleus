@@ -52,7 +52,7 @@ def validate_name(name: str) -> None:
     """
     if not _ALLOWED.fullmatch(name):
         raise console.LogsError(
-            f"invalid log name '{name}' (allowed: A-Z a-z 0-9 . _ -)"
+            f"invalid log name '{name}', allowed: A-Z a-z 0-9 . _ -"
         )
     if _ARCHIVE_MARKER.search(name):
         raise console.LogsError(

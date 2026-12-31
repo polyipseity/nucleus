@@ -290,8 +290,8 @@ def test_expire_generations_dry_run(
     )
     assert calls == []
     assert capsys.readouterr().out == (
-        f"gc: [dry-run] would expire generations on '{profile}' "
-        f"(keep newest 7 AND newer than 7d){hint}\n"
+        f"gc: [dry-run] would expire generations on '{profile}', "
+        f"keep newest 7 AND newer than 7d{hint}\n"
     )
 
 

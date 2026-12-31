@@ -32,7 +32,7 @@ def tool_caches() -> None:
         local = os.environ.get("LOCALAPPDATA")
         if not bool(local):
             raise console.GcError(
-                "LOCALAPPDATA is unset; cannot locate the platform cache root"
+                "LOCALAPPDATA is unset, cannot locate the platform cache root"
             )
         platform_root = Path(local)
     else:
@@ -161,7 +161,7 @@ def _sccache_dir() -> Path:
         local = os.environ.get("LOCALAPPDATA")
         if not bool(local):
             raise console.GcError(
-                "LOCALAPPDATA is unset; cannot locate the sccache cache"
+                "LOCALAPPDATA is unset, cannot locate the sccache cache"
             )
         return Path(local) / "Mozilla" / "sccache"
     return _xdg_cache() / "sccache"
@@ -178,7 +178,7 @@ def scoop() -> int:
         return 0
     profile = os.environ.get("USERPROFILE")
     if not bool(profile):
-        raise console.GcError("USERPROFILE is unset; cannot locate the Scoop shims")
+        raise console.GcError("USERPROFILE is unset, cannot locate the Scoop shims")
     shims = Path(profile) / "scoop" / "shims"
     if not (shims / "scoop.cmd").is_file():
         console.say("scoop not installed, skipping scoop gc")

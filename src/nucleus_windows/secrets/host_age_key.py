@@ -24,7 +24,7 @@ __all__ = ("HostAgeKeyError", "register_host_age_key")
 _COMMAND = "sops"
 
 """The comment that separates machine recipients from the personal SSH backup key."""
-_MARKER = "    # -- machine keys end; personal SSH backup key below --"
+_MARKER = "    # -- machine keys end, personal SSH backup key below --"
 
 """The prefix of the recipient line the insertion writes above the marker."""
 _KEY_LINE_PREFIX = "    - "
@@ -71,7 +71,7 @@ def register_host_age_key(
     """
     if not machine_ssh_host_key_pub_path.is_file():
         _emit(
-            f"{machine_ssh_host_key_pub_path} not found; "
+            f"{machine_ssh_host_key_pub_path} not found, "
             "skipping machine age key auto-registration.",
             Level.WARNING,
         )
@@ -84,7 +84,7 @@ def register_host_age_key(
     raw_content = _read(sops_yaml_path)
     if age_public_key in raw_content:
         _emit(
-            "machine age key already registered in .sops.yaml; "
+            "machine age key already registered in .sops.yaml, "
             "skipping auto-registration.",
             None,
         )
@@ -100,7 +100,7 @@ def register_host_age_key(
 
     if _MARKER not in raw_content:
         raise HostAgeKeyError(
-            "sops: ERROR — .sops.yaml marker comment not found; "
+            "sops: ERROR — .sops.yaml marker comment not found, "
             "cannot insert machine age key.  "
             f"Expected: '{_MARKER}'.  "
             "Ensure the marker is present in .sops.yaml."
@@ -112,7 +112,7 @@ def register_host_age_key(
     # mismatch or unexpected whitespace in the marker.
     if age_public_key not in _read(sops_yaml_path):
         raise HostAgeKeyError(
-            "sops: ERROR — failed to insert machine age key into .sops.yaml; "
+            "sops: ERROR — failed to insert machine age key into .sops.yaml, "
             "verify the marker comment is present and the file encoding is UTF-8."
         )
 

@@ -146,6 +146,6 @@ def test_a_log_call_without_an_event_names_the_requirement() -> None:
     )
     with pytest.raises(
         ValueError,
-        match=r"info\(\) on _StreamLogger has no event: a log call needs an event string",
+        match=r"info on _StreamLogger has no event: a log call needs an event string",
     ):
         nucleus_logging.get_logger("nucleus").info()

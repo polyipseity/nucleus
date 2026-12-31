@@ -42,7 +42,7 @@ def _set(key: str, value: str, kind: str, emitted: bool) -> bool:
         return emitted
     detail = (completed.stderr or completed.stdout).strip()
     if not _PERMISSION.search(detail):
-        _support.fail(NAME, f"failed to set PassKit policy key {key} ({detail}).")
+        _support.fail(NAME, f"failed to set PassKit policy key {key}, {detail}.")
     emitted = _support.fda_warning(
         NAME, "protected PassKit policy preferences", emitted
     )

@@ -319,7 +319,7 @@ def _config_link(
         _report(Level.NOTICE, deployment.message)
         return
     raise HermesError(
-        f"{target} exists and is not a symlink; fix manually and re-apply"
+        f"{target} exists and is not a symlink, fix manually and re-apply"
     )
 
 
@@ -411,7 +411,7 @@ def _ensure_real_directory(path: Path) -> None:
         HermesError: When a symlink or a file holds the path.
     """
     if path.is_symlink() or (path.exists() and not path.is_dir()):
-        raise HermesError(f"{path} is not a real directory; remove it and re-apply")
+        raise HermesError(f"{path} is not a real directory, remove it and re-apply")
     path.mkdir(parents=True, exist_ok=True)
 
 
@@ -432,7 +432,7 @@ def _converge_plugin(plugin: Path, repo_root: Path, effects: _Effects) -> None:
         )
     else:
         raise HermesError(
-            f"{plugin} is not a managed symlink; a hand-installed plugin must be "
+            f"{plugin} is not a managed symlink, a hand-installed plugin must be "
             "removed before apply can manage the bridge"
         )
     cli = effects.find_application("hermes")
@@ -452,7 +452,7 @@ def _converge_plugin(plugin: Path, repo_root: Path, effects: _Effects) -> None:
     )
     if not enabled.ok:
         raise HermesError(
-            f"'hermes plugins enable harness-bridge' failed (exit {enabled.returncode})"
+            f"'hermes plugins enable harness-bridge' failed, exit {enabled.returncode}"
         )
     verified = effects.run((str(cli), "plugins", "show", "harness-bridge"))
     if not verified.ok or _ENABLED.search(verified.output) is None:
@@ -683,7 +683,7 @@ def _powershell(
     )
     if not completed.ok:
         raise HermesError(
-            f"PowerShell step failed (exit {completed.returncode}): {completed.stderr}"
+            f"PowerShell step failed, exit {completed.returncode}: {completed.stderr}"
         )
 
 
@@ -827,7 +827,7 @@ def _write_secret(
     )
     if not completed.ok:
         raise HermesError(
-            f"could not restrict the ACL on {target} (icacls exit {completed.returncode})"
+            f"could not restrict the ACL on {target}, icacls exit {completed.returncode}"
         )
 
 
@@ -853,7 +853,7 @@ def _decrypt_user_secrets(repo_root: Path, user: str) -> Mapping[str, str]:
             an object.
     """
     raise HermesError(
-        "no secret decryption is configured; the apply injects the resolved chain"
+        "no secret decryption is configured, the apply injects the resolved chain"
     )
 
 

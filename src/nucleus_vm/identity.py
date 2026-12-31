@@ -145,7 +145,7 @@ def mac_prefix(vm: manifest.Vm) -> str:
     """Return the manifest MAC prefix or abandon the run."""
     if not vm.mac_address_prefix:
         raise console.VmError(
-            f"VM {vm.id!r} lacks macAddressPrefix in the manifest; every managed "
+            f"VM {vm.id!r} lacks macAddressPrefix in the manifest, every managed "
             "VM must have a deterministic MAC"
         )
     return vm.mac_address_prefix

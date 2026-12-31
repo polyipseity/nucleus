@@ -33,7 +33,7 @@ def run(argv: Sequence[str]) -> int:
         return 0
     if not betterdisplay.app_running() and not betterdisplay.start_app():
         _support.fail(
-            _LABEL, "failed to start BetterDisplay; cannot configure headless display"
+            _LABEL, "failed to start BetterDisplay, cannot configure headless display"
         )
     current = betterdisplay.probe()
     if (
@@ -46,7 +46,7 @@ def run(argv: Sequence[str]) -> int:
         _support.fail(
             _LABEL,
             f"failed to converge BetterDisplay virtual screen "
-            f"{betterdisplay.DISPLAY_NAME!r} (observed: {current.observed})",
+            f"{betterdisplay.DISPLAY_NAME!r}, observed: {current.observed}",
         )
     if not betterdisplay.verify():
         time.sleep(2)

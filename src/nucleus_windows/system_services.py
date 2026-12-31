@@ -81,7 +81,7 @@ def sync_redis_service(
         binary = _binary("redis-server", program_data.parent / "Program Files")
         if binary is None:
             raise FileNotFoundError(
-                "redis-server still not found after WinGet install; check the install log."
+                "redis-server still not found after WinGet install, check the install log."
             )
     host, port = _endpoint(repo_root, "redis", "127.0.0.1", 6379)
     root = program_data / "nucleus" / "redis"
@@ -164,7 +164,7 @@ def sync_postgres_service(
         programs = _postgres_programs(program_data.parent / "Program Files")
         if programs is None:
             raise FileNotFoundError(
-                "PostgreSQL binaries still not found after WinGet install; check "
+                "PostgreSQL binaries still not found after WinGet install, check "
                 "the install log."
             )
     host, port = _endpoint(repo_root, "postgres", "127.0.0.1", 5432)
@@ -522,7 +522,7 @@ def _install(
     """Install ``package`` from WinGet, which is the only authorised source."""
     if shutil.which("winget") is None:
         raise FileNotFoundError(
-            "winget not found; cannot install the package. Install it manually or "
+            "winget not found, cannot install the package. Install it manually or "
             "run the package DSC step first."
         )
     completed = _run(

@@ -93,7 +93,7 @@ def test_a_missing_manifest_is_a_no_op(
     assert runner.calls == []
     assert capsys.readouterr().out == (
         f"rv-packages: no rv manifest at "
-        f"{repo / 'src' / 'lockfiles' / 'rproject.toml'}; skipping\n"
+        f"{repo / 'src' / 'lockfiles' / 'rproject.toml'}, skipping\n"
     )
 
 
@@ -114,7 +114,7 @@ def test_a_manifest_only_at_the_old_nested_path_is_a_no_op(
     assert runner.calls == []
     assert capsys.readouterr().out == (
         f"rv-packages: no rv manifest at "
-        f"{repo / 'src' / 'lockfiles' / 'rproject.toml'}; skipping\n"
+        f"{repo / 'src' / 'lockfiles' / 'rproject.toml'}, skipping\n"
     )
 
 
@@ -164,7 +164,7 @@ def test_an_absent_lockfile_is_generated_and_reported(
     assert runner.calls == [(binary, "sync")]
     assert runner.cwds == [project]
     assert capsys.readouterr().out == (
-        f"rv-packages: [notice] generated {project / 'rv.lock'}; commit it\n"
+        f"rv-packages: [notice] generated {project / 'rv.lock'}, commit it\n"
         f"rv-packages: synced rv packages for {project}\n"
     )
     assert os.environ["RV_LIBRARY_DIR"] == library

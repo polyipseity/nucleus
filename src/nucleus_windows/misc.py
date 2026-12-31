@@ -119,7 +119,7 @@ def check_archiving_stack(
     seven_zip = shutil.which(_SEVEN_ZIP)
     if seven_zip is None:
         _emit(
-            f"warning — {_SEVEN_ZIP} not found in PATH; archive extraction may fail.",
+            f"warning — {_SEVEN_ZIP} not found in PATH, archive extraction may fail.",
             Level.ERROR,
             command=_ARCHIVING_COMMAND,
         )
@@ -137,7 +137,7 @@ def check_archiving_stack(
     program_files = _program_files()
     if not (program_files / _SEVEN_ZIP_APP).exists():
         _emit(
-            f"warning — 7-Zip not found in {program_files}; "
+            f"warning — 7-Zip not found in {program_files}, "
             "GUI archive handler may be unavailable.",
             Level.ERROR,
             command=_ARCHIVING_COMMAND,
@@ -406,8 +406,7 @@ def create_hub(
         _link_junction(hub_dir / entry, target, report=report, stage=stage)
 
     _emit(
-        f"created hub at '{hub_dir}' (user -> '{user_root}', "
-        f"system -> '{system_root}')",
+        f"created hub at '{hub_dir}', user -> '{user_root}', system -> '{system_root}'",
         None,
         command=_HUB_COMMAND,
     )

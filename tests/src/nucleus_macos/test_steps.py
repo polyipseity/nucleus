@@ -418,7 +418,7 @@ def test_relaunch_desktop_services_reports_a_failed_id(
     document = json.dumps([])
     with pytest.raises(_support.ActivationError):
         relaunch_desktop_services.run((document, "jq", str(mysides)))
-    assert "/usr/bin/id -u produced no value (exit 1): no such user" in (
+    assert "/usr/bin/id -u produced no value, exit 1: no such user" in (
         capsys.readouterr().err
     )
 

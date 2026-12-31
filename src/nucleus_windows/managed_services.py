@@ -342,7 +342,7 @@ def _repair_row(
             binary_path = _scm_binary_path(name, report=report, stage=stage) or ""
         if not binary_path.strip():
             raise ManagedServiceError(
-                f"Repair-ManagedServiceSet: no SCM definition for '{target}'; "
+                f"Repair-ManagedServiceSet: no SCM definition for '{target}', "
                 "cannot bootstrap without a binary path"
             )
         _set_service(name, binary_path, row.display_name, report=report, stage=stage)

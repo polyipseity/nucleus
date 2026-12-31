@@ -165,7 +165,7 @@ def test_a_symlinked_gallery_path_is_refused(
     pictures.symlink_to(target)
 
     assert invoke_utils(wallpapers, _args(pictures, tmp_path / "sops")) == 1
-    assert "is a symlink; refusing to manage wallpapers there." in (
+    assert "is a symlink, refusing to manage wallpapers there." in (
         capsys.readouterr().err
     )
     assert not any(target.iterdir())
@@ -274,7 +274,7 @@ def test_a_missing_plain_source_is_refused(
         )
         == 1
     )
-    assert "is missing; cannot link gone.jpg" in capsys.readouterr().err
+    assert "is missing, cannot link gone.jpg" in capsys.readouterr().err
 
 
 def test_gnome_writes_the_slideshow_and_sets_both_picture_keys(

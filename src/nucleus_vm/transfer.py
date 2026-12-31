@@ -99,7 +99,7 @@ def pack(options: Options) -> int:
     dry_run = options.dry_run or not options.force
     if dry_run:
         console.dry_run(
-            "pack mode enabled — printing planned removals (pass --force to perform)"
+            "pack mode enabled — printing planned removals, pass --force to perform"
         )
     for bundle in sorted(resolved.vm_dir.glob("*.utm")):
         if not bundle.is_dir():
@@ -154,8 +154,8 @@ def unpack(options: Options) -> int:
         _unpack_descriptor(resolved, options, path, document, system=system)
     scripts.write_pack_unpack(resolved.scripts_dir, dry_run=options.dry_run)
     console.say(
-        f"unpack — summary: regenerated wrappers for {len(descriptors)} "
-        f"descriptors in {resolved.vm_dir}"
+        f"unpack — summary: regenerated wrappers from descriptors in "
+        f"{resolved.vm_dir}, count {len(descriptors)}"
     )
     if options.dry_run:
         console.say("unpack — dry-run: nothing was regenerated")
@@ -219,8 +219,8 @@ def _unpack_utm(resolved: context.Context, options: Options, vm: manifest.Vm) ->
     console.say(f"unpack — recreating UTM bundle from descriptor: {bundle}")
     if options.dry_run:
         console.dry_run(
-            f"recreate UTM bundle {bundle} (cp plist template + link disks "
-            "into Data/ + adopt NVRAM + open)"
+            f"recreate UTM bundle {bundle}, cp plist template + link disks "
+            "into Data/ + adopt NVRAM + open"
         )
         return
     if bundle.exists():

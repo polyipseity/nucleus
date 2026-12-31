@@ -70,7 +70,7 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
     if not src_dir.is_dir():
         return 0
     if not manifest.is_file():
-        console.error_line(f"manifest '{manifest}' not found; skipping VM artifact gc")
+        console.error_line(f"manifest '{manifest}' not found, skipping VM artifact gc")
         return 1
     if _vm_count(manifest) == 0:
         return 0

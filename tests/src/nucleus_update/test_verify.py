@@ -108,7 +108,7 @@ def test_bun_reports_missing_and_mismatched_globals(
     captured = capsys.readouterr()
     assert "bun.pi: expected 1.0.0, not installed" in captured.err
     assert "bun.other: expected 1.0.0, installed 2.0.0" in captured.err
-    assert "found 2 pinned section(s) with version drift" in captured.err
+    assert "found pinned sections with version drift: 2" in captured.err
 
 
 def test_uv_version_pin_compares_the_tool_list(
@@ -318,7 +318,7 @@ def test_unset_user_root_names_the_missing_export(
     _lockfile(repo, {"whisper": {"ggml.bin": {"hash": _sri(b"weights")}}})
     _desired(repo, {})
     assert verify.run(repo, "MacBook") == 1
-    assert "NUCLEUS_USER_ROOT is unset; cannot verify the whisper model" in (
+    assert "NUCLEUS_USER_ROOT is unset, cannot verify the whisper model" in (
         capsys.readouterr().err
     )
 

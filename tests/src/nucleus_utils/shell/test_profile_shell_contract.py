@@ -132,15 +132,15 @@ def test_powershell_profile_diagnostics_use_shell_namespace() -> None:
     assert "failed to install hooks in" not in text
     env_log = (
         "Write-NucleusShellLog -Level 'warning' -Message "
-        "'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'"
+        "'env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported'"
     )
     env_print = (
         "[Console]::Error.WriteLine('nucleus: shell: warning: "
-        "env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported')"
+        "env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported')"
     )
     assert env_log in text
     assert text.index(env_log) < text.index(env_print)
-    assert 'Write-NucleusShellError "srt (sandbox-runtime) is required' in text
+    assert 'Write-NucleusShellError "srt, the sandbox runtime, is required' in text
     assert "Write-NucleusShellError \"pi is not installed. Run 'nucleus apply'" in text
     assert "throw 'nucleus: shell: error: nucleus command not found" in text
     assert 'throw "nucleus: shell: error: cannot determine' in text
@@ -156,7 +156,7 @@ def test_powershell_pip_diagnostic_mentions_only_environment_allowance() -> None
     end = text.index("function pip3 {")
     block = text[start:end]
     assert "nix develop" not in block
-    assert "(VIRTUAL_ENV or CONDA_PREFIX)" in block
+    assert "VIRTUAL_ENV or CONDA_PREFIX" in block
     assert (
         'Write-NucleusShellWarning "system-wide pip is banned to prevent '
         'breaking system dependencies."' in block

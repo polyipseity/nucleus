@@ -142,12 +142,12 @@ def _config() -> Mapping[str, JSON] | None:
     except FileNotFoundError:
         raw = "{}"
     except OSError as cause:
-        _warn(f"could not parse nucleus config: not driving ({cause})")
+        _warn(f"could not parse nucleus config: not driving, {cause}")
         return None
     try:
         parsed = loads(raw)
     except ValueError as cause:
-        _warn(f"could not parse nucleus config: not driving ({cause})")
+        _warn(f"could not parse nucleus config: not driving, {cause}")
         return None
     if isinstance(parsed, Mapping):
         user = cast("Mapping[str, JSON]", parsed)
@@ -211,7 +211,7 @@ def _prompt_text(path: Path) -> str:
         document = loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as cause:
         _warn(
-            f"could not read the queued prompt '{path}': treating it as empty ({cause})"
+            f"could not read the queued prompt '{path}': treating it as empty, {cause}"
         )
         return ""
     if not isinstance(document, Mapping):
@@ -234,7 +234,7 @@ def _drop(harness: str, queue: Path, started: int) -> None:
             dropped += 1
     if dropped:
         _audit(harness, "notify", "dropped", started)
-        _warn(f"harness-drive is disabled: dropped {dropped} queued prompt(s)")
+        _warn(f"harness-drive is disabled: queued prompts dropped: {dropped}")
 
 
 def _discard(path: Path) -> bool:
@@ -244,7 +244,7 @@ def _discard(path: Path) -> bool:
     except FileNotFoundError:
         return True
     except OSError as cause:
-        _warn(f"could not discard the queued prompt '{path}' ({cause})")
+        _warn(f"could not discard the queued prompt '{path}', {cause}")
         return False
     return True
 
@@ -265,7 +265,7 @@ def _audit(harness: str, kind: str, decision: str, started: int) -> None:
             latency_ms=harness_audit.now_ms() - started,
         )
     except (OSError, ValueError, console.SvcError, LogsError) as cause:
-        _warn(f"could not write the harness audit log ({cause})")
+        _warn(f"could not write the harness audit log, {cause}")
 
 
 def _user_root() -> Path:

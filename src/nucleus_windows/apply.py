@@ -579,7 +579,7 @@ def _apply_options(parsed: Parsed) -> _Options:
         stream.Report.for_command(_STAGES, verbose, None)
     except ValueError as error:
         raise UsageError(
-            f"invalid --verbose value: {error}; valid stages: {', '.join(_STAGES)}",
+            f"invalid --verbose value: {error}, valid stages: {', '.join(_STAGES)}",
             core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         ) from error
     users = core_cli.values(parsed, "user")
@@ -730,12 +730,12 @@ def _preflight(
                 f"{', '.join(sorted(known))}"
             )
     if not bool(document.get("primaryUser")):
-        raise _ApplyError("no primary user marked (isPrimary=true) in user registry")
+        raise _ApplyError("no primary user marked, isPrimary=true in user registry")
     session = getpass.getuser()
     wanted = options.users or (session,)
     if session not in wanted:
         raise _ApplyError(
-            f"current user '{session}' must be included in -Users ({', '.join(wanted)})"
+            f"current user '{session}' must be included in -Users, {', '.join(wanted)}"
         )
     selected = tuple(record for record in records if record.name in wanted)
     try:
@@ -1132,7 +1132,7 @@ def _bun(
     bun = setup_pi.installed_bun_executable()
     if not bun.strip():
         raise _ApplyError(
-            "bun not found in the process PATH or the persisted User/Machine PATH; "
+            "bun not found in the process PATH or the persisted User/Machine PATH, "
             "ensure the Oven-sh.Bun DSC package was installed before this setup step"
         )
     _prepend_path(str(Path(bun).parent))
@@ -1882,7 +1882,7 @@ def _environment(name: str) -> str:
     """Return the environment variable ``name``, refusing to invent a value."""
     value = os.environ.get(name, "")
     if not value.strip():
-        raise _ApplyError(f"{name} is unset; the Windows apply needs it")
+        raise _ApplyError(f"{name} is unset, the Windows apply needs it")
     return value
 
 

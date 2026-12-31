@@ -44,7 +44,7 @@ def age_recipient(ssh_public_key_line: str) -> str:
     if len(parts) < 2 or parts[0] != "ssh-ed25519":
         got = parts[0] if parts else ""
         raise SshAgeError(
-            f"{_PREFIX}: input must be an ssh-ed25519 public key line; got '{got}'."
+            f"{_PREFIX}: input must be an ssh-ed25519 public key line, got '{got}'."
         )
     blob = base64.b64decode(parts[1])
 

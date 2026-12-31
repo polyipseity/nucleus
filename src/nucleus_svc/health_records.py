@@ -340,7 +340,7 @@ class HealthStore:
         record["restarts"] = [*kept, now]
         _write(path, record)
         if reason:
-            print(f"service-health: recorded restart for {instance} ({reason})")
+            print(f"service-health: recorded restart for {instance}, {reason}")
 
     def set_success(
         self,

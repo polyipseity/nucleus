@@ -228,7 +228,7 @@ def _value(
         _strict_only(strict, f"{field} default unreadable: no repo root resolved")
         _warn(
             command,
-            f"repo root unresolvable; using the built-in {field} default {fallback}",
+            f"repo root unresolvable, using the built-in {field} default {fallback}",
         )
         return None
     schema = root / _SCHEMA
@@ -236,7 +236,7 @@ def _value(
         _strict_only(strict, f"{field} default unreadable: {schema} not found")
         _warn(
             command,
-            f"services.schema.json not found; using the built-in {field} default"
+            f"services.schema.json not found, using the built-in {field} default"
             f" {fallback}",
         )
         return None
@@ -246,7 +246,7 @@ def _value(
         _strict_only(strict, f"{field} default unreadable: {schema} ({error})")
         _warn(
             command,
-            f"services.schema.json is unreadable ({error}); using the built-in"
+            f"services.schema.json is unreadable, {error}, using the built-in"
             f" {field} default {fallback}",
         )
         return None
@@ -259,7 +259,7 @@ def _value(
     if not declared or node is None or node is False:
         _warn(
             command,
-            f"services.schema.json has no {field} default; using the built-in"
+            f"services.schema.json has no {field} default, using the built-in"
             f" default {fallback}",
         )
         return None

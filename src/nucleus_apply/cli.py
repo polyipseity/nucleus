@@ -801,7 +801,7 @@ def _report(
         )
     except ValueError as error:
         _usage_error(
-            f"invalid --verbose value: {error}; valid stages: {', '.join(stages)}",
+            f"invalid --verbose value: {error}, valid stages: {', '.join(stages)}",
             command,
         )
 
@@ -1192,7 +1192,7 @@ def _jobs_for(root: Path, host: str) -> tuple[str, tuple[post_activation.Job, ..
     try:
         platform = platform_registry.platform_for_host(registry, host)
     except OSError as error:
-        raise ApplyError(f"cannot read {registry} ({error})") from error
+        raise ApplyError(f"cannot read {registry}, {error}") from error
     except (platform_registry.RegistryError, ValueError) as error:
         raise ApplyError(str(error)) from error
     selection = _JOBS.get(platform)

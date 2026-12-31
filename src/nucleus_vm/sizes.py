@@ -43,6 +43,7 @@ def parse_size(text: str) -> int:
     match = _PATTERN.fullmatch(text)
     if match is None:
         console.error(
-            f"invalid size string '{text}', expected a number with a unit such as 64GB"
+            f"invalid size string '{text}', expected a number, an optional space, "
+            "and one of kB, MB, GB, TB, kiB, MiB, GiB, or TiB, case-sensitive"
         )
     return int(match.group(1)) * _FACTORS[match.group(2)]

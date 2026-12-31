@@ -318,7 +318,7 @@ def _sync_cursor(request: _CursorRequest) -> None:
     cursor = home / ".cursor"
     if not agents.is_dir():
         raise _CursorError(
-            f'{agents} not found; run "nucleus utils agents sync-config" first.'
+            f'{agents} not found, run "nucleus utils agents sync-config" first.'
         )
     _ensure_cursor_dir(cursor)
     _link(agents / "skills", cursor / "skills", _CURSOR_REMOVE)
@@ -351,7 +351,7 @@ def _ensure_cursor_dir(directory: Path) -> None:
         return
     if directory.exists() or directory.is_symlink():
         raise _CursorError(
-            f"{directory} exists but is not a directory; remove it and re-run apply."
+            f"{directory} exists but is not a directory, remove it and re-run apply."
         )
     directory.mkdir()
     say(f"created {directory}")
@@ -368,7 +368,7 @@ def _ensure_real_dir(directory: Path) -> None:
     """
     if directory.is_symlink():
         raise _CursorError(
-            f"{directory} is a symlink; expected a real directory for managed file symlinks."
+            f"{directory} is a symlink, expected a real directory for managed file symlinks."
         )
     if not directory.is_dir():
         directory.mkdir()
@@ -578,7 +578,7 @@ def _converge_extension_dir(label: str, source: Path, directory: Path) -> None:
     """
     if directory.is_symlink():
         raise _ExtensionError(
-            f"{label} extensions: {directory} is a symlink; "
+            f"{label} extensions: {directory} is a symlink, "
             "remove it, recreate a directory, and re-apply"
         )
     directory.mkdir(parents=True, exist_ok=True)

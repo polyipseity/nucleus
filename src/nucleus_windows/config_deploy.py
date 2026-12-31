@@ -78,7 +78,7 @@ def config_files(
             if "\\" in name or "/" in name or ".." in name:
                 raise ConfigDeployError(
                     f"user '{record.name}' dscConfigFiles entry '{name}' contains "
-                    "path separators or '..'; entries must be plain filenames "
+                    "path separators or '..', entries must be plain filenames "
                     "relative to the user/ directory"
                 )
             candidate = f"user/{name}"
@@ -102,7 +102,7 @@ def deploy_writable_symlink(
     source_path = repo_root / repo_rel_path
     if not source_path.is_file():
         raise ConfigDeployError(
-            f"Deploy-WritableSymlink ({name}): source not found at {source_path}"
+            f"Deploy-WritableSymlink, {name}: source not found at {source_path}"
         )
     fs.ensure_dir(target_path.parent)
     _remove_existing(target_path)
@@ -148,7 +148,7 @@ def deploy_read_only(
     source_path = repo_root / repo_rel_path
     if not source_path.is_file():
         raise ConfigDeployError(
-            f"Deploy-ReadOnly ({name}): source not found at {source_path}"
+            f"Deploy-ReadOnly, {name}: source not found at {source_path}"
         )
     fs.ensure_dir(target_path.parent)
     if (

@@ -90,7 +90,7 @@ def prek_hook(
     resolved = _resolve(executable, exists)
     if resolved is None:
         raise SetupError(
-            "prek executable not found; cannot install the Git hooks declared by "
+            "prek executable not found, cannot install the Git hooks declared by "
             f"{config}"
         )
     result = run(resolved, ("install", "--quiet"), repository)

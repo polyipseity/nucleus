@@ -227,7 +227,7 @@ def _report_refusal(completed: process.Completed, label: str) -> None:
     if completed.ok:
         return
     _emit(
-        f"{label} (exit {completed.returncode}) — {_reported_output(completed)}",
+        f"{label}, exit {completed.returncode} — {_reported_output(completed)}",
         Level.WARNING,
     )
 

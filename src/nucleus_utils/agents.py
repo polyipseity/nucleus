@@ -214,7 +214,7 @@ def _link_superpowers(parsed: Parsed, printer: Printer) -> int:
         return 0
     if target.exists() and not target.is_symlink():
         raise AgentStepError(
-            f"{target} exists and is not a symlink; remove it and re-run apply."
+            f"{target} exists and is not a symlink, remove it and re-run apply."
         )
     fs.ensure_dir(target.parent)
     if target.is_symlink():
@@ -269,7 +269,7 @@ def _ensure_directory(directory: Path, printer: Printer) -> None:
         return
     if directory.exists() or directory.is_symlink():
         raise AgentStepError(
-            f"{directory} exists but is not a directory; remove it and re-run apply."
+            f"{directory} exists but is not a directory, remove it and re-run apply."
         )
     directory.mkdir()
     printer.say(f"created {directory}")
@@ -360,7 +360,7 @@ def _checkout_carries(source: Path, subpath: tuple[str, ...]) -> bool:
     if not checkout.is_dir():
         return False
     raise AgentStepError(
-        f"{checkout} does not carry {Path(*subpath).as_posix()}; "
+        f"{checkout} does not carry {Path(*subpath).as_posix()}, "
         "the pinned superpowers revision is missing it"
     )
 

@@ -89,7 +89,7 @@ def test_a_degraded_read_warns_under_the_command_that_asked(
         logs_settings.logging_default(None, "maxSize", _FALLBACK, "apply") == _FALLBACK
     )
     assert capsys.readouterr().err == (
-        "apply: warning: repo root unresolvable; using the built-in maxSize default"
+        "apply: warning: repo root unresolvable, using the built-in maxSize default"
         " 10000000\n"
     )
 
@@ -103,7 +103,7 @@ def test_a_missing_schema_warns_and_keeps_the_fallback(
     (root / "src" / "flake.nix").touch()
     assert logs_settings.logging_default(root, "maxSize", _FALLBACK) == _FALLBACK
     assert capsys.readouterr().err == (
-        "logs: warning: services.schema.json not found; using the built-in maxSize"
+        "logs: warning: services.schema.json not found, using the built-in maxSize"
         " default 10000000\n"
     )
 
@@ -127,7 +127,7 @@ def test_a_schema_without_the_size_default_warns_and_keeps_the_fallback(
     root = _schema(tmp_path / "repo", {"maxFiles": {"default": 4}})
     assert logs_settings.logging_default(root, "maxSize", _FALLBACK) == _FALLBACK
     assert capsys.readouterr().err == (
-        "logs: warning: services.schema.json has no maxSize default; using the"
+        "logs: warning: services.schema.json has no maxSize default, using the"
         " built-in default 10000000\n"
     )
 

@@ -97,7 +97,7 @@ def _closures(*, report: stream.Report | None = None, stage: str = "health") -> 
     )
     if not listing.ok:
         _fail_with_output(
-            "nix path-info --json --all --closure-size failed; "
+            "nix path-info --json --all --closure-size failed, "
             "output was streamed above"
         )
     parsed = _parsed(listing.stdout)
@@ -219,7 +219,7 @@ def _capture_generations(
         )
         if not listing.ok:
             _fail_with_output(
-                "darwin-rebuild --list-generations failed; output was streamed above"
+                "darwin-rebuild --list-generations failed, output was streamed above"
             )
         text = listing.stdout + listing.stderr
         return text, len(text.splitlines())
@@ -332,7 +332,7 @@ def _gc_roots(*, report: stream.Report | None = None, stage: str = "health") -> 
     )
     if not listing.ok:
         _fail_with_output(
-            "nix-store --gc --print-roots failed; output was streamed above"
+            "nix-store --gc --print-roots failed, output was streamed above"
         )
     roots = listing.stdout.splitlines()
     for bucket in _BUCKETS:
@@ -530,7 +530,7 @@ def _ssh_store(*, report: stream.Report | None = None, stage: str = "health") ->
             console.say(f"linux-builder ssh attempt {attempt} failed, retrying in 5s")
             time.sleep(5)
     _fail_with_output(
-        "linux-builder store audit failed after 3 attempts; output was streamed above"
+        "linux-builder store audit failed after 3 attempts, output was streamed above"
     )
     return ""
 

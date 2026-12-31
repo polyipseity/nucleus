@@ -1685,7 +1685,7 @@ def _rclone_dir() -> str:
     """Return the directory holding ``rclone``, which the wrapper prepends."""
     found = shutil.which("rclone")
     if found is None:
-        raise ValueError("rclone not found on PATH; install it and re-apply")
+        raise ValueError("rclone not found on PATH, install it and re-apply")
     return str(Path(found).parent)
 
 

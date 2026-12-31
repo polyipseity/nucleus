@@ -79,15 +79,15 @@ def validate(path: Path, label: str, min_size: int) -> bool:
         image_format = info.get("format")
         if image_format != "qcow2":
             console.error_line(
-                f"{label} has unexpected format '{_display(image_format)}' "
-                f"(expected qcow2): {path}"
+                f"{label} has unexpected format '{_display(image_format)}', "
+                f"expected qcow2: {path}"
             )
             return False
         size = info.get("virtual-size")
         if isinstance(size, bool) or not isinstance(size, int) or size < min_size:
             console.error_line(
-                f"{label} virtual size is too small ({_display(size)} bytes; "
-                f"minimum {min_size}): {path}"
+                f"{label} virtual size is too small, {_display(size)} bytes, "
+                f"minimum {min_size}: {path}"
             )
             return False
     return True

@@ -316,10 +316,10 @@ def verify_managed_paths(context: str, rows: Sequence[ManagedPath]) -> None:
             continue
         if path.is_symlink():
             raise ManagedSymlinkError(
-                f"managed symlink {path} is dangling; its target no longer exists"
+                f"managed symlink {path} is dangling, its target no longer exists"
             )
         raise ManagedSymlinkError(
-            f"managed path {path} does not exist after the seeders ran; "
+            f"managed path {path} does not exist after the seeders ran, "
             "its creating activation step did not converge"
         )
 
@@ -348,7 +348,7 @@ def _place_link(context: str, source: Path, link: Path, *, advice: str) -> bool:
         unprotect_symlink(context, link)
         link.unlink()
     elif link.exists():
-        raise ManagedSymlinkError(f"{link} exists and is not a symlink; {advice}")
+        raise ManagedSymlinkError(f"{link} exists and is not a symlink, {advice}")
     fs.ensure_dir(link.parent)
     link.symlink_to(source)
     return True
@@ -455,7 +455,7 @@ def remove_stale_links(
             continue
         unprotect_symlink(context, link)
         link.unlink()
-        report(f"removed stale symlink for {link.name} (source removed)")
+        report(f"removed stale symlink for {link.name}, source removed")
 
 
 def link_target(link: Path) -> Path:
@@ -499,6 +499,6 @@ def seed_writable_symlink(target: Path, repo_relative: str, host: str) -> None:
     source = root / repo_relative
     if not source.exists():
         raise ManagedSymlinkError(
-            f"source path does not exist: {source} (repo-rel-path: {repo_relative})"
+            f"source path does not exist: {source}, repo-rel-path: {repo_relative}"
         )
     _place_link(host or _SEED_LABEL, source, target, advice=_DEFAULT_ADVICE)

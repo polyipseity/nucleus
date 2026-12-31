@@ -183,9 +183,9 @@ def test_a_missing_overlay_entry_is_an_error_naming_both_paths(
         wallpapers.remove_stale(deployed, repo_root=tmp_path / "repo", user="tester")
     assert str(raised.value) == (
         "Resolve-UserConfigFirstLevelEntry: no source found for user 'tester', "
-        "config 'wallpapers', entry 'encrypted' "
-        f"(tried '{tmp_path / 'repo' / 'src' / 'users' / 'tester' / 'wallpapers' / 'encrypted'}' "
-        f"and '{tmp_path / 'repo' / 'src' / 'users' / 'default' / 'wallpapers' / 'encrypted'}')"
+        "config 'wallpapers', entry 'encrypted', "
+        f"tried '{tmp_path / 'repo' / 'src' / 'users' / 'tester' / 'wallpapers' / 'encrypted'}' "
+        f"and '{tmp_path / 'repo' / 'src' / 'users' / 'default' / 'wallpapers' / 'encrypted'}'"
     )
 
 
@@ -202,9 +202,9 @@ def test_no_managed_source_returns_none_and_says_so(
     assert not _deployed(tmp_path).exists()
     assert capsys.readouterr().out == (
         "wallpaper-inventory: No overlay wallpaper sources found for user "
-        f"{user}; skipping.\n"
+        f"{user}, skipping.\n"
         "wallpaper-inventory: No overlay wallpaper sources found for specified "
-        "users; skipping wallpaper sync.\n"
+        "users, skipping wallpaper sync.\n"
     )
 
 
@@ -221,7 +221,7 @@ def test_a_user_without_sources_is_skipped_and_the_next_one_served(
     )
     assert active == _deployed(tmp_path) / "a.png"
     err = capsys.readouterr()
-    assert "No overlay wallpaper sources found for user empty; skipping." in err.out
+    assert "No overlay wallpaper sources found for user empty, skipping." in err.out
 
 
 def test_an_encrypted_blob_is_written_read_only_from_the_decryptor(
@@ -428,8 +428,8 @@ def test_the_file_error_names_the_resolved_path(tmp_path: Path) -> None:
         wallpapers._resolve_file(tmp_path / "repo", "tester", "encrypted/a.png.sops")
     assert str(raised.value) == (
         "Resolve-UserConfigFile: no source found for user 'tester', config "
-        "'wallpapers', relative path 'encrypted/a.png.sops' "
-        f"(resolved '{encrypted / 'encrypted' / 'a.png.sops'}')"
+        "'wallpapers', relative path 'encrypted/a.png.sops', "
+        f"resolved '{encrypted / 'encrypted' / 'a.png.sops'}'"
     )
 
 
@@ -443,9 +443,9 @@ def test_a_sync_without_any_overlay_entry_names_both_paths(tmp_path: Path) -> No
         )
     assert str(raised.value) == (
         "Resolve-UserConfigFirstLevelEntry: no source found for user 'tester', "
-        "config 'wallpapers', entry 'encrypted' "
-        f"(tried '{tmp_path / 'repo' / 'src' / 'users' / 'tester' / 'wallpapers' / 'encrypted'}' "
-        f"and '{tmp_path / 'repo' / 'src' / 'users' / 'default' / 'wallpapers' / 'encrypted'}')"
+        "config 'wallpapers', entry 'encrypted', "
+        f"tried '{tmp_path / 'repo' / 'src' / 'users' / 'tester' / 'wallpapers' / 'encrypted'}' "
+        f"and '{tmp_path / 'repo' / 'src' / 'users' / 'default' / 'wallpapers' / 'encrypted'}'"
     )
 
 
@@ -458,8 +458,8 @@ def test_the_first_level_entry_error_names_the_relative_path(tmp_path: Path) -> 
         wallpapers._resolve_file(tmp_path / "repo", "tester", "encrypted/a.png.sops")
     assert str(raised.value) == (
         "Resolve-UserConfigFile: no first-level entry for user 'tester', config "
-        "'wallpapers', relative path 'encrypted/a.png.sops' "
-        f"(tried '{per_user / 'encrypted'}' and '{default / 'encrypted'}')"
+        "'wallpapers', relative path 'encrypted/a.png.sops', "
+        f"tried '{per_user / 'encrypted'}' and '{default / 'encrypted'}'"
     )
 
 

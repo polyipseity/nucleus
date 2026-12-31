@@ -217,7 +217,7 @@ def test_the_cancelled_prompt_reports_and_removes_the_document(
     monkeypatch.setattr(entry, "_write_params", lambda values: document)
     monkeypatch.setattr(entry, "_elevate", lambda parameters: None)
     assert entry._relaunch(entry._Values()) == 1
-    assert "cancelled the elevation prompt" in capsys.readouterr().err
+    assert "User cancelled the UAC elevation prompt" in capsys.readouterr().err
     assert not document.exists()
 
 

@@ -124,8 +124,8 @@ def expire_generations(
     if dry_run:
         hint = " (via sudo)" if sudo_prefix else ""
         console.dry_run(
-            f"would expire generations on '{profile}' (keep newest {keep} AND "
-            f"newer than {age}){hint}"
+            f"would expire generations on '{profile}', keep newest {keep} AND "
+            f"newer than {age}{hint}"
         )
         return 0
     for selector in (age, f"+{keep}"):

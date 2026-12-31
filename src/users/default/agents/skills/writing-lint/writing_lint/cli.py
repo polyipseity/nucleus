@@ -340,7 +340,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
         if args.mode is None:
-            raise WritingLintError("no mode selected; run --help")
+            raise WritingLintError("no mode selected, run --help")
         if args.mode == "files":
             if not args.paths:
                 raise WritingLintError("files mode needs at least one path")
@@ -378,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
                 config.migrate_config(config.read_config(args.config)), args.output
             )
         else:
-            raise WritingLintError(f"mode '{args.mode}' is not available; run --help")
+            raise WritingLintError(f"mode '{args.mode}' is not available, run --help")
         return 0
     except WritingLintError as exc:
         print(f"writing-lint: {exc}", file=sys.stderr)

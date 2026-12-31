@@ -305,14 +305,14 @@ def provider_version(provider_root: Path) -> str:
         lines = pkgconfig.read_text(encoding="utf-8").splitlines()
     except OSError as cause:
         raise ProviderError(
-            f"fuse-t pkg-config file cannot be read ({pkgconfig}): {cause}"
+            f"fuse-t pkg-config file cannot be read, {pkgconfig}: {cause}"
         ) from cause
     for line in lines:
         if line.startswith("Version:"):
             version = line.removeprefix("Version:").strip()
             if version:
                 return version
-    raise ProviderError(f"fuse-t pkg-config file carries no Version line ({pkgconfig})")
+    raise ProviderError(f"fuse-t pkg-config file carries no Version line, {pkgconfig}")
 
 
 def _provider_files(root: Path) -> list[Path]:
@@ -397,7 +397,7 @@ def _build(
         try:
             shutil.copytree(build.source, tree, symlinks=True)
         except OSError as cause:
-            _support.fail(_LABEL, f"cannot copy {build.source} into {tree} ({cause}).")
+            _support.fail(_LABEL, f"cannot copy {build.source} into {tree}, {cause}.")
         _support.make_writable(tree, _LABEL, False)
         _support.create_directory(LOG_FILE.parent, _LABEL, False)
         code = _stages(
@@ -475,7 +475,7 @@ def _stages(
     CoreFoundation and fails on the nfconv calls.
     """
     with LOG_FILE.open("a", encoding="utf-8") as log:
-        _status(log, f"build started (provider {identity}, digest {digest})")
+        _status(log, f"build started, provider {identity}, digest {digest}")
         _status(log, "patching...")
         patches = (
             build.crypto_patch,
@@ -543,8 +543,8 @@ def _configure(tree: Path, source: Path) -> Path:
     configure = tree / "configure"
     if not configure.is_file() or not os.access(configure, os.X_OK):
         raise BuildError(
-            f"configure is missing or not executable at {configure} "
-            f"(downloaded source {source})"
+            f"configure is missing or not executable at {configure}, "
+            f"downloaded source {source}"
         )
     return configure
 

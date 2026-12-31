@@ -105,7 +105,7 @@ def program_data(environ: Mapping[str, str]) -> str:
     value = environ.get("PROGRAMDATA", "")
     if not value.strip():
         raise ManagedPathError(
-            "PROGRAMDATA is unset; the machine program data directory is undefined"
+            "PROGRAMDATA is unset, the machine program data directory is undefined"
         )
     return value
 
@@ -129,7 +129,7 @@ def user_root(environ: Mapping[str, str]) -> str:
     local = environ.get("LOCALAPPDATA", "")
     if not local.strip():
         raise ManagedPathError(
-            "Get-NucleusUserRoot: %LOCALAPPDATA% is unset; "
+            "Get-NucleusUserRoot: %LOCALAPPDATA% is unset, "
             "the nucleus USER root is undefined on this host"
         )
     return _join(local, _USER_ROOT_NAME)

@@ -104,7 +104,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if canonical.is_dir():
             paths_to_trust.append(str(canonical))
         else:
-            print("pi-trust: skipping", canonical, "(not a directory)", file=sys.stderr)
+            print(f"pi-trust: skipping {canonical}, not a directory", file=sys.stderr)
 
     if not paths_to_trust:
         return 0
@@ -148,10 +148,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             json.dump(sorted_data, handle, indent=2)
             handle.write("\n")
         print(
-            "pi-trust: trusted",
-            len(paths_to_trust),
-            "path(s) in",
-            trust_path,
+            f"pi-trust: trusted paths in {trust_path}: {len(paths_to_trust)}",
             file=sys.stderr,
         )
     except OSError as error:

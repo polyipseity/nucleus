@@ -125,13 +125,13 @@ def _flush(
         kept.extend(buffer)
         return
     if winget_id not in versions:
-        _warn(f"package '{winget_id}' has no lockfile pin; leaving it unpinned")
+        _warn(f"package '{winget_id}' has no lockfile pin, leaving it unpinned")
         kept.extend(buffer)
         return
     pinned, injected = _insert_version(buffer, versions[winget_id])
     if not injected:
         _warn(
-            f"package '{winget_id}' has no 'source: winget' line; leaving it unpinned"
+            f"package '{winget_id}' has no 'source: winget' line, leaving it unpinned"
         )
     kept.extend(pinned)
 

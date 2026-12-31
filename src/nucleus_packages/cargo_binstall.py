@@ -41,7 +41,7 @@ def run(parsed: Parsed) -> int:
     sccache = optional_value(parsed, "sccache")
     if not cargo_binstall:
         raise usage_error(
-            parsed, "cargo-binstall store-path bin argument (arg 5) is required"
+            parsed, "cargo-binstall store-path bin argument, arg 5 is required"
         )
     environment = _environment(cargo, sccache)
     document = locks.read(locks.discover().lockfile)

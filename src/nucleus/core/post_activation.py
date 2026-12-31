@@ -33,7 +33,7 @@ _COMMAND = "post-activation-user-jobs"
 _PATH_ENV = "PYTHONPATH"
 
 """The noun the count line uses, so its wording lives in one place."""
-_JOB = "post-activation user job(s)"
+_JOB = "post-activation user jobs"
 
 """The line a run opens with when the host declares no job."""
 _NO_JOB = "no job for this host"
@@ -92,7 +92,7 @@ def run(
         if job.name in names:
             _fail(f"the job name {job.name!r} is declared more than once")
         names.add(job.name)
-    _emit(f"{len(jobs)} {_JOB}")
+    _emit(f"{_JOB}: {len(jobs)}")
     source = _source_root(package)
     # WHY the whole loop at once: a cancelled job leaves the terminal in whatever
     # state it reached, and a list that stops at its second job must be repaired
@@ -140,7 +140,7 @@ def _source_root(package: str) -> Path:
         # WHY the error text: an import that breaks inside the package is a
         # different defect from a missing one, and only the text tells them apart.
         _fail(
-            f"the package {package!r} is not importable ({error}),"
+            f"the package {package!r} is not importable, {error},"
             " so its jobs cannot run"
         )
     origin = module.__file__

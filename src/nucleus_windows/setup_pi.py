@@ -133,7 +133,7 @@ def setup_pi(
     if not lockfile_path.is_file():
         _fail(
             _SETUP_COMMAND,
-            f"lockfile not found at '{lockfile_path}'; "
+            f"lockfile not found at '{lockfile_path}', "
             "cannot resolve pi extension versions",
         )
     if not desired_path.is_file():
@@ -176,7 +176,7 @@ def setup_pi(
     if not bool(pi):
         _fail(
             _SETUP_COMMAND,
-            "pi not found on PATH; ensure Invoke-BunSetup installed "
+            "pi not found on PATH, ensure Invoke-BunSetup installed "
             "@earendil-works/pi-coding-agent before this step",
         )
 
@@ -196,7 +196,7 @@ def setup_pi(
         if not completed.ok:
             _fail(
                 _COMMAND,
-                f"'pi remove npm:{package}' failed (exit {completed.returncode})",
+                f"'pi remove npm:{package}' failed, exit {completed.returncode}",
             )
         _emit(_COMMAND, f"{package} removed", None)
 
@@ -214,7 +214,7 @@ def setup_pi(
         if not completed.ok:
             _fail(
                 _COMMAND,
-                f"'pi install {spec}' failed (exit {completed.returncode})",
+                f"'pi install {spec}' failed, exit {completed.returncode}",
             )
         _emit(_COMMAND, f"{package} installed successfully", None)
 
@@ -411,7 +411,7 @@ def _require_bun() -> None:
     if not bool(bun):
         _fail(
             _SETUP_COMMAND,
-            "bun not found on PATH; ensure Oven-sh.Bun was installed before this step",
+            "bun not found on PATH, ensure Oven-sh.Bun was installed before this step",
         )
     _extend_path(str(Path(bun).parent))
     _extend_path(managed_bin_dir(_BUN_BIN_COMPONENT, os.environ))

@@ -946,8 +946,8 @@ def _check(root: Path, rendered: Mapping[str, str], spec_text: str) -> int:
             if not existing.is_file():
                 continue
             print(
-                f"check: {existing} is not produced by the generator "
-                "(hand-written or stale)",
+                f"check: {existing} is not produced by the generator, "
+                "hand-written or stale",
                 file=sys.stderr,
             )
             stale = True

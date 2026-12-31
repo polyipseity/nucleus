@@ -111,4 +111,4 @@ def test_enabled_with_the_handover_agrees(
     messages: list[str] = []
     monkeypatch.setattr(system_misc, "_emit", lambda _c, m, _l=None: messages.append(m))
     assert system_misc.replica_sync_scheduled_task(tmp_path, enabled=True) is True
-    assert messages == ["task registration delegated to DSC (scheduler-user.dsc.yml)"]
+    assert messages == ["task registration delegated to DSC, scheduler-user.dsc.yml"]

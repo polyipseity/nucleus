@@ -320,7 +320,7 @@ def test_manage_paths_verifies_a_present_link(
     ("missing", "message"),
     [
         ("absent", "does not exist after the seeders ran"),
-        ("dangling", "is dangling; its target no longer exists"),
+        ("dangling", "is dangling, its target no longer exists"),
     ],
 )
 def test_manage_paths_verify_names_the_failure(
@@ -721,7 +721,7 @@ def test_remove_stale_links_drops_a_dangling_managed_link_and_reports_it(
     )
 
     assert not stale.is_symlink()
-    assert reported == ["removed stale symlink for skills (source removed)"]
+    assert reported == ["removed stale symlink for skills, source removed"]
     assert calls == [("/usr/bin/chflags", "-h", "nouchg", str(stale))]
 
 
@@ -836,4 +836,4 @@ def test_remove_stale_links_reads_a_windows_extended_length_target(
     )
 
     assert not stale.is_symlink()
-    assert reported == ["removed stale symlink for skills (source removed)"]
+    assert reported == ["removed stale symlink for skills, source removed"]

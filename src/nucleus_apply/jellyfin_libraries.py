@@ -69,7 +69,7 @@ def provision_libraries(
         jellyfin_accounts.report(
             _COMMAND,
             Level.WARNING,
-            f"API at {server.base_url} is not reachable; skipping library convergence.",
+            f"API at {server.base_url} is not reachable, skipping library convergence.",
         )
         return ()
     token = jellyfin_accounts.admin_token(server, credentials, wait)
@@ -80,7 +80,7 @@ def provision_libraries(
         jellyfin_accounts.report(
             _COMMAND,
             Level.WARNING,
-            "failed to list virtual folders; skipping convergence.",
+            "failed to list virtual folders, skipping convergence.",
         )
         return ()
     existing = _by_name(listed.body)
@@ -101,7 +101,7 @@ def _merged(libraries: Sequence[Library]) -> tuple[Library, ...]:
                 _COMMAND,
                 Level.WARNING,
                 f"duplicate library name '{library.name}' from user "
-                f"'{library.owner}'; keeping first declaration from "
+                f"'{library.owner}', keeping first declaration from "
                 f"'{merged[key].owner}'.",
             )
             continue
@@ -155,13 +155,13 @@ def _converge(
             jellyfin_accounts.report(
                 _COMMAND,
                 Level.WARNING,
-                f"failed to create library '{library.name}' (HTTP {created.status}).",
+                f"failed to create library '{library.name}', HTTP {created.status}.",
             )
             return False
         jellyfin_accounts.report(
             _COMMAND,
             None,
-            f"created library '{library.name}' ({library.collection_type}).",
+            f"created library '{library.name}', {library.collection_type}.",
         )
         _refresh(server, token)
         return True
@@ -172,7 +172,7 @@ def _converge(
         jellyfin_accounts.report(
             _COMMAND,
             Level.WARNING,
-            f"library '{library.name}' has no id; skipping its option update.",
+            f"library '{library.name}' has no id, skipping its option update.",
         )
         return False
     updated = jellyfin_accounts.call(
@@ -186,8 +186,8 @@ def _converge(
         jellyfin_accounts.report(
             _COMMAND,
             Level.WARNING,
-            f"failed to update library options for '{library.name}' "
-            f"(HTTP {updated.status}).",
+            f"failed to update library options for '{library.name}', "
+            f"HTTP {updated.status}.",
         )
         return False
     jellyfin_accounts.report(
@@ -393,7 +393,7 @@ def libraries(
             jellyfin_accounts.report(
                 _COMMAND,
                 Level.WARNING,
-                f"users/{name}.yml not found; skipping library declarations for "
+                f"users/{name}.yml not found, skipping library declarations for "
                 "this user.",
             )
             continue
@@ -403,7 +403,7 @@ def libraries(
             jellyfin_accounts.report(
                 _COMMAND,
                 Level.WARNING,
-                f"failed to decrypt {secret_file}; skipping library declarations "
+                f"failed to decrypt {secret_file}, skipping library declarations "
                 f"for {name}: {error}",
             )
             continue
@@ -464,7 +464,7 @@ def _libraries(
             jellyfin_accounts.report(
                 _COMMAND,
                 Level.WARNING,
-                f"library declaration for user '{owner}' has no name; skipping.",
+                f"library declaration for user '{owner}' has no name, skipping.",
             )
             continue
         paths = tuple(_path(path, home) for path in _strings(declaration.get("paths")))

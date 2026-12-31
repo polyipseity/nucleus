@@ -78,7 +78,12 @@ def test_size_grammar_rejects_every_malformed_spelling(
     """A malformed size abandons the run with the canonical message."""
     with pytest.raises(Exception, match="invalid size string"):
         sizes.parse_size(text)
-    assert f"invalid size string '{text}'" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"invalid size string '{text}'" in err
+    assert (
+        "expected a number, an optional space, "
+        "and one of kB, MB, GB, TB, kiB, MiB, GiB, or TiB, case-sensitive"
+    ) in err
 
 
 @posix_double

@@ -76,7 +76,7 @@ def test_select_names_the_unknown_id_and_the_known_ones() -> None:
         select(steps, ("three",), key=lambda s: s.id, label="id")
 
     assert str(raised.value) == (
-        "unknown step id 'three' in --only-steps (known: one, two)"
+        "unknown step id 'three' in --only-steps, known: one, two"
     )
 
 

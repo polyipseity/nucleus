@@ -243,7 +243,7 @@ def _resolve_top(
         return write_help(top, parsed.command)
     if not parsed.command:
         error = UsageError(
-            f"no command given (try {_PROGRAM} --help)",
+            f"no command given, try {_PROGRAM} --help",
             render_usage(top),
         )
         return fail_usage(top, error)

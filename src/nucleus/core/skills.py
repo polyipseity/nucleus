@@ -133,7 +133,7 @@ def committed_skills(
         return
     if _is_whole_dir_symlink(skills_dir, applied):
         raise SkillsError(
-            f"{skills_dir} is a whole-dir symlink; remove it manually and re-run apply"
+            f"{skills_dir} is a whole-dir symlink, remove it manually and re-run apply"
         )
     created = not skills_dir.is_dir()
     skills_dir.mkdir(parents=True, exist_ok=True)
@@ -226,8 +226,8 @@ def _by_skill_name(sources: Sequence[Path], effects: Effects) -> dict[str, Path]
             previous = by_name.get(entry.name)
             if previous is not None:
                 raise SkillsError(
-                    f"skill {entry.name!r} is provided by more than one source "
-                    f"({previous} and {entry}); keep it in one place"
+                    f"skill {entry.name!r} is provided by more than one source, "
+                    f"{previous} and {entry}, keep it in one place"
                 )
             by_name[entry.name] = entry
     return by_name

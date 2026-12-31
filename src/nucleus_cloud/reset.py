@@ -55,7 +55,7 @@ def run(parsed: core_cli.Parsed) -> int:
     failures = _clear_replicas(rows, replica_filter, dry_run, host)
     failures += _clear_caches(dry_run)
     if failures:
-        console.error(f"completed with {failures} failures")
+        console.error(f"completed with failure count {failures}")
     console.say("completed successfully")
     return 0
 

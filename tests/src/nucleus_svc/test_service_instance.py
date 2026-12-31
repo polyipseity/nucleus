@@ -106,8 +106,8 @@ def test_an_entry_without_a_service_prefix_is_an_error_naming_its_type() -> None
     with pytest.raises(ServiceInstanceError) as raised:
         instance_id_prefix({"type": "windows-schtask", "prefixMatch": True})
     assert str(raised.value) == (
-        "Get-NucleusInstanceIdPrefix: host entry has no service prefix "
-        "(type 'windows-schtask')"
+        "Get-NucleusInstanceIdPrefix: host entry has no service prefix, "
+        "type 'windows-schtask'"
     )
 
 
@@ -290,7 +290,7 @@ def test_an_empty_host_entry_has_no_prefix_and_no_type() -> None:
     with pytest.raises(ServiceInstanceError) as prefix_error:
         instance_id_prefix({})
     assert str(prefix_error.value) == (
-        "Get-NucleusInstanceIdPrefix: host entry has no service prefix (type '')"
+        "Get-NucleusInstanceIdPrefix: host entry has no service prefix, type ''"
     )
     with pytest.raises(ServiceInstanceError) as list_error:
         prefix_instance_list({}, ())
@@ -478,8 +478,8 @@ def test_a_blank_repository_root_in_the_environment_is_unset(
     with pytest.raises(ServiceInstanceError) as raised:
         configured_instance_list(_MOUNT_ENTRY)
     assert str(raised.value) == (
-        "Get-NucleusConfiguredInstanceList: no repository root "
-        "(pass -RepoRoot or set NUCLEUS_REPO_ROOT)"
+        "Get-NucleusConfiguredInstanceList: no repository root, "
+        "pass -RepoRoot or set NUCLEUS_REPO_ROOT"
     )
 
 

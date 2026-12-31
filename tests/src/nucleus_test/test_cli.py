@@ -80,7 +80,7 @@ def test_unknown_step_id_names_the_known_ones(
     error = capsys.readouterr().err.splitlines()[0]
     assert error.startswith("test: error: unknown step id 'nope' in --only-steps")
     assert error.endswith(
-        "(known: nix-tests, powershell-lint-test, pytest, system-config-eval)"
+        ", known: nix-tests, powershell-lint-test, pytest, system-config-eval"
     )
 
 

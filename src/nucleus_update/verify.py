@@ -69,7 +69,7 @@ def run(root: Path, host: str) -> int:
     _suggestions(lockfile)
     if failures > 0:
         console.error_line(
-            f"lockfile verification found {failures} pinned section(s) with version drift"
+            f"lockfile verification found pinned sections with version drift: {failures}"
         )
         return 1
     console.say("lockfile verification: all applicable pinned sections match")
@@ -190,7 +190,7 @@ def _uv(lockfile: document.Object, desired: Mapping[str, tuple[str, ...]]) -> in
             revision = document.as_text(document.member(value, "rev"))
             if not revision:
                 console.error_line(
-                    f"uv.{tool}: pin has no rev; cannot verify the installed revision"
+                    f"uv.{tool}: pin has no rev, cannot verify the installed revision"
                 )
                 failures += 1
                 continue
@@ -380,8 +380,8 @@ def _user_root(phrase: str) -> Path | None:
     value = os.environ.get("NUCLEUS_USER_ROOT")
     if not bool(value):
         console.error_line(
-            f"NUCLEUS_USER_ROOT is unset; cannot {phrase} "
-            "(set it first, or run this under nucleus apply)"
+            f"NUCLEUS_USER_ROOT is unset, cannot {phrase}. "
+            "Set it first, or run this under nucleus apply"
         )
         return None
     return Path(value)

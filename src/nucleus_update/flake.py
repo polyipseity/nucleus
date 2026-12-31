@@ -216,7 +216,7 @@ def _latest_eligible(root: Path) -> str | None:
     revision = _first_revision(completed.stdout)
     if revision is None:
         console.error_line(
-            "could not determine eligible nixpkgs commit (network/GitHub API failure)"
+            "could not determine eligible nixpkgs commit, network/GitHub API failure"
         )
     return revision
 

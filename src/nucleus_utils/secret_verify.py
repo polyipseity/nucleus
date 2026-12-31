@@ -230,7 +230,7 @@ def _probe_private_key(private_key: Path, ssh_keygen: str) -> None:
         if not any(_PEM_HEADER.match(line) for line in text.splitlines()):
             raise VerifyError(
                 f"managed SSH private key at '{private_key}' is not a valid "
-                "OpenSSH private key (no private-key PEM header); fix the SOPS "
+                "OpenSSH private key, no private-key PEM header, fix the SOPS "
                 "value or re-run the secret materialization."
             )
         completed = stream.run(
@@ -244,7 +244,7 @@ def _probe_private_key(private_key: Path, ssh_keygen: str) -> None:
         if not completed.ok or not completed.stdout.strip():
             raise VerifyError(
                 f"managed SSH private key at '{private_key}' is not a valid "
-                "OpenSSH private key (ssh-keygen -l could not read it); fix the "
+                "OpenSSH private key, ssh-keygen -l could not read it, fix the "
                 "SOPS value or re-run the secret materialization."
             )
 
@@ -287,7 +287,7 @@ def _gpg_recipients(request: _Request, keyring: str) -> None:
         raise VerifyError(
             "GPG SOPS decryption check failed for: "
             + " ".join(failures)
-            + "; managed GPG key may not be registered in .sops.yaml."
+            + ", managed GPG key may not be registered in .sops.yaml."
         )
 
 
@@ -319,7 +319,7 @@ def _ssh_age_recipient(request: _Request) -> str:
     if not recipient:
         raise VerifyError(
             "personal SSH key age-backend SOPS decryption check failed for: "
-            "<ssh-to-age pubkey derivation failed>; ensure "
+            "<ssh-to-age pubkey derivation failed>, ensure "
             f"{request.ssh_public_key} is a valid Ed25519 public key."
         )
     return recipient
@@ -336,7 +336,7 @@ def _ssh_recipients(request: _Request, recipient: str) -> None:
         raise VerifyError(
             "personal SSH key age-backend SOPS decryption check failed for: "
             + " ".join(failures)
-            + "; SSH key may not be registered in .sops.yaml as an age recipient."
+            + ", SSH key may not be registered in .sops.yaml as an age recipient."
         )
 
 

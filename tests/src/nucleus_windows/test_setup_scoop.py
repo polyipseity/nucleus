@@ -214,7 +214,7 @@ def test_a_missing_scoop_shim_reports_and_returns(
     setup_scoop.setup_scoop(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
         "Invoke-ScoopSetup: error: scoop not found at "
-        f"'{_shims(home)}\\scoop.cmd'; ensure the ScoopInstall DSC "
+        f"'{_shims(home)}\\scoop.cmd', ensure the ScoopInstall DSC "
         "bootstrap ran before calling this function\n"
     )
 
@@ -254,7 +254,7 @@ def test_a_failed_bucket_add_reports_and_returns(
     setup_scoop.setup_scoop(repo_root=_repo(tmp_path))
     assert _actions(calls) == ["bucket list", "bucket add extras"]
     assert capsys.readouterr().err == (
-        "scoop: error: failed to add bucket 'extras' (exit 3)\n"
+        "scoop: error: failed to add bucket 'extras', exit 3\n"
     )
 
 
@@ -325,7 +325,7 @@ def test_a_failed_uninstall_reports_and_returns(
     setup_scoop.setup_scoop(repo_root=_repo(tmp_path))
     assert _actions(calls)[-1] == "uninstall ripgrep"
     assert capsys.readouterr().err == (
-        "scoop: error: 'scoop uninstall ripgrep' failed (exit 1)\n"
+        "scoop: error: 'scoop uninstall ripgrep' failed, exit 1\n"
     )
 
 
@@ -400,7 +400,7 @@ def test_a_failed_install_reports_and_returns(
     setup_scoop.setup_scoop(repo_root=_repo(tmp_path))
     assert _actions(calls)[-1] == "install nucleus/deep-filter@0.5.6"
     assert capsys.readouterr().err == (
-        "scoop: error: 'scoop install nucleus/deep-filter@0.5.6' failed (exit 2)\n"
+        "scoop: error: 'scoop install nucleus/deep-filter@0.5.6' failed, exit 2\n"
     )
 
 

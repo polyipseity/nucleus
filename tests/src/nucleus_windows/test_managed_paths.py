@@ -71,7 +71,7 @@ def test_user_root_errors_when_localappdata_is_unset() -> None:
     """An unset ``LOCALAPPDATA`` raises the undefined-root error."""
     with pytest.raises(
         managed_paths.ManagedPathError,
-        match=r"%LOCALAPPDATA% is unset; the nucleus USER root is undefined",
+        match=r"%LOCALAPPDATA% is unset, the nucleus USER root is undefined",
     ):
         managed_paths.user_root({"USERPROFILE": "C:\\Users\\admin"})
 

@@ -1008,6 +1008,6 @@ def _check_size(line: str) -> None:
     size = len(line.encode("utf-8", errors="backslashreplace"))
     if size + 1 >= MAX_EVENT_BYTES:
         raise console.LogsError(
-            f"event is {size} bytes; a line plus its newline must stay under "
+            f"event is {size} bytes, a line plus its newline must stay under "
             f"{MAX_EVENT_BYTES}"
         )

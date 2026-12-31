@@ -223,26 +223,26 @@ _TOOLCHAIN_REMEDY = (
 _PYTHON_BAN = (
     "system-wide Python is banned to prevent accidental modifications.\n"
     "         Use one of these approaches instead:\n"
-    "         - nix develop     (activate project devShell with scoped Python)\n"
-    "         - uv run <cmd>    (run Python via uv package manager)\n"
-    "         - uv venv         (create per-project venv managed by uv)\n"
-    "         - ./venv/bin/python (use pre-existing project venv)"
+    "         - nix develop, activate project devShell with scoped Python\n"
+    "         - uv run <cmd>, run Python via uv package manager\n"
+    "         - uv venv, create per-project venv managed by uv\n"
+    "         - ./venv/bin/python, use pre-existing project venv"
 )
 
 """Error reported when system-wide pip is invoked outside a scope."""
 _PIP_BAN = (
     "system-wide pip is banned to prevent breaking system dependencies.\n"
-    "         pip is allowed only with an active virtual environment "
-    "(VIRTUAL_ENV or CONDA_PREFIX).\n"
+    "         pip is allowed only with an active virtual environment, "
+    "VIRTUAL_ENV or CONDA_PREFIX.\n"
     "         Use one of these approaches instead:\n"
-    "         - uv pip install  (use uv to manage project dependencies)\n"
-    "         - uv venv         (create per-project venv managed by uv)\n"
-    "         - ./venv/bin/pip  (use pre-existing project venv)"
+    "         - uv pip install, use uv to manage project dependencies\n"
+    "         - uv venv, create per-project venv managed by uv\n"
+    "         - ./venv/bin/pip, use pre-existing project venv"
 )
 
 """Error reported when srt is unavailable for the pi wrapper."""
 _SRT_REQUIRED = (
-    "srt (sandbox-runtime) is required but not installed. "
+    "srt, the sandbox runtime, is required but not installed. "
     "Run 'nucleus apply' to install it."
 )
 

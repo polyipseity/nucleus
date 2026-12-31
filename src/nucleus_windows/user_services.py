@@ -322,6 +322,6 @@ def _declared_object(
         return None
     if not isinstance(value, Mapping):
         raise TypeError(
-            f"{services_json} declares {key!r} as a non-object; expected an object"
+            f"{services_json} declares {key!r} as a non-object, expected an object"
         )
     return cast("Mapping[str, object]", value)
