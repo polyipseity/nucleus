@@ -54,7 +54,7 @@ def run(
             profile,
             options,
             reason="ollama-not-found",
-            message="ollama not found; skipping sync",
+            message="ollama not found, so skipping sync",
         )
         return 0
 
@@ -66,7 +66,7 @@ def run(
             reason="ollama-unavailable",
             message=(
                 "ollama server unavailable after waiting "
-                f"{environment.timeout_text}s; skipping sync"
+                f"{environment.timeout_text}s, so skipping sync"
             ),
         )
         return 0
@@ -74,9 +74,8 @@ def run(
     desired = _desired(settings.manifest, profile)
     digests = document.read_digests(settings.lockfile, profile)
     if not options.as_json:
-        console.say(f"{len(installed)} model(s) installed")
+        console.say(_installed_line(len(installed)))
 
-    real_pulls: list[str] = []
     if not options.gc_only:
         for model in desired:
             if model in installed:
@@ -94,11 +93,12 @@ def run(
                     f"ollama pull {model} exited with status {status}", code=status
                 )
             pulled.append(model)
-            real_pulls.append(model)
-            if not options.as_json:
-                console.say(f"pulled {model}")
-            _verify(model, digests, environment, as_json=options.as_json)
-        _confirm_pulled(real_pulls, environment)
+        _confirm_pulled(() if options.dry_run else pulled, environment)
+        if not options.dry_run:
+            for model in pulled:
+                if not options.as_json:
+                    console.say(f"pulled {model}")
+                _verify(model, digests, environment, as_json=options.as_json)
 
     for model in installed:
         if model in desired:
@@ -168,16 +168,21 @@ def _installed_or_none(environment: context.Environment) -> tuple[str, ...] | No
 
 
 def _confirm_pulled(models: Sequence[str], environment: context.Environment) -> None:
-    """Read the list again and fail naming a pulled model it does not hold.
+    """Read the list once more and fail naming a pulled model it does not hold.
 
     An unreadable list holds nothing, so a pull nobody can confirm still fails.
     """
     if not models:
         return
-    listed = _await_installed(environment)
+    listed = _installed_or_none(environment)
     for model in models:
         if listed is None or model not in listed:
             raise console.AiError(f"{model} was pulled but is not in 'ollama list'")
+
+
+def _installed_line(count: int) -> str:
+    """Return the count line, with the plural the count asks for."""
+    return f"{count} model installed" if count == 1 else f"{count} models installed"
 
 
 def _verify(
@@ -242,5 +247,5 @@ def _report(
     if options.dry_run:
         flags = ", not actually running due to --dry-run"
     if options.gc_only:
-        flags = f"{flags}, gc-only mode (no pulls)"
-    console.say(f"sync completed (profile={profile}{flags})")
+        flags = f"{flags}, gc-only mode, no pulls"
+    console.say(f"sync completed for {profile}{flags}")

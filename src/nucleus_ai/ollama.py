@@ -86,14 +86,7 @@ def show_digest(model: str, environment: context.Environment) -> str | None:
 
 def _list_probe(environment: context.Environment) -> process.Completed:
     """Return ``ollama list`` parsed as a hidden protocol read."""
-    return core_stream.run(
-        ("ollama", "list"),
-        display=core_stream.Display.HIDDEN,
-        label=_LABEL,
-        reason=core_stream.HiddenReason.PROTOCOL,
-        env=_child_environment(environment),
-        check=False,
-    )
+    return capture(("ollama", "list"), environment)
 
 
 def capture(argv: Sequence[str], environment: context.Environment) -> process.Completed:
