@@ -113,7 +113,8 @@ def test_a_failed_verification_warns_and_never_fails_the_run(
     assert failed == ()
     err = capsys.readouterr().err
     assert err == (
-        "svc: warning: svc failed: nucleus svc verify reported inactive services\n"
+        "svc: warning: svc failed: nucleus svc verify did not report all services "
+        "active, rerun 'nucleus svc verify' or check the run log\n"
     )
 
 
@@ -163,17 +164,18 @@ def test_a_non_zero_collector_status_is_named(
     )
 
 
-def test_the_manual_is_printed_when_present(
+def test_the_windows_manual_uses_the_same_bracket(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The manual display is bracketed, so it is not mistaken for apply output."""
-    _run(tmp_path, manual=True)
-    printed = capsys.readouterr().out.splitlines()
-    assert printed[-3:] == [
-        post_apply._MANUAL_HEADING,
-        "# manual",
-        post_apply._MANUAL_FOOTING,
-    ]
+    """The manual display is bracketed on its own lines, not by dash banners."""
+    path = tmp_path / "MANUAL.md"
+    path.write_text("# manual\n", encoding="utf-8")
+    post_apply._print_manual(path)
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "manual: steps apply cannot run, everything else is converged"
+    assert out[-1] == "manual: end of manual steps"
+    assert "# manual" in out
+    assert not any(line.startswith("---") for line in out)
 
 
 def test_no_manual_prints_nothing(
@@ -182,5 +184,4 @@ def test_no_manual_prints_nothing(
     """A host without the file prints no empty section."""
     _run(tmp_path)
     printed = capsys.readouterr().out
-    assert post_apply._MANUAL_HEADING not in printed
-    assert post_apply._MANUAL_FOOTING not in printed
+    assert "manual:" not in printed

@@ -136,9 +136,14 @@ class _Steps:
         manual = self.root / relative
         if not manual.is_file():
             return
-        print()
-        print(manual.read_text(encoding="utf-8"), end="")
-        print()
+        console.say(
+            "steps apply cannot run, everything else is converged", label="manual"
+        )
+        text = manual.read_text(encoding="utf-8")
+        print(text, end="")
+        if not text.endswith("\n"):
+            print()
+        console.say("end of manual steps", label="manual")
 
     def _command(self, command: str, *arguments: str) -> tuple[str, ...]:
         """Return the child argv that runs one nucleus command from this checkout."""

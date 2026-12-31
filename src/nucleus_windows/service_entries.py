@@ -778,7 +778,11 @@ def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
 def post_apply_main(
     argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> int:
-    """Run the post-apply steps, failing this entry when one of them failed."""
+    """Run the post-apply steps, failing this entry when one of them failed.
+
+    The service verification is the warn-only exception, as it is neither named
+    nor status-changing.
+    """
     parsed = _parse(argv, ("--repo-root",), switches=_POST_APPLY_FLAGS)
     if parsed is None:
         return 2

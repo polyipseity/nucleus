@@ -208,15 +208,20 @@ def test_the_jellyfin_sync_runs_first(
     assert len(order) == 2
 
 
-def test_the_manual_block_prints_for_the_named_host(
+def test_the_manual_is_bracketed_by_its_own_lines(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The cross-host apply ends with the target host's manual instructions."""
-    manual = tmp_path / "src" / "nucleus_windows" / "host" / "MANUAL.md"
+    """The manual is bracketed by its own lines so it cannot read as apply output."""
+    manual = tmp_path / "src" / "nucleus_macos" / "host" / "MANUAL.md"
     manual.parent.mkdir(parents=True)
     manual.write_text("manual body\n", encoding="utf-8")
-    post_apply.run(tmp_path, ai_sync=False, vm_sync=False, manual_host="Windows")
-    assert capsys.readouterr().out.endswith("\nmanual body\n\n")
+    post_apply._Steps(tmp_path).manual("MacBook")
+    out = capsys.readouterr().out
+    assert out.startswith(
+        "manual: steps apply cannot run, everything else is converged\n"
+    )
+    assert out.endswith("manual: end of manual steps\n")
+    assert "manual body" in out
 
 
 def test_every_step_uses_the_shared_report_and_stage(

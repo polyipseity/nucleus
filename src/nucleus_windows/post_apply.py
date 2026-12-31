@@ -3,8 +3,8 @@
 The system configuration has already been applied by the time this runs, so a
 failure never aborts the sequence: the step reports its own cause once and the
 entry point fails at the end. The service verification is the exception, as it
-is on POSIX: an inactive instance is a warning that leaves the apply standing.
-Two steps decide from a probe rather than from a flag: the model sync needs
+is on POSIX: it only warns, so it is neither named nor status-changing. Two
+steps decide from a probe rather than from a flag: the model sync needs
 ``ollama`` on the path, and the replica sync needs ``rclone``, so a host that
 has neither skips them and says so.
 """
@@ -19,12 +19,6 @@ from nucleus.core.output import Level
 
 """Public API of this module."""
 __all__ = ("Options", "post_apply")
-
-"""The line that opens the manual setup display."""
-_MANUAL_HEADING = "--- MANUAL SETUP (one-time, required) ---"
-
-"""The line that closes the manual setup display."""
-_MANUAL_FOOTING = "-------------------------------------------"
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +55,8 @@ def post_apply(
     every decision testable, because the steps themselves reach services this
     host does not have. A step the flags or a missing program skip is not a
     failure, so only the steps that ran and did not complete are named here.
+    The service verification is the warn-only exception, as it is neither named
+    nor status-changing.
     """
     failed: list[str] = []
     failed.extend(_verify_services(repo_root, run))
@@ -84,7 +80,10 @@ def _verify_services(
         run,
         "svc",
         repo_root,
-        reason="nucleus svc verify reported inactive services",
+        reason=(
+            "nucleus svc verify did not report all services active, rerun "
+            "'nucleus svc verify' or check the run log"
+        ),
     )
     return ()
 
@@ -204,10 +203,10 @@ def _attempt(
 
 
 def _print_manual(path: Path) -> None:
-    """Write the manual setup section to standard output."""
-    print(_MANUAL_HEADING)
+    """Write the manual setup section to standard output between its own lines."""
+    _report("manual", "steps apply cannot run, everything else is converged")
     print(path.read_text().rstrip("\n"))
-    print(_MANUAL_FOOTING)
+    _report("manual", "end of manual steps")
 
 
 def _report(command: str, message: str, level: Level | None = None) -> None:
