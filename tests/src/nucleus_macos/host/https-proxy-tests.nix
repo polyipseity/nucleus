@@ -20,13 +20,13 @@ let
       writeText = name: _text: "/nix/store/${name}";
     };
     nucleusApps.nucleus = "/nix/store/nucleus";
-    username = "polyipseity";
+    username = "alice";
   };
   environment = evaluated.launchd.daemons.httpsProxy.serviceConfig.EnvironmentVariables;
 
   tests = [
     (assert' (environment ? PATH) "the proxy job must carry a PATH")
-    (assert' (lib.hasInfix "/etc/profiles/per-user/polyipseity/bin" environment.PATH) "the proxy job PATH must include the managed profile directory")
+    (assert' (lib.hasInfix "/etc/profiles/per-user/alice/bin" environment.PATH) "the proxy job PATH must include the managed profile directory")
   ];
 in
 builtins.seq (builtins.deepSeq tests null) {

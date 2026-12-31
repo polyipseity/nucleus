@@ -55,8 +55,8 @@ def test_the_login_probe_reads_the_name_without_printing_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The login probe parses ``id -un`` instead of forwarding its answer."""
-    calls = _capture(monkeypatch, "polyipseity\n")
-    assert env.login_name() == "polyipseity"
+    calls = _capture(monkeypatch, "alice\n")
+    assert env.login_name() == "alice"
     (call,) = calls
     assert call["display"] is stream.Display.HIDDEN
     assert call["reason"] is stream.HiddenReason.PROTOCOL
