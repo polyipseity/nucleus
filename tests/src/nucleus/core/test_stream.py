@@ -151,26 +151,33 @@ def _ignore_wait(_elapsed: int) -> None:
 """The real sleep, captured before a test replaces the module clock."""
 _REAL_SLEEP = time.sleep
 
-"""How much a read of the fake monotonic clock advances it, in seconds."""
-_FAKE_STEP = 0.5
+"""How far the fake clock jumps when a suspended host resumes, in seconds."""
+_JUMP_SECONDS = 600.0
+
+"""How far one poll sleep advances the fake clock, in seconds."""
+_POLL_STEP = 0.1
 
 
 class _FakeClock:
-    """A monotonic clock that advances a fixed step on every read."""
+    """A monotonic clock that advances one fixed step per poll sleep."""
 
-    def __init__(self, step: float = _FAKE_STEP) -> None:
-        """Start at zero with ``step`` seconds added per read."""
+    def __init__(self, *, jump_at: int | None = None) -> None:
+        """Start at zero and jump once after the ``jump_at``-th sleep."""
         self._now = 0.0
-        self._step = step
+        self._sleeps = 0
+        self._jump_at = jump_at
 
     def monotonic(self) -> float:
-        """Return the reading and advance the clock by one step."""
-        self._now += self._step
+        """Return the current reading."""
         return self._now
 
     def sleep(self, seconds: float) -> None:
-        """Advance the clock by ``seconds`` and pause for that real interval."""
-        self._now += seconds
+        """Advance one step, or the one jump, and pause for ``seconds``."""
+        self._sleeps += 1
+        if self._jump_at is not None and self._sleeps == self._jump_at:
+            self._now += _JUMP_SECONDS
+        else:
+            self._now += _POLL_STEP
         _REAL_SLEEP(seconds)
 
 
@@ -1376,7 +1383,7 @@ def test_a_hidden_stage_prints_a_heartbeat(
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=1.0,
+        progress_seconds=0.2,
         out=sink,
         err=sink,
     )
@@ -1388,6 +1395,28 @@ def test_a_hidden_stage_prints_a_heartbeat(
     assert "rebuild: still running, " in written
     assert "last output " in written
     assert written.endswith(" ago\n")
+
+
+def test_a_clock_jump_reports_one_heartbeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A single leap of the clock, as a resumed host sees, prints one heartbeat."""
+    clock = _FakeClock(jump_at=5)
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+    stream.run(
+        _python("import time; print('building', flush=True); time.sleep(0.6)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=10.0,
+        out=sink,
+        err=sink,
+    )
+    assert sink.getvalue().count("still running") == 1
 
 
 def test_a_shown_stage_gets_no_heartbeat() -> None:
@@ -1430,23 +1459,30 @@ def test_progress_refuses_a_missing_stage_or_interval() -> None:
         )
 
 
-def test_a_silent_hidden_stage_draws_nothing(
+def test_a_silent_hidden_stage_reports_no_output_yet(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A hidden stage with no child output draws no transient line and no heartbeat."""
-    sink = io.StringIO()
+    """A hidden stage whose child never writes reports that it has no output yet."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
     stream.run(
-        _python("import time; time.sleep(0.05)"),
+        _python("import time; time.sleep(0.6)"),
         display=stream.Display.LIVE,
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=3600.0,
+        progress_seconds=0.2,
         out=sink,
         err=sink,
     )
-    assert sink.getvalue() == ""
+    written = sink.getvalue()
+    assert "rebuild: still running, " in written
+    assert "no output yet" in written
+    assert "last output" not in written
+    assert "\r" not in written
 
 
 def test_the_transient_line_is_cleared_when_the_run_ends(
@@ -1499,6 +1535,74 @@ def test_an_interrupt_clears_the_transient_line(
             err=sink,
         )
     assert sink.getvalue() == "\r\x1b[Krebuild: building\r\x1b[K"
+
+
+def test_a_failed_hidden_stage_erases_the_line_before_the_summary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hidden child that fails clears the transient line before its summary."""
+    sink = io.StringIO()
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    completed = stream.run(
+        _python(
+            "import sys, time; print('boom', flush=True); time.sleep(0.1); sys.exit(1)"
+        ),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=3600.0,
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    assert completed.returncode == 1
+    assert written.startswith("\r\x1b[Krebuild: boom")
+    assert "\r\x1b[Kapply: error: hidden child failed with status 1: " in written
+    assert written.endswith("apply: boom\n")
+
+
+def test_a_lock_wait_erases_the_line_before_its_notice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each lock-wait callback writes on a cleared line, not over the progress line."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+
+    def waiting(elapsed: int) -> None:
+        """Write the notice a lock watch reports."""
+        sink.write(f"wait: {elapsed}\n")
+
+    watch = stream.LockWatch(
+        start_marker="waiting for the lock",
+        end_marker=None,
+        deadline=0,
+        interval=1,
+        on_wait=waiting,
+        on_expire=_never_expire,
+    )
+    stream.run(
+        _python(
+            "import time; print('building', flush=True); time.sleep(0.1); "
+            "print('waiting for the lock', flush=True); time.sleep(1.2)"
+        ),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=3600.0,
+        watch=watch,
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    assert "\r\x1b[Kwait: 0\n" in written
+    assert "\r\x1b[Kwait: 1\n" in written
+    assert "lockwait: " not in written
 
 
 def test_secret_hidden_result_never_enters_log_or_tail(tmp_path: Path) -> None:

@@ -65,6 +65,30 @@ class _Terminal(io.StringIO):
         return True
 
 
+class _AsciiTerminal(io.StringIO):
+    """A terminal sink that encodes strictly, as a C-locale console does."""
+
+    encoding = "ascii"
+
+    @override
+    def isatty(self) -> bool:
+        """Claim to be a terminal."""
+        return True
+
+    @override
+    def write(self, text: str, /) -> int:
+        """Encode ``text`` strictly, raising when a glyph has no ASCII form."""
+        text.encode(self.encoding)
+        return super().write(text)
+
+
+def test_a_transient_line_replaces_a_glyph_the_console_cannot_encode() -> None:
+    """A child glyph the console cannot encode reaches it as a replacement."""
+    stream = _AsciiTerminal()
+    transient("rebuild: ✓ built", stream=stream)
+    assert stream.getvalue() == "\r\x1b[Krebuild: ? built"
+
+
 class _NonCallableIsatty:
     """A sink whose ``isatty`` attribute is truthy but not callable."""
 

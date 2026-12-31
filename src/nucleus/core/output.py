@@ -37,6 +37,7 @@ __all__ = (
     "palette_for",
     "transient",
     "write_json",
+    "write_text",
 )
 
 
@@ -224,15 +225,33 @@ def transient(text: str, *, stream: TextIO) -> None:
         return
     width = _terminal_width()
     clipped = text if len(text) <= width - 1 else text[: width - 4] + "..."
-    stream.write(f"\r{_ERASE_LINE}{clipped}")
-    stream.flush()
+    write_text(stream, f"\r{_ERASE_LINE}{clipped}")
 
 
 def clear_transient(*, stream: TextIO) -> None:
     """Erase the transient console line, or write nothing when redirected."""
     if not _is_terminal(stream):
         return
-    stream.write(f"\r{_ERASE_LINE}")
+    write_text(stream, f"\r{_ERASE_LINE}")
+
+
+def write_text(stream: TextIO, text: str) -> None:
+    """Write ``text`` to ``stream``, replacing what the stream cannot encode.
+
+    WHY not ``stream.write`` alone: child output is decoded as UTF-8 with
+    replacement, so one undecodable byte arrives as U+FFFD, and the console may
+    encode as cp1252 on Windows or as ascii under ``LANG=C``. Neither that byte
+    nor a check mark can be encoded back, and the strict write raises instead,
+    ending a run that had already done its work. Replacement is the policy the
+    capture already applies, so the console loses only the glyph.
+    """
+    encoding = getattr(stream, "encoding", None)
+    if not isinstance(encoding, str):
+        # WHY a missing encoding is not a failure: an in-memory sink records text
+        # as text, so it carries nothing to narrow and nothing to lose.
+        stream.write(text)
+    else:
+        stream.write(text.encode(encoding, errors="replace").decode(encoding))
     stream.flush()
 
 

@@ -395,21 +395,10 @@ def run(
 def forward_text(stream: TextIO, text: str) -> None:
     """Write captured child output to ``stream``, replacing what it cannot encode.
 
-    WHY not ``stream.write``: the capture decodes a child as UTF-8 with
-    replacement, so one undecodable byte arrives as U+FFFD, and the console may
-    encode as cp1252 on Windows or as ascii under ``LANG=C``. Neither that byte
-    nor a check mark can be encoded back, so the write raised and ended a run
-    that had already done its work. Replacement is the policy the capture already
-    applies, so the console loses only the glyph.
+    The replacement rule is ``nucleus.core.output.write_text``, which the
+    transient progress line shares.
     """
-    encoding = getattr(stream, "encoding", None)
-    if not isinstance(encoding, str):
-        # WHY a missing encoding is not a failure: an in-memory sink records text
-        # as text, so it carries nothing to narrow and nothing to lose.
-        stream.write(text)
-    else:
-        stream.write(text.encode(encoding, errors="replace").decode(encoding))
-    stream.flush()
+    output.write_text(stream, text)
 
 
 def _supervise(
@@ -446,6 +435,39 @@ def _supervise(
     waiting_since: float | None = None
     next_report = 0.0
 
+    def clear_progress() -> None:
+        """Erase the transient line and forget it, before any other line is written."""
+        if progress is None or not progress.shown:
+            return
+        output.clear_transient(stream=err_sink)
+        progress.shown = False
+
+    def show_progress(now: float) -> None:
+        """Draw the newest child line and report the heartbeat on its interval."""
+        if progress is None:
+            return
+        text = activity.text()
+        if text != "" and text != progress.last_text:
+            output.transient(f"{progress.label}: {text}", stream=err_sink)
+            progress.last_text = text
+            progress.shown = True
+        if now < progress.next_heartbeat:
+            return
+        clear_progress()
+        last = (
+            "no output yet"
+            if text is None
+            else f"last output {output.duration(activity.age())} ago"
+        )
+        forward_text(
+            err_sink,
+            f"{progress.label}: still running, "
+            f"{output.duration(now - progress.started_at)}, {last}\n",
+        )
+        # WHY from the current read: catching up from the missed deadline emits
+        # one line per poll after a suspended host resumes.
+        progress.next_heartbeat = now + progress.interval
+
     def drain() -> None:
         """Run the watch callbacks queued since the last drain."""
         nonlocal waiting_since, next_report
@@ -455,11 +477,13 @@ def _supervise(
             if kind == "start":
                 waiting_since = at
                 next_report = at + watch.interval
+                clear_progress()
                 watch.on_wait(0)
             elif kind == "end" and waiting_since is not None:
                 elapsed = int(at - waiting_since)
                 waiting_since = None
                 if watch.on_end is not None:
+                    clear_progress()
                     watch.on_end(elapsed)
 
     expired_wait: float | None = None
@@ -522,10 +546,10 @@ def _supervise(
                 break
             if watch is not None and waiting_since is not None:
                 while now >= next_report:
+                    clear_progress()
                     watch.on_wait(int(now - waiting_since))
                     next_report += watch.interval
-            if progress is not None:
-                _show_progress(progress, activity=activity, now=now, stream=err_sink)
+            show_progress(now)
             if timeout is not None and now - started_at >= timeout:
                 timed_out = True
                 break
@@ -535,12 +559,14 @@ def _supervise(
             # WHY stop before terminating: output a signal handler emits while
             # shutting down is not live progress, and draining it could emit an
             # end marker or line after the watch had already expired.
+            clear_progress()
             for pump, _pump_thread, _reader in pumps:
                 pump.stop()
             process.end_tree(child, label=label, grace=_TERM_GRACE)
             _reap(child, label=label, err_sink=err_sink)
             _finish_pumps(pumps)
             pumps_finished = True
+            clear_progress()
             watch.on_expire(
                 WaitExpired(
                     argv=command,
@@ -551,6 +577,7 @@ def _supervise(
             )
             raise RuntimeError("lock watch expiry callback returned")
         if timed_out:
+            clear_progress()
             process.end_tree(child, label=label, grace=_TERM_GRACE)
             _reap(child, label=label, err_sink=err_sink)
             _finish_pumps(pumps)
@@ -568,6 +595,7 @@ def _supervise(
             stderr="".join(stderr_raw),
         )
         if tail is not None and not completed.ok:
+            clear_progress()
             _emit_failure_tail(
                 label=label,
                 command=command,
@@ -583,6 +611,7 @@ def _supervise(
             raise process.CommandFailed(completed)
         return completed
     except BaseException as error:
+        clear_progress()
         if child.poll() is None:
             # WHY the pumps keep running: the child's shutdown output and the
             # failure tail a hidden stage reports are part of this run's record,
@@ -593,8 +622,7 @@ def _supervise(
     finally:
         if not pumps_finished:
             _finish_pumps(pumps)
-        if progress is not None and progress.shown:
-            output.clear_transient(stream=err_sink)
+        clear_progress()
 
 
 class _Activity:
@@ -639,28 +667,6 @@ class _Progress:
         self.next_heartbeat = self.started_at + interval
         self.last_text: str | None = None
         self.shown = False
-
-
-def _show_progress(
-    progress: _Progress, *, activity: _Activity, now: float, stream: TextIO
-) -> None:
-    """Draw the newest child line and report the heartbeat once its interval passes."""
-    text = activity.text()
-    if text is not None and text and text != progress.last_text:
-        output.transient(f"{progress.label}: {text}", stream=stream)
-        progress.last_text = text
-        progress.shown = True
-    if now >= progress.next_heartbeat:
-        if progress.shown:
-            output.clear_transient(stream=stream)
-            progress.shown = False
-        forward_text(
-            stream,
-            f"{progress.label}: still running, "
-            f"{output.duration(now - progress.started_at)}, "
-            f"last output {output.duration(activity.age())} ago\n",
-        )
-        progress.next_heartbeat += progress.interval
 
 
 class _Watcher:

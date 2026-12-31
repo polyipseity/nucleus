@@ -200,8 +200,9 @@ def test_pre_build_uses_the_target_user_for_home_manager(
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     rebuild.pre_build(tmp_path, "Unknown", "guest", prefix=sudo.SUDO_PREFIX)
-    arguments, _ = calls.entries[0]
+    arguments, options = calls.entries[0]
     assert arguments[-1] == f"{tmp_path}/src#homeConfigurations.guest.activationPackage"
+    assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
     assert "for guest" in capsys.readouterr().out
 
 
