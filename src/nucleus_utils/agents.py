@@ -12,9 +12,9 @@ The committed skills are not here: :mod:`nucleus.core.skills` owns ``~/.agents/s
 because the Windows apply converges the same directory, and the fetched ClawHub
 half already lives behind ``nucleus utils skills``.
 
-WHY ``~/.agents/skills`` and ``~/.agents/pi-extensions`` are skipped: skills are
-a real directory so ClawHub downloads land outside the tracked tree, and Pi
-discovers skills natively, so neither is a first-level link this step owns.
+WHY ``~/.agents/skills`` is skipped: skills are a real directory so ClawHub
+downloads land outside the tracked tree, and Pi discovers skills natively, so it
+is not a first-level link this step owns.
 
 WHY the live checkout rather than the store snapshot Nix passed: the links have
 to survive a rebuild, so they point at the resolved checkout, exactly as
@@ -48,8 +48,8 @@ __all__ = ("run",)
 """The overlay config directory the shared agent tree is resolved from."""
 _AGENTS = "agents"
 
-"""The ``~/.agents`` entries another step owns, so this one leaves them alone."""
-_AGENTS_SKIPS = frozenset({"pi-extensions", "skills"})
+"""The ``~/.agents`` entry another step owns, so this one leaves it alone."""
+_AGENTS_SKIPS = frozenset({"skills"})
 
 """The overlay config directory holding the opencode config."""
 _OPENCODE = "opencode"

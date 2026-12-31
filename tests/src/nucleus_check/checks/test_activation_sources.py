@@ -18,6 +18,9 @@ _PAYLOADS = (
     "src/users/default/pi/litellm-models.json",
 )
 
+"""The rv packages the fixture manifest declares, each covered by its lockfile."""
+_RV_PACKAGES = ("DBI", "jsonlite")
+
 """The repository root this test file lives under, so the step can read its module."""
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
@@ -122,7 +125,29 @@ def _repo(root: Path, *, module: str = _POSIX_MODULE) -> Path:
         path.write_text("{}", encoding="utf-8")
     _registry(root)
     (root / "src" / "nucleus_utils" / "agents.nix").write_text(module, encoding="utf-8")
+    _rv_project(root)
     return root
+
+
+def _rv_project(root: Path) -> None:
+    """Write the rv manifest and a lockfile covering every package it declares."""
+    project = root / "src" / "lockfiles"
+    project.mkdir(parents=True, exist_ok=True)
+    declared = ", ".join(f'"{package}"' for package in _RV_PACKAGES)
+    (project / "rproject.toml").write_text(
+        f'[project]\nname = "test"\ndependencies = [{declared}]\n', encoding="utf-8"
+    )
+    _write_lockfile(root, _RV_PACKAGES)
+
+
+def _write_lockfile(root: Path, packages: tuple[str, ...]) -> None:
+    """Write an rv lockfile with one package row per name in ``packages``."""
+    rows = "".join(
+        f'[[packages]]\nname = "{package}"\nversion = "1.0"\n' for package in packages
+    )
+    (root / "src" / "lockfiles" / "rv.lock").write_text(
+        f"version = 2\n{rows}", encoding="utf-8"
+    )
 
 
 def _registry(root: Path) -> None:
@@ -271,6 +296,35 @@ def test_an_absent_rv_entry_fails(
     reported = capsys.readouterr().err
     assert "no provisionRvPackages declaration" in reported
     assert "pkgs.stdenv.hostPlatform.isWindows" in reported
+
+
+def test_a_missing_rv_lockfile_is_reported(tmp_path: Path) -> None:
+    """A checkout with no rv lockfile has nothing for a Windows host to sync."""
+    problems = activation_sources._rv_lockfile_problems(tmp_path)
+    assert problems == ("src/lockfiles/rv.lock: rv lockfile not found",)
+
+
+def test_a_declared_rv_package_the_lockfile_drops_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A declared package the lockfile rows lack fails the step, naming it."""
+    root = _repo(tmp_path)
+    _write_lockfile(root, ("DBI",))
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "src/lockfiles/rv.lock" in reported
+    assert "declared rv package 'jsonlite' is not covered" in reported
+
+
+def test_a_checkout_without_the_rv_manifest_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A lockfile whose declaration is missing fails the step, naming the manifest."""
+    root = _repo(tmp_path)
+    (root / "src" / "lockfiles" / "rproject.toml").unlink()
+    assert activation_sources.run(_step(root), ()) == 1
+    reported = capsys.readouterr().err
+    assert "src/lockfiles/rproject.toml: rv manifest not found" in reported
 
 
 def test_the_real_checkout_declares_the_expected_rv_entry(

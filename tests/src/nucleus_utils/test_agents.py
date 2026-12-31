@@ -45,7 +45,7 @@ def _home(monkeypatch: pytest.MonkeyPatch, root: Path) -> Path:
 def test_sync_config_links_each_overlay_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every overlay directory becomes one link, and the owned entries do not."""
+    """Every overlay directory becomes one link, and the owned entry does not."""
     checkout = _checkout(tmp_path / "repo")
     home = _home(monkeypatch, tmp_path)
     assert invoke_utils(agents, ("sync-config", str(checkout), "test-user")) == 0
@@ -53,8 +53,10 @@ def test_sync_config_links_each_overlay_directory(
         checkout / "src/users/default/agents/agents"
     ).resolve()
     assert (home / ".agents" / "instructions").is_symlink()
+    assert (home / ".agents" / "pi-extensions").resolve() == (
+        checkout / "src/users/default/agents/pi-extensions"
+    ).resolve()
     assert not (home / ".agents" / "skills").exists()
-    assert not (home / ".agents" / "pi-extensions").exists()
 
 
 def test_sync_config_bridges_the_opencode_config(
@@ -254,6 +256,14 @@ def test_link_superpowers_opencode_links_the_plugin(
     assert invoke_utils(agents, ("link-superpowers-opencode",)) == 0
     link = home / ".opencode" / "plugins" / "superpowers"
     assert link.resolve() == (plugin / "plugins" / "superpowers.js").resolve()
+
+
+def test_the_skips_name_only_the_directory_the_step_owns() -> None:
+    """The only entry another step owns is skills, so no skip names anything else."""
+    assert agents._AGENTS_SKIPS == frozenset({"skills"})
+    docstring = agents.__doc__
+    assert docstring is not None
+    assert "pi-extensions" not in docstring
 
 
 def test_every_pi_seed_source_exists_in_the_real_checkout() -> None:

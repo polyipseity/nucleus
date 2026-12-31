@@ -8,16 +8,19 @@ merge reads. The LinearMouse file and the rv entry are Nix-derived strings
 restated here from their owners, ``src/nucleus_macos/platform/default.nix`` and
 ``src/nucleus_utils/agents.nix``, because no Python import can read a Nix
 expression. The rv entry is required rather than tolerated: a module that drops
-it stops gating the Windows-only sync. Every source is spelled with POSIX
-separators by its owner, so the step compares and reports one spelling on every
-host. Every failure is reported in one run, so one commit can fix the whole set.
+it stops gating the Windows-only sync. The rv manifest and lockfile are read
+through :mod:`nucleus.core.rv_packages`, so the step holds no second parser: a
+missing lockfile or a declared package its rows lack fails the step. Every
+source is spelled with POSIX separators by its owner, so the step compares and
+reports one spelling on every host. Every failure is reported in one run, so one
+commit can fix the whole set.
 """
 
 import re
 from collections.abc import Mapping
 from pathlib import Path
 
-from nucleus.core import harness_models, jsonio
+from nucleus.core import harness_models, jsonio, rv_packages
 from nucleus.core.jsonio import JSON
 from nucleus.core.tree import split_lines
 from nucleus_check import report
@@ -71,6 +74,12 @@ _RV_DECLARATION = re.compile(rf"^\s*{_RV_ENTRY}\s*=")
 """How many lines from the declaration the wrapping host test may sit below."""
 _RV_WINDOW = 2
 
+"""The rv lockfile's repository path, spelled from the module that owns it."""
+_RV_LOCKFILE = (rv_packages._PROJECT_DIR / rv_packages._LOCKFILE).as_posix()
+
+"""The rv manifest's repository path, spelled from the module that owns it."""
+_RV_MANIFEST = (rv_packages._PROJECT_DIR / rv_packages._MANIFEST).as_posix()
+
 
 def run(context: StepContext, paths: tuple[str, ...]) -> int:
     """Report every activation source the checkout lacks and return the verdict.
@@ -84,6 +93,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
         *_source_problems(context.repo_root),
         *_payload_problems(context.repo_root),
         *_rv_problems(context.repo_root),
+        *_rv_lockfile_problems(context.repo_root),
     )
     for problem in problems:
         report.print_step_error(context, problem)
@@ -202,4 +212,26 @@ def _rv_problems(root: Path) -> tuple[str, ...]:
             f"{module}: no {_RV_ENTRY} declaration, so nothing gates the "
             f"Windows-only rv sync on {_RV_TEST}"
         ),
+    )
+
+
+def _rv_lockfile_problems(root: Path) -> tuple[str, ...]:
+    """Return the rv lockfile's absence, else one message per package it drops.
+
+    The lockfile is read first, so an absent one is the failure even when the
+    manifest is absent too: the sync writes the lockfile it runs against, and a
+    checkout that carries neither has nothing for a Windows host to sync.
+    """
+    try:
+        locked = rv_packages.locked_packages(root)
+    except rv_packages.RvPackagesError as cause:
+        return (f"{_RV_LOCKFILE}: {cause}",)
+    try:
+        declared = rv_packages.declared_packages(root)
+    except rv_packages.RvPackagesError as cause:
+        return (f"{_RV_MANIFEST}: {cause}",)
+    return tuple(
+        f"{_RV_LOCKFILE}: declared rv package '{package}' is not covered"
+        for package in declared
+        if package not in locked
     )

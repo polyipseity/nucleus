@@ -495,3 +495,81 @@ def test_rv_commands_stream(
     assert (repo / "src" / "lockfiles" / "rv.lock").is_file()
     assert "must-not-appear" not in output
     assert "must-not-appear" not in error
+
+
+def _manifest(tmp_path: Path, body: str) -> Path:
+    """Write the rv manifest below a fresh repository root and return that root."""
+    project = _rv_dir(tmp_path)
+    (project / "rproject.toml").write_text(body, encoding="utf-8")
+    return tmp_path / "repo"
+
+
+def _lockfile(tmp_path: Path, body: str) -> Path:
+    """Write the rv lockfile below a fresh repository root and return that root."""
+    project = _rv_dir(tmp_path)
+    (project / "rv.lock").write_text(body, encoding="utf-8")
+    return tmp_path / "repo"
+
+
+def test_declared_packages_keeps_the_manifest_order(tmp_path: Path) -> None:
+    """The declaration is read from the manifest's project table as written."""
+    root = _manifest(
+        tmp_path,
+        '[project]\nname = "nucleus-r"\ndependencies = ["xml2", "DBI", "jsonlite"]\n',
+    )
+    assert rv_packages.declared_packages(root) == ("xml2", "DBI", "jsonlite")
+
+
+def test_declared_packages_refuses_an_absent_manifest(tmp_path: Path) -> None:
+    """A repository with no rv manifest has no declaration to read."""
+    with pytest.raises(rv_packages.RvPackagesError, match="rv manifest not found"):
+        rv_packages.declared_packages(tmp_path / "repo")
+
+
+def test_declared_packages_refuses_a_declaration_that_is_not_strings(
+    tmp_path: Path,
+) -> None:
+    """A dependencies list holding anything but strings is refused, never coerced."""
+    root = _manifest(tmp_path, "[project]\ndependencies = [1, 2]\n")
+    with pytest.raises(
+        rv_packages.RvPackagesError,
+        match="declares no dependencies list of strings",
+    ):
+        rv_packages.declared_packages(root)
+
+
+def test_declared_packages_refuses_a_manifest_without_dependencies(
+    tmp_path: Path,
+) -> None:
+    """A manifest that declares no dependencies key is refused as malformed."""
+    root = _manifest(tmp_path, '[project]\nname = "nucleus-r"\n')
+    with pytest.raises(
+        rv_packages.RvPackagesError,
+        match="declares no dependencies list of strings",
+    ):
+        rv_packages.declared_packages(root)
+
+
+def test_locked_packages_keeps_the_lockfile_order(tmp_path: Path) -> None:
+    """Every package row contributes its name, in the order the rows hold."""
+    root = _lockfile(
+        tmp_path,
+        'version = 2\n[[packages]]\nname = "DBI"\n[[packages]]\nname = "xml2"\n',
+    )
+    assert rv_packages.locked_packages(root) == ("DBI", "xml2")
+
+
+def test_locked_packages_refuses_an_absent_lockfile(tmp_path: Path) -> None:
+    """A repository with no rv lockfile has no pinned packages to report."""
+    with pytest.raises(rv_packages.RvPackagesError, match="rv lockfile not found"):
+        rv_packages.locked_packages(tmp_path / "repo")
+
+
+def test_locked_packages_refuses_a_package_row_without_a_name(tmp_path: Path) -> None:
+    """A package row that names nothing is refused rather than skipped."""
+    root = _lockfile(tmp_path, 'version = 2\n[[packages]]\nversion = "1.0"\n')
+    with pytest.raises(
+        rv_packages.RvPackagesError,
+        match="holds a package row with no name",
+    ):
+        rv_packages.locked_packages(root)
