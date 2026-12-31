@@ -1,6 +1,6 @@
 """Step 12: the pattern-based repository policy rules.
 
-Thirteen sub-checks run in ``_RULES`` order and print one finding line per
+Fourteen sub-checks run in ``_RULES`` order and print one finding line per
 finding, a per-rule count, and a final verdict. Each rule keeps its own file selection and
 its own reading of the tree, because those differ: the config-method rule scans
 the whole repository in both modes, three rules walk the working tree, and the
@@ -14,7 +14,9 @@ accepting annotation reports nothing but still counts them, which is what keeps
 "nothing to report" and "nothing matched" apart.
 """
 
+import io
 import re
+import tokenize
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -566,6 +568,273 @@ def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
             )
         )
     return findings
+
+
+# --- message wording policy ---------------------------------------------------
+
+"""The Python files the message wording scan reads."""
+_MESSAGE_PYTHON = re.compile(r"\.py$")
+
+"""The PowerShell and DSC files the message wording scan reads."""
+_MESSAGE_POWERSHELL = re.compile(r"\.(ps1|dsc\.yml)$")
+
+"""The repository subtree whose messages the wording rule governs."""
+_MESSAGE_PREFIX = "src/"
+
+"""The emit helpers whose message text is nucleus-owned."""
+_MESSAGE_HELPERS = frozenset(
+    {"say", "warn", "notice", "error", "die", "done", "_say", "_report", "emit"}
+)
+
+"""The marker that exempts one call from the wording rule."""
+_MESSAGE_SUPPRESS = "message_wording"
+
+"""The token kinds that carry literal text inside a message."""
+_MESSAGE_TEXT_TOKENS = frozenset({tokenize.STRING, tokenize.FSTRING_MIDDLE})
+
+"""The token kinds that do not count as a token's significant neighbour."""
+_MESSAGE_IGNORED_TOKENS = frozenset(
+    {
+        tokenize.COMMENT,
+        tokenize.INDENT,
+        tokenize.DEDENT,
+        tokenize.NL,
+        tokenize.NEWLINE,
+        tokenize.ENDMARKER,
+    }
+)
+
+"""The punctuation a nucleus message may not carry, paired with its name."""
+_MESSAGE_FORBIDDEN = ((";", "semicolon"), ("(", "parenthesis"), (")", "parenthesis"))
+
+"""The PowerShell F1 writers whose string literals are nucleus messages."""
+_MESSAGE_WRITERS = re.compile(r"Write-(Host|Output)\b")
+
+"""A PowerShell string literal a writer line may carry."""
+_MESSAGE_PS_STRING = re.compile(r"'[^']*'|\"[^\"]*\"")
+
+"""The bootstrap PowerShell helper whose text stays verbatim."""
+_MESSAGE_POWERSHELL_EXEMPT = "src/nucleus_utils/shell/bootstrap-output.ps1"
+
+
+def _message_wording(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scanned:
+    """Report nucleus messages holding a semicolon or a parenthesis."""
+    title = "message wording policy"
+    if has_args:
+        python_files = tuple(
+            path
+            for path in paths
+            if path.startswith(_MESSAGE_PREFIX)
+            and scan_target(path, _MESSAGE_PYTHON)
+            and _readable(tree, path)
+        )
+        powershell_files = tuple(
+            path
+            for path in paths
+            if path.startswith(_MESSAGE_PREFIX)
+            and scan_target(path, _MESSAGE_POWERSHELL)
+            and path != _MESSAGE_POWERSHELL_EXEMPT
+            and _readable(tree, path)
+        )
+    else:
+        tracked = tree.tracked()
+        python_files = tuple(
+            path
+            for path in tracked
+            if path.startswith(_MESSAGE_PREFIX)
+            and scan_target(path, _MESSAGE_PYTHON)
+            and _readable(tree, path)
+        )
+        powershell_files = tuple(
+            path
+            for path in tracked
+            if path.startswith(_MESSAGE_PREFIX)
+            and scan_target(path, _MESSAGE_POWERSHELL)
+            and path != _MESSAGE_POWERSHELL_EXEMPT
+            and _readable(tree, path)
+        )
+    findings: list[Finding] = []
+    for path in python_files:
+        findings.extend(_message_python_findings(tree, path, title))
+    for path in powershell_files:
+        findings.extend(_message_powershell_findings(tree, path, title))
+    suppressions = Suppressions.read(
+        _MESSAGE_SUPPRESS, (*python_files, *powershell_files), tree=tree
+    )
+    return _Scanned(
+        collect(title, findings, suppressions=suppressions, window=1),
+        "message wording policy passed.",
+    )
+
+
+def _message_python_findings(tree: Tree, path: str, title: str) -> list[Finding]:
+    """Return the wording findings in one Python file, in token order."""
+    text = tree.text(path)
+    try:
+        tokens = tuple(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (tokenize.TokenError, IndentationError) as error:
+        raise TreeError(f"{path}: cannot tokenize: {error}") from error
+    findings: list[Finding] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token.type != tokenize.NAME or token.string not in _MESSAGE_HELPERS:
+            index += 1
+            continue
+        if _previous_significant(tokens, index) == "def":
+            index += 1
+            continue
+        opening = index + 1
+        if (
+            opening >= len(tokens)
+            or tokens[opening].type != tokenize.OP
+            or tokens[opening].string != "("
+        ):
+            index += 1
+            continue
+        closing = _call_end(tokens, opening)
+        literals = _call_message_literals(tokens, opening, closing, token.string)
+        for kind in _forbidden_kinds(literals):
+            findings.append(
+                Finding(
+                    rule=title,
+                    path=path,
+                    line=token.start[0],
+                    message=_wording_message(path, token.start[0], kind),
+                )
+            )
+        index = closing + 1
+    return findings
+
+
+def _message_powershell_findings(tree: Tree, path: str, title: str) -> list[Finding]:
+    """Return the wording findings in one PowerShell or DSC file, in line order."""
+    findings: list[Finding] = []
+    for number, line in enumerate(tree.lines(path), start=1):
+        if _MESSAGE_WRITERS.search(line) is None:
+            continue
+        literals = tuple(match.group(0) for match in _MESSAGE_PS_STRING.finditer(line))
+        for kind in _forbidden_kinds(literals):
+            findings.append(
+                Finding(
+                    rule=title,
+                    path=path,
+                    line=number,
+                    message=_wording_message(path, number, kind),
+                )
+            )
+    return findings
+
+
+def _previous_significant(
+    tokens: Sequence[tokenize.TokenInfo], index: int
+) -> str | None:
+    """Return the nearest significant token before ``index``, or ``None``."""
+    position = index - 1
+    while position >= 0:
+        token = tokens[position]
+        if token.type not in _MESSAGE_IGNORED_TOKENS:
+            return token.string
+        position -= 1
+    return None
+
+
+def _call_message_literals(
+    tokens: Sequence[tokenize.TokenInfo], opening: int, closing: int, name: str
+) -> tuple[str, ...]:
+    """Return the literal text of one call's message arguments.
+
+    A keyword argument such as ``label=`` is not message text, and ``emit``
+    takes its F1 label as its first positional argument.
+    """
+    literals: list[str] = []
+    positional = 0
+    for start, end in _argument_ranges(tokens, opening, closing):
+        if _is_keyword_argument(tokens, start, end):
+            continue
+        positional += 1
+        if name == "emit" and positional == 1:
+            continue
+        literals.extend(
+            part.string
+            for part in tokens[start:end]
+            if part.type in _MESSAGE_TEXT_TOKENS
+        )
+    return tuple(literals)
+
+
+def _argument_ranges(
+    tokens: Sequence[tokenize.TokenInfo], opening: int, closing: int
+) -> tuple[tuple[int, int], ...]:
+    """Return the token index ranges of one call's comma-separated arguments."""
+    ranges: list[tuple[int, int]] = []
+    depth = 0
+    start = opening + 1
+    for position in range(opening + 1, closing):
+        token = tokens[position]
+        if token.type != tokenize.OP:
+            continue
+        if token.string in "([{":
+            depth += 1
+        elif token.string in ")]}":
+            depth -= 1
+        elif token.string == "," and depth == 0:
+            ranges.append((start, position))
+            start = position + 1
+    if start < closing:
+        ranges.append((start, closing))
+    return tuple(ranges)
+
+
+def _is_keyword_argument(
+    tokens: Sequence[tokenize.TokenInfo], start: int, end: int
+) -> bool:
+    """Return whether the argument range is a keyword argument."""
+    significant = [
+        token
+        for token in tokens[start:end]
+        if token.type not in _MESSAGE_IGNORED_TOKENS
+    ]
+    return (
+        len(significant) >= 2
+        and significant[0].type == tokenize.NAME
+        and significant[1].type == tokenize.OP
+        and significant[1].string == "="
+    )
+
+
+def _call_end(tokens: Sequence[tokenize.TokenInfo], opening: int) -> int:
+    """Return the index of the close parenthesis matching ``opening``."""
+    depth = 0
+    for position in range(opening, len(tokens)):
+        token = tokens[position]
+        if token.type != tokenize.OP:
+            continue
+        if token.string in "([{":
+            depth += 1
+        elif token.string in ")]}":
+            depth -= 1
+            if depth == 0:
+                return position
+    return len(tokens) - 1
+
+
+def _forbidden_kinds(literals: Sequence[str]) -> tuple[str, ...]:
+    """Return the forbidden punctuation names present in ``literals``."""
+    joined = "".join(literals)
+    kinds: list[str] = []
+    for character, kind in _MESSAGE_FORBIDDEN:
+        if character in joined and kind not in kinds:
+            kinds.append(kind)
+    return tuple(kinds)
+
+
+def _wording_message(path: str, line: int, kind: str) -> str:
+    """Return the located finding message for one forbidden punctuation kind."""
+    return (
+        f"{path}:{line}: nucleus message contains a {kind}, "
+        "split it into another line or drop it"
+    )
 
 
 # --- removed skip mechanism ---------------------------------------------------
@@ -1305,6 +1574,11 @@ _RULES = (
         "logging format policy",
         _logging_format,
         "logging format policy check failed with {count} error(s)",
+    ),
+    _Rule(
+        "message wording policy",
+        _message_wording,
+        "message wording policy check failed with {count} error(s)",
     ),
     _Rule(
         "removed skip mechanism",

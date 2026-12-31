@@ -29,6 +29,7 @@ _EXPECTED = (
     ("activation naming policy", "activation naming policy passed."),
     ("config method compliance", "config method compliance passed."),
     ("logging format policy", "logging format policy passed."),
+    ("message wording policy", "message wording policy passed."),
     ("removed skip mechanism", "no removed skip mechanism found."),
     ("nix file structure", "nix file structure passed."),
     ("log capture pair policy", "log capture pair policy passed."),
@@ -400,6 +401,84 @@ def test_logging_format_a_mention_in_prose_is_not_the_guard(tmp_path: Path) -> N
             "(logging-format self-check)"
         )
     ]
+
+
+def test_message_wording_reports_a_semicolon_and_a_parenthesis(
+    tmp_path: Path,
+) -> None:
+    """A semicolon and a parenthesis each report their call once."""
+    _write(
+        tmp_path,
+        "src/module.py",
+        "from nucleus_apply import console\n"
+        "console.say('a; b')\n"
+        "console.warn('did not take (continuing)')\n",
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/module.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        (
+            "src/module.py:2: nucleus message contains a semicolon, "
+            "split it into another line or drop it"
+        ),
+        (
+            "src/module.py:3: nucleus message contains a parenthesis, "
+            "split it into another line or drop it"
+        ),
+    ]
+
+
+def test_message_wording_ignores_a_third_party_passthrough(tmp_path: Path) -> None:
+    """A child runner call is not a nucleus message."""
+    _write(
+        tmp_path,
+        "src/nix.py",
+        "from nucleus.core import stream\n"
+        "stream.run(argv, display=stream.Display.LIVE, label='apply')\n",
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/nix.py",)
+    )
+
+    assert scanned.report.findings == ()
+    assert scanned.report.matched == 0
+
+
+def test_message_wording_accepts_the_suppression_marker(tmp_path: Path) -> None:
+    """A marker on the line above the call exempts it from the rule."""
+    _write(
+        tmp_path,
+        "src/module.py",
+        "# check-suppress:message_wording: the quoted upstream message\n"
+        "console.say('upstream says: failed (exit 1)')\n",
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/module.py",)
+    )
+
+    assert scanned.report.findings == ()
+    assert scanned.report.matched == 1
+    assert scanned.report.totals.suppressed == 1
+
+
+def test_message_wording_reports_a_powershell_writer_literal(tmp_path: Path) -> None:
+    """A PowerShell F1 writer's literal follows the same two checks."""
+    _write(
+        tmp_path,
+        "src/apply.ps1",
+        "Write-Host 'a; b'\nWrite-Output \"did not take (continuing)\"\n",
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/apply.ps1",)
+    )
+
+    assert [finding.line for finding in scanned.report.findings] == [1, 2]
 
 
 def test_removed_skip_mechanism_reports_any_scoped_file(tmp_path: Path) -> None:
