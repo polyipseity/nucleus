@@ -5,7 +5,10 @@ forwards child output immediately and unbuffered, prefixes every forwarded
 line with the caller's label, writes complete lines atomically, and still
 returns the raw captured streams as :class:`nucleus.core.process.Completed`.
 ``Display.LIVE`` forwards child output immediately and unbuffered while
-``Display.HIDDEN`` stays silent and requires a :class:`HiddenReason`. A
+``Display.HIDDEN`` stays silent and requires a :class:`HiddenReason`. A stage a
+report hides runs silent, so ``progress_seconds`` draws the child's newest line
+as one transient line and reports a heartbeat on its interval; without the
+heartbeat a stage that runs for minutes looks hung. A
 :class:`Report` gates console visibility by stage and owns the run log, which
 never keeps text from a ``SECRET`` or ``PROTOCOL`` child and still archives a
 ``BACKGROUND`` one. A :class:`LockWatch` starts only when the configured
@@ -133,7 +136,7 @@ class Report:
 
     verbose_stages: frozenset[str]
     log_path: Path | None
-    """Where hidden child lines are appended, or ``None`` when no log is owned."""
+    """Where a hidden ``BACKGROUND`` child's lines are appended, or ``None``."""
     stream_failure_tail: bool = True
     """Whether ``stream.run`` prints its own hidden-failure summary and tail.
 
@@ -209,8 +212,13 @@ def run(
     err: TextIO | None = None,
     stage: str = "",
     report: Report | None = None,
+    progress_seconds: float | None = None,
 ) -> process.Completed:
-    """Run one child, forwarding LIVE child output immediately and unbuffered."""
+    """Run one child, forwarding LIVE child output immediately and unbuffered.
+
+    ``progress_seconds`` draws a hidden stage's newest line as one transient
+    console line and reports a heartbeat on that interval.
+    """
     if not argv:
         raise ValueError("argv must not be empty")
     command = tuple(argv)
@@ -227,6 +235,11 @@ def run(
             raise ValueError("lock watch deadline must not be negative")
         if watch.interval <= 0:
             raise ValueError("lock watch interval must be positive")
+    if progress_seconds is not None:
+        if progress_seconds <= 0:
+            raise ValueError("progress interval must be positive")
+        if not stage:
+            raise ValueError("progress needs a stage label")
 
     encoded_input = None if input is None else input.encode("utf-8")
     out_sink = out if out is not None else sys.stdout
@@ -248,6 +261,11 @@ def run(
         and not shown
         and not secret
         and not protocol
+        else None
+    )
+    progress = (
+        _Progress(label=stage, interval=progress_seconds)
+        if progress_seconds is not None and hidden_stage
         else None
     )
 
@@ -295,6 +313,7 @@ def run(
             report is not None
             and report.log_path is not None
             and not secret
+            and not protocol
             and not same_log_path
         ):
             report_handle = _open_log(report.log_path)
@@ -361,6 +380,7 @@ def run(
             failure_hint=report.failure_hint if report is not None else None,
             out_paint=out_paint,
             err_paint=err_paint,
+            progress=progress,
             encoded_input=encoded_input,
             timeout=timeout,
             watch=watch,
@@ -407,6 +427,7 @@ def _supervise(
     failure_hint: str | None,
     out_paint: output.Palette,
     err_paint: output.Palette,
+    progress: _Progress | None,
     encoded_input: bytes | None,
     timeout: float | None,
     watch: LockWatch | None,
@@ -503,6 +524,8 @@ def _supervise(
                 while now >= next_report:
                     watch.on_wait(int(now - waiting_since))
                     next_report += watch.interval
+            if progress is not None:
+                _show_progress(progress, activity=activity, now=now, stream=err_sink)
             if timeout is not None and now - started_at >= timeout:
                 timed_out = True
                 break
@@ -570,25 +593,74 @@ def _supervise(
     finally:
         if not pumps_finished:
             _finish_pumps(pumps)
+        if progress is not None and progress.shown:
+            output.clear_transient(stream=err_sink)
 
 
 class _Activity:
-    """The most recent moment the child produced output."""
+    """The most recent child output: when it arrived and its newest line."""
 
     def __init__(self) -> None:
         """Record the start time until the first output arrives."""
         self._lock = threading.Lock()
         self._at = time.monotonic()
+        self._text: str | None = None
 
     def touch(self) -> None:
         """Record the current time as the latest child output."""
         with self._lock:
             self._at = time.monotonic()
 
+    def note(self, line: str) -> None:
+        """Record ``line`` as the newest child output at the current time."""
+        with self._lock:
+            self._at = time.monotonic()
+            self._text = line
+
     def age(self) -> float:
         """Return how many seconds have passed since the latest child output."""
         with self._lock:
             return time.monotonic() - self._at
+
+    def text(self) -> str | None:
+        """Return the newest child line, or ``None`` before the child writes one."""
+        with self._lock:
+            return self._text
+
+
+class _Progress:
+    """The transient line and heartbeat state of one hidden stage."""
+
+    def __init__(self, *, label: str, interval: float) -> None:
+        """Start the heartbeat one ``interval`` from now with no line shown."""
+        self.label = label
+        self.interval = interval
+        self.started_at = time.monotonic()
+        self.next_heartbeat = self.started_at + interval
+        self.last_text: str | None = None
+        self.shown = False
+
+
+def _show_progress(
+    progress: _Progress, *, activity: _Activity, now: float, stream: TextIO
+) -> None:
+    """Draw the newest child line and report the heartbeat once its interval passes."""
+    text = activity.text()
+    if text is not None and text and text != progress.last_text:
+        output.transient(f"{progress.label}: {text}", stream=stream)
+        progress.last_text = text
+        progress.shown = True
+    if now >= progress.next_heartbeat:
+        if progress.shown:
+            output.clear_transient(stream=stream)
+            progress.shown = False
+        forward_text(
+            stream,
+            f"{progress.label}: still running, "
+            f"{output.duration(now - progress.started_at)}, "
+            f"last output {output.duration(activity.age())} ago\n",
+        )
+        progress.next_heartbeat += progress.interval
 
 
 class _Watcher:
@@ -752,6 +824,7 @@ class _Pump:
             self._watcher.observe(line)
         if self._tail is not None:
             self._tail.add(line)
+        self._activity.note(line)
         if (
             self._sink is None
             and self._log_handle is None

@@ -148,6 +148,32 @@ def _ignore_wait(_elapsed: int) -> None:
     """Record nothing for a lock watch progress callback."""
 
 
+"""The real sleep, captured before a test replaces the module clock."""
+_REAL_SLEEP = time.sleep
+
+"""How much a read of the fake monotonic clock advances it, in seconds."""
+_FAKE_STEP = 0.5
+
+
+class _FakeClock:
+    """A monotonic clock that advances a fixed step on every read."""
+
+    def __init__(self, step: float = _FAKE_STEP) -> None:
+        """Start at zero with ``step`` seconds added per read."""
+        self._now = 0.0
+        self._step = step
+
+    def monotonic(self) -> float:
+        """Return the reading and advance the clock by one step."""
+        self._now += self._step
+        return self._now
+
+    def sleep(self, seconds: float) -> None:
+        """Advance the clock by ``seconds`` and pause for that real interval."""
+        self._now += seconds
+        _REAL_SLEEP(seconds)
+
+
 def _uses_removed_captured_runner(source: str, filename: str) -> bool:
     """Return whether ``source`` imports or reaches for ``nucleus.core.process.run``."""
     module = ast.parse(source, filename=filename)
@@ -1267,7 +1293,6 @@ def test_hidden_protocol_and_background_do_not_auto_emit_tail(
     argv = _python("import sys; print('quiet'); sys.exit(1)")
     for reason in (stream.HiddenReason.PROTOCOL, stream.HiddenReason.BACKGROUND):
         log_path = tmp_path / f"{reason.value}.log"
-        log_path.touch()
         report = stream.Report(
             frozenset(), log_path, failure_hint="run again with --verbose"
         )
@@ -1284,16 +1309,17 @@ def test_hidden_protocol_and_background_do_not_auto_emit_tail(
         assert completed.returncode == 1
         assert out.getvalue() == ""
         assert err.getvalue() == ""
-        archived = "" if reason is stream.HiddenReason.PROTOCOL else "test: quiet\n"
-        assert log_path.read_text(encoding="utf-8") == archived
+        if reason is stream.HiddenReason.PROTOCOL:
+            assert not log_path.exists()
+        else:
+            assert log_path.read_text(encoding="utf-8") == "test: quiet\n"
 
 
 def test_a_hidden_protocol_answer_never_reaches_the_run_log(
     tmp_path: Path,
 ) -> None:
-    """A hidden protocol child answers a machine, so the run log stays empty."""
+    """A hidden protocol child answers a machine, so the run log never opens."""
     log_path = tmp_path / "run.log"
-    log_path.touch()
     report = stream.Report(frozenset(), log_path)
     out, err = io.StringIO(), io.StringIO()
     completed = stream.run(
@@ -1309,7 +1335,7 @@ def test_a_hidden_protocol_answer_never_reaches_the_run_log(
     assert completed.stdout == "answer\n"
     assert out.getvalue() == ""
     assert err.getvalue() == ""
-    assert log_path.read_text(encoding="utf-8") == ""
+    assert not log_path.exists()
 
 
 def test_a_hidden_background_step_still_reaches_the_run_log(
@@ -1333,6 +1359,146 @@ def test_a_hidden_background_step_still_reaches_the_run_log(
     assert out.getvalue() == ""
     assert err.getvalue() == ""
     assert log_path.read_text(encoding="utf-8") == "test: refresh\n"
+
+
+def test_a_hidden_stage_prints_a_heartbeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A live child in a hidden stage draws its line and reports a heartbeat."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+    result = stream.run(
+        _python("import time; print('building', flush=True); time.sleep(0.6)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=1.0,
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    assert result.ok
+    assert result.stdout == "building\n"
+    assert "apply: building\n" not in written
+    assert "\r\x1b[Krebuild: building" in written
+    assert "rebuild: still running, " in written
+    assert "last output " in written
+    assert written.endswith(" ago\n")
+
+
+def test_a_shown_stage_gets_no_heartbeat() -> None:
+    """A stage the report shows streams its child and reports no heartbeat."""
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(
+        _python("print('chatty', flush=True)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset({"rebuild"}), None),
+        progress_seconds=0.01,
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == "apply: chatty\n"
+    assert "still running" not in out.getvalue()
+    assert err.getvalue() == ""
+
+
+def test_progress_refuses_a_missing_stage_or_interval() -> None:
+    """A progress interval needs a positive span and the stage its line names."""
+    report = stream.Report(frozenset(), None)
+    with pytest.raises(ValueError, match="progress interval must be positive"):
+        stream.run(
+            _python("pass"),
+            display=stream.Display.LIVE,
+            label="test",
+            stage="rebuild",
+            report=report,
+            progress_seconds=0.0,
+        )
+    with pytest.raises(ValueError, match="progress needs a stage label"):
+        stream.run(
+            _python("pass"),
+            display=stream.Display.LIVE,
+            label="test",
+            report=report,
+            progress_seconds=1.0,
+        )
+
+
+def test_a_silent_hidden_stage_draws_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hidden stage with no child output draws no transient line and no heartbeat."""
+    sink = io.StringIO()
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    stream.run(
+        _python("import time; time.sleep(0.05)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=3600.0,
+        out=sink,
+        err=sink,
+    )
+    assert sink.getvalue() == ""
+
+
+def test_the_transient_line_is_cleared_when_the_run_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hidden stage erases its transient line before the run returns."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+    stream.run(
+        _python("import time; print('building', flush=True); time.sleep(0.2)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=3600.0,
+        out=sink,
+        err=sink,
+    )
+    assert sink.getvalue() == "\r\x1b[Krebuild: building\r\x1b[K"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_an_interrupt_clears_the_transient_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hidden stage erases its transient line before an interrupt leaves the run."""
+    sink = io.StringIO()
+    started = time.monotonic()
+
+    def interrupt(seconds: float) -> None:
+        """Raise the operator's interrupt once the transient line is drawn."""
+        if "rebuild: building" in sink.getvalue() or time.monotonic() - started > 10:
+            raise KeyboardInterrupt
+        _REAL_SLEEP(seconds)
+
+    monkeypatch.setattr(stream.time, "sleep", interrupt)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    with pytest.raises(KeyboardInterrupt):
+        stream.run(
+            _python("import time; print('building', flush=True); time.sleep(60)"),
+            display=stream.Display.LIVE,
+            label="test",
+            stage="rebuild",
+            report=stream.Report(frozenset(), None),
+            progress_seconds=3600.0,
+            out=sink,
+            err=sink,
+        )
+    assert sink.getvalue() == "\r\x1b[Krebuild: building\r\x1b[K"
 
 
 def test_secret_hidden_result_never_enters_log_or_tail(tmp_path: Path) -> None:
