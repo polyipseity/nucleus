@@ -230,6 +230,7 @@ def test_user_filter_keeps_user_rows_and_notes_the_narrowing(
     macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``--user`` hides the system daemon and says so in the footer."""
+    runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n")
     assert _run("list", "--user") == 0
     captured = capsys.readouterr()
     assert "demo-daemon" not in captured.out
@@ -241,6 +242,7 @@ def test_system_filter_keeps_system_rows(
     macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``--system`` shows only the system daemon."""
+    runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n")
     assert _run("status", "--system") == 0
     captured = capsys.readouterr()
     assert "demo-daemon" in captured.out

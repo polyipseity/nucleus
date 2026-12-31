@@ -608,6 +608,8 @@ def _macos_status(
             if not pid and last_exit != "0":
                 running = False
         if not running:
+            # WHY capture-only: an absent service is the legitimate answer here,
+            # so this print is parsed for its state and deliberately not forwarded.
             completed = stream.run(
                 (
                     *domain_prefix,
@@ -727,13 +729,14 @@ def _launchd_instances(
         display=stream.Display.HIDDEN,
         label="svc",
         reason=stream.HiddenReason.PROTOCOL,
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
         report=report,
         stage=stage,
     )
     if not completed.ok:
+        console.error_line(
+            f"{prefix} — launchctl list failed with status {completed.returncode}"
+        )
         return ()
     matches: list[str] = []
     for line in completed.stdout.splitlines()[1:]:
@@ -792,8 +795,6 @@ def _launchctl_list_line(argv: Sequence[str], label: str) -> str:
         display=stream.Display.HIDDEN,
         label="svc",
         reason=stream.HiddenReason.PROTOCOL,
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
     )
     if not completed.ok:

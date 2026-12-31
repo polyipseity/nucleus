@@ -215,6 +215,50 @@ def test_a_stopped_user_job_probe_stays_hidden(
     assert call["label"] == "svc"
 
 
+def test_a_system_job_print_dump_stays_out_of_the_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The system-scope print dump is a machine-read answer, never archived."""
+    calls = _capture_stream(monkeypatch, stdout="state = running\npid = 4242\n")
+    monkeypatch.setattr(supervisor, "_launchctl_list_line", lambda *args: "")
+    monkeypatch.setattr(
+        supervisor, "service_enabled", lambda *args, **kwargs: "enabled"
+    )
+    entry = {"type": "macos-launchctl", "service": "local.example", "scope": "system"}
+
+    supervisor._macos_status(entry, "local.example")
+
+    (call,) = calls
+    assert call["display"] is stream.Display.HIDDEN
+    assert call["reason"] is stream.HiddenReason.PROTOCOL
+    assert call["label"] == "svc"
+
+
+def test_a_failed_instance_list_reports_what_failed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed ``launchctl list`` names the prefix and its status, then answers empty."""
+    monkeypatch.setattr(
+        stream,
+        "run",
+        lambda *args, **kwargs: process.Completed(
+            argv=(), returncode=1, stdout="", stderr="Bad request"
+        ),
+    )
+    entry = {
+        "type": "macos-launchctl",
+        "service": "local.",
+        "scope": "user",
+        "prefixMatch": True,
+    }
+
+    assert supervisor.live_instances(entry) == ()
+    assert (
+        capsys.readouterr().err
+        == "svc: error: local. — launchctl list failed with status 1\n"
+    )
+
+
 def test_systemd_treats_masked_as_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
     """A masked unit reads as switched off."""
     answers: dict[tuple[str, ...], str] = {

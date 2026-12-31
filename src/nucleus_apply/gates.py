@@ -245,9 +245,14 @@ def _systemd_enabled(
     stage: str = "rebuild",
 ) -> bool:
     """Return whether ``unit`` has install information, as ``service_enabled`` asks."""
-    state = _probe(
+    probe = _probe(
         ("systemctl", scope_flag, "is-enabled", unit), report=report, stage=stage
-    ).stdout.strip()
+    )
+    state = probe.stdout.strip()
+    # WHY the answer decides, not the status: ``is-enabled`` reports a switched-off
+    # unit with a non-zero status, so only a run that answered nothing is unreadable.
+    if not probe.ok and not state:
+        console.die(f"could not read the enabled state of {unit}", label=_LABEL)
     return bool(state) and state not in _DISABLED_STATES
 
 
@@ -282,7 +287,10 @@ def _resolve_target(
 
 def _session_uid(*, report: stream.Report | None = None, stage: str = "rebuild") -> str:
     """Return the session owner's uid, the console user when this process is root."""
-    uid = _probe(("id", "-u"), report=report, stage=stage).stdout.strip()
+    probe = _probe(("id", "-u"), report=report, stage=stage)
+    if not probe.ok:
+        console.die("could not read the session uid", label=_LABEL)
+    uid = probe.stdout.strip()
     if uid != "0":
         return uid
     # WHY: /dev/console is unreadable when nobody is logged in, and root is

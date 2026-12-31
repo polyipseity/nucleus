@@ -2280,12 +2280,12 @@ def test_apply_reachable_stream_calls_thread_report_and_stage() -> None:
     assert checked >= 100
 
 
-def test_default_apply_hides_root_id_child_line_and_logs_it_once(
+def test_default_apply_keeps_the_root_id_child_line_out_of_both_sinks(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The preflight root check's id child is hidden by default and logged once."""
+    """The preflight root check's id child reaches neither the console nor the log."""
     _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
     assert cli.main(_invocation()) == 0
     captured = capsys.readouterr()
@@ -2294,10 +2294,7 @@ def test_default_apply_hides_root_id_child_line_and_logs_it_once(
     report = reports[0]
     assert isinstance(report, stream.Report)
     content = _report_log(report).read_text(encoding="utf-8")
-    env_lines = [line for line in content.splitlines() if line.startswith("env: ")]
-    assert len(env_lines) == 1
-    assert not env_lines[0].startswith("env: running")
-    assert content.count(env_lines[0]) == 1
+    assert "env: " not in content
 
 
 @pytest.mark.parametrize("check_failure", (True, False))
