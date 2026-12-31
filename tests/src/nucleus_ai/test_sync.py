@@ -94,14 +94,57 @@ def test_one_ai_sync_lists_the_models_once(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The readiness read and the installed set come from one hidden list probe."""
-    calls = _record_stream(monkeypatch)
+    """A converged sync reads the list once, as one hidden protocol answer."""
+    calls = _record_stream(
+        monkeypatch, installed=("devstral-small-2:24b", "qwen2.5:1.5b")
+    )
     monkeypatch.setattr(ollama, "available", lambda: True)
     assert invoke(["sync"]) == 0
     listed = [options for argv, options in calls if "list" in argv]
     assert len(listed) == 1
     assert listed[0]["display"] is stream.Display.HIDDEN
     assert listed[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert capsys.readouterr().out == (
+        "ai: 2 model(s) installed\nai: sync completed (profile=MacBook)\n"
+    )
+
+
+def test_a_dry_run_does_not_read_the_list_again(
+    invoke: Callable[[list[str]], int],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A planned pull is not a pull, so only the readiness read runs."""
+    calls = _record_stream(monkeypatch)
+    monkeypatch.setattr(ollama, "available", lambda: True)
+    assert invoke(["sync", "--dry-run"]) == 0
+    listed = [options for argv, options in calls if "list" in argv]
+    assert len(listed) == 1
+    assert listed[0]["display"] is stream.Display.HIDDEN
+    assert listed[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert capsys.readouterr().out == (
+        "ai: 1 model(s) installed\n"
+        "ai: [dry-run] would pull devstral-small-2:24b\n"
+        "ai: sync completed (profile=MacBook, not actually running due to --dry-run)\n"
+    )
+
+
+def test_a_pulling_sync_confirms_the_pull_with_one_more_read(
+    invoke: Callable[[list[str]], int],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pull adds exactly one hidden read, which is where the model must appear."""
+    calls = _record_stream(monkeypatch)
+    monkeypatch.setattr(ollama, "available", lambda: True)
+    assert invoke(["sync"]) == 0
+    listed = [options for argv, options in calls if "list" in argv]
+    assert len(listed) == 2
+    assert all(
+        options["display"] is stream.Display.HIDDEN
+        and options["reason"] is stream.HiddenReason.PROTOCOL
+        for options in listed
+    )
     assert capsys.readouterr().out == (
         "ai: 1 model(s) installed\n"
         "ai: pulling devstral-small-2:24b\n"
@@ -291,23 +334,24 @@ def test_a_digest_mismatch_is_a_warning(
     )
 
 
-def test_a_pull_is_trusted_on_its_own_status(
+def test_a_pull_that_installs_nothing_fails(
     invoke: Callable[[list[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A pull that exits zero is reported as pulled, and the list is not read again."""
+    """A pull that exits zero without the model appearing is an error, not a success."""
     fake = FakeOllama(installed_models=("qwen2.5:1.5b",), pull_installs=False)
     fake.install(monkeypatch)
-    assert invoke(["sync"]) == 0
+    assert invoke(["sync"]) == 1
     captured = capsys.readouterr()
     assert captured.out == (
         "ai: 1 model(s) installed\n"
         "ai: pulling devstral-small-2:24b\n"
         "ai: pulled devstral-small-2:24b\n"
-        "ai: sync completed (profile=MacBook)\n"
     )
-    assert captured.err == ""
+    assert captured.err == (
+        "ai: error: devstral-small-2:24b was pulled but is not in 'ollama list'\n"
+    )
 
 
 def test_a_failed_pull_propagates_its_status(

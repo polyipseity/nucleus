@@ -1,10 +1,11 @@
 """The ``sync`` subcommand: converge installed Ollama models with the manifest.
 
 The command diffs the manifest against ``ollama list`` and removes every model
-the manifest no longer names. One ``ollama list`` per pass answers both readiness
-and the installed set. A re-run after a partial failure completes only the
-remaining work, and a missing client or an unreachable server is a skip with
-status zero so a later apply converges instead of failing the run.
+the manifest no longer names. One ``ollama list`` answers readiness and the
+installed set, and a pass that pulled reads the list once more to confirm the pull
+landed. A re-run after a partial failure completes only the remaining work, and a
+missing client or an unreachable server is a skip with status zero so a later
+apply converges instead of failing the run.
 """
 
 import sys
@@ -75,6 +76,7 @@ def run(
     if not options.as_json:
         console.say(f"{len(installed)} model(s) installed")
 
+    real_pulls: list[str] = []
     if not options.gc_only:
         for model in desired:
             if model in installed:
@@ -92,9 +94,11 @@ def run(
                     f"ollama pull {model} exited with status {status}", code=status
                 )
             pulled.append(model)
+            real_pulls.append(model)
             if not options.as_json:
                 console.say(f"pulled {model}")
             _verify(model, digests, environment, as_json=options.as_json)
+        _confirm_pulled(real_pulls, environment)
 
     for model in installed:
         if model in desired:
@@ -161,6 +165,19 @@ def _installed_or_none(environment: context.Environment) -> tuple[str, ...] | No
         return ollama.installed(environment)
     except console.AiError:
         return None
+
+
+def _confirm_pulled(models: Sequence[str], environment: context.Environment) -> None:
+    """Read the list again and fail naming a pulled model it does not hold.
+
+    An unreadable list holds nothing, so a pull nobody can confirm still fails.
+    """
+    if not models:
+        return
+    listed = _await_installed(environment)
+    for model in models:
+        if listed is None or model not in listed:
+            raise console.AiError(f"{model} was pulled but is not in 'ollama list'")
 
 
 def _verify(
