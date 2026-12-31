@@ -1134,6 +1134,43 @@ def test_apply_phase_announcements(
     assert "running" not in out
 
 
+def test_each_stage_reports_its_result(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each successful stage closes with its elapsed time and the run ends done."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    assert cli.main(_invocation()) == 0
+    out = capsys.readouterr().out
+    assert "preflight: done in " in out
+    assert "rebuild: done in " in out
+    assert "post-apply: done in " in out
+    assert out.rstrip().endswith("apply: done")
+
+
+def test_a_failed_stage_reports_no_result_and_no_done(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed stage prints neither its result line nor the closing done line."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Fail the rebuild stage after its start line."""
+        raise cli.ApplyError("rebuild broke")
+
+    monkeypatch.setattr(cli.rebuild, "rebuild", fail)
+    assert cli.main(_invocation()) == 1
+    out = capsys.readouterr().out
+    assert "preflight: done in " in out
+    assert "rebuild: done in" not in out
+    assert "apply: done" not in out
+
+
 def test_apply_announces_phases_and_rebuild_argv(
     empty_history: Path,
     monkeypatch: pytest.MonkeyPatch,
