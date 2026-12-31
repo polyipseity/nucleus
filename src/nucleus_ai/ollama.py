@@ -1,15 +1,13 @@
 """Talking to the Ollama client: readiness, the installed list, and one command.
 
 Every call passes the resolved endpoint as ``OLLAMA_HOST`` and keeps the rest of
-the environment. ``list`` streams live to stderr while its stdout is parsed
-separately; ``show`` is a hidden protocol read because its output is parsed;
-``pull`` and ``rm`` stream live because their progress belongs on the terminal
-while the command runs.
+the environment. ``list`` and ``show`` are hidden protocol reads because their
+output is parsed; ``pull`` and ``rm`` stream live because their progress belongs
+on the terminal while the command runs.
 """
 
 import os
 import shutil
-import sys
 from collections.abc import Mapping, Sequence
 from typing import cast
 
@@ -87,15 +85,14 @@ def show_digest(model: str, environment: context.Environment) -> str | None:
 
 
 def _list_probe(environment: context.Environment) -> process.Completed:
-    """Run ``ollama list`` live to stderr while returning its stdout for parsing."""
+    """Return ``ollama list`` parsed as a hidden protocol read."""
     return core_stream.run(
         ("ollama", "list"),
-        display=core_stream.Display.LIVE,
+        display=core_stream.Display.HIDDEN,
         label=_LABEL,
+        reason=core_stream.HiddenReason.PROTOCOL,
         env=_child_environment(environment),
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
 
 

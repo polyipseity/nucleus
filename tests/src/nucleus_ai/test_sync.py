@@ -1,15 +1,22 @@
 """Tests for ``sync``: skip conditions, dry runs, pulls, removals, and digests."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
 
-from nucleus_ai import sync
+from nucleus.core import process, stream
+from nucleus_ai import console, context, ollama, sync
 from tests.src.nucleus_ai.stub import FakeOllama, write_document
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The header a fake ``ollama list`` answers with."""
+LIST_HEADER = "NAME  ID  SIZE  MODIFIED\n"
+
+"""The status a failed ``ollama list`` reports."""
+_LIST_FAILURE_STATUS = 1
 
 """The pretty JSON document a skipped sync writes when the client is missing."""
 SKIPPED_NOT_FOUND = """{
@@ -36,6 +43,71 @@ DRY_RUN_COMPLETED = """{
   "removed": []
 }
 """
+
+
+def _record_stream(
+    monkeypatch: pytest.MonkeyPatch, installed: tuple[str, ...] = ("qwen2.5:1.5b",)
+) -> list[tuple[tuple[str, ...], dict[str, object]]]:
+    """Record every child's argv and ``stream.run`` options, answering as the client does."""
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    models = list(installed)
+
+    def run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the child options, landing a pulled model and listing the rest."""
+        command = tuple(argv)
+        calls.append((command, options))
+        if "pull" in command:
+            models.append(command[2])
+        rows = "".join(f"{name}  1a  986MB  now\n" for name in models)
+        return process.Completed(
+            argv=command,
+            returncode=0,
+            stdout=LIST_HEADER + rows if "list" in command else "",
+            stderr="",
+        )
+
+    monkeypatch.setattr(ollama.core_stream, "run", run)
+    return calls
+
+
+def _script_installed(
+    monkeypatch: pytest.MonkeyPatch, *answers: tuple[str, ...] | None
+) -> None:
+    """Answer each ``ollama list`` probe in turn, failing the ones scripted ``None``."""
+    pending = list(answers)
+
+    def installed(_environment: context.Environment) -> tuple[str, ...]:
+        """Return the next scripted answer, or fail as an unready server does."""
+        answer = pending.pop(0)
+        if answer is None:
+            raise console.AiError(
+                f"ollama list exited with status {_LIST_FAILURE_STATUS}",
+                code=_LIST_FAILURE_STATUS,
+            )
+        return answer
+
+    monkeypatch.setattr(ollama, "installed", installed)
+
+
+def test_one_ai_sync_lists_the_models_once(
+    invoke: Callable[[list[str]], int],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The readiness read and the installed set come from one hidden list probe."""
+    calls = _record_stream(monkeypatch)
+    monkeypatch.setattr(ollama, "available", lambda: True)
+    assert invoke(["sync"]) == 0
+    listed = [options for argv, options in calls if "list" in argv]
+    assert len(listed) == 1
+    assert listed[0]["display"] is stream.Display.HIDDEN
+    assert listed[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert capsys.readouterr().out == (
+        "ai: 1 model(s) installed\n"
+        "ai: pulling devstral-small-2:24b\n"
+        "ai: pulled devstral-small-2:24b\n"
+        "ai: sync completed (profile=MacBook)\n"
+    )
 
 
 def test_a_missing_client_is_a_skip(
@@ -69,7 +141,8 @@ def test_an_unreachable_server_is_a_skip_after_the_wait(
 ) -> None:
     """A zero timeout reports the wait it skipped and succeeds."""
     monkeypatch.setenv("NUCLEUS_AI_SYNC_TIMEOUT", "0")
-    FakeOllama(responding=False).install(monkeypatch)
+    FakeOllama().install(monkeypatch)
+    _script_installed(monkeypatch, None)
     assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
@@ -82,20 +155,18 @@ def test_a_cold_server_is_waited_for(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The readiness loop polls until the server answers, then syncs."""
+    """The readiness loop lists again until the server answers, then syncs."""
     monkeypatch.setenv("NUCLEUS_AI_SYNC_TIMEOUT", "2")
     monkeypatch.setenv("NUCLEUS_AI_SYNC_POLL", "1")
     slept: list[int] = []
     monkeypatch.setattr(sync.time, "sleep", slept.append)
-    fake = FakeOllama(
-        ready_answers=[False, True],
-        installed_models=("devstral-small-2:24b", "qwen2.5:1.5b"),
-    )
-    fake.install(monkeypatch)
+    FakeOllama().install(monkeypatch)
+    _script_installed(monkeypatch, None, ("devstral-small-2:24b", "qwen2.5:1.5b"))
     assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
         "ai: waiting up to 2s for ollama server readiness...\n"
+        "ai: 2 model(s) installed\n"
         "ai: sync completed (profile=MacBook)\n"
     )
     assert slept == [1]
@@ -112,6 +183,7 @@ def test_dry_run_reports_planned_pulls_and_removals(
     assert invoke(["sync", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
+        "ai: 2 model(s) installed\n"
         "ai: [dry-run] would pull devstral-small-2:24b\n"
         "ai: [dry-run] would remove orphan:llama\n"
         "ai: sync completed (profile=MacBook, not actually running due to --dry-run)\n"
@@ -131,6 +203,7 @@ def test_gc_only_skips_every_pull(
     assert invoke(["sync", "--gc-only", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
+        "ai: 2 model(s) installed\n"
         "ai: [dry-run] would remove orphan:llama\n"
         "ai: sync completed (profile=MacBook, not actually running due to "
         "--dry-run, gc-only mode (no pulls))\n"
@@ -149,6 +222,7 @@ def test_no_gc_only_cancels_gc_only(
     assert invoke(["sync", "--gc-only", "--no-gc-only", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
+        "ai: 1 model(s) installed\n"
         "ai: [dry-run] would pull devstral-small-2:24b\n"
         "ai: sync completed (profile=MacBook, not actually running due to --dry-run)\n"
     )
@@ -178,7 +252,9 @@ def test_a_pull_is_verified_against_the_lockfile(
     assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
+        "ai: 1 model(s) installed\n"
         "ai: pulling devstral-small-2:24b\n"
+        "ai: pulled devstral-small-2:24b\n"
         "ai: digest verified for devstral-small-2:24b\n"
         "ai: sync completed (profile=MacBook)\n"
     )
@@ -215,20 +291,23 @@ def test_a_digest_mismatch_is_a_warning(
     )
 
 
-def test_a_pull_that_never_appears_in_the_list_fails(
+def test_a_pull_is_trusted_on_its_own_status(
     invoke: Callable[[list[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A pull the client does not then list is an error, not a success."""
+    """A pull that exits zero is reported as pulled, and the list is not read again."""
     fake = FakeOllama(installed_models=("qwen2.5:1.5b",), pull_installs=False)
     fake.install(monkeypatch)
-    assert invoke(["sync"]) == 1
+    assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
-    assert captured.out == "ai: pulling devstral-small-2:24b\n"
-    assert captured.err == (
-        "ai: error: devstral-small-2:24b was pulled but is not in 'ollama list'\n"
+    assert captured.out == (
+        "ai: 1 model(s) installed\n"
+        "ai: pulling devstral-small-2:24b\n"
+        "ai: pulled devstral-small-2:24b\n"
+        "ai: sync completed (profile=MacBook)\n"
     )
+    assert captured.err == ""
 
 
 def test_a_failed_pull_propagates_its_status(
@@ -273,6 +352,7 @@ def test_the_profile_flag_overrides_the_host(
     assert invoke(["sync", "--ollama-profile", "NixOS", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
+        "ai: 0 model(s) installed\n"
         "ai: [dry-run] would pull qwen2.5:1.5b\n"
         "ai: sync completed (profile=NixOS, not actually running due to --dry-run)\n"
     )
