@@ -93,7 +93,7 @@ def test_default_preset_runs_ghostscript_once_with_the_documented_argv(
     ]
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert captured.out.endswith(f"optimized: {pdf} (preset: default)\n")
+    assert captured.out.endswith(f"optimized: {pdf}, preset default\n")
 
 
 @pytest.mark.parametrize("preset", _PRESETS)
@@ -114,7 +114,7 @@ def test_every_documented_preset_reaches_ghostscript_as_one_argv_word(
     assert f"-dPDFSETTINGS=/{preset}" in words
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert captured.out.endswith(f"optimized: {pdf} (preset: {preset})\n")
+    assert captured.out.endswith(f"optimized: {pdf}, preset {preset}\n")
 
 
 def test_each_input_produces_its_own_invocation_and_output(
@@ -150,7 +150,7 @@ def test_the_original_is_kept_as_backup_after_a_successful_run(
 
     assert pdf.read_text(encoding="utf-8") == "optimized-by-stub\n"
     assert Path(f"{pdf}.bak").read_text(encoding="utf-8") == "original-bytes\n"
-    assert capsys.readouterr().out.endswith(f"optimized: {pdf} (preset: default)\n")
+    assert capsys.readouterr().out.endswith(f"optimized: {pdf}, preset default\n")
 
 
 def test_rm_bak_removes_the_backup_after_success(
@@ -167,7 +167,7 @@ def test_rm_bak_removes_the_backup_after_success(
     assert pdf.read_text(encoding="utf-8") == "optimized-by-stub\n"
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert captured.out.endswith(f"optimized: {pdf} (preset: default)\n")
+    assert captured.out.endswith(f"optimized: {pdf}, preset default\n")
 
 
 def test_an_unknown_preset_fails_before_ghostscript_runs(

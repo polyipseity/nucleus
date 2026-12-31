@@ -239,7 +239,7 @@ def test_a_model_section_hashes_the_deployed_copy(
     _desired(repo, {})
     assert verify.run(repo, "MacBook") == 0
     hex_digest = hashlib.sha256(b"abc").hexdigest()
-    assert f"{model.name} present (sha256:{hex_digest})" in capsys.readouterr().out
+    assert f"{model.name} present, sha256 {hex_digest}" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("section", _MODEL_SECTIONS)
@@ -341,8 +341,7 @@ def test_superpowers_symlink_must_point_into_the_store(
     _desired(repo, {})
     assert verify.run(repo, "MacBook") == 0
     assert (
-        "abc present (store path: /nix/store/abc-superpowers)"
-        in capsys.readouterr().out
+        "abc present, store path /nix/store/abc-superpowers" in capsys.readouterr().out
     )
 
     plugin.unlink()
@@ -374,7 +373,7 @@ def test_suggestions_and_extensions_only_warn(
     _desired(repo, {})
     assert verify.run(repo, "MacBook") == 0
     captured = capsys.readouterr()
-    assert "ms-python.python: expected 2024.1.0, installed 2024.2.0 (warn-only)" in (
+    assert "ms-python.python: expected 2024.1.0, installed 2024.2.0, warn-only" in (
         captured.err
     )
     assert "opencode: non-authoritative suggestion" in captured.err

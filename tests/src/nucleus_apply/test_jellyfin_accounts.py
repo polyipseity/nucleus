@@ -506,7 +506,7 @@ def test_a_missing_secret_file_skips_the_user(
         == ()
     )
     assert reported == [
-        "users/poly.yml not found; skipping account declarations for this user."
+        "users/poly.yml not found, skipping account declarations for this user"
     ]
 
 
@@ -532,4 +532,4 @@ def test_a_declaration_missing_its_keys_is_reported(
         )
         == ()
     )
-    assert "missing usernameSecretKey/passwordSecretKey" in reported[0]
+    assert "missing usernameSecretKey and passwordSecretKey" in reported[0]

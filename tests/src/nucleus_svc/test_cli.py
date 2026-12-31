@@ -463,7 +463,8 @@ def test_verify_treats_an_unconfigured_prefix_as_not_a_service(
     assert _run("verify") == 1
     captured = capsys.readouterr()
     assert (
-        "cloud-drive — no instances found (prefix 'local.cloud-mount.')" in captured.out
+        "cloud-drive — no instances found for prefix 'local.cloud-mount.'"
+        in captured.out
     )
     assert "verify summary: 2 changed, 0 unchanged" in captured.out
 
@@ -504,7 +505,7 @@ def test_verbose_start_reports_the_active_pid(
     _running_agent(runner)
     runner.rule(("launchctl", "start", "local.demo-agent"), code=0)
     assert _run("start", "demo-agent", "--verbose") == 0
-    assert "svc: start demo-agent → active (pid 4242)" in capsys.readouterr().out
+    assert "svc: start demo-agent → active, pid 4242" in capsys.readouterr().out
 
 
 def test_start_unblock_clears_the_record_first(

@@ -70,12 +70,12 @@ def sync_redis_service(
     if not enabled:
         if misc.service_exists(_REDIS_SERVICE, report=report, stage=stage):
             misc.remove_nucleus_service(_REDIS_SERVICE, report=report, stage=stage)
-            _report("redis", f"removed SCM service '{_REDIS_SERVICE}' (disabled)")
+            _report("redis", f"removed SCM service '{_REDIS_SERVICE}', disabled")
         return False
     binary = _binary("redis-server", program_data.parent / "Program Files")
     if binary is None:
         _report(
-            "redis", f"redis-server not found; installing via WinGet ({_REDIS_PACKAGE})"
+            "redis", f"redis-server not found, installing via WinGet {_REDIS_PACKAGE}"
         )
         _install(_REDIS_PACKAGE, report=report, stage=stage)
         binary = _binary("redis-server", program_data.parent / "Program Files")
@@ -152,13 +152,13 @@ def sync_postgres_service(
     if not enabled:
         if misc.service_exists(_POSTGRES_SERVICE, report=report, stage=stage):
             misc.remove_nucleus_service(_POSTGRES_SERVICE, report=report, stage=stage)
-            _report("postgres", f"removed SCM service '{_POSTGRES_SERVICE}' (disabled)")
+            _report("postgres", f"removed SCM service '{_POSTGRES_SERVICE}', disabled")
         return False
     programs = _postgres_programs(program_data.parent / "Program Files")
     if programs is None:
         _report(
             "postgres",
-            f"postgres binaries not found; installing via WinGet ({_POSTGRES_PACKAGE})",
+            f"postgres binaries not found, installing via WinGet {_POSTGRES_PACKAGE}",
         )
         _install(_POSTGRES_PACKAGE, report=report, stage=stage)
         programs = _postgres_programs(program_data.parent / "Program Files")
@@ -254,7 +254,7 @@ def sync_litellm_service(
     if not enabled:
         if misc.service_exists(_LITELLM_SERVICE, report=report, stage=stage):
             misc.remove_nucleus_service(_LITELLM_SERVICE, report=report, stage=stage)
-            _report("litellm", f"removed SCM service '{_LITELLM_SERVICE}' (disabled)")
+            _report("litellm", f"removed SCM service '{_LITELLM_SERVICE}', disabled")
         return False
     system = program_data / "nucleus" / "secrets"
     system.mkdir(parents=True, exist_ok=True)
@@ -263,7 +263,7 @@ def sync_litellm_service(
     if binary is None:
         _report(
             "litellm",
-            "binary not found; ensure Invoke-UvSetup has installed 'litellm[proxy]'",
+            "binary not found, ensure Invoke-UvSetup has installed 'litellm[proxy]'",
         )
         return False
     root = program_data / "nucleus" / "litellm"

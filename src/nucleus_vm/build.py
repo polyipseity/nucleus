@@ -125,8 +125,8 @@ def _build_type(resolved: context.Context, options: Options, vm_type: str) -> No
         builder(resolved, options, vm)
     except console.VmError as failure:
         console.say(
-            f"{vm_type} image build skipped for type {vm_type!r} "
-            f"(prerequisite missing or build failed; see above)"
+            f"{vm_type} image build skipped for type {vm_type!r}, "
+            f"prerequisite missing or build failed, see above"
         )
         console.warn(str(failure))
 
@@ -181,7 +181,7 @@ def _build_nixos(resolved: context.Context, options: Options, vm: manifest.Vm) -
             f"--configuration {guest_nix} -o <tmpdir>"
         )
         return
-    console.say(f"building NixOS image (system={system}, format={format_path.stem})...")
+    console.say(f"building NixOS image, system {system}, format {format_path.stem}...")
     with tempfile.TemporaryDirectory() as tmp:
         out_link = Path(tmp) / "result"
         stream.run(
@@ -227,8 +227,8 @@ def _build_macos(resolved: context.Context, options: Options, vm: manifest.Vm) -
     """Build the macOS type VM with the Packer Tart template."""
     if platform.system() != "Darwin":
         console.say(
-            "macOS guest build requires a macOS host (Tart uses "
-            "Virtualization.framework); skipping"
+            "macOS guest build requires a macOS host, Tart uses "
+            "Virtualization.framework, skipping"
         )
         return
     tools.require("tart")
@@ -242,7 +242,7 @@ def _build_macos(resolved: context.Context, options: Options, vm: manifest.Vm) -
             )
             return
         console.say(
-            f"macOS guest config/credential drift detected; rebuilding tart VM "
+            f"macOS guest config/credential drift detected, rebuilding tart VM "
             f"{vm.type!r}"
         )
         if options.dry_run:
@@ -282,7 +282,7 @@ def _build_macos(resolved: context.Context, options: Options, vm: manifest.Vm) -
     ]
     console.say(
         f"building macOS {_document_text(vm, 'macOS', 'version')} VM via Packer "
-        f"Tart (disk={disk_gib} GiB, mem={mem_gib} GiB, cpus={vm.cpus})..."
+        f"Tart, disk {disk_gib} GiB, mem {mem_gib} GiB, cpus {vm.cpus}..."
     )
     if options.dry_run:
         console.dry_run(f"cd {packer_dir} && {_redacted(argv)}")
@@ -320,7 +320,7 @@ def _build_windows(
             )
             return
         console.say(
-            f"Windows image guest config/credential drift detected; rebuilding: {image}"
+            f"Windows image guest config/credential drift detected, rebuilding: {image}"
         )
         if options.dry_run:
             console.dry_run(f"rm -f {image} {marker}")
@@ -349,8 +349,8 @@ def _build_windows(
         ".",
     ]
     console.say(
-        f"building Windows 11 image (disk={sizes.parse_size(vm.disk_size)} bytes, "
-        f"accelerator={resolved.accelerator})..."
+        f"building Windows 11 image, disk {sizes.parse_size(vm.disk_size)} bytes, "
+        f"accelerator {resolved.accelerator}..."
     )
     if options.dry_run:
         console.dry_run(f"cd {packer_dir} && {_redacted(argv)}")
@@ -518,7 +518,7 @@ def _android_userdata(vm: manifest.Vm, userdata: Path, options: Options) -> None
     if userdata.is_file():
         console.say(f"userdata disk already exists: {userdata}")
         return
-    console.say(f"creating userdata disk ({wanted} bytes)...")
+    console.say(f"creating userdata disk, {wanted} bytes...")
     stream.run(
         ["qemu-img", "create", "-f", "qcow2", str(userdata), str(wanted)],
         display=stream.Display.LIVE,
@@ -538,7 +538,7 @@ def _android_gsi(options: Options, vm: manifest.Vm, type_src: Path) -> None:
     """Extract the GSI payload when the manifest names one."""
     url = _document_text(vm, "Android", "gsiUrl")
     if not url:
-        console.say("no GSI URL set; skipping GSI download (Lineage-only)")
+        console.say("no GSI URL set, skipping GSI download, Lineage-only")
         return
     target = type_src / _ANDROID_GSI_IMAGE
     if target.is_file():

@@ -65,7 +65,7 @@ def run(argv: Sequence[str]) -> int:
         _support.warn(
             _LABEL,
             "unable to determine installed GIMP major.minor version from "
-            f"{_BUNDLE}; skipping sensitivity convergence.",
+            f"{_BUNDLE}, skipping sensitivity convergence",
         )
         return 0
     directory = _console_home(user.name) / _PROFILE / branch

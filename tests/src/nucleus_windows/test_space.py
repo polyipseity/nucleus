@@ -52,7 +52,7 @@ def test_check_system_drive_zero_skips_the_probe_and_emits_the_disabled_notice(
     )
     space.check_system_drive(0)
     assert (
-        "health: disk space check disabled (--min-free-bytes 0)\n"
+        "health: disk space check disabled by --min-free-bytes 0\n"
         in capsys.readouterr().out
     )
 

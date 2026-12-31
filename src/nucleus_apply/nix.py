@@ -209,7 +209,7 @@ def expired(wait: stream.WaitExpired) -> NoReturn:
     """Report the observed store-lock wait and end the run with status 124."""
     error(
         f"Nix store lock wait exceeded {wait.deadline}s after {wait.waited}s "
-        f"for {shlex.join(wait.argv)}; last output {wait.last_output_age:.0f}s ago; "
-        "aborting the command (NUCLEUS_STORE_LOCK_DEADLINE)",
+        f"for {shlex.join(wait.argv)}, last output {wait.last_output_age:.0f}s ago, "
+        "aborting the command, raise NUCLEUS_STORE_LOCK_DEADLINE to allow a longer wait",
         code=124,
     )

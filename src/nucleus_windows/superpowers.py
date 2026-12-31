@@ -263,7 +263,7 @@ def _converge_checkout(pin: _Pin, checkout: Path, effects: _Effects) -> None:
     """
     current = effects.head(checkout) if (checkout / ".git").exists() else None
     if current == pin.rev:
-        _report(Level.NOTICE, f"plugin already at {pin.rev}; skipping fetch")
+        _report(Level.NOTICE, f"plugin already at {pin.rev}, skipping fetch")
         return
     if current is None:
         checkout.parent.mkdir(parents=True, exist_ok=True)
@@ -319,7 +319,7 @@ def _disable(links: Sequence[Path], checkout: Path, effects: _Effects) -> None:
         if state == "checkout":
             _report(
                 Level.WARNING,
-                f"{link} is not a managed symlink; leaving it in place",
+                f"{link} is not a managed symlink, leaving it in place",
             )
             continue
         if state is None:

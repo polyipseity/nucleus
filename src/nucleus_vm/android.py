@@ -161,7 +161,7 @@ def wait_fastboot(guest: Android, *, timeout: float | None = None) -> None:
     if _fastboot_state(guest) == "fastboot":
         console.say(f"guest already in fastboot on {serial}")
         return
-    console.say(f"waiting for fastboot on {serial} (timeout {deadline:g}s)...")
+    console.say(f"waiting for fastboot on {serial}, timeout {deadline:g}s...")
     elapsed = 0.0
     last_hint = -float(_HINT_SECONDS)
     while elapsed < deadline:
@@ -213,7 +213,7 @@ def _wait_state(
     tools.require("adb")
     deadline = guest.timeout if timeout is None else timeout
     serial = adb_serial(guest.vm)
-    console.say(f"{message} on {serial} (timeout {deadline:g}s)...")
+    console.say(f"{message} on {serial}, timeout {deadline:g}s...")
     elapsed = 0.0
     last_hint = -float(_HINT_SECONDS)
     feature = ""
@@ -304,7 +304,7 @@ def wait_boot_completed(guest: Android, *, timeout: float | None = None) -> None
     tools.require("adb")
     deadline = guest.timeout if timeout is None else timeout
     serial = adb_serial(guest.vm)
-    console.say(f"waiting for booted guest on {serial} (timeout {deadline:g}s)...")
+    console.say(f"waiting for booted guest on {serial}, timeout {deadline:g}s...")
     elapsed = 0.0
     last_hint = -float(_HINT_SECONDS)
     state = ""

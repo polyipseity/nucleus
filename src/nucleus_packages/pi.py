@@ -116,7 +116,7 @@ def run(parsed: Parsed) -> int:
     environment = _environment(pi_binary, bun_dir, core_cli.value(parsed, "sed"))
     if not tools.executable(pi_binary):
         console.error(
-            f"{pi_binary} not found in nix store; cannot install pi packages",
+            f"{pi_binary} not found in nix store, cannot install pi packages",
             label=_LABEL,
         )
     _require_bun(bun_dir, environment)
@@ -171,7 +171,7 @@ def _require_bun(bun_dir: str, environment: Mapping[str, str]) -> None:
         completed = None
     if completed is None or not completed.ok:
         console.error(
-            f"{bun_dir}/bun is not runnable; pi spawns 'bun' for npm-installs",
+            f"{bun_dir}/bun is not runnable, pi spawns 'bun' for npm-installs",
             label=_LABEL,
         )
 

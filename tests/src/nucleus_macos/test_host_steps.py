@@ -172,7 +172,7 @@ def test_menu_bar_skips_the_writes_without_a_session(
     recorded = record(monkeypatch)
     assert configure_menu_bar.run(()) == 0
     assert recorded.calls == []
-    assert "skipped (no GUI session)." in capsys.readouterr().out
+    assert "skipped, no GUI session" in capsys.readouterr().out
 
 
 def test_menu_bar_fails_when_a_write_is_refused(
@@ -215,7 +215,7 @@ def test_mission_control_skips_without_a_session(
     headless(monkeypatch)
     record(monkeypatch)
     assert configure_mission_control.run(()) == 0
-    assert "skipping write." in capsys.readouterr().out
+    assert "skipping write" in capsys.readouterr().out
 
 
 def test_caps_lock_probes_the_state_in_the_console_session(
@@ -329,7 +329,7 @@ def test_caps_lock_skips_without_a_session(
     recorded = record(monkeypatch)
     assert configure_caps_lock.run(("0",)) == 0
     assert recorded.calls == []
-    assert "skipping hot-apply." in capsys.readouterr().out
+    assert "skipping hot-apply" in capsys.readouterr().out
 
 
 def test_unexpected_arguments_are_rejected(

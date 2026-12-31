@@ -648,7 +648,7 @@ def test_fake_wifi_skips_apply_when_wlan0_is_present(
     assert not [command for command in commands if command.startswith("(\n")]
     assert any("mkdir -p /data/adb/service.d" in command for command in commands)
     out = capsys.readouterr().out
-    assert "wlan0 already present on localhost:22040 (VirtWifi already joined)" in out
+    assert "wlan0 already present on localhost:22040, VirtWifi already joined" in out
 
 
 def test_fake_wifi_kickoff_failure_reports_diagnostics(
@@ -677,7 +677,7 @@ def test_fake_wifi_kickoff_failure_reports_diagnostics(
         android_config._fake_wifi(_guest(resolved))
     assert len(seams.guest("virt_wifi: module not loaded")) == 3
     err = capsys.readouterr().err
-    assert "could not collect fake Wi-Fi diagnostics (is Magisk su available?)" in err
+    assert "could not collect fake Wi-Fi diagnostics, is Magisk su available" in err
 
 
 def test_fake_wifi_wait_failure_reports_diagnostics(
@@ -729,7 +729,7 @@ def test_fake_wifi_persist_failure_warns_and_finishes(
         android_config._fake_wifi(_guest(resolved))
     captured = capsys.readouterr()
     assert (
-        "could not persist fake Wi-Fi script (Magisk service.d may be unavailable); "
+        "could not persist fake Wi-Fi script, Magisk service.d may be unavailable, "
         "re-run after reboot if needed" in captured.err
     )
     assert "fake Wi-Fi enabled on localhost:22040" in captured.out
@@ -795,7 +795,7 @@ def test_fake_wifi_revert_warns_when_adb_does_not_recover(
         android_config._fake_wifi_revert(_guest(resolved))
     err = capsys.readouterr().err
     assert (
-        "ADB did not recover within 4s after revert; if commands hang, run: "
+        "ADB did not recover within 4s after revert, if commands hang, run: "
         "adb disconnect localhost:22040 && adb connect localhost:22040"
     ) in err
 
@@ -812,7 +812,7 @@ def test_fake_wifi_revert_reports_eth0_when_wlan0_is_absent(
     assert f"rm -f {android_config._FAKE_WIFI_SERVICE}" in commands
     assert not [command for command in commands if command.startswith("(\n")]
     out = capsys.readouterr().out
-    assert "wlan0 already absent; eth0 is up on localhost:22040" in out
+    assert "wlan0 already absent, eth0 is up on localhost:22040" in out
     assert "fake Wi-Fi reverted on localhost:22040" in out
 
 

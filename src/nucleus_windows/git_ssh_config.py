@@ -245,7 +245,7 @@ def converge(
         if not home.is_dir():
             _report(
                 Level.WARNING,
-                f"User profile path for {user!r} does not exist; skipping.",
+                f"User profile path for {user!r} does not exist, skipping",
             )
             continue
         _converge_user(user, home, repo_root, host, enabled=enabled, effects=applied)
@@ -266,8 +266,8 @@ def _converge_user(
     if declared is None:
         _report(
             Level.WARNING,
-            f"Git identity payload for user {user!r} is missing or incomplete; "
-            "applying managed Git baseline only.",
+            f"Git identity payload for user {user!r} is missing or incomplete, "
+            "applying managed Git baseline only",
         )
     ssh = home / _SSH_CONFIG
     if enabled:

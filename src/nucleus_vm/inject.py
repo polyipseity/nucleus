@@ -68,7 +68,7 @@ def _targets(resolved: context.Context, options: Options) -> tuple[manifest.Vm, 
     for vm_id in options.arguments:
         vm = manifest.find(resolved.vms, vm_id)
         if vm is None:
-            console.error(f"VM {vm_id!r} not found in manifest; cannot inject")
+            console.error(f"VM {vm_id!r} not found in manifest, cannot inject")
         selected.append(vm)
     return tuple(selected)
 
@@ -77,14 +77,14 @@ def _inject(resolved: context.Context, options: Options, vm: manifest.Vm) -> Non
     """Inject ``vm``'s identity, skipping the cases that have no disk to edit."""
     if vm.type == "Android":
         console.say(
-            f"no disk injection for Android VM {vm.id!r} "
-            "(userdata disk is created empty; marker adoption only)"
+            f"no disk injection for Android VM {vm.id!r}, "
+            "userdata disk is created empty, marker adoption only"
         )
         return
     if vm.id in _running_ids(resolved):
         console.say(
-            f"VM {vm.id!r} is running; skipping in-place injection "
-            f"(stop it first, then re-run 'nucleus vm inject {vm.id}')"
+            f"VM {vm.id!r} is running, skipping in-place injection, "
+            f"stop it first, then re-run 'nucleus vm inject {vm.id}'"
         )
         return
     marker: Path | None = None
@@ -123,7 +123,7 @@ def _prepare_disk(
     expected = provision_marker.fingerprint(vm, resolved.vms_dir, credentials)
     if options.force and target.is_file():
         console.warn(
-            f"recreating data disk for {vm.id!r} (--force; this DESTROYS existing data)"
+            f"recreating data disk for {vm.id!r}, --force destroys existing data"
         )
         if options.dry_run:
             console.dry_run(f"rm -f {target} {marker}")
@@ -133,9 +133,9 @@ def _prepare_disk(
     if not target.is_file():
         if not options.force:
             console.error(
-                f"data disk not found for {vm.id!r}: {target} "
-                f"(run 'nucleus vm setup {vm.id}' first, "
-                "or pass --force to recreate it)"
+                f"data disk not found for {vm.id!r}: {target}, "
+                f"run 'nucleus vm setup {vm.id}' first, "
+                "or pass --force to recreate it"
             )
         if options.dry_run:
             console.dry_run(f"qemu-img create {target}")
@@ -152,7 +152,7 @@ def _credentials(resolved: context.Context, vm: manifest.Vm) -> Credentials:
     """
     if resolved.credentials is None:
         console.error(
-            "guest credentials not resolved; "
+            "guest credentials not resolved, "
             f"cannot inject {vm.type} identity for {vm.id!r}"
         )
     return resolved.credentials
@@ -189,8 +189,8 @@ def _free_nbd() -> Path:
         if not pid.exists():
             return Path(f"/dev/nbd{index}")
     console.error(
-        "no free NBD device; cannot attach the data disk for injection "
-        f"(all {_NBD_COUNT} are in use)"
+        "no free NBD device, cannot attach the data disk for injection, "
+        f"all {_NBD_COUNT} are in use"
     )
 
 
@@ -218,7 +218,7 @@ def _inject_nixos(
     if not guest_nix.is_file():
         console.error(f"guest config not found for NixOS VM {vm.id!r}: {guest_nix}")
     console.say(
-        f"injecting NixOS guest identity into {vm.id!r} (qemu-nbd + nixos-enter)"
+        f"injecting NixOS guest identity into {vm.id!r}, qemu-nbd + nixos-enter"
     )
     if options.dry_run:
         console.dry_run(f"qemu-nbd attach {target}; nixos-enter apply {guest_nix}")
@@ -243,14 +243,14 @@ def _inject_nixos(
         connected = True
         if not _wait_for_partition(partition):
             console.error(
-                f"partition {partition} did not appear; cannot mount {target}"
+                f"partition {partition} did not appear, cannot mount {target}"
             )
         if not _execute(["mount", "-o", "subvol=@", str(partition), str(mount_dir)]).ok:
             console.error(f"mount failed for {partition}")
         _write_guest_tree(resolved, vm, credentials, mount_dir)
         console.say(
-            f"applying guest config for {vm.id!r} via nixos-enter "
-            "(this can take a while)"
+            f"applying guest config for {vm.id!r} via nixos-enter, "
+            "this can take a while"
         )
         rebuild = _execute(
             [
@@ -318,11 +318,11 @@ def _inject_windows(
     target = resolved.disk(vm.id)
     if not target.is_file():
         console.error(
-            f"data disk not found for {vm.id!r}: {target} "
-            f"(run 'nucleus vm setup {vm.id}' first, "
-            "or pass --force to recreate it)"
+            f"data disk not found for {vm.id!r}: {target}, "
+            f"run 'nucleus vm setup {vm.id}' first, "
+            "or pass --force to recreate it"
         )
-    console.say(f"injecting Windows guest identity into {vm.id!r} (libguestfs offline)")
+    console.say(f"injecting Windows guest identity into {vm.id!r}, libguestfs offline")
     if options.dry_run:
         console.dry_run(
             f"virt-customize --in-place -a {target} --hostname {vm.hostname} "
@@ -361,14 +361,14 @@ def _inject_macos(resolved: context.Context, options: Options, vm: manifest.Vm) 
     registered = vm.id in names
     if registered and not options.force:
         console.say(
-            f"macOS VM {vm.id!r} already cloned from type base {vm.type!r}; "
-            "pass --force to re-clone (destructive)"
+            f"macOS VM {vm.id!r} already cloned from type base {vm.type!r}, "
+            "pass --force to re-clone, destructive"
         )
         return
     if registered:
         console.say(
-            f"re-cloning macOS VM {vm.id!r} from type base {vm.type!r} "
-            "(--force; this DESTROYS existing state)"
+            f"re-cloning macOS VM {vm.id!r} from type base {vm.type!r}, "
+            "--force destroys existing state"
         )
         if options.dry_run:
             console.dry_run(f"tart delete {vm.id}")
@@ -376,7 +376,7 @@ def _inject_macos(resolved: context.Context, options: Options, vm: manifest.Vm) 
             console.error(f"tart delete failed for macOS VM {vm.id!r}")
     if vm.type not in names:
         console.error(
-            f"type base VM {vm.type!r} not found in Tart; "
+            f"type base VM {vm.type!r} not found in Tart, "
             f"run 'nucleus vm build-system {vm.type}' first"
         )
     if options.dry_run:

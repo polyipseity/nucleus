@@ -106,7 +106,7 @@ def camilladsp_service(
         return
     binary = home / ".local" / "bin" / "camilladsp.exe"
     if not binary.is_file():
-        _say("camilladsp", f"binary not found at {binary}; run the setup first")
+        _say("camilladsp", f"binary not found at {binary}, run the setup first")
         return
     state_file.parent.mkdir(parents=True, exist_ok=True)
     argument = script_entries.camilladsp_autoconfig_arguments(
@@ -148,7 +148,7 @@ def camilladsp_gui_service(
     if not binary.is_file():
         _say(
             "camillagui-backend",
-            f"binary not found at {binary}; run the setup first",
+            f"binary not found at {binary}, run the setup first",
         )
         return
     _say("camillagui-backend", "task registration delegated to DSC")
@@ -215,7 +215,7 @@ def discord_music_rpc(
     if not on_path("discord-music-rpc"):
         _say(
             "discord-music-rpc",
-            "binary not found in PATH; run an apply to converge the uv install",
+            "binary not found in PATH, run an apply to converge the uv install",
         )
         return
     _say("discord-music-rpc", "task registration delegated to DSC")
@@ -233,7 +233,7 @@ def _remove(
     if tasks.existing(name, report=report, stage=stage) is None:
         return
     tasks.unregister(name, report=report, stage=stage)
-    _say(command, f"removed scheduled task '{name}' (disabled)")
+    _say(command, f"removed scheduled task '{name}', disabled")
 
 
 def _register(

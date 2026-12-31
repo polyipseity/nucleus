@@ -134,8 +134,8 @@ def test_an_empty_mount_table_warns_before_saying_not_mounted(
     runner.rule(("mount",), out="")
     assert mounts.contains("/mnt/clouds") is False
     assert capsys.readouterr().err == (
-        "svc-instances: warning: the mount table is empty; "
-        "assuming '/mnt/clouds' is not mounted.\n"
+        "svc-instances: warning: the mount table is empty, "
+        "assuming '/mnt/clouds' is not mounted\n"
     )
 
 

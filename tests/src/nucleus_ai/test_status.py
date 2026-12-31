@@ -45,7 +45,7 @@ def test_a_missing_client_is_named(
     FakeOllama(available=False).install(monkeypatch)
     assert invoke(["status"]) == 0
     assert capsys.readouterr().out == (
-        "ai: host: MacBook\nai: ollama: not available (binary not found)\n"
+        "ai: host: MacBook\nai: ollama: not available, binary not found\n"
     )
 
 
@@ -76,7 +76,7 @@ def test_an_up_to_date_set_says_so(
         "ai: host: MacBook\n"
         "ai: ollama: available\n"
         "ai: ollama server: responding\n"
-        "ai: desired models (MacBook profile): 2\n"
+        "ai: desired models for MacBook profile: 2\n"
         "ai: installed models: 2\n"
         "ai: model sync: up to date\n"
     )

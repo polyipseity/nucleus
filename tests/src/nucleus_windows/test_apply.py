@@ -523,7 +523,7 @@ def test_preflight_zero_min_free_skips_the_windows_space_probe(
     }
     apply_module._preflight(document, options)
     assert (
-        "health: disk space check disabled (--min-free-bytes 0)\n"
+        "health: disk space check disabled by --min-free-bytes 0\n"
         in capsys.readouterr().out
     )
 

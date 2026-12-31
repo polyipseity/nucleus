@@ -127,11 +127,11 @@ def _scoped(
 def _bun(lockfile: document.Object, desired: Mapping[str, tuple[str, ...]]) -> int:
     """Compare bun global pins against the global package file."""
     if not context.available("bun"):
-        console.say("not installed; skipping enforcement", label="bun")
+        console.say("not installed, skipping enforcement", label="bun")
         return 0
     global_json = Path.home() / _BUN_GLOBAL
     if not global_json.is_file():
-        console.say("no global package.json; skipping", label="bun")
+        console.say("no global package.json, skipping", label="bun")
         return 0
     dependencies: document.Object = {}
     try:
@@ -152,7 +152,7 @@ def _bun(lockfile: document.Object, desired: Mapping[str, tuple[str, ...]]) -> i
             continue
         if isinstance(value, Mapping):
             console.say(
-                f"{package}: VCS-pinned (rev) — not version-verifiable, skipping",
+                f"{package}: VCS-pinned rev — not version-verifiable, skipping",
                 label="bun",
             )
             continue
@@ -171,11 +171,11 @@ def _bun(lockfile: document.Object, desired: Mapping[str, tuple[str, ...]]) -> i
 def _uv(lockfile: document.Object, desired: Mapping[str, tuple[str, ...]]) -> int:
     """Compare uv tool pins against ``uv tool list`` and the PEP 610 records."""
     if not context.available("uv"):
-        console.say("not installed; skipping enforcement", label="uv")
+        console.say("not installed, skipping enforcement", label="uv")
         return 0
     listed = _run(("uv", "tool", "list")).stdout
     if not listed:
-        console.say("no tools installed; skipping", label="uv")
+        console.say("no tools installed, skipping", label="uv")
         return 0
     pins = document.as_object(lockfile.get("uv"))
     if pins is None:
@@ -254,11 +254,11 @@ def _cargo_binstall(
 ) -> int:
     """Compare cargo-binstall pins against ``cargo install --list``."""
     if not context.available("cargo"):
-        console.say("cargo not installed; skipping enforcement", label="cargo-binstall")
+        console.say("cargo not installed, skipping enforcement", label="cargo-binstall")
         return 0
     listed = _run(("cargo", "install", "--list")).stdout
     if not listed:
-        console.say("no crates installed; skipping", label="cargo-binstall")
+        console.say("no crates installed, skipping", label="cargo-binstall")
         return 0
     pins = document.as_object(lockfile.get("cargo-binstall"))
     if pins is None:
@@ -271,7 +271,7 @@ def _cargo_binstall(
             continue
         if isinstance(value, Mapping):
             console.say(
-                f"{crate}: VCS-pinned (rev) — not version-verifiable, skipping",
+                f"{crate}: VCS-pinned rev — not version-verifiable, skipping",
                 label="cargo-binstall",
             )
             continue
@@ -299,12 +299,12 @@ def _cargo_version(listed: str, crate: str) -> str:
 def _rustup(lockfile: document.Object) -> int:
     """Check the pinned stable toolchain is installed."""
     if not context.available("rustup"):
-        console.say("not installed; skipping enforcement", label="rustup")
+        console.say("not installed, skipping enforcement", label="rustup")
         return 0
     section = document.as_object(lockfile.get("rustup"))
     pin = document.as_text(document.member(section, "stable"))
     if not pin:
-        console.say("no stable pin in lockfile; skipping", label="rustup")
+        console.say("no stable pin in lockfile, skipping", label="rustup")
         return 0
     spec = f"stable-{pin}"
     listed = _run(("rustup", "toolchain", "list")).stdout
@@ -318,7 +318,7 @@ def _rustup(lockfile: document.Object) -> int:
 def _psgallery(lockfile: document.Object) -> int:
     """Compare PowerShell Gallery pins against the installed modules."""
     if not context.available("pwsh"):
-        console.say("not installed; skipping enforcement", label="psgallery")
+        console.say("not installed, skipping enforcement", label="psgallery")
         return 0
     pins = document.as_object(lockfile.get("psgallery"))
     if pins is None:
@@ -358,7 +358,7 @@ def _superpowers(lockfile: document.Object) -> int:
     pin = document.as_object(document.member(cursor, "superpowers"))
     revision = document.as_text(document.member(pin, "rev"))
     if not revision:
-        console.say("no superpowers pin in lockfile; skipping", label="superpowers")
+        console.say("no superpowers pin in lockfile, skipping", label="superpowers")
         return 0
     if not plugin.is_symlink():
         console.error_line(
@@ -371,7 +371,7 @@ def _superpowers(lockfile: document.Object) -> int:
             f"superpowers.{revision}: symlink target {target} is not a Nix store path"
         )
         return 1
-    console.say(f"{revision} present (store path: {target})", label="superpowers")
+    console.say(f"{revision} present, store path {target}", label="superpowers")
     return 0
 
 
@@ -414,7 +414,7 @@ def _model(lockfile: document.Object, section: str, noun: str) -> int:
             console.error_line(f"{section}.{name}: expected sha256:{want}, found {got}")
             failures += 1
         else:
-            console.say(f"{name} present (sha256:{want})", label=section)
+            console.say(f"{name} present, sha256 {want}", label=section)
     return failures
 
 
@@ -431,7 +431,7 @@ def _opencode(lockfile: document.Object) -> None:
     """Report every managed opencode entry as VCS-pinned, or skip without the CLI."""
     if not context.available("opencode"):
         console.say(
-            "no opencode CLI; skipping suggestions.opencode verify",
+            "no opencode CLI, skipping suggestions.opencode verify",
             label="opencode",
         )
         return
@@ -453,13 +453,13 @@ def _extensions(lockfile: document.Object, editor: str) -> None:
     if command == "code" and not context.available("code"):
         if not context.available("code-insiders"):
             console.say(
-                "no code CLI; skipping suggestions.vscode verify", label="vscode"
+                "no code CLI, skipping suggestions.vscode verify", label="vscode"
             )
             return
         command = "code-insiders"
     elif not context.available(command):
         console.say(
-            f"no {editor} CLI; skipping suggestions.{editor} verify", label=editor
+            f"no {editor} CLI, skipping suggestions.{editor} verify", label=editor
         )
         return
     installed = _run((command, "--list-extensions", "--show-versions")).stdout
@@ -475,12 +475,12 @@ def _extensions(lockfile: document.Object, editor: str) -> None:
         version = _extension_version(installed, package)
         if not version:
             console.warn(
-                f"{package}: expected {pin}, not installed (warn-only)",
+                f"{package}: expected {pin}, not installed, warn-only",
                 label=editor,
             )
         elif version != pin:
             console.warn(
-                f"{package}: expected {pin}, installed {version} (warn-only)",
+                f"{package}: expected {pin}, installed {version}, warn-only",
                 label=editor,
             )
 
@@ -501,8 +501,8 @@ def _suggestions(lockfile: document.Object) -> None:
         return
     for name in tuple(section):
         console.warn(
-            f"{name}: non-authoritative suggestion — not enforced "
-            "(warn-only per invariant)",
+            f"{name}: non-authoritative suggestion — not enforced, "
+            "warn-only per invariant",
             label=_SUGGESTIONS,
         )
 

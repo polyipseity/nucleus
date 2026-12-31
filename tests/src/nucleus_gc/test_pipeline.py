@@ -202,7 +202,7 @@ def test_failed_steps_are_summarised_and_exit_nonzero(
     assert _run(*arguments) == 1
     captured = capsys.readouterr()
     assert captured.err.splitlines() == [
-        "gc: warning: nix-collect-garbage exited 1 (expiry=7d)",
+        "gc: warning: nix-collect-garbage exited 1, expiry 7d",
         "gc: warning: vm-artifacts exited 2",
         "gc: warning: logs exited 3",
         "gc: error: failed steps: nix-collect-garbage (expiry=7d), vm-artifacts, logs",

@@ -308,7 +308,7 @@ def test_setup_macos_warns_when_tart_has_no_such_vm(
     provision._setup_macos(resolved, Options(), vm)
 
     captured = capsys.readouterr()
-    assert "tart VM 'MacBook' not found; Packer build may have failed" in captured.err
+    assert "tart VM 'MacBook' not found, Packer build may have failed" in captured.err
     assert not (resolved.vm_dir / "MacBook.utm").exists()
 
 
@@ -328,8 +328,7 @@ def test_setup_macos_reports_a_registered_tart_vm(
     provision._setup_macos(resolved, Options(), vm)
 
     assert (
-        "tart VM ready: MacBook (start with: tart run MacBook)"
-        in capsys.readouterr().out
+        "tart VM ready: MacBook, start with tart run MacBook" in capsys.readouterr().out
     )
     assert not any(_tool(call)[0] == "qemu-img" for call in tree.calls())
 
@@ -365,7 +364,7 @@ def test_a_linux_guest_without_an_image_is_only_named(
     assert not resolved.disk(vm.id).exists()
     assert not any(_tool(call) == ("qemu-img", "create") for call in tree.calls())
     captured = capsys.readouterr()
-    assert "configuring libvirt VM 'NixOS' (hosts: MacBook, NixOS)" in captured.out
+    assert "configuring libvirt VM 'NixOS', hosts MacBook, NixOS" in captured.out
     assert "image not found" in captured.err
 
 
@@ -388,7 +387,7 @@ def test_windows_android_userdata_is_created_when_absent(
         "qemu-img",
         f"create -f qcow2 {target} {_ANDROID_DISK}",
     ) in tree.calls()
-    assert f"creating Android userdata disk for 'Android' ({_ANDROID_DISK} bytes)" in (
+    assert f"creating Android userdata disk for 'Android', {_ANDROID_DISK} bytes" in (
         capsys.readouterr().out
     )
 

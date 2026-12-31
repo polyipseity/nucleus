@@ -43,7 +43,7 @@ def run(parsed: Parsed) -> int:
     # initialise rustup, and cargo-binstall depends on what it installs.
     if not tools.executable(rustup):
         console.error(
-            f"{rustup} not found in nix store; cannot initialise the Rust toolchain",
+            f"{rustup} not found in nix store, cannot initialise the Rust toolchain",
             label=_LABEL,
         )
     _run((rustup, "default", "none"), environment)

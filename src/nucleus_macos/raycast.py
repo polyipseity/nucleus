@@ -56,7 +56,7 @@ def ensure_alias(link: Path, target: Path) -> None:
         unprotect(link)
         link.unlink()
     elif link.exists():
-        _support.warn(NAME, f"keeping unmanaged app alias path {link} (not a symlink).")
+        _support.warn(NAME, f"keeping unmanaged app alias path {link}, not a symlink")
         return
     link.symlink_to(target)
     protect(link)

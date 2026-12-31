@@ -103,9 +103,9 @@ def icloud_service(document: Mapping[str, jsonio.JSON], remote_name: str) -> str
             found.add(service)
     if len(found) > 1:
         console.warn(
-            f"multiple iCloud services are configured for remote '{remote_name}'; "
+            f"multiple iCloud services are configured for remote '{remote_name}', "
             "defaulting remote setup to 'drive' and letting mount commands "
-            "override per entry."
+            "override per entry"
         )
         return "drive"
     return next(iter(found), "drive")

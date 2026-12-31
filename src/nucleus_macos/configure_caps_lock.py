@@ -57,7 +57,7 @@ def run(argv: Sequence[str]) -> int:
         )
     user = _support.console_user()
     if user is None:
-        _support.say(_LABEL, "no active non-root console user; skipping hot-apply.")
+        _support.say(_LABEL, "no active non-root console user, skipping hot-apply")
         return 0
     # WHY sys.executable: the host installs no Command Line Tools, so
     # /usr/bin/python3 is a stub that prompts for them instead of running.

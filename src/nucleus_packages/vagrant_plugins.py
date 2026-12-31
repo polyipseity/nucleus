@@ -62,7 +62,7 @@ def run(parsed: Parsed) -> int:
     if missing:
         name, version = missing[0]
         console.error(
-            f"provider {name} {version} did not load; vagrant reports: "
+            f"provider {name} {version} did not load, vagrant reports: "
             f"{_reported(reported)}",
             label=_LABEL,
         )
@@ -131,7 +131,7 @@ def _check_unmanaged(state_file: Path, installed: Mapping[str, JSON]) -> None:
     if registered != managed:
         console.error(
             f"{state_file} registers providers this repo does not manage "
-            f"[{registered}]; remove them with 'vagrant plugin uninstall' before "
+            f"[{registered}], remove them with 'vagrant plugin uninstall' before "
             "applying",
             label=_LABEL,
         )

@@ -42,7 +42,7 @@ def run(argv: Sequence[str]) -> int:
     if not _executable(mysides):
         _support.warn(
             NAME,
-            "mysides is unavailable; Finder favorites were not updated automatically.",
+            "mysides is unavailable, Finder favorites were not updated automatically",
         )
         return 0
     entries = favorites(document)
@@ -55,8 +55,8 @@ def run(argv: Sequence[str]) -> int:
     if actual != expected_order:
         _support.warn(
             NAME,
-            f"mysides reported sidebar order mismatch "
-            f"(expected: {expected_order}, actual: {actual}).",
+            f"mysides reported sidebar order mismatch, "
+            f"expected {expected_order}, actual {actual}",
         )
         failed = True
     _support.run((_support.KILLALL, "sharedfilelistd"))
@@ -125,7 +125,7 @@ def _reconcile_strict(entries: Sequence[dict[str, str]], mysides: str) -> bool:
         if completed.returncode != 0:
             _support.warn(
                 NAME,
-                f"failed to add Finder favorite '{entry['name']}' ({entry['url']}).",
+                f"failed to add Finder favorite '{entry['name']}', {entry['url']}",
             )
             failed = True
     _remove_default_extras(mysides, names)
@@ -190,8 +190,8 @@ def _list(mysides: str) -> str:
     reason = f": {detail}" if detail else ""
     _support.warn(
         NAME,
-        f"mysides list failed (exit {completed.returncode}{reason}); "
-        "the current sidebar could not be read.",
+        f"mysides list failed, exit {completed.returncode}{reason}, "
+        "the current sidebar could not be read",
     )
     return ""
 

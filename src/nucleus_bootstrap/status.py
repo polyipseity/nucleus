@@ -545,7 +545,7 @@ def _install_and_verify(
             if not meets_minimum(after):
                 console.error(
                     f"{dependency.name} {after.version} installed at "
-                    f"{after.path}; older than required {_pin_label(dependency)}"
+                    f"{after.path}, older than required {_pin_label(dependency)}"
                 )
             emit(installed_line(after))
 

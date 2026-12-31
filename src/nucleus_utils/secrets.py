@@ -514,13 +514,13 @@ def _adopt_ssh_key(public_key: Path, ssh_keygen: str, ssh_add: str) -> None:
     """
     if not public_key.is_file():
         warn(
-            f"managed SSH public key not found at '{public_key}'; skipping "
-            "fingerprint adoption."
+            f"managed SSH public key not found at '{public_key}', skipping "
+            "fingerprint adoption"
         )
         return
     fingerprint = _ssh_fingerprint(public_key, ssh_keygen)
     if fingerprint is None:
-        warn(f"could not extract fingerprint from '{public_key}'; skipping adoption.")
+        warn(f"could not extract fingerprint from '{public_key}', skipping adoption")
         return
     manifest = sops.default_user_root() / _MANAGED_SSH_KEYS
     previous = (
@@ -528,8 +528,8 @@ def _adopt_ssh_key(public_key: Path, ssh_keygen: str, ssh_add: str) -> None:
     )
     if previous != fingerprint:
         warn(
-            f"managed SSH key fingerprint changed ({previous} -> {fingerprint}); "
-            "flushing SSH agent."
+            f"managed SSH key fingerprint changed from {previous} to {fingerprint}, "
+            "flushing SSH agent"
         )
         # WHY the status is ignored: ssh-add refuses when no agent is running,
         # which means nothing needs flushing and the next connection loads the
@@ -587,9 +587,9 @@ def _derive_identity(ssh_to_age: str, owner_spec: str, destination: Path) -> Non
     """
     if not _HOST_KEY.is_file():
         warn(
-            f"{_HOST_KEY} absent; skipping age key derivation. This machine "
+            f"{_HOST_KEY} absent, skipping age key derivation. This machine "
             "cannot decrypt SOPS secrets as a device age recipient until the "
-            "host key is present and registered in .sops.yaml."
+            "host key is present and registered in .sops.yaml"
         )
         return
     owner = _owner(owner_spec)
@@ -636,7 +636,7 @@ def _owner(spec: str) -> _Owner:
 def _wait_for_sops(paths: Sequence[str]) -> int:
     """Wait for every named path to exist, or fail at the deadline."""
     if not paths:
-        error("no secret paths given; nothing to wait for")
+        error("no secret paths given, nothing to wait for")
         return 1
     try:
         deadline = int(os.environ.get(_WAIT_ENV, str(_DEFAULT_WAIT_SECONDS)))
@@ -647,7 +647,7 @@ def _wait_for_sops(paths: Sequence[str]) -> int:
     while True:
         missing = [path for path in paths if not os.path.exists(path)]
         if not missing:
-            say(f"materialized {len(paths)} secret file(s) after {waited} s")
+            say(f"materialized {len(paths)} secret files after {waited} s")
             return 0
         if waited >= deadline:
             names = "".join(f" {path}" for path in missing)

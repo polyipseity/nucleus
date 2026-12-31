@@ -81,7 +81,7 @@ def _environment(bun: str, node_gyp: str, python3: str, make: str) -> dict[str, 
 def _require(path: str, reason: str) -> None:
     """Report ``path`` as missing unless it is an executable file."""
     if not tools.executable(path):
-        console.error(f"{path} not found in nix store; {reason}", label=_LABEL)
+        console.error(f"{path} not found in nix store, {reason}", label=_LABEL)
 
 
 def _desired(document: str) -> list[tuple[str, str]]:
@@ -200,7 +200,7 @@ def _install(
         arguments = [bun, "install", "-g", "--linker", "hoisted"]
         if _allows(allowlist, name):
             console.say(
-                f"{name}: lifecycle scripts allowed (in lifecycle-allowlist)",
+                f"{name}: lifecycle scripts allowed in lifecycle-allowlist",
                 label=_LABEL,
             )
         else:

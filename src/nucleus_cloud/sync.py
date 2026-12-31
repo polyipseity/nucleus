@@ -69,7 +69,7 @@ def run(parsed: core_cli.Parsed) -> int:
         rows, document, name, host, replica_filter, dry_run, environment
     )
     if failures:
-        console.error(f"completed with {failures} failure(s)")
+        console.error(f"completed with {failures} failures")
     console.say("completed successfully")
     return 0
 
@@ -156,7 +156,7 @@ def _sync_replicas(
         if host == "MacBook" and provider == "iCloud" and mount_id == "iCloud":
             if _ensure_icloud_symlink(local_path, dry_run):
                 console.say(
-                    f"[{display}] skipping on macOS (native iCloud handles sync)"
+                    f"[{display}] skipping on macOS, native iCloud handles sync"
                 )
             else:
                 failures += 1
@@ -169,7 +169,7 @@ def _sync_replicas(
         blocked_roots = registry.replica_gc(document, name, provider, "blockedRoots")
         if direction != "pull":
             console.warn(
-                f"[{display}] unsupported direction '{direction}'; "
+                f"[{display}] unsupported direction '{direction}', "
                 "replicas are pull-only by policy"
             )
             failures += 1

@@ -46,7 +46,7 @@ def run(argv: Sequence[str]) -> int:
     _support.say(_LABEL, "disabling...")
     user = _support.console_user()
     if user is None:
-        _support.say(_LABEL, "skipped hotkey disable (no active non-root GUI session).")
+        _support.say(_LABEL, "skipped hotkey disable, no active non-root GUI session")
     else:
         for hotkey in HOTKEYS:
             completed = _support.run(

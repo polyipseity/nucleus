@@ -221,7 +221,7 @@ def test_a_running_guest_is_skipped(
 
     inject.run(Options())
 
-    assert "is running; skipping in-place injection" in capsys.readouterr().out
+    assert "is running, skipping in-place injection" in capsys.readouterr().out
     assert ran == []
 
 
@@ -303,7 +303,7 @@ def test_force_on_an_existing_disk_recreates_it(
     inject.run(Options(force=True))
 
     captured = capsys.readouterr()
-    assert "DESTROYS existing data" in captured.err
+    assert "destroys existing data" in captured.err
     assert recreated == [(target, resolved.system_image("Windows"))]
     assert target.read_text() == "disk"
 

@@ -52,8 +52,8 @@ class _LockWaitExpired(Exception):
 def _expired(wait: stream.WaitExpired) -> NoReturn:
     """Warn about the observed GC lock wait and end this collection with status 1."""
     console.warn(
-        f"timed out waiting for the Nix store lock after {wait.waited}s "
-        f"(deadline {wait.deadline}s, last output {wait.last_output_age:.0f}s ago)"
+        f"timed out waiting for the Nix store lock after {wait.waited}s, "
+        f"deadline {wait.deadline}s, last output {wait.last_output_age:.0f}s ago"
     )
     raise _LockWaitExpired
 
@@ -81,8 +81,8 @@ def collect_garbage(expiry: str) -> int:
         deadline=deadline,
         interval=interval,
         on_wait=lambda elapsed: console.say(
-            f"waiting for the Nix garbage collector lock (elapsed {elapsed}s, "
-            f"{deadline_text})"
+            f"waiting for the Nix garbage collector lock, elapsed {elapsed}s, "
+            f"{deadline_text}"
         ),
         on_expire=_expired,
     )
@@ -115,11 +115,11 @@ def expire_generations(
     ``nix-env`` is a skip with a line, never an error.
     """
     if not profile.exists():
-        console.say(f"profile '{profile}' not found; skipping generation expiry")
+        console.say(f"profile '{profile}' not found, skipping generation expiry")
         return 0
     nix_env = shutil.which("nix-env")
     if nix_env is None:
-        console.say(f"nix-env unavailable; skipping generation expiry for '{profile}'")
+        console.say(f"nix-env unavailable, skipping generation expiry for '{profile}'")
         return 0
     if dry_run:
         hint = " (via sudo)" if sudo_prefix else ""

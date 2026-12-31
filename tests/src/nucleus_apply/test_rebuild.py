@@ -365,7 +365,7 @@ def test_lock_wait_reports_immediate_notice_and_acquired_line(
     )
     out = capsys.readouterr().out
     assert (
-        "apply: [notice] waiting for the Nix store lock (elapsed 0s, deadline 900s)"
+        "apply: [notice] waiting for the Nix store lock, elapsed 0s, deadline 900s"
         in out
     )
     assert "apply: Nix store lock acquired after " in out

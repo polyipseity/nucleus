@@ -119,15 +119,15 @@ def pack(options: Options) -> int:
             if not dry_run and not deletion.remove(stale, recursive=True):
                 console.error_line(f"failed to remove build directory: {stale}")
     console.say(
-        "pack — summary: stripped regenerable wrappers; payload retained "
-        "(src, data, descriptors, tart/, README)"
+        "pack — summary: stripped regenerable wrappers, payload retained "
+        "src, data, descriptors, tart/, README"
     )
     console.say(
         "pack — next: copy the packed tree to the target host, then run "
         "'nucleus vm unpack' or 'nucleus vm setup' there"
     )
     if dry_run:
-        console.say("pack — dry-run: nothing was removed; pass --force to perform")
+        console.say("pack — dry-run: nothing was removed, pass --force to perform")
     console.done()
     return 0
 
@@ -145,7 +145,7 @@ def unpack(options: Options) -> int:
     descriptors = _descriptors(resolved.vm_dir)
     if not descriptors:
         console.notice(
-            f"unpack — no descriptors found in {resolved.vm_dir}; "
+            f"unpack — no descriptors found in {resolved.vm_dir}, "
             "run 'nucleus vm setup' to write them"
         )
         return 0
@@ -155,7 +155,7 @@ def unpack(options: Options) -> int:
     scripts.write_pack_unpack(resolved.scripts_dir, dry_run=options.dry_run)
     console.say(
         f"unpack — summary: regenerated wrappers for {len(descriptors)} "
-        f"descriptor(s) in {resolved.vm_dir}"
+        f"descriptors in {resolved.vm_dir}"
     )
     if options.dry_run:
         console.say("unpack — dry-run: nothing was regenerated")
@@ -185,7 +185,7 @@ def _unpack_descriptor(
         files.write_if_changed(document_path, text, mode, dry_run=options.dry_run)
     if not vm.enabled:
         console.say(
-            f"unpack — descriptor {vm_id!r} is disabled; scripts rendered, "
+            f"unpack — descriptor {vm_id!r} is disabled, scripts rendered, "
             "no bundle/domain"
         )
         return
@@ -195,7 +195,7 @@ def _unpack_descriptor(
         _unpack_libvirt(resolved, options, vm)
     else:
         console.say(
-            "unpack — Windows host: start/stop scripts re-rendered above; "
+            "unpack — Windows host: start/stop scripts re-rendered above, "
             f"no bundle/domain to regenerate for {vm_id!r}"
         )
 
@@ -204,7 +204,7 @@ def _unpack_utm(resolved: context.Context, options: Options, vm: manifest.Vm) ->
     """Recreate one UTM bundle from the plist template and the canonical disks."""
     if vm.type == _MACOS_TYPE:
         console.say(
-            f"unpack — macOS/tart guest {vm.id!r} is managed by Tart; "
+            f"unpack — macOS/tart guest {vm.id!r} is managed by Tart, "
             "nothing else to regenerate"
         )
         return
@@ -212,8 +212,8 @@ def _unpack_utm(resolved: context.Context, options: Options, vm: manifest.Vm) ->
     template = _UTM_TEMPLATE_DIR / f"{vm.id}-config.plist"
     if not template.is_file():
         console.warn(
-            f"unpack — UTM config template not found: {template} "
-            "(apply the macOS config on this host first)"
+            f"unpack — UTM config template not found: {template}, "
+            "apply the macOS config on this host first"
         )
         return
     console.say(f"unpack — recreating UTM bundle from descriptor: {bundle}")
@@ -252,8 +252,8 @@ def _unpack_libvirt(
     domain = _LIBVIRT_DIR / f"{vm.id}{_DOMAIN_SUFFIX}"
     if not domain.is_file():
         console.warn(
-            f"unpack — libvirt domain XML not found: {domain} "
-            "(apply the NixOS config on this host first)"
+            f"unpack — libvirt domain XML not found: {domain}, "
+            "apply the NixOS config on this host first"
         )
         return
     console.say(f"unpack — defining libvirt domain from descriptor: {vm.id}")
@@ -264,7 +264,7 @@ def _unpack_libvirt(
         block = manifest.as_object(vm.document.get("Android"))
         if block is None:
             console.warn(
-                f"unpack — descriptor {vm.id!r} declares no Android block; "
+                f"unpack — descriptor {vm.id!r} declares no Android block, "
                 "skipping domain"
             )
             return
@@ -282,7 +282,7 @@ def _unpack_libvirt(
     elif not _ensure_data_disk(resolved, vm, bundle=None):
         return
     if not _virsh("define", str(domain)):
-        console.warn(f"virsh define failed for {vm.id!r}; check libvirtd status")
+        console.warn(f"virsh define failed for {vm.id!r}, check libvirtd status")
 
 
 def _descriptors(
@@ -319,20 +319,20 @@ def _link_android_disks(resolved: context.Context, vm: manifest.Vm, data: Path) 
     block = manifest.as_object(vm.document.get("Android"))
     if block is None:
         console.warn(
-            f"unpack — descriptor {vm.id!r} declares no Android block; skipping bundle"
+            f"unpack — descriptor {vm.id!r} declares no Android block, skipping bundle"
         )
         return False
     userdata = resolved.data_dir / _text(block, "userdataImage")
     if not userdata.is_file():
         console.warn(
-            f"unpack — Android userdata missing: {userdata}; "
+            f"unpack — Android userdata missing: {userdata}, "
             f"skipping bundle for {vm.id!r}"
         )
         return False
     overlay = resolved.data_dir / f"{vm.id} (system).qcow2"
     if not overlay.is_file():
         console.warn(
-            f"unpack — Android system overlay missing: {overlay}; "
+            f"unpack — Android system overlay missing: {overlay}, "
             "run 'nucleus vm setup' then retry"
         )
         return False
@@ -358,8 +358,8 @@ def _ensure_data_disk(
     system_image = resolved.system_image(vm.type)
     if not system_image.is_file():
         console.warn(
-            f"unpack — system image missing: {system_image} "
-            "(re-provision or copy it back)"
+            f"unpack — system image missing: {system_image}, "
+            "re-provision or copy it back"
         )
         return False
     data_disk = resolved.disk(vm.id)
@@ -399,13 +399,13 @@ def _open_utm_bundle(bundle: Path, vm_id: str) -> None:
     console.say(f"opening UTM bundle in place: {bundle}")
     if not _open_bundle(bundle):
         console.warn(
-            f"opening {bundle} failed; ensure UTM can access the managed VM "
+            f"opening {bundle} failed, ensure UTM can access the managed VM "
             "directory and retry"
         )
         return
     if not _wait_registered(vm_id):
         console.warn(
-            f"UTM did not register VM {vm_id!r} within timeout; "
+            f"UTM did not register VM {vm_id!r} within timeout, "
             "open UTM and retry vm-unpack"
         )
         return

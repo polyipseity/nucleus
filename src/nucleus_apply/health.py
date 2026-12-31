@@ -58,7 +58,7 @@ def _check_disk_space(root: Path, min_free_bytes: int) -> None:
     """Require free bytes on the filesystem holding the Nix store."""
     if min_free_bytes == 0:
         console.say(
-            "disk space check disabled (--min-free-bytes 0)", label=_STREAM_LABEL
+            "disk space check disabled by --min-free-bytes 0", label=_STREAM_LABEL
         )
         return
     store = env.nix_store_path()
@@ -189,7 +189,7 @@ def _check_log_health(
                 )
     if failures:
         console.error(
-            f"log health checks failed ({failures} issue(s))", label=_STREAM_LABEL
+            f"log health checks failed with {failures} issues", label=_STREAM_LABEL
         )
     console.say("logs ok", label=_STREAM_LABEL)
 
@@ -212,11 +212,11 @@ def _scan(
         size = log.stat().st_size
         if size > max_size * 80 // 100:
             console.warn(
-                f"'{log}' ({size} bytes) exceeds 80% of rotation max ({max_size} bytes)"
+                f"'{log}' is {size} bytes, exceeds 80% of rotation max {max_size} bytes"
             )
         if size > max_size:
             console.notice(
-                f"'{log}' ({size} bytes) exceeds maxSize ({max_size} bytes); "
+                f"'{log}' is {size} bytes, exceeds maxSize {max_size} bytes, "
                 "rotating now"
             )
             _rotate(log, max_size, report=report, stage=stage)

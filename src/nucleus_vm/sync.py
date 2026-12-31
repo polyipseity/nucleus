@@ -79,8 +79,8 @@ def _sync_host(resolved: context.Context, options: Options) -> None:
         _sync_libvirt(resolved, options)
     else:
         console.say(
-            "Windows VM sync: start/stop scripts refreshed "
-            "(no hypervisor domain to define)"
+            "Windows VM sync: start/stop scripts refreshed, "
+            "no hypervisor domain to define"
         )
 
 
@@ -101,7 +101,7 @@ def _sync_utm(resolved: context.Context, options: Options) -> None:
 def _sync_libvirt(resolved: context.Context, options: Options) -> None:
     """Define each guest from the domain XML the NixOS module installed."""
     if not tools.which("virsh"):
-        console.say("virsh not found in PATH; libvirtd may not be enabled yet")
+        console.say("virsh not found in PATH, libvirtd may not be enabled yet")
         console.say("apply the NixOS configuration first so vms.nix activates libvirtd")
         return
     _start_default_network(options)
@@ -109,7 +109,7 @@ def _sync_libvirt(resolved: context.Context, options: Options) -> None:
         domain = _LIBVIRT_DIR / f"{vm.id}-domain.xml"
         if not domain.is_file():
             console.warn(
-                f"domain XML not found at {domain}; apply the NixOS config first"
+                f"domain XML not found at {domain}, apply the NixOS config first"
             )
             continue
         if options.dry_run:
@@ -117,7 +117,7 @@ def _sync_libvirt(resolved: context.Context, options: Options) -> None:
         elif _virsh("define", str(domain)):
             console.say(f"VM {vm.id!r} defined/updated in libvirt")
         else:
-            console.warn(f"virsh define failed for {vm.id!r}; check libvirtd status")
+            console.warn(f"virsh define failed for {vm.id!r}, check libvirtd status")
     console.say("NixOS VM sync complete")
 
 
@@ -147,12 +147,12 @@ def _start_default_network(options: Options) -> None:
         return
     if not _virsh("net-start", "default"):
         console.warn(
-            "failed to start libvirt default network; guest networking may be "
+            "failed to start libvirt default network, guest networking may be "
             "unavailable until it is started manually"
         )
     if not _virsh("net-autostart", "default"):
         console.warn(
-            "failed to mark libvirt default network for autostart; future boots "
+            "failed to mark libvirt default network for autostart, future boots "
             "may require manual recovery"
         )
 
@@ -166,8 +166,8 @@ def _warn_running(resolved: context.Context) -> None:
     for vm_id in running:
         if vm_id:
             console.warn(
-                f"VM {vm_id!r} is running; stop and restart it for config changes "
-                "(e.g. port forwards) to take effect"
+                f"VM {vm_id!r} is running, stop and restart it for config changes "
+                "such as port forwards to take effect"
             )
 
 

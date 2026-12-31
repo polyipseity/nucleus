@@ -190,7 +190,7 @@ def test_resize_refuses_a_running_vm(
     monkeypatch.setenv("QEMU_SIZE", "1000")
     monkeypatch.setenv("TART_JSON", json.dumps([{"Name": "NixOS", "Running": True}]))
     assert _run(*_repo(tree), "resize", "NixOS", "2kB") == 1
-    assert "is running; stop it before resizing" in capsys.readouterr().err
+    assert "is running, stop it before resizing" in capsys.readouterr().err
 
 
 @posix_double

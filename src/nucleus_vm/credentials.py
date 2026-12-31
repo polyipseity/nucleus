@@ -59,13 +59,13 @@ def resolve(repo_root: Path, host: str) -> Credentials:
     owner = _owner()
     if not owner:
         console.error(
-            "could not determine the per-user VM secret owner "
-            "(set NUCLEUS_VM_SECRET_OWNER to override)"
+            "could not determine the per-user VM secret owner, "
+            "set NUCLEUS_VM_SECRET_OWNER to override"
         )
     sops = shutil.which("sops")
     if sops is None:
         console.error(
-            "sops not found in PATH; cannot resolve VM guest credentials from SOPS"
+            "sops not found in PATH, cannot resolve VM guest credentials from SOPS"
         )
     registry = _registry(repo_root, host)
     secret_file = repo_root / "src" / "secrets" / "users" / f"{owner}.yml"

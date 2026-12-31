@@ -187,7 +187,7 @@ def _nix_store(sudo_prefix: Sequence[str]) -> int:
         (candidate for candidate in _SYSTEM_PROFILES if candidate.exists()), None
     )
     if profile is None:
-        console.say("no system profile found; skipping system generation expiry")
+        console.say("no system profile found, skipping system generation expiry")
     else:
         expired_prefix = (
             sudo_prefix if context.is_darwin() and not context.is_root() else ()
@@ -283,7 +283,7 @@ def _pipeline(
             status = nixgc.collect_garbage(schedule.nix_expiry)
             if status:
                 console.warn(
-                    f"nix-collect-garbage exited {status} (expiry={schedule.nix_expiry})"
+                    f"nix-collect-garbage exited {status}, expiry {schedule.nix_expiry}"
                 )
                 failures.append(f"nix-collect-garbage (expiry={schedule.nix_expiry})")
     if root_scheduler and flags.duperemove_gc:
@@ -355,7 +355,7 @@ def _pipeline(
                     console.warn(f"scoop cleanup exited with code {status}")
         elif not flags.dry_run:
             # WHY: a flag set shared across hosts should learn it did nothing here.
-            console.say("scoop unavailable; skipping scoop gc")
+            console.say("scoop unavailable, skipping scoop gc")
     if failures:
         console.die(f"failed steps: {', '.join(failures)}")
     console.done()
@@ -373,7 +373,7 @@ def _expire_system(
         (candidate for candidate in _SYSTEM_PROFILES if candidate.exists()), None
     )
     if profile is None:
-        console.say("no system profile found; skipping system generation expiry")
+        console.say("no system profile found, skipping system generation expiry")
         return 0
     return nixgc.expire_generations(
         profile,
@@ -403,7 +403,7 @@ def _expire_home_manager(
         username = target
     profile = _hm_profile(home, username)
     if profile is None:
-        console.say("no Home Manager profile found; skipping HM generation expiry")
+        console.say("no Home Manager profile found, skipping HM generation expiry")
         return 0
     # WHY this status ends the run: a failing nix-env stops the pipeline.
     return nixgc.expire_generations(

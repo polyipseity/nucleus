@@ -46,13 +46,13 @@ def run(argv: Sequence[str]) -> int:
     if user is None:
         _support.warn(
             NAME,
-            "no console user session (headless/SSH); Services rescan skipped",
+            "no console user session, headless or SSH, Services rescan skipped",
         )
         return 0
     if not rescan(pbs, launchctl, sudo, user.uid, user.name):
         _support.warn(
             NAME,
-            "pbs rescan failed; the Services menu may stay stale until the next login",
+            "pbs rescan failed, the Services menu may stay stale until the next login",
         )
     return 0
 

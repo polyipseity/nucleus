@@ -200,7 +200,7 @@ def _verify(
     if actual is None:
         return
     if actual != expected:
-        console.warn(f"digest mismatch for {model} (expected {expected}, got {actual})")
+        console.warn(f"digest mismatch for {model}, expected {expected}, got {actual}")
     elif not as_json:
         console.say(f"digest verified for {model}")
 

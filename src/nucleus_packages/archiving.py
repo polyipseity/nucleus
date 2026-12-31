@@ -36,17 +36,17 @@ def run(parsed: Parsed) -> int:
         raise usage_error(parsed, "7z path must not be empty")
     if not tools.executable(seven_zip):
         console.warn(
-            f"7z binary not found at {seven_zip}; archive extraction may fail.",
+            f"7z binary not found at {seven_zip}, archive extraction may fail",
             label=_LABEL,
         )
     elif not _functional(seven_zip):
         console.warn(
-            "7z exists but --help failed; archive handling may be broken.",
+            "7z exists but --help failed, archive handling may be broken",
             label=_LABEL,
         )
     if not Path(_KEKA).is_dir():
         console.warn(
-            "Keka.app not found in /Applications; GUI archiving unavailable.",
+            "Keka.app not found in /Applications, GUI archiving unavailable",
             label=_LABEL,
         )
     return 0

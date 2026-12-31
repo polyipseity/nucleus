@@ -158,7 +158,7 @@ def converge(
         applied.remove(record)
         _report(
             Level.WARNING,
-            f"rip.exe not found at {rip_exe}; run the scoop setup first",
+            f"rip.exe not found at {rip_exe}, run the scoop setup first",
         )
         return
 

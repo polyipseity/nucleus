@@ -301,7 +301,7 @@ def _run_root(guest: android.Android, command: str) -> bool:
 def _wait_root(guest: android.Android, *, timeout: float) -> bool:
     """Wait for a root shell to answer again after a guest link change."""
     serial = android.adb_serial(guest.vm)
-    console.say(f"waiting for ADB on {serial} to recover (timeout {timeout:g}s)...")
+    console.say(f"waiting for ADB on {serial} to recover, timeout {timeout:g}s...")
     guest.poll(_GRACE_SECONDS)
     elapsed = _GRACE_SECONDS
     while elapsed < timeout:
@@ -340,9 +340,7 @@ def _diagnostics(guest: android.Android) -> None:
         "2>/dev/null | grep -E 'CONFIG_VIRT_WIFI|CONFIG_CFG80211' || :; ip link show"
     )
     if not _run_root(guest, command):
-        console.warn(
-            "could not collect fake Wi-Fi diagnostics (is Magisk su available?)"
-        )
+        console.warn("could not collect fake Wi-Fi diagnostics, is Magisk su available")
 
 
 def _url(guest: android.Android, field: str) -> str:
@@ -423,7 +421,7 @@ def _fetch(url: str, dest: Path, *, described: str) -> Path:
 def _wait_sideload(guest: android.Android, *, timeout: float) -> bool:
     """Return whether the guest reached sideload mode before ``timeout``."""
     serial = android.adb_serial(guest.vm)
-    console.say(f"waiting for sideload ADB on {serial} (timeout {timeout:g}s)...")
+    console.say(f"waiting for sideload ADB on {serial}, timeout {timeout:g}s...")
     elapsed = 0.0
     hinted = -_HINT_SECONDS
     while elapsed < timeout:
@@ -439,7 +437,7 @@ def _wait_sideload(guest: android.Android, *, timeout: float) -> bool:
                 hinted = elapsed
             elif state == "unauthorized":
                 console.say(
-                    "ADB unauthorized — enable ADB in recovery (Advanced → Enable ADB)"
+                    "ADB unauthorized — enable ADB in recovery, Advanced → Enable ADB"
                 )
                 hinted = elapsed
         step = min(guest.tick(), timeout - elapsed)
@@ -452,8 +450,8 @@ def _wait_virt_wifi(guest: android.Android, *, timeout: float) -> bool:
     """Wait until ADB answers and ``wlan0`` exists after the VirtWifi join."""
     serial = android.adb_serial(guest.vm)
     console.say(
-        f"waiting for guest VirtWifi setup on {serial} (ADB reconnects after join; "
-        f"timeout {timeout:g}s)..."
+        f"waiting for guest VirtWifi setup on {serial}, ADB reconnects after join, "
+        f"timeout {timeout:g}s..."
     )
     guest.poll(_GRACE_SECONDS)
     elapsed = _GRACE_SECONDS
@@ -501,7 +499,7 @@ def _gapps(resolved: context.Context, guest: android.Android) -> None:
             "adb sideload failed; tap Install anyway on the VM if prompted, then retry"
         )
     console.say("MindTheGapps sideload finished")
-    console.say("next: reboot system; then --magisk, --root, --fake-wifi")
+    console.say("next: reboot system, then --magisk, --root, --fake-wifi")
 
 
 def _adb_keys(guest: android.Android) -> None:
@@ -532,7 +530,7 @@ def _adb_keys(guest: android.Android) -> None:
             f"guest must be in recovery or booted system for adb-keys; current state: "
             f"{state}"
         )
-    console.say(f"installed host ADB key on {serial} ({state})")
+    console.say(f"installed host ADB key on {serial}, {state}")
     if state in ("recovery", "sideload"):
         console.say("next: reboot system, then --magisk, --root, --fake-wifi")
 
@@ -731,15 +729,15 @@ def _flash_boot(guest: android.Android, image: Path) -> None:
     serial = android.adb_serial(guest.vm)
     fastboot = android.fastboot_serial(guest.vm)
     console.say(
-        f"rebooting to fastboot on {serial} (VM: Recovery → Advanced → Enter fastboot "
-        "if needed)..."
+        f"rebooting to fastboot on {serial}, VM: Recovery → Advanced → Enter fastboot "
+        "if needed..."
     )
     _execute(("adb", "-s", serial, "reboot", "bootloader"))
     android.wait_fastboot(guest, timeout=_FASTBOOT_TIMEOUT)
     if not _execute(("fastboot", "-s", fastboot, "flash", "boot", str(image))).ok:
         raise console.VmError(f"fastboot flash boot failed on {fastboot}")
     _execute(("fastboot", "-s", fastboot, "reboot"))
-    console.say("flashed Magisk boot image; waiting for system boot...")
+    console.say("flashed Magisk boot image, waiting for system boot...")
 
 
 def _install_apk(guest: android.Android, apk: Path) -> None:
@@ -752,7 +750,7 @@ def _install_apk(guest: android.Android, apk: Path) -> None:
             return
         if attempt + 1 < _INSTALL_ATTEMPTS:
             console.say(
-                "Magisk APK install not ready yet (guest may still be booting); "
+                "Magisk APK install not ready yet, guest may still be booting, "
                 "retrying..."
             )
             guest.poll(_RETRY_SECONDS)
@@ -808,14 +806,14 @@ def _magisk(resolved: context.Context, guest: android.Android) -> None:
             ) from exc
         _install_apk(guest, apk)
         console.say(
-            "next: open Magisk app on VM; complete environment-fix if prompted, then "
+            "next: open Magisk app on VM, complete environment-fix if prompted, then "
             "re-run --magisk"
         )
         if not _wait_su(guest, timeout=_SU_TIMEOUT):
             raise console.VmError(
                 "Magisk su not available; open Magisk app on VM, then retry --magisk"
             )
-    console.say(f"Magisk installed on {serial}; next: --root")
+    console.say(f"Magisk installed on {serial}, next: --root")
 
 
 def _root(guest: android.Android) -> None:
@@ -847,8 +845,8 @@ def _root(guest: android.Android) -> None:
         raise console.VmError("Magisk su not available after rooted debugging apply")
     _smoke_test_development(guest)
     console.say(
-        f"rooted debugging enabled on {serial} (Magisk su, "
-        f"persist.sys.root_access={_ROOT_ACCESS}); next: --fake-wifi"
+        f"rooted debugging enabled on {serial}, Magisk su, "
+        f"persist.sys.root_access={_ROOT_ACCESS}, next: --fake-wifi"
     )
 
 
@@ -856,7 +854,7 @@ def _restore_debuggable(guest: android.Android) -> None:
     """Repair ``ro.debuggable=1`` a prior broken ``--root`` left on a user build."""
     if _su_getprop(guest, "ro.debuggable") != "1":
         return
-    console.say("repairing ro.debuggable (was 1; restoring 0 for user build)...")
+    console.say("repairing ro.debuggable, was 1, restoring 0 for user build...")
     if not _run_root(guest, "resetprop ro.debuggable 0"):
         raise console.VmError("failed to restore ro.debuggable to 0")
 
@@ -921,10 +919,10 @@ def _fake_wifi(guest: android.Android) -> None:
     boot = _guest_payload("fake-wifi-boot.sh")
     setup = _guest_body(boot, payload="fake-wifi-boot.sh")
     if _su_link(guest, "wlan0"):
-        console.say(f"wlan0 already present on {serial} (VirtWifi already joined)")
+        console.say(f"wlan0 already present on {serial}, VirtWifi already joined")
     else:
         console.say(
-            f"loading virt_wifi and creating wlan0 on {serial} (ADB will reconnect)..."
+            f"loading virt_wifi and creating wlan0 on {serial}, ADB will reconnect..."
         )
         if not _run_root(guest, _async_guest_command(setup)):
             _diagnostics(guest)
@@ -943,8 +941,8 @@ def _fake_wifi(guest: android.Android) -> None:
         console.say(f"persisted fake Wi-Fi startup at {_FAKE_WIFI_SERVICE}")
     else:
         console.warn(
-            "could not persist fake Wi-Fi script (Magisk service.d may be "
-            "unavailable); re-run after reboot if needed"
+            "could not persist fake Wi-Fi script, Magisk service.d may be "
+            "unavailable, re-run after reboot if needed"
         )
     console.say(f"fake Wi-Fi enabled on {serial}")
 
@@ -964,11 +962,11 @@ def _fake_wifi_revert(guest: android.Android) -> None:
         _run_root(guest, _async_guest_command(revert))
         if not _wait_root(guest, timeout=_ADB_RECOVER_TIMEOUT):
             console.warn(
-                f"ADB did not recover within {_ADB_RECOVER_TIMEOUT:g}s after revert; if "
+                f"ADB did not recover within {_ADB_RECOVER_TIMEOUT:g}s after revert, if "
                 f"commands hang, run: adb disconnect {serial} && adb connect {serial}"
             )
     elif _su_link(guest, "eth0"):
-        console.say(f"wlan0 already absent; eth0 is up on {serial}")
+        console.say(f"wlan0 already absent, eth0 is up on {serial}")
     console.say(f"fake Wi-Fi reverted on {serial}")
 
 

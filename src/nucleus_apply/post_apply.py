@@ -58,11 +58,11 @@ class _Steps:
     def models(self, *, enabled: bool) -> None:
         """Sync the local model catalog, when the operator asked and the tools exist."""
         if not enabled:
-            console.say("--no-ai-sync set; skipping post-apply model sync", label="ai")
+            console.say("--no-ai-sync set, skipping post-apply model sync", label="ai")
             return
         if shutil.which("ollama") is None:
             console.say(
-                "ollama not found in PATH; skipping post-apply model sync", label="ai"
+                "ollama not found in PATH, skipping post-apply model sync", label="ai"
             )
             return
         console.say("post-apply AI model sync", label="ai")
@@ -76,14 +76,13 @@ class _Steps:
         """Create any missing replica trees, which needs ``--replica-sync``."""
         if not enabled:
             console.say(
-                "skipping post-apply replica sync (default; pass --replica-sync to "
-                "run now)",
+                "skipping post-apply replica sync, pass --replica-sync to run now",
                 label="replica-sync",
             )
             return
         if shutil.which("rclone") is None:
             console.say(
-                "rclone not found in PATH; skipping post-apply replica sync",
+                "rclone not found in PATH, skipping post-apply replica sync",
                 label="replica-sync",
             )
             return
@@ -98,7 +97,7 @@ class _Steps:
     def vm(self, *, setup: bool, sync: bool) -> None:
         """Provision the VMs, or refresh their shared config after a successful rebuild."""
         if setup:
-            console.say("post-apply VM provisioning (setup)", label="nucleus vm")
+            console.say("post-apply VM provisioning: setup", label="nucleus vm")
             if not self._logged(
                 self._command("vm", "setup", "--accept-gsi-license"), report=self.report
             ):
@@ -110,11 +109,11 @@ class _Steps:
             return
         if not sync:
             console.say(
-                "--no-vm-sync set; skipping post-apply VM config refresh",
+                "--no-vm-sync set, skipping post-apply VM config refresh",
                 label="nucleus vm",
             )
             return
-        console.say("post-apply VM config refresh (sync)", label="nucleus vm")
+        console.say("post-apply VM config refresh: sync", label="nucleus vm")
         if not self._logged(self._command("vm", "sync"), report=self.report):
             console.warn(
                 "vm failed: nucleus vm sync exited with an error", label="nucleus vm"

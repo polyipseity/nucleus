@@ -163,7 +163,7 @@ def test_a_corrupt_file_is_replaced_from_the_repo_source(
     (base / "chatLanguageModels.json").write_text("{ this is not valid json ")
     assert invoke_utils(editors, _arguments(repo, base)) == 0
     assert _models(base) == _REPO_MODELS
-    assert "is not valid JSON; replacing from repo source." in capsys.readouterr().err
+    assert "is not valid JSON, replacing from repo source" in capsys.readouterr().err
 
 
 def test_an_absent_file_is_copied_verbatim(

@@ -333,7 +333,7 @@ def test_a_missing_machine_age_key_only_warns(
     monkeypatch.setattr(sops, "default_machine_age_key_path", lambda: absent)
     assert _run(artifacts, private_key, ssh_keygen=_ssh_keygen()) == 0
     assert (
-        "missing; this machine cannot be a SOPS age device" in capsys.readouterr().err
+        "missing, this machine cannot be a SOPS age device" in capsys.readouterr().err
     )
 
 

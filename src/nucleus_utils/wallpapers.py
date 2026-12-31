@@ -313,14 +313,14 @@ def _remove_stale(request: _Request) -> None:
                 _fail(request.pictures, str(cause))
             entry.unlink()
             _say(
-                f"removed stale wallpaper symlink {entry.name} "
-                "(no matching overlay source)."
+                f"removed stale wallpaper symlink {entry.name}, "
+                "no matching overlay source"
             )
             continue
         if not entry.is_file() or entry.name in decrypted:
             continue
         entry.unlink()
-        _say(f"removed stale wallpaper {entry.name} (no matching overlay source).")
+        _say(f"removed stale wallpaper {entry.name}, no matching overlay source")
 
 
 def _assign(request: _Request) -> None:

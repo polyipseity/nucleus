@@ -91,7 +91,7 @@ def test_missing_registry_skips_the_step(
     assert logs.rotate_and_expire(tmp_path, options.Options(), sudo_prefix=()) == 0
     assert (
         capsys.readouterr().out
-        == "gc: services.json not found; skipping log rotation\n"
+        == "gc: services.json not found, skipping log rotation\n"
     )
 
 

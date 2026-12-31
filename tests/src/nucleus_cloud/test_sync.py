@@ -235,7 +235,7 @@ def test_sync_refuses_an_empty_local_path(
         "cloud: error: [Google Drive] replica declares no localPath; sync is refused\n"
         in captured.err
     )
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with 1 failures\n" in captured.err
     assert not runner.ran("chmod")
     assert not runner.ran("rclone", "sync")
 
@@ -256,7 +256,7 @@ def test_sync_refuses_an_absolute_local_path(
         f"cloud: error: [Google Drive] localPath '{escaped}' is absolute; "
         "sync is refused\n" in captured.err
     )
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with 1 failures\n" in captured.err
     assert not escaped.exists()
     assert not runner.ran("chmod")
     assert not runner.ran("rclone", "sync")
@@ -272,10 +272,10 @@ def test_sync_refuses_a_direction_other_than_pull(
     assert _run("sync", "--replica-id", "Push") == 1
     captured = capsys.readouterr()
     assert (
-        "cloud: warning: [Push] unsupported direction 'push'; "
+        "cloud: warning: [Push] unsupported direction 'push', "
         "replicas are pull-only by policy\n" in captured.err
     )
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with 1 failures\n" in captured.err
     assert not runner.ran("rclone", "sync")
 
 
@@ -298,7 +298,7 @@ def test_sync_fails_when_a_filters_file_is_missing(
     )
     assert runner.ran("chmod", "-R", "a-w", tree)
     assert not runner.ran("rclone", "sync")
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with 1 failures\n" in captured.err
 
 
 def test_sync_passes_the_provider_excludes(
@@ -413,7 +413,7 @@ def test_sync_skips_native_icloud_on_macos(
         in captured.out
     )
     assert (
-        "cloud: [iCloud Drive] skipping on macOS (native iCloud handles sync)\n"
+        "cloud: [iCloud Drive] skipping on macOS, native iCloud handles sync\n"
         in captured.out
     )
     assert not runner.ran("rclone", "sync")
@@ -434,7 +434,7 @@ def test_sync_reports_a_missing_native_icloud_target(
         f"cloud: error: [iCloud] native target missing at {native}; "
         "cannot protect iCloudReplica symlink\n" in captured.err
     )
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with 1 failures\n" in captured.err
     assert "skipping on macOS" not in captured.out
 
 
@@ -456,7 +456,7 @@ def test_an_already_linked_icloud_replica_is_accepted(
     assert _run("sync", "--replica-id", "iCloud") == 0
     assert not runner.ran("ln")
     assert (
-        "cloud: [iCloud Drive] skipping on macOS (native iCloud handles sync)\n"
+        "cloud: [iCloud Drive] skipping on macOS, native iCloud handles sync\n"
         in capsys.readouterr().out
     )
 

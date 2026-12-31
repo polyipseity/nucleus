@@ -312,7 +312,7 @@ def test_finder_sidebar_reports_a_failed_listing_probe(
     )
     with pytest.raises(_support.ActivationError):
         finder_sidebar.run((document, "jq", str(mysides), "Projects", "1"))
-    assert "mysides list failed (exit 3: segmentation fault)" in capsys.readouterr().err
+    assert "mysides list failed, exit 3: segmentation fault" in capsys.readouterr().err
 
 
 def test_finder_sidebar_keeps_a_managed_user_named_favorite(

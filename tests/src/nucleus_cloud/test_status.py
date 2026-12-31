@@ -116,9 +116,9 @@ def test_status_reports_up_down_and_the_unknown_state(
     captured = capsys.readouterr()
     assert f"cloud: Up up {home}/clouds/Up\n" in captured.out
     assert f"cloud: Down down {home}/clouds/Down\n" in captured.out
-    assert "cloud: --- Up log (last 20 lines) ---\n" in captured.out
+    assert "cloud: --- Up log, last 20 lines ---\n" in captured.out
     log = home / "logs" / "cloud-drive-mount-Up" / "mount.log"
-    assert f"cloud: (no log yet at {log})\n" in captured.out
+    assert f"cloud: no log yet at {log}\n" in captured.out
 
 
 def test_status_warns_when_the_mount_table_cannot_be_read(
@@ -135,7 +135,7 @@ def test_status_warns_when_the_mount_table_cannot_be_read(
     assert _run("status") == 0
     captured = capsys.readouterr()
     assert (
-        f"cloud: warning: Up state unknown (mount-status-1) at {home}/clouds/Up\n"
+        f"cloud: warning: Up state unknown, mount-status-1 at {home}/clouds/Up\n"
         in captured.err
     )
 
@@ -151,7 +151,7 @@ def test_status_warns_about_a_mount_without_a_local_path(
     assert _run("status") == 0
     captured = capsys.readouterr()
     assert (
-        "cloud: warning: cloud mount 'Empty' declares no local path; it is skipped\n"
+        "cloud: warning: cloud mount 'Empty' declares no local path, it is skipped\n"
         in captured.err
     )
     assert "cloud: no enabled cloud mounts" in captured.out
@@ -306,7 +306,7 @@ def test_restart_terminates_every_matching_rclone(
     assert _run("restart") == 0
     captured = capsys.readouterr()
     assert (
-        "cloud: iCloud rclone stopped; the platform manager remounts it within 30s\n"
+        "cloud: iCloud rclone stopped, the platform manager remounts it within 30s\n"
         in captured.out
     )
     assert runner.ran("kill", "-TERM", "4242")
@@ -327,7 +327,7 @@ def test_restart_reports_a_mount_without_a_process(
     runner.rule(("ps", "-eo", "pid=,args="), out="  1 /sbin/launchd\n")
     assert _run("restart") == 0
     assert capsys.readouterr().out == (
-        "cloud: iCloud has no running rclone; the platform manager starts it on "
+        "cloud: iCloud has no running rclone, the platform manager starts it on "
         "its next beat\n"
     )
     assert not runner.ran("kill")
@@ -346,7 +346,7 @@ def test_restart_skips_a_failed_process_scan(
     runner.rule(("ps", "-eo", "pid=,args="), code=1)
     assert _run("restart") == 0
     assert (
-        "cloud: warning: iCloud could not scan processes for the mount point; "
+        "cloud: warning: iCloud could not scan processes for the mount point, "
         "restart skipped\n" in capsys.readouterr().err
     )
 
@@ -371,7 +371,7 @@ def test_restart_finds_and_stops_rclone_through_cim_on_windows(
     )
     assert _run("restart") == 0
     assert (
-        "cloud: iCloud rclone stopped; the platform manager remounts it within 30s\n"
+        "cloud: iCloud rclone stopped, the platform manager remounts it within 30s\n"
         in capsys.readouterr().out
     )
     scan = _WINDOWS_SCAN
@@ -396,7 +396,7 @@ def test_restart_reports_a_failed_cim_scan_on_windows(
     runner.rule(("pwsh.exe",), code=1)
     assert _run("restart") == 0
     assert (
-        "cloud: warning: iCloud could not scan processes for the mount point; "
+        "cloud: warning: iCloud could not scan processes for the mount point, "
         "restart skipped\n" in capsys.readouterr().err
     )
     assert not runner.ran("pwsh.exe", "-NoProfile", "-Command", "Stop-Process")
@@ -415,7 +415,7 @@ def test_restart_reports_a_mount_without_a_process_on_windows(
     runner.rule(("pwsh.exe", "-NoProfile", "-Command", _WINDOWS_SCAN), out="")
     assert _run("restart") == 0
     assert capsys.readouterr().out == (
-        "cloud: iCloud has no running rclone; the platform manager starts it on "
+        "cloud: iCloud has no running rclone, the platform manager starts it on "
         "its next beat\n"
     )
     assert not runner.ran("pwsh.exe", "-NoProfile", "-Command", "Stop-Process")

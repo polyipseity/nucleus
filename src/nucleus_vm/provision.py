@@ -84,7 +84,7 @@ def _usable_image(vm: manifest.Vm, resolved: context.Context) -> Path | None:
     """
     image = resolved.system_image(vm.type)
     if not image.is_file():
-        console.warn(f"image not found: {image}; build failed or type not supported")
+        console.warn(f"image not found: {image}, build failed or type not supported")
         return None
     if not disk.validate(
         image, f"pre-built image for {vm.id}", sizes.parse_size(vm.min_image_size)
@@ -124,8 +124,8 @@ def _report_drift(vm: manifest.Vm, resolved: context.Context) -> None:
         provision_marker.refresh(marker, expected)
         return
     console.say(
-        f"guest provision drift detected for {vm.id!r}; run "
-        f"'nucleus vm inject {vm.id}' to re-inject in place (data disk preserved)"
+        f"guest provision drift detected for {vm.id!r}, run "
+        f"'nucleus vm inject {vm.id}' to re-inject in place, data disk preserved"
     )
 
 
@@ -135,14 +135,14 @@ def _setup_macos(resolved: context.Context, options: Options, vm: manifest.Vm) -
         names = _tart_names()
         if vm.id not in names:
             console.warn(
-                f"tart VM {vm.id!r} not found; Packer build may have failed "
+                f"tart VM {vm.id!r} not found, Packer build may have failed "
                 "or was skipped"
             )
             return
         if options.dry_run:
             console.dry_run(f"verify tart VM registration: {vm.id}")
         else:
-            console.say(f"tart VM ready: {vm.id} (start with: tart run {vm.id})")
+            console.say(f"tart VM ready: {vm.id}, start with tart run {vm.id}")
         return
     _setup_utm(resolved, options, vm)
 
@@ -151,13 +151,13 @@ def _setup_utm(resolved: context.Context, options: Options, vm: manifest.Vm) -> 
     """Configure one UTM bundle, linking the canonical disks into it."""
     if vm.type == _MACOS_TYPE:
         console.say(
-            f"macOS guest {vm.id!r} stays on Tart runtime; skipping UTM bundle "
+            f"macOS guest {vm.id!r} stays on Tart runtime, skipping UTM bundle "
             "provisioning for this VM"
         )
         return
     bundle = resolved.vm_dir / f"{vm.id}.utm"
     if bundle.is_dir():
-        console.say(f"UTM bundle already exists: {bundle}; refreshing config.plist")
+        console.say(f"UTM bundle already exists: {bundle}, refreshing config.plist")
     if not options.dry_run and _usable_image(vm, resolved) is None:
         return
     if options.dry_run:
@@ -182,7 +182,7 @@ def _setup_utm(resolved: context.Context, options: Options, vm: manifest.Vm) -> 
 
 def _setup_linux(resolved: context.Context, options: Options, vm: manifest.Vm) -> None:
     """Provision one libvirt guest's disks, then leave the domain to ``sync``."""
-    console.say(f"configuring libvirt VM {vm.name!r} (hosts: {', '.join(vm.hosts)})")
+    console.say(f"configuring libvirt VM {vm.name!r}, hosts {', '.join(vm.hosts)}")
     if (
         vm.type != _ANDROID_TYPE
         and not options.dry_run
@@ -197,9 +197,7 @@ def _setup_windows(
     resolved: context.Context, options: Options, vm: manifest.Vm
 ) -> None:
     """Provision one Windows host's QEMU disks."""
-    console.say(
-        f"configuring Windows QEMU VM {vm.name!r} (hosts: {', '.join(vm.hosts)})"
-    )
+    console.say(f"configuring Windows QEMU VM {vm.name!r}, hosts {', '.join(vm.hosts)}")
     if vm.type == _ANDROID_TYPE:
         _ensure_android_userdata(resolved, options, vm)
         return
@@ -220,7 +218,7 @@ def _ensure_android_userdata(
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     if not target.is_file():
-        console.say(f"creating Android userdata disk for {vm.id!r} ({wanted} bytes)")
+        console.say(f"creating Android userdata disk for {vm.id!r}, {wanted} bytes")
         stream.run(
             ["qemu-img", "create", "-f", "qcow2", str(target), str(wanted)],
             display=stream.Display.LIVE,
@@ -233,7 +231,7 @@ def _ensure_android_userdata(
     if current < wanted:
         console.say(
             f"growing Android userdata disk for {vm.id!r} from {current} to "
-            f"{wanted} bytes (grow-only)"
+            f"{wanted} bytes, grow-only"
         )
         disk.resize(target, wanted, shrink=False)
 

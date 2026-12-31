@@ -180,7 +180,7 @@ def _launchd_loaded(
 ) -> bool:
     """Return whether launchd knows ``target``, telling absence from a failed probe."""
     if shutil.which("launchctl") is None:
-        console.die(f"launchctl is unavailable; cannot probe {target}", label=_LABEL)
+        console.die(f"launchctl is unavailable, cannot probe {target}", label=_LABEL)
     effective = prefix if scope == "system" else ()
     domain = entry.get("launchdDomain")
     resolved = _resolve_target(
@@ -217,7 +217,7 @@ def _systemd_loaded(
 ) -> bool:
     """Return whether systemd holds ``target`` loaded, failing closed when unknown."""
     if shutil.which("systemctl") is None:
-        console.die(f"systemctl is unavailable; cannot probe {target}", label=_LABEL)
+        console.die(f"systemctl is unavailable, cannot probe {target}", label=_LABEL)
     scope_flag = "--system" if scope == "system" else "--user"
     unit = _instance(entry, target)
     if not _systemd_enabled(unit, scope_flag, report=report, stage=stage):

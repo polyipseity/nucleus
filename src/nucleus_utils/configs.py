@@ -265,7 +265,7 @@ def _provision_data_directory(parsed: Parsed, printer: Printer) -> int:
         elif operation == "symlink":
             _data_symlink(entry, printer)
         else:
-            printer.warn(f"unknown op: {_scalar(operation)} (skipped)")
+            printer.warn(f"unknown op: {_scalar(operation)}, skipped")
     printer.notice("data-directory provisioning complete")
     return 0
 

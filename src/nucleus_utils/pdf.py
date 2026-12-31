@@ -72,7 +72,7 @@ def run(parsed: Parsed) -> int:
             return 1
         if remove_backup:
             Path(backup).unlink(missing_ok=True)
-        say(f"optimized: {raw} (preset: {preset})")
+        say(f"optimized: {raw}, preset {preset}")
     return 0
 
 

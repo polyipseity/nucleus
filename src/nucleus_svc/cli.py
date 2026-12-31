@@ -474,7 +474,7 @@ def _run(parsed: Parsed, invocation: Invocation) -> int:
     if host not in ("MacBook", "NixOS"):
         console.error(f"unsupported host '{host}'")
     if options.domain_filter == "system" and not elevated and not sudo_available:
-        console.error("--system requires sudo; run as root or with sudo")
+        console.error("--system requires sudo, run as root or with sudo")
     options = _resolve_domain(options, elevated, sudo_available)
     if not options.action and not options.list_services:
         raise core_cli.UsageError(
@@ -538,7 +538,7 @@ def _resolve_domain(
         )
     domain = options.domain_filter or configured
     if domain == "all" and not elevated and not sudo_available:
-        console.error("system-domain operations require sudo; run as root or with sudo")
+        console.error("system-domain operations require sudo, run as root or with sudo")
     return replace(options, domain_filter=domain)
 
 
@@ -788,8 +788,8 @@ def _act(
             if status.get("running") is True:
                 pid = status.get("pid")
                 console.say(
-                    f"{action} {row.instance} → active "
-                    f"(pid {'-' if pid is None else pid})"
+                    f"{action} {row.instance} → active, "
+                    f"pid {'-' if pid is None else pid}"
                 )
     return overall
 

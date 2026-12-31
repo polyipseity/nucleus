@@ -74,7 +74,7 @@ def test_every_opted_in_step_runs(
     assert failed == ()
     out = capsys.readouterr().out
     assert "replica-sync: post-apply replica sync" in out
-    assert "vm-setup: post-apply VM provisioning (setup)" in out
+    assert "vm-setup: post-apply VM provisioning: setup" in out
     assert "running" not in out
 
 

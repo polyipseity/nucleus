@@ -61,7 +61,7 @@ def check_system_drive(
     if min_free_bytes == 0:
         output.emit(
             _LABEL,
-            "disk space check disabled (--min-free-bytes 0)",
+            "disk space check disabled by --min-free-bytes 0",
             level=None,
             palette=output.palette(),
             stdout=sys.stdout,

@@ -491,7 +491,7 @@ def _merge_into(link: Path, source: Path) -> None:
             link.read_text(encoding="utf-8"), source=str(link)
         )
     except ValueError:
-        warn(f"existing {link} is not valid JSON; replacing from repo source.")
+        warn(f"existing {link} is not valid JSON, replacing from repo source")
         fs.write_text_atomic(link, source.read_text(encoding="utf-8"))
         return
     try:

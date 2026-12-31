@@ -163,14 +163,14 @@ def _resolve_backend(
         except console.VmError as failure:
             if not fido_path.is_file():
                 raise
-            console.warn(f"Mido failed: {failure}; falling back to Fido")
+            console.warn(f"Mido failed: {failure}, falling back to Fido")
     else:
         if not fido_path.is_file():
             raise console.VmError(
                 "--windows-iso PATH is required when Windows.isoUrl is null and "
                 f"no Mido or Fido backend is available: {mido_path}; {fido_path}"
             )
-        console.warn(f"Mido script not found at {mido_path}; falling back to Fido")
+        console.warn(f"Mido script not found at {mido_path}, falling back to Fido")
     if options.dry_run:
         console.dry_run(f"resolve Windows installer URL via Fido {fido_path}")
         return None
@@ -185,7 +185,7 @@ def _download_fido(
 ) -> Path | None:
     """Ask Fido for the download URL and fetch it over curl."""
     edition = _windows_edition(vm)
-    console.say(f"resolving Windows installer URL via Fido ({fido_path})...")
+    console.say(f"resolving Windows installer URL via Fido, {fido_path}...")
     completed = _run(
         [
             process.executable("pwsh"),
@@ -237,7 +237,7 @@ def _download_mido(
     patch_path = mido_patch_path(resolved.vms_dir, options).absolute()
     if not patch_path.is_file():
         raise console.VmError(f"Mido patch file not found: {patch_path}")
-    console.say(f"resolving Windows installer via Mido ({mido_path})...")
+    console.say(f"resolving Windows installer via Mido, {mido_path}...")
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         script = work / "mido.sh"

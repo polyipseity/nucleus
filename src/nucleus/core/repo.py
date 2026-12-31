@@ -130,8 +130,8 @@ def script_repository_root(
         candidate = Path(override)
         if _in_store(candidate):
             warn(
-                f"NUCLEUS_REPO_ROOT points to Nix store path ({candidate}); "
-                "ignoring it; use the system repo-root file instead"
+                f"NUCLEUS_REPO_ROOT points to Nix store path {candidate}, "
+                "ignoring it, use the system repo-root file instead"
             )
         else:
             return _checkout(candidate.resolve(), f"NUCLEUS_REPO_ROOT '{override}'")
@@ -188,8 +188,8 @@ def _script_recorded_root(path: Path, *, warn: Callable[[str], None]) -> Path | 
     candidate = Path(recorded)
     if _in_store(candidate):
         warn(
-            f"system repo-root file points to Nix store path ({candidate}); "
-            "ignoring it; run nucleus apply to re-materialize the live path"
+            f"system repo-root file points to Nix store path {candidate}, "
+            "ignoring it, run nucleus apply to re-materialize the live path"
         )
         return None
     if not candidate.is_absolute():

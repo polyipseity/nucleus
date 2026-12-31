@@ -110,7 +110,7 @@ def _start_macos(resolved: context.Context, vm: Vm) -> None:
         if completed.ok:
             return
         console.warn(
-            f"{_UTMCTL} start failed for {vm.name}; opening the bundle instead"
+            f"{_UTMCTL} start failed for {vm.name}, opening the bundle instead"
         )
     bundle = resolved.vm_dir / f"{vm.id}.utm"
     if bundle.is_dir():
@@ -131,7 +131,7 @@ def _start_linux(vm: Vm) -> None:
         check=False,
     )
     if not completed.ok:
-        console.warn(f"virsh start failed (or VM already running): {vm.id}")
+        console.warn(f"virsh start failed, VM may already be running: {vm.id}")
     if tools.which("virt-viewer"):
         _exec(("virt-viewer", "--connect", "qemu:///system", vm.id))
     console.say(f"VM started: {vm.id}")
@@ -172,7 +172,7 @@ def _stop_linux(vm_id: str) -> None:
     if completed.ok:
         console.say(f"ACPI shutdown signal sent to '{vm_id}'")
         return
-    console.warn("virsh shutdown failed; trying virsh destroy...")
+    console.warn("virsh shutdown failed, trying virsh destroy...")
     _exec(("virsh", "destroy", vm_id))
 
 

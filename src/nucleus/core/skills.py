@@ -170,12 +170,12 @@ def clawhub_skills(
         _report(
             _CLAWHUB_LABEL,
             Level.NOTICE,
-            "disabled; skipping fetched skill sync",
+            "disabled, skipping fetched skill sync",
         )
         return
     slugs = _slugs(manifest, applied)
     if not slugs:
-        _report(_CLAWHUB_LABEL, Level.NOTICE, "no fetched skills in manifest; skipping")
+        _report(_CLAWHUB_LABEL, Level.NOTICE, "no fetched skills in manifest, skipping")
         return
     skills_dir.mkdir(parents=True, exist_ok=True)
     for slug in slugs:
@@ -300,7 +300,7 @@ def _prune_stale(
         _report(
             _SKILLS_LABEL,
             Level.NOTICE,
-            f"removed {what} for {child.name} (source removed)",
+            f"removed {what} for {child.name}, source removed",
         )
 
 
@@ -360,7 +360,7 @@ def _install(skill_path: Path, slug: str, effects: Effects) -> None:
             _report(
                 _CLAWHUB_LABEL,
                 Level.WARNING,
-                f"skipping {slug!r} — a committed-skill symlink exists at {skill_path}; "
+                f"skipping {slug!r} — a committed-skill symlink exists at {skill_path}, "
                 "remove it from clawhub-skills.json or from the agents overlay skills tree",
             )
             return
@@ -386,7 +386,7 @@ def _prune_unlisted(skills_dir: Path, slugs: Sequence[str], effects: Effects) ->
         _report(
             _CLAWHUB_LABEL,
             Level.NOTICE,
-            f"removing stale fetched skill {child.name!r} (removed from manifest)",
+            f"removing stale fetched skill {child.name!r}, removed from manifest",
         )
         effects.remove(child)
     _report(_CLAWHUB_LABEL, Level.NOTICE, "fetched skill sync complete")

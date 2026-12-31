@@ -44,10 +44,10 @@ def tool_caches() -> None:
     _clear(platform_root / _CARGO_BINSTALL, "cargo-binstall cache")
     _clear(rustup_home / "tmp", "rustup temporary cache")
     if shutil.which("cargo-cache") is None:
-        console.say("cargo-cache unavailable; skipping cargo cache gc")
+        console.say("cargo-cache unavailable, skipping cargo cache gc")
     elif not cargo_home.is_dir():
         console.say(
-            f"cargo cache directory '{cargo_home}' is missing; skipping cargo cache gc"
+            f"cargo cache directory '{cargo_home}' is missing, skipping cargo cache gc"
         )
     elif (
         stream.run(
@@ -58,7 +58,7 @@ def tool_caches() -> None:
         ).returncode
         != 0
     ):
-        console.warn("cargo-cache gc failed; continuing GC workflow")
+        console.warn("cargo-cache gc failed, continuing GC workflow")
     _clear(platform_root / _UV, "uv cache")
 
 
@@ -84,7 +84,7 @@ def ds_store() -> int:
 def sccache() -> None:
     """Stop the compiler cache server and clear its directory."""
     if shutil.which("sccache") is None:
-        console.warn("sccache unavailable; skipping sccache cache gc")
+        console.warn("sccache unavailable, skipping sccache cache gc")
         return
     console.say("sccache: clearing cache")
     # WHY best effort: sccache has no --clear flag and its server may not run.
@@ -107,7 +107,7 @@ def sccache() -> None:
 def ollama(root: Path) -> int:
     """Drop Ollama models the manifest no longer names, through the ai command."""
     if shutil.which("ollama") is None:
-        console.say("ollama unavailable; skipping ollama model gc")
+        console.say("ollama unavailable, skipping ollama model gc")
         return 0
     return stream.run(
         command_argv(root / "src", "ai", "sync", "--gc-only"),
@@ -120,7 +120,7 @@ def ollama(root: Path) -> int:
 def journald(expiry: str) -> None:
     """Vacuum the journal to ``expiry``, best effort on hosts without a journal."""
     if shutil.which("journalctl") is None:
-        console.say("journalctl unavailable; skipping journald vacuum")
+        console.say("journalctl unavailable, skipping journald vacuum")
         return
     # WHY best effort: a container or a non-systemd host has no journal to vacuum,
     # and that is a skip rather than a GC failure.
@@ -181,7 +181,7 @@ def scoop() -> int:
         raise console.GcError("USERPROFILE is unset; cannot locate the Scoop shims")
     shims = Path(profile) / "scoop" / "shims"
     if not (shims / "scoop.cmd").is_file():
-        console.say("scoop not installed; skipping scoop gc")
+        console.say("scoop not installed, skipping scoop gc")
         return 0
     console.say("cleaning scoop cache...")
     completed = stream.run(

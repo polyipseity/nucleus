@@ -203,7 +203,7 @@ def render_verify(
         if row.row_class == "pseudo":
             prefix = _text(row.entry, "service")
             console.notice(
-                f"{row.instance} — no instances found (prefix '{prefix}'); "
+                f"{row.instance} — no instances found for prefix '{prefix}', "
                 "nothing to verify"
             )
             continue
@@ -211,8 +211,8 @@ def render_verify(
             any_inactive = True
             changed += 1
             console.warn(
-                f"{row.instance} — configured but not loaded (run 'nucleus apply', "
-                "or start it with the service manager)"
+                f"{row.instance} — configured but not loaded, run 'nucleus apply', "
+                "or start it with the service manager"
             )
             continue
         if not _include(row, domain_filter):
@@ -230,8 +230,8 @@ def render_verify(
             any_inactive = True
             changed += 1
             console.warn(
-                f"{row.instance} — inactive "
-                f"({supervisor.diagnostic(row.entry, sudo_prefix)}); "
+                f"{row.instance} — inactive, "
+                f"{supervisor.diagnostic(row.entry, sudo_prefix)}, "
                 f"check 'nucleus svc logs {row.instance}'"
             )
         else:
@@ -301,7 +301,7 @@ def _refuse_unqueryable(
 ) -> None:
     """Abandon a listing that must report a system row it cannot probe."""
     if domain_filter == "all" and _unqueryable(row, elevated, sudo_available):
-        console.error("system-domain operations require sudo; run as root or with sudo")
+        console.error("system-domain operations require sudo, run as root or with sudo")
 
 
 def _live_line(row: registry_module.Row, status: Mapping[str, jsonio.JSON]) -> str:

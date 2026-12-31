@@ -69,7 +69,7 @@ def test_zero_min_free_disables_only_the_disk_check(
     health.run(Path("/repo"), min_free_bytes=0, secret_health=True, prefix=())
     assert seen == ["network", "secrets"]
     assert (
-        "health: disk space check disabled (--min-free-bytes 0)\n"
+        "health: disk space check disabled by --min-free-bytes 0\n"
         in capsys.readouterr().out
     )
 
@@ -344,7 +344,7 @@ def test_the_log_size_default_comes_from_the_shared_reader(
         (tmp_path, "maxSize", str(health.logs_settings.ROTATION_MAX_SIZE), "apply")
     ]
     captured = capsys.readouterr()
-    assert "exceeds maxSize (1024 bytes); rotating now" in captured.out
+    assert "is 2048 bytes, exceeds maxSize 1024 bytes, rotating now" in captured.out
     assert "health: logs ok\n" in captured.out
 
 

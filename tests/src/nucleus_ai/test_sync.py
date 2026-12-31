@@ -353,8 +353,8 @@ def test_a_digest_mismatch_is_a_warning(
     captured = capsys.readouterr()
     assert captured.out.endswith("ai: sync completed for MacBook\n")
     assert captured.err == (
-        "ai: warning: digest mismatch for devstral-small-2:24b "
-        "(expected sha256:a, got sha256:b)\n"
+        "ai: warning: digest mismatch for devstral-small-2:24b, "
+        "expected sha256:a, got sha256:b\n"
     )
 
 

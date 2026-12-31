@@ -492,7 +492,7 @@ def test_litellm_without_its_binary_reports_and_stops(
         is False
     )
     assert reported == [
-        "binary not found; ensure Invoke-UvSetup has installed 'litellm[proxy]'"
+        "binary not found, ensure Invoke-UvSetup has installed 'litellm[proxy]'"
     ]
 
 

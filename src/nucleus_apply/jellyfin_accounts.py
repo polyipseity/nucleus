@@ -149,7 +149,7 @@ def sync_accounts(
     if not ready(server, wait):
         _say(
             Level.WARNING,
-            f"API at {server.base_url} is not reachable; skipping account convergence.",
+            f"API at {server.base_url} is not reachable, skipping account convergence",
         )
         return ()
     token = admin_token(
@@ -256,7 +256,7 @@ def _converge(
     """Create or update one account, returning whether it converged."""
     listed = call(server, "GET", "/Users", token=token)
     if listed.status != 200:
-        _say(Level.WARNING, "failed to list users; stopping account convergence.")
+        _say(Level.WARNING, "failed to list users, stopping account convergence")
         raise JellyfinError("failed to list Jellyfin users")
     existing = _find(listed.body, account.username)
     if existing is None:
@@ -270,7 +270,7 @@ def _converge(
         if created.status != 200:
             _say(
                 Level.WARNING,
-                f"failed to create account '{account.username}' (HTTP {created.status}).",
+                f"failed to create account '{account.username}', HTTP {created.status}",
             )
             return False
         _say(None, f"created account '{account.username}'.")
@@ -287,16 +287,16 @@ def _converge(
     if detail.status != 200 or not isinstance(detail.body, dict):
         _say(
             Level.WARNING,
-            f"failed to query account details for '{account.username}' "
-            f"(HTTP {detail.status}).",
+            f"failed to query account details for '{account.username}', "
+            f"HTTP {detail.status}",
         )
         return False
     policy = as_object(detail.body).get("Policy")
     if not isinstance(policy, dict):
         _say(
             Level.WARNING,
-            f"missing policy payload for '{account.username}'; skipping admin "
-            "policy convergence.",
+            f"missing policy payload for '{account.username}', skipping admin "
+            "policy convergence",
         )
         return False
     current = as_object(policy).get("IsAdministrator") is True
@@ -315,8 +315,8 @@ def _converge(
         else:
             _say(
                 Level.WARNING,
-                f"failed to update admin policy for '{account.username}' "
-                f"(HTTP {updated.status}).",
+                f"failed to update admin policy for '{account.username}', "
+                f"HTTP {updated.status}",
             )
     # WHY authenticate before rewriting the password: the declared credentials
     # working is the only evidence that nothing needs changing, and rewriting a
@@ -335,7 +335,7 @@ def _converge(
         return True
     _say(
         Level.WARNING,
-        f"failed to update password for '{account.username}' (HTTP {rewritten.status}).",
+        f"failed to update password for '{account.username}', HTTP {rewritten.status}",
     )
     return False
 
@@ -477,8 +477,8 @@ def accounts(
         if not secret_file.is_file():
             _say(
                 Level.WARNING,
-                f"users/{name}.yml not found; skipping account declarations for "
-                "this user.",
+                f"users/{name}.yml not found, skipping account declarations for "
+                "this user",
             )
             continue
         try:
@@ -486,7 +486,7 @@ def accounts(
         except OSError as error:
             _say(
                 Level.WARNING,
-                f"failed to decrypt {secret_file}; skipping account declarations "
+                f"failed to decrypt {secret_file}, skipping account declarations "
                 f"for {name}: {error}",
             )
             continue
@@ -523,7 +523,7 @@ def _account(
             _say(
                 Level.WARNING,
                 f"account '{label}' for user '{owner}' is missing "
-                "usernameSecretKey/passwordSecretKey; skipping.",
+                "usernameSecretKey and passwordSecretKey, skipping",
             )
             continue
         username = secrets.get(username_key)
@@ -531,8 +531,8 @@ def _account(
         if not isinstance(username, str) or not isinstance(password, str):
             _say(
                 Level.WARNING,
-                f"account '{label}' for user '{owner}' has missing secret values; "
-                "skipping.",
+                f"account '{label}' for user '{owner}' has missing secret values, "
+                "skipping",
             )
             continue
         resolved.append(

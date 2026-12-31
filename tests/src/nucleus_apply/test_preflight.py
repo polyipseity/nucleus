@@ -37,8 +37,8 @@ def test_root_refusal_reports_the_apply_error_line(
     assert raised.value.code == 1
     assert raised.value.reported is True
     assert capsys.readouterr().err == (
-        "apply: error: this command must not be run as root. Run as a regular user "
-        "(sudo is used internally when needed).\n"
+        "apply: error: this command must not be run as root, run as a regular user, "
+        "sudo is used internally when needed\n"
     )
 
 

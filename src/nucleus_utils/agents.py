@@ -210,7 +210,7 @@ def _link_superpowers(parsed: Parsed, printer: Printer) -> int:
     # WHY the resolve: Windows reports a link's absolute target in its
     # extended-length form, so the stored text never equals the source there.
     if target.is_symlink() and target.resolve() == source.resolve():
-        printer.say("superpowers symlink already converged; skipping")
+        printer.say("superpowers symlink already converged, skipping")
         return 0
     if target.exists() and not target.is_symlink():
         raise AgentStepError(
@@ -250,7 +250,7 @@ def _link_superpowers_opencode(printer: Printer) -> int:
             unprotect_symlink(printer.command, link)
             link.unlink()
     elif link.exists():
-        printer.warn(f"{link} exists and is not a managed symlink; skipping")
+        printer.warn(f"{link} exists and is not a managed symlink, skipping")
     if link.exists() or link.is_symlink():
         return 0
     if _checkout_carries(plugin, _SUPERPOWERS_OPENCODE):
@@ -333,7 +333,7 @@ def _link_superpowers_extension(printer: Printer, link: Path) -> None:
             unprotect_symlink(printer.command, link)
             link.unlink()
     elif link.exists():
-        printer.warn(f"{link} exists and is not a managed symlink; skipping")
+        printer.warn(f"{link} exists and is not a managed symlink, skipping")
     if link.exists() or link.is_symlink():
         return
     if _checkout_carries(source, _SUPERPOWERS_PI):

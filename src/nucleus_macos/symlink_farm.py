@@ -77,8 +77,8 @@ def run(argv: Sequence[str]) -> int:
     collected = _sweep(entries, farm, log_file)
     _support.say(
         _LABEL,
-        f"{active} active symlinks, {collected} GC'd, {broken} dangling "
-        f"(log: {log_file})",
+        f"{active} active symlinks, {collected} GC'd, {broken} dangling, "
+        f"log {log_file}",
     )
     return 0
 
@@ -118,7 +118,7 @@ def _converge(
                 broken += 1
                 _support.warn(
                     _LABEL,
-                    f"{name} → {target} does not exist; the mapping in "
+                    f"{name} → {target} does not exist, the mapping in "
                     "apple-sdk-tools.nix points at a missing store path",
                 )
             continue

@@ -86,7 +86,7 @@ def contains(mount_point: str, *, announce: bool = True) -> bool:
             return True
         case "absent:empty":
             console.warn(
-                f"the mount table is empty; assuming '{mount_point}' is not mounted.",
+                f"the mount table is empty, assuming '{mount_point}' is not mounted",
                 label="svc-instances",
             )
             return False
@@ -96,8 +96,8 @@ def contains(mount_point: str, *, announce: bool = True) -> bool:
             return True
         case _:
             console.warn(
-                f"could not read the mount table (mount exited {kind.rsplit('-', 1)[-1]}); "
-                f"assuming '{mount_point}' is mounted.",
+                f"could not read the mount table, mount exited {kind.rsplit('-', 1)[-1]}, "
+                f"assuming '{mount_point}' is mounted",
                 label="svc-instances",
             )
             return True
@@ -162,8 +162,8 @@ def remount_until(
         if current.startswith("unknown:"):
             if not announced:
                 console.notice(
-                    f"the mount table for '{mount_point}' could not be read "
-                    f"({current.removeprefix('unknown:')}); waiting up to "
+                    f"the mount table for '{mount_point}' could not be read, "
+                    f"{current.removeprefix('unknown:')}, waiting up to "
                     f"{budget:g}s for it",
                     label="svc-instances",
                 )

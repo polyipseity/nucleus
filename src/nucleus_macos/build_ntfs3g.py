@@ -165,7 +165,7 @@ def run(
     # hard-errors, because that is a broken install rather than a deliberate one.
     if not _PROVIDER_LIB.is_file():
         _support.notice(
-            _LABEL, "build skipped: fuse-t absent (install the Homebrew cask fuse-t)"
+            _LABEL, "build skipped: fuse-t absent, install the Homebrew cask fuse-t"
         )
         return 0
     try:
@@ -179,12 +179,12 @@ def run(
         identity = provider_identity(PROVIDER_ROOT, provider_version(PROVIDER_ROOT))
     except ProviderError as cause:
         _support.fail(_LABEL, str(cause))
-    _support.say(_LABEL, f"building from source: {reason} (log: {LOG_FILE})")
+    _support.say(_LABEL, f"building from source: {reason}, log {LOG_FILE}")
     code = _build(build, digest, identity, report=report, stage=stage)
     if code != 0:
-        _support.error(_LABEL, f"BUILD FAILED (exit {code}); see {LOG_FILE.resolve()}")
+        _support.error(_LABEL, f"BUILD FAILED, exit {code}, see {LOG_FILE.resolve()}")
         return code
-    _support.say(_LABEL, f"build complete; log at {LOG_FILE.resolve()}")
+    _support.say(_LABEL, f"build complete, log at {LOG_FILE.resolve()}")
     return 0
 
 

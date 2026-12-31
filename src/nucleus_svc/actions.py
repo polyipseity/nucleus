@@ -120,7 +120,7 @@ def poll_ready(
         if not port:
             continue
         if not ports.wait_for_port(port, 5):
-            console.warn(f"{name} — running but port {port} ({host}) not listening")
+            console.warn(f"{name} — running but port {port} on {host} not listening")
             return status, False
     return status, True
 
@@ -361,8 +361,8 @@ def _ready(
     if ready:
         return True
     console.warn(
-        f"{name} — {verb} but not running "
-        f"({supervisor.diagnostic(entry, sudo_prefix)}); "
+        f"{name} — {verb} but not running, "
+        f"{supervisor.diagnostic(entry, sudo_prefix)}, "
         f"check 'nucleus svc logs {name}'"
     )
     return False

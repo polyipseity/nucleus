@@ -38,7 +38,7 @@ def nix_build_symlinks(root: Path, *, dry_run: bool) -> None:
     for candidate in _result_candidates(root):
         if not candidate.is_symlink():
             console.warn(
-                f"found non-symlink at {candidate} — skipping (not a Nix build artifact)"
+                f"found non-symlink at {candidate} — skipping, not a Nix build artifact"
             )
             continue
         found = True

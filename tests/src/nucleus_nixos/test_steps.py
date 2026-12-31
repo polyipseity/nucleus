@@ -192,7 +192,7 @@ def test_charge_limit_reports_unsupported_hardware(
     output = capsys.readouterr().out
     assert "charge_control_end_threshold is missing" in output
     assert "BAT0" in output
-    assert "no battery (BAT*)" not in output
+    assert "no battery BAT*" not in output
 
 
 def test_charge_limit_reports_an_absent_battery(
@@ -202,7 +202,7 @@ def test_charge_limit_reports_an_absent_battery(
     assert charge_limit.run((str(tmp_path),)) == 0
 
     output = capsys.readouterr().out
-    assert "no battery (BAT*)" in output
+    assert "no battery BAT*" in output
     assert "charge_control_end_threshold" not in output
 
 

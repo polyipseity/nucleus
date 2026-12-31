@@ -160,7 +160,7 @@ def converge(
     if not harnesses:
         _report(
             Level.NOTICE,
-            "no installed harness config directories; skipped provisioning",
+            "no installed harness config directories, skipped provisioning",
         )
         return
     argv = [
@@ -181,7 +181,7 @@ def converge(
     code = merge(argv)
     if code != 0:
         raise HarnessModelsError(f"merge-harness-models exited {code}")
-    _report(Level.NOTICE, f"merged model slots for {len(harnesses)} harness(es)")
+    _report(Level.NOTICE, f"merged model slots for {len(harnesses)} harnesses")
 
 
 def converge_live(

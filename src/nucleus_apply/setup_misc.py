@@ -54,11 +54,11 @@ def dev_directory(home: Path, *, enabled: bool) -> Path | None:
     A disabled step reports and touches nothing.
     """
     if not enabled:
-        _report(_DEV_COMMAND, "disabled; skipping")
+        _report(_DEV_COMMAND, "disabled, skipping")
         return None
     path = home / "dev"
     if path.is_dir():
-        _report(_DEV_COMMAND, f"{path} already exists; skipping")
+        _report(_DEV_COMMAND, f"{path} already exists, skipping")
         return None
     path.mkdir(parents=True, exist_ok=True)
     _report(_DEV_COMMAND, f"created {path}")

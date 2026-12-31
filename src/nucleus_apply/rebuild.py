@@ -170,7 +170,7 @@ def pin_flake_inputs(
         # WHY a warning: the inputs re-fetch next apply, so the pin really is a
         # GC optimisation rather than something activation needs.
         console.warn(
-            "flakeInputs build failed (inputs may re-fetch next apply)",
+            "flakeInputs build failed, inputs may re-fetch next apply",
             label="flake-inputs",
         )
         return
@@ -195,7 +195,7 @@ def pin_devshell(
             system = "x86_64-linux"
         case _:
             console.warn(
-                f"unsupported host '{name}'; skipping devShell pin",
+                f"unsupported host '{name}', skipping devShell pin",
                 label="devshell",
             )
             return
@@ -314,7 +314,7 @@ def rebuild(
         """Report an observed lock wait once at the start and every interval."""
         deadline_text = f"deadline {deadline}s" if deadline > 0 else "no deadline"
         console.notice(
-            f"waiting for the Nix store lock (elapsed {elapsed}s, {deadline_text})"
+            f"waiting for the Nix store lock, elapsed {elapsed}s, {deadline_text}"
         )
 
     def acquired(elapsed: int) -> None:
@@ -355,9 +355,7 @@ def _whole_seconds(name: str, default: int) -> int:
     raw = os.environ.get(name) or str(default)
     if not raw.isdigit():
         # WHY status 2: a configuration mistake aborts with status 2.
-        console.error(
-            f"store lock deadline must be whole seconds (got '{raw}')", code=2
-        )
+        console.error(f"store lock deadline must be whole seconds, got '{raw}'", code=2)
     return int(raw)
 
 

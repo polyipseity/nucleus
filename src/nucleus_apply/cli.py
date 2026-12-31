@@ -892,8 +892,8 @@ def _darwin(
     """Run the nix-darwin order: keys, health, pre-build, pins, rebuild, post-apply."""
     if options.target_user:
         console.say(
-            "--user is ignored on Darwin system rebuilds (host-level "
-            "configuration selects the Home Manager user)."
+            "--user is ignored on Darwin system rebuilds, host-level "
+            "configuration selects the Home Manager user"
         )
     session = _sudo_session(report=report, stage="preflight")
     started = False
@@ -975,8 +975,8 @@ def _linux(
     if _nixos():
         if options.target_user:
             console.say(
-                "--user is ignored on NixOS system rebuilds (host-level "
-                "configuration selects the Home Manager user)."
+                "--user is ignored on NixOS system rebuilds, host-level "
+                "configuration selects the Home Manager user"
             )
         session = _sudo_session(report=report, stage="preflight")
         try:

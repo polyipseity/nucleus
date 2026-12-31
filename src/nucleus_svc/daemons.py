@@ -420,7 +420,7 @@ def _wait_for_redis() -> bool:
     if remaining == 0 and not _redis_reachable(host, port):
         console.warn(
             f"WARNING Redis not reachable at {host}:{port} after timeout, "
-            "starting litellm anyway (it will reconnect)",
+            "starting litellm anyway, it will reconnect",
             label=_LITELLM,
         )
     return True

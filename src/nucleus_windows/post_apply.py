@@ -97,10 +97,10 @@ def _sync_models(
 ) -> tuple[str, ...]:
     """Sync the models, unless the flag or a missing runtime says to skip."""
     if options.no_ai_sync:
-        _report("ai", "-NoAISync set; skipping post-apply model sync")
+        _report("ai", "-NoAISync set, skipping post-apply model sync")
         return ()
     if not available("ollama"):
-        _report("ai", "ollama not found in PATH; skipping post-apply model sync")
+        _report("ai", "ollama not found in PATH, skipping post-apply model sync")
         return ()
     _report("ai", "post-apply AI model sync")
     return (
@@ -120,12 +120,12 @@ def _sync_replica(
     if not options.replica_sync:
         _report(
             "replica-sync",
-            "skipping post-apply replica sync (default; pass -ReplicaSync to run now)",
+            "skipping post-apply replica sync, pass -ReplicaSync to run now",
         )
         return ()
     if not available("rclone"):
         _report(
-            "replica-sync", "rclone not found in PATH; skipping post-apply replica sync"
+            "replica-sync", "rclone not found in PATH, skipping post-apply replica sync"
         )
         return ()
     _report("replica-sync", "post-apply replica sync")
@@ -146,7 +146,7 @@ def _sync_vms(
 ) -> tuple[str, ...]:
     """Provision the VMs, or refresh their configuration when they already exist."""
     if options.vm_setup:
-        _report("vm-setup", "post-apply VM provisioning (setup)")
+        _report("vm-setup", "post-apply VM provisioning: setup")
         return (
             ()
             if _attempt(
@@ -158,7 +158,7 @@ def _sync_vms(
             else ("vm-setup",)
         )
     if options.no_vm_sync:
-        _report("vm-sync", "-NoVMSync set; skipping post-apply VM config refresh")
+        _report("vm-sync", "-NoVMSync set, skipping post-apply VM config refresh")
         return ()
     _report("vm-sync", "post-apply VM config refresh")
     return (

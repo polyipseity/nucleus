@@ -154,7 +154,7 @@ def test_reset_leaves_a_non_symlink_icloud_path(
     captured = capsys.readouterr()
     assert (
         "cloud: warning: [iCloud] expected iCloud drive symlink at "
-        f"'{home / 'clouds' / 'iCloud'}'; leaving non-symlink path untouched\n"
+        f"'{home / 'clouds' / 'iCloud'}', leaving non-symlink path untouched\n"
         in captured.err
     )
     assert not runner.ran("rm")
@@ -202,7 +202,7 @@ def test_reset_counts_failures_and_exits_non_zero(
     runner.rule(("rm", "-rf", "--"), code=1, err="rm: cannot remove\n")
     assert _run("reset") == 1
     captured = capsys.readouterr()
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with 1 failures\n" in captured.err
     assert "completed successfully" not in captured.out
 
 

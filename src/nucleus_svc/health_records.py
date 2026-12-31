@@ -381,8 +381,8 @@ class HealthStore:
         if stamps is None:
             if not quiet:
                 console.warn(
-                    f"service-health: unreadable health record for {instance} "
-                    "(restart count)"
+                    f"service-health: unreadable health record for {instance}, "
+                    "restart count"
                 )
             return 0
         return _hourly_restarts(stamps)
@@ -419,8 +419,8 @@ class HealthStore:
         if _restart_stamps(record) is None:
             if not quiet:
                 console.warn(
-                    f"service-health: unreadable health record for {instance} "
-                    "(restart count)"
+                    f"service-health: unreadable health record for {instance}, "
+                    "restart count"
                 )
             return "OK"
         if self.is_looping(instance):
