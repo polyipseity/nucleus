@@ -327,6 +327,39 @@ def test_a_checkout_without_the_rv_manifest_fails(
     assert "src/lockfiles/rproject.toml: rv manifest not found" in reported
 
 
+def test_a_malformed_rv_manifest_is_reported(tmp_path: Path) -> None:
+    """A manifest that is not TOML fails, naming the manifest once."""
+    root = _repo(tmp_path)
+    (root / "src" / "lockfiles" / "rproject.toml").write_text(
+        "[project", encoding="utf-8"
+    )
+    assert activation_sources._rv_lockfile_problems(root) == (
+        "src/lockfiles/rproject.toml: rv manifest is not valid TOML",
+    )
+
+
+def test_a_malformed_rv_lockfile_is_reported(tmp_path: Path) -> None:
+    """A lockfile that is not TOML fails, naming the lockfile once."""
+    root = _repo(tmp_path)
+    (root / "src" / "lockfiles" / "rv.lock").write_text("[[packages]", encoding="utf-8")
+    assert activation_sources._rv_lockfile_problems(root) == (
+        "src/lockfiles/rv.lock: rv lockfile is not valid TOML",
+    )
+
+
+def test_a_package_declared_twice_is_reported_once(tmp_path: Path) -> None:
+    """A manifest repeating a package prints one uncovered line, not two."""
+    root = _repo(tmp_path)
+    (root / "src" / "lockfiles" / "rproject.toml").write_text(
+        '[project]\nname = "test"\ndependencies = ["DBI", "jsonlite", "DBI"]\n',
+        encoding="utf-8",
+    )
+    _write_lockfile(root, ("DBI",))
+    assert activation_sources._rv_lockfile_problems(root) == (
+        "src/lockfiles/rv.lock: declared rv package 'jsonlite' is not covered",
+    )
+
+
 def test_the_real_checkout_declares_the_expected_rv_entry(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

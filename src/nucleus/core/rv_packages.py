@@ -211,11 +211,11 @@ def _toml(path: Path, subject: str) -> Mapping[str, object]:
     except FileNotFoundError as cause:
         raise RvPackagesError(f"{subject} not found") from cause
     except OSError as cause:
-        raise RvPackagesError(f"{subject} cannot be read: {cause}") from cause
+        raise RvPackagesError(f"{subject} cannot be read") from cause
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as cause:
-        raise RvPackagesError(f"{subject} is not valid TOML: {cause}") from cause
+        raise RvPackagesError(f"{subject} is not valid TOML") from cause
 
 
 def _library_dir() -> Path:

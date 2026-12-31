@@ -10,10 +10,10 @@ restated here from their owners, ``src/nucleus_macos/platform/default.nix`` and
 expression. The rv entry is required rather than tolerated: a module that drops
 it stops gating the Windows-only sync. The rv manifest and lockfile are read
 through :mod:`nucleus.core.rv_packages`, so the step holds no second parser: a
-missing lockfile or a declared package its rows lack fails the step. Every
-source is spelled with POSIX separators by its owner, so the step compares and
-reports one spelling on every host. Every failure is reported in one run, so one
-commit can fix the whole set.
+missing lockfile, a missing or malformed manifest, or a declared package its
+rows lack fails the step. Every source is spelled with POSIX separators by its
+owner, so the step compares and reports one spelling on every host. Every
+failure is reported in one run, so one commit can fix the whole set.
 """
 
 import re
@@ -219,8 +219,10 @@ def _rv_lockfile_problems(root: Path) -> tuple[str, ...]:
     """Return the rv lockfile's absence, else one message per package it drops.
 
     The lockfile is read first, so an absent one is the failure even when the
-    manifest is absent too: the sync writes the lockfile it runs against, and a
-    checkout that carries neither has nothing for a Windows host to sync.
+    manifest is absent too: the sync runs against the committed lockfile, and a
+    checkout that carries neither has nothing for a Windows host to sync. A
+    package the manifest lists twice is reported once, so no duplicate line
+    inflates the error count.
     """
     try:
         locked = rv_packages.locked_packages(root)
@@ -230,8 +232,10 @@ def _rv_lockfile_problems(root: Path) -> tuple[str, ...]:
         declared = rv_packages.declared_packages(root)
     except rv_packages.RvPackagesError as cause:
         return (f"{_RV_MANIFEST}: {cause}",)
+    # WHY dict.fromkeys: a manifest that repeats a package must not print the
+    # same uncovered line twice, and the first mention keeps the manifest order.
     return tuple(
         f"{_RV_LOCKFILE}: declared rv package '{package}' is not covered"
-        for package in declared
+        for package in dict.fromkeys(declared)
         if package not in locked
     )
