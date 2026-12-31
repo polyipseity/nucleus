@@ -189,11 +189,14 @@ def admin_token(
     A finished startup wizard means the declared account already exists on the
     server, so a server that rejects every declared pair is failing on the
     password and says so instead of asking for another account. An open wizard
-    is the first apply, where the bootstrap creates the account.
+    is the first apply, where the bootstrap creates the account. An account that
+    does sign in but whose permissions cannot be read is reported as that, since
+    the password is not the fault there.
     """
     if not credentials:
         raise JellyfinError(_NO_ACCOUNT)
     signed_in: list[Credentials] = []
+    unread: list[Credentials] = []
     for account in credentials:
         token = authenticate(server, account)
         if not token:
@@ -203,9 +206,16 @@ def admin_token(
             return token
         if privileged is False:
             signed_in.append(account)
+        else:
+            unread.append(account)
     if signed_in:
         raise JellyfinError(
             f"{signed_in[0].username} signed in but is not a Jellyfin administrator"
+        )
+    if unread:
+        raise JellyfinError(
+            f"signed in to Jellyfin as {unread[0].username} but apply could not read "
+            f"its permissions, check that {server.base_url} answers /Users/Me"
         )
     bootstrap = credentials[0]
     if _wizard_complete(server):

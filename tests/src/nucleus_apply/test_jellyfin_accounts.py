@@ -299,10 +299,10 @@ def test_an_unanswered_wizard_probe_names_the_address(
     assert not any(path == "/Startup/User" for _, path, _token in server.calls)
 
 
-def test_an_unconfirmed_privilege_falls_back_to_the_sign_in_failure(
+def test_an_unread_permission_is_named_apart_from_a_failed_sign_in(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A ``/Users/Me`` failure is not evidence that the account lacks the policy."""
+    """A ``/Users/Me`` failure is not evidence of a wrong password."""
     server = _Server()
     server.add("owner", "secret", is_admin=False)
     server.me_status = 500
@@ -314,8 +314,8 @@ def test_an_unconfirmed_privilege_falls_back_to_the_sign_in_failure(
             lambda _s: None,
         )
     assert str(raised.value) == (
-        "cannot sign in to Jellyfin as owner, check jellyfin_username and "
-        "jellyfin_password in src/secrets/users/<user>.yml"
+        "signed in to Jellyfin as owner but apply could not read its permissions, "
+        "check that http://127.0.0.1:8096 answers /Users/Me"
     )
 
 
