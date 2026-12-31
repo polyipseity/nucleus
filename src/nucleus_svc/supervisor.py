@@ -62,8 +62,6 @@ def session_uid(*, report: stream.Report | None = None, stage: str = "rebuild") 
         display=stream.Display.HIDDEN,
         label="svc",
         reason=stream.HiddenReason.BACKGROUND,
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
         report=report,
         stage=stage,
@@ -121,8 +119,6 @@ def job_loaded(
         display=stream.Display.HIDDEN,
         label="svc",
         reason=stream.HiddenReason.BACKGROUND,
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
         report=report,
         stage=stage,
@@ -144,8 +140,6 @@ def service_enabled(
         display=stream.Display.HIDDEN,
         label="svc",
         reason=stream.HiddenReason.BACKGROUND,
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
         report=report,
         stage=stage,
@@ -207,6 +201,9 @@ def bootout_wait(
     bootout can fail with "Bootstrap failed: 5" while the job is still loaded.
     ``--wait`` covers that; the poll covers older macOS, which lacks the flag.
 
+    The unload is hidden because ``launchctl bootout`` reports an unloaded job
+    as "Could not find service", which the poll below already decides.
+
     The version comes from the standard library rather than from a ``sw_vers``
     child: ``/usr/bin/sw_vers`` exists only on macOS, and spawning an absolute
     path a host lacks raises instead of answering, which ended the action before
@@ -217,10 +214,9 @@ def bootout_wait(
     if major.isdigit() and int(major) >= 26:
         stream.run(
             (*prefix, "launchctl", "bootout", "--wait", service_target),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label="svc",
-            out=sys.stderr,
-            err=sys.stderr,
+            reason=stream.HiddenReason.BACKGROUND,
             check=False,
             report=report,
             stage=stage,
@@ -228,10 +224,9 @@ def bootout_wait(
     else:
         stream.run(
             (*prefix, "launchctl", "bootout", service_target),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label="svc",
-            out=sys.stderr,
-            err=sys.stderr,
+            reason=stream.HiddenReason.BACKGROUND,
             check=False,
             report=report,
             stage=stage,
@@ -253,17 +248,20 @@ def bootstrap_plist(
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> tuple[bool, str]:
-    """Load ``plist`` into ``domain``, retrying the asynchronous-unload race."""
+    """Load ``plist`` into ``domain``, retrying the asynchronous-unload race.
+
+    The bootstrap is hidden because launchd answers a job it already holds with
+    "Bad request", which the ``job_loaded`` probe above already decides.
+    """
     if job_loaded(service_target, prefix, report=report, stage=stage):
         return True, ""
     output = ""
     for _ in range(3):
         completed = stream.run(
             (*prefix, "launchctl", "bootstrap", domain, plist),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label="svc",
-            out=sys.stderr,
-            err=sys.stderr,
+            reason=stream.HiddenReason.BACKGROUND,
             check=False,
             report=report,
             stage=stage,
@@ -298,8 +296,6 @@ def recover(
         display=stream.Display.HIDDEN,
         label="svc",
         reason=stream.HiddenReason.BACKGROUND,
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
         report=report,
         stage=stage,
@@ -433,8 +429,6 @@ def diagnostic(
                 display=stream.Display.HIDDEN,
                 label="svc",
                 reason=stream.HiddenReason.BACKGROUND,
-                out=sys.stderr,
-                err=sys.stderr,
                 check=False,
             )
             output = completed.stdout + completed.stderr
@@ -461,8 +455,6 @@ def diagnostic(
                 display=stream.Display.HIDDEN,
                 label="svc",
                 reason=stream.HiddenReason.BACKGROUND,
-                out=sys.stderr,
-                err=sys.stderr,
                 check=False,
             )
             output = completed.stdout + completed.stderr
@@ -494,8 +486,6 @@ def systemd_state(
         display=stream.Display.HIDDEN,
         label="svc",
         reason=stream.HiddenReason.BACKGROUND,
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
         report=report,
         stage=stage,
@@ -518,8 +508,6 @@ def systemd_show(
         display=stream.Display.HIDDEN,
         label="svc",
         reason=stream.HiddenReason.BACKGROUND,
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
         report=report,
         stage=stage,
@@ -578,8 +566,6 @@ def _macos_status(
             display=stream.Display.HIDDEN,
             label="svc",
             reason=stream.HiddenReason.PROTOCOL,
-            out=sys.stderr,
-            err=sys.stderr,
             check=False,
         )
         output = completed.stdout + completed.stderr
@@ -772,8 +758,6 @@ def _systemd_instances(
         display=stream.Display.HIDDEN,
         label="svc",
         reason=stream.HiddenReason.BACKGROUND,
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
         report=report,
         stage=stage,

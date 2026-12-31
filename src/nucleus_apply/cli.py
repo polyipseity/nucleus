@@ -1176,13 +1176,8 @@ def _caddy_trust(
     report: stream.Report | None = None,
     stage: str = "post-apply",
 ) -> None:
-    """Trust the local CA, warning rather than failing when it does not take."""
-    if caddy_trust.run((mode,), sudo_prefix=prefix, report=report, stage=stage) != 0:
-        # WHY a warning: apply succeeds without local CA trust.
-        console.warn(
-            "local CA trust did not take (continuing without failing apply)",
-            label="caddy-trust",
-        )
+    """Trust the local CA, leaving the failure line and the status to the step."""
+    caddy_trust.run((mode,), sudo_prefix=prefix, report=report, stage=stage)
 
 
 def _sudo_session(

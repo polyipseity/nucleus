@@ -379,7 +379,7 @@ def test_systemd_backend_threads_scope_prefix_through_every_operation(
 def test_supervisor_read_probes_stay_hidden_and_actions_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Read-only probes hide, a parsed dump stays out of the log, actions stream."""
+    """Read-only probes hide, a parsed dump stays out of the log, commands stream."""
     seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def run(argv: tuple[str, ...], **options: object) -> process.Completed:
@@ -463,9 +463,11 @@ def test_supervisor_read_probes_stay_hidden_and_actions_stream(
         ("systemctl", "restart", "x.service"),
     ]
     assert seen[0][1]["display"] is stream.Display.LIVE
-    assert seen[1][1]["display"] is stream.Display.LIVE
+    assert seen[1][1]["display"] is stream.Display.HIDDEN
+    assert seen[1][1]["reason"] is stream.HiddenReason.BACKGROUND
     assert seen[2][1]["display"] is stream.Display.HIDDEN
     assert seen[3][1]["display"] is stream.Display.HIDDEN
-    assert seen[4][1]["display"] is stream.Display.LIVE
+    assert seen[4][1]["display"] is stream.Display.HIDDEN
+    assert seen[4][1]["reason"] is stream.HiddenReason.BACKGROUND
     assert seen[5][1]["display"] is stream.Display.LIVE
     assert all(options["label"] == "svc" for _argv, options in seen)

@@ -1,14 +1,17 @@
-"""Trust Caddy's locally managed CA root, recovering the proxy service if needed.
+"""Trust Caddy's locally managed CA root, restarting the proxy when it is down.
 
 ``caddy trust`` talks to the admin API, so a proxy that is not running cannot be
-trusted. The retry loop covers a proxy that is still starting; the launchd
-recovery covers one that sits in the penalty box, which a fresh bootstrap clears.
-The step never fails apply: an untrusted local CA is a warning.
+trusted: a bounded poll waits for one that is still starting, and the launchd
+restart on the elevated path clears one that sits in the penalty box. The trust
+itself reports one line and returns a status; the caller owns what that status
+means.
 """
 
 import os
 import shutil
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Mapping, Sequence
 from typing import cast
 
@@ -16,18 +19,18 @@ from nucleus.core import jsonio, stream
 from nucleus_svc import console, context, supervisor
 
 """Public API of this module."""
-__all__ = ("ATTEMPTS", "NAME", "admin_address", "run", "trust")
+__all__ = ("NAME", "admin_address", "run")
 
 """The step name the log line carries."""
 NAME = "caddy-trust"
 
-"""How many one-second attempts a trust run makes."""
-ATTEMPTS = 20
+"""How often the endpoint is asked whether the proxy is back."""
+_POLLS = 4
 
-"""The settle time after a successful re-bootstrap, in seconds."""
-SETTLE_SECONDS = 2
+"""The pause between those polls, in seconds."""
+_POLL_SECONDS = 0.5
 
-"""The HTTPS proxy job the recovery path reloads."""
+"""The HTTPS proxy job the restart path reloads."""
 PROXY_TARGET = "system/org.nixos.httpsProxy"
 
 """The plist the HTTPS proxy job is loaded from."""
@@ -44,7 +47,7 @@ def run(
     report: stream.Report | None = None,
     stage: str = "post-apply",
 ) -> int:
-    """Trust the CA for ``user`` or ``sudo``, reporting rather than failing."""
+    """Trust the CA for ``user`` or ``sudo``, reporting one line and a status."""
     if len(argv) != 1 or argv[0] in ("-h", "--help") or argv[0] not in ("sudo", "user"):
         console.say(
             "usage: caddy-trust {sudo|user}\n"
@@ -56,47 +59,16 @@ def run(
         console.notice(f"{NAME}: caddy not found in PATH; skipping local CA trust")
         return 1
     address = admin_address()
-    if trust(
-        mode,
-        address,
-        label=NAME,
-        sudo_prefix=sudo_prefix,
-        report=report,
-        stage=stage,
-    ):
-        console.say("local CA trusted successfully", label=NAME)
-        return 0
-    if mode != "sudo":
-        console.warn(
-            f"failed to trust local CA from admin endpoint {address}; "
-            "continuing without failing apply",
-            label=NAME,
-        )
-        return 2
-    console.warn(
-        "attempting launchd service recovery via bootout/bootstrap...", label=NAME
-    )
-    if _recover(sudo_prefix, report=report, stage=stage):
-        console.warn("launchd service re-bootstrapped; retrying trust...", label=NAME)
-        time.sleep(SETTLE_SECONDS)
-        if trust(
-            mode,
-            address,
-            label=NAME,
-            sudo_prefix=sudo_prefix,
-            report=report,
-            stage=stage,
-        ):
-            console.say(
-                "local CA trusted successfully (after service recovery)", label=NAME
-            )
-            return 0
-    console.warn(
-        f"failed to trust local CA from admin endpoint {address}; "
-        "continuing without failing apply",
-        label=NAME,
-    )
-    return 2
+    if mode == "sudo" and not _answering(address):
+        console.notice("admin endpoint is down, restarting the service", label=NAME)
+        if not _restart(sudo_prefix, report=report, stage=stage):
+            return _failed(address)
+        if not _settle(address):
+            return _failed(address)
+    if not _attempt(mode, address, sudo_prefix, report=report, stage=stage):
+        return _failed(address)
+    console.say("local CA trusted successfully", label=NAME)
+    return 0
 
 
 def admin_address() -> str:
@@ -124,21 +96,32 @@ def admin_address() -> str:
     return f"{host}:{port}"
 
 
-def trust(
-    mode: str,
-    address: str,
-    *,
-    label: str,
-    sudo_prefix: Sequence[str],
-    report: stream.Report | None = None,
-    stage: str = "post-apply",
-) -> bool:
-    """Retry ``caddy trust`` until it succeeds or the budget runs out."""
-    for _ in range(ATTEMPTS):
-        if _attempt(mode, address, sudo_prefix, report=report, stage=stage):
+def _answering(address: str) -> bool:
+    """Return whether the admin endpoint answers its local CA path."""
+    try:
+        with urllib.request.urlopen(f"http://{address}/pki/ca/local", timeout=2):
             return True
-        time.sleep(1)
+    except urllib.error.URLError, OSError:
+        return False
+
+
+def _settle(address: str) -> bool:
+    """Poll the admin endpoint for the restarted proxy to answer again."""
+    for _ in range(_POLLS):
+        if _answering(address):
+            return True
+        time.sleep(_POLL_SECONDS)
     return False
+
+
+def _failed(address: str) -> int:
+    """Write the one failure line and return the status the caller reads."""
+    console.warn(
+        f"local CA trust did not take, run 'sudo caddy trust --address {address}' "
+        "to redo it",
+        label=NAME,
+    )
+    return 2
 
 
 def _attempt(
@@ -157,8 +140,9 @@ def _attempt(
     try:
         completed = stream.run(
             argv,
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label=NAME,
+            reason=stream.HiddenReason.BACKGROUND,
             check=False,
             report=report,
             stage=stage,
@@ -168,13 +152,13 @@ def _attempt(
     return completed.ok
 
 
-def _recover(
+def _restart(
     sudo_prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
 ) -> bool:
-    """Boot out and re-bootstrap the HTTPS proxy job."""
+    """Boot the proxy job out and load it again from its plist."""
     if not supervisor.bootout_wait(
         PROXY_TARGET, sudo_prefix, report=report, stage=stage
     ):
