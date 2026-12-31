@@ -32,6 +32,7 @@ Steps `nucleus apply` cannot do. Everything else is already converged.
 ## recovery
 
 1. Caddy local-CA trust runs during apply. To redo it, run `caddy trust --address 127.0.0.1:2019` in an elevated PowerShell.
+2. Jellyfin admin sign-in failing: run `nucleus svc stop jellyfin --disable` in an elevated PowerShell, set `<IsStartupWizardCompleted>true</IsStartupWizardCompleted>` to `false` in the server's `config/system.xml`, start it with `nucleus svc start jellyfin --enable`, then finish the setup wizard at `http://127.0.0.1:8096`, which creates an administrator and marks the flag complete again. An unmarked wizard stays open to the network, which the migration page calls a security risk (<https://jellyfin.org/docs/general/administration/migrate>), and the wizard is documented at <https://jellyfin.org/docs/general/post-install/setup-wizard>. Seal the password of the account that now signs in into `jellyfin_password` in `src/secrets/users/<username>.yml` and re-run `nucleus apply`. The account declared in `src/users/<username>/jellyfin.json` is the second candidate: when it still exists and only its password drifted, reset it while signed in as the administrator and seal that value instead, because apply reports the same sign-in failure until the two agree.
 
 ## speech to text
 

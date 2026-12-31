@@ -32,7 +32,10 @@ class _Server:
         self.passwords: dict[str, str] = {}
         self.tokens: dict[str, str] = {}
         self.startup_open = False
+        self.startup_user_status = 204
         self.ready = True
+        self.public_status = 200
+        self.me_status = 200
         self.listed = 200
         self.policy_updates = 0
 
@@ -53,6 +56,8 @@ class _Server:
         if path == "/System/Info/Public":
             if not self.ready:
                 return 0, None
+            if self.public_status != 200:
+                return self.public_status, None
             return 200, {"StartupWizardCompleted": not self.startup_open}
         if path == "/Users/AuthenticateByName":
             name = _field(body, "Username")
@@ -65,12 +70,16 @@ class _Server:
             name = self.tokens.get(token)
             if name is None:
                 return 401, {}
+            if self.me_status != 200:
+                return self.me_status, {}
             return 200, {
                 "Policy": {"IsAdministrator": self.users[name]["IsAdministrator"]}
             }
         if path == "/Startup/User":
             if not self.startup_open:
                 return 400, {}
+            if self.startup_user_status != 204:
+                return self.startup_user_status, {}
             self.add(
                 str(_field(body, "Name")), str(_field(body, "Password")), is_admin=True
             )
@@ -241,8 +250,8 @@ def test_the_bootstrap_path_completes_startup(
     assert server.startup_open is False
 
 
-def test_no_admin_is_an_actionable_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No declared account can administer, so the operator is told to act."""
+def test_a_rejected_sign_in_stops_the_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sign-in failure reaches the caller instead of being swallowed."""
     server = _Server()
     _patched(monkeypatch, server)
     with pytest.raises(
@@ -268,6 +277,64 @@ def test_a_completed_server_reports_the_sign_in_failure_without_bootstrapping(
         "jellyfin_password in src/secrets/users/<user>.yml"
     )
     assert not any(path == "/Startup/User" for _, path, _token in server.calls)
+
+
+def test_an_unanswered_wizard_probe_names_the_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A probe that does not answer is a cause apply observed, unlike a timeout."""
+    server = _Server()
+    server.public_status = 500
+    _patched(monkeypatch, server)
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.admin_token(
+            _server(),
+            (jellyfin_accounts.Credentials("owner", "secret"),),
+            lambda _s: None,
+        )
+    assert str(raised.value) == (
+        "apply could not ask http://127.0.0.1:8096 whether the Jellyfin startup "
+        "wizard completed, check that the service is running"
+    )
+    assert not any(path == "/Startup/User" for _, path, _token in server.calls)
+
+
+def test_an_unconfirmed_privilege_falls_back_to_the_sign_in_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ``/Users/Me`` failure is not evidence that the account lacks the policy."""
+    server = _Server()
+    server.add("owner", "secret", is_admin=False)
+    server.me_status = 500
+    _patched(monkeypatch, server)
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.admin_token(
+            _server(),
+            (jellyfin_accounts.Credentials("owner", "secret"),),
+            lambda _s: None,
+        )
+    assert str(raised.value) == (
+        "cannot sign in to Jellyfin as owner, check jellyfin_username and "
+        "jellyfin_password in src/secrets/users/<user>.yml"
+    )
+
+
+def test_an_open_wizard_that_never_finishes_names_the_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wizard that stays open is the one case that reports a startup timeout."""
+    server = _Server()
+    server.startup_open = True
+    server.startup_user_status = 400
+    _patched(monkeypatch, server)
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.admin_token(
+            _server(),
+            (jellyfin_accounts.Credentials("owner", "secret"),),
+            lambda _s: None,
+        )
+    assert str(raised.value) == "Jellyfin startup did not complete for owner"
+    assert not any(path == "/Startup/Complete" for _, path, _token in server.calls)
 
 
 def test_a_signed_in_non_admin_is_named(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -166,10 +166,18 @@ def _say(level: Level | None, message: str) -> None:
 
 
 def _wizard_complete(server: Server) -> bool:
-    """Return whether the server startup wizard is already finished."""
+    """Return whether the server startup wizard is already finished.
+
+    Raises:
+        JellyfinError: When the probe does not answer, because a server that
+            could not be asked is not evidence that the wizard is open.
+    """
     reply = call(server, "GET", "/System/Info/Public")
     if reply.status != 200:
-        return False
+        raise JellyfinError(
+            f"apply could not ask {server.base_url} whether the Jellyfin startup "
+            "wizard completed, check that the service is running"
+        )
     return as_object(reply.body).get("StartupWizardCompleted") is True
 
 
@@ -190,9 +198,11 @@ def admin_token(
         token = authenticate(server, account)
         if not token:
             continue
-        if is_admin(server, token):
+        privileged = _admin_state(server, token)
+        if privileged is True:
             return token
-        signed_in.append(account)
+        if privileged is False:
+            signed_in.append(account)
     if signed_in:
         raise JellyfinError(
             f"{signed_in[0].username} signed in but is not a Jellyfin administrator"
@@ -327,11 +337,18 @@ def authenticate(server: Server, account: Credentials) -> str:
 
 def is_admin(server: Server, token: str) -> bool:
     """Return whether the token belongs to an administrator."""
+    return _admin_state(server, token) is True
+
+
+def _admin_state(server: Server, token: str) -> bool | None:
+    """Return the administrator policy, or ``None`` when the server did not say."""
     reply = call(server, "GET", "/Users/Me", token=token)
     if reply.status != 200 or not isinstance(reply.body, dict):
-        return False
+        return None
     policy = as_object(reply.body).get("Policy")
-    return isinstance(policy, dict) and as_object(policy).get("IsAdministrator") is True
+    if not isinstance(policy, dict):
+        return None
+    return as_object(policy).get("IsAdministrator") is True
 
 
 def _find(body: JSON, username: str) -> Mapping[str, JSON] | None:
