@@ -25,10 +25,11 @@ __all__: tuple[str, ...] = ()
 
 @pytest.fixture(autouse=True)
 def _local_log_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Keep every Windows apply run log inside the test's temporary directory."""
+    """Keep every Windows apply run log and environment toggle inside the test."""
     monkeypatch.setattr(
         apply_module.runlog.env, "log_dir", lambda _root: tmp_path / "logs"
     )
+    monkeypatch.setenv(sudo.NONINTERACTIVE_ENV, "0")
 
 
 """The checkout root, three levels above this test module."""
@@ -741,7 +742,6 @@ def test_a_converging_windows_apply_closes_with_done(
 ) -> None:
     """A successful Windows apply ends with the closing done line."""
     _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
-    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
     assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 0
     out = capsys.readouterr().out
     assert out.rstrip().endswith("apply: done")
@@ -759,7 +759,6 @@ def test_a_failed_windows_apply_prints_no_done(
         raise apply_module._ApplyError("rebuild broke")
 
     _failure_phases(monkeypatch, tmp_path, services=services)
-    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
     assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 1
     out = capsys.readouterr().out
     assert "apply: done" not in out

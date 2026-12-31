@@ -691,7 +691,9 @@ def test_darwin_delivers_every_sync_flag_to_the_post_apply_steps(
 
 
 def test_plain_linux_home_manager_starts_sudo_session(
-    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Standalone home-manager applies start one session before elevated post steps."""
     order: list[str] = []
@@ -736,6 +738,7 @@ def test_plain_linux_home_manager_starts_sudo_session(
     monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
     monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
     assert cli.main(_invocation("--user=admin")) == 0
+    assert "rebuild: done in " in capsys.readouterr().out
     assert order == [
         "sudo-start",
         "pre:preflight",
@@ -1150,6 +1153,25 @@ def test_each_stage_reports_its_result(
     assert out.rstrip().endswith("apply: done")
 
 
+def test_a_nixos_run_reports_each_stage_result(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The NixOS arm closes every stage with its result and the run ends done."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(cli, "_nixos", lambda: True)
+    monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
+    assert cli.main(_invocation()) == 0
+    out = capsys.readouterr().out
+    assert "preflight: done in " in out
+    assert "rebuild: done in " in out
+    assert "post-apply: done in " in out
+    assert out.rstrip().endswith("apply: done")
+
+
 def test_a_failed_stage_reports_no_result_and_no_done(
     empty_history: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1165,6 +1187,27 @@ def test_a_failed_stage_reports_no_result_and_no_done(
 
     monkeypatch.setattr(cli.rebuild, "rebuild", fail)
     assert cli.main(_invocation()) == 1
+    out = capsys.readouterr().out
+    assert "preflight: done in " in out
+    assert "rebuild: done in" not in out
+    assert "apply: done" not in out
+
+
+def test_an_interrupted_stage_reports_no_result_and_no_done(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An interrupted stage prints neither its result line nor the closing done line."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+
+    def interrupt(*_args: object, **_kwargs: object) -> None:
+        """Interrupt the rebuild stage after its start line."""
+        raise cli._Interrupted(130)
+
+    monkeypatch.setattr(cli.rebuild, "rebuild", interrupt)
+    assert cli.main(_invocation()) == 130
     out = capsys.readouterr().out
     assert "preflight: done in " in out
     assert "rebuild: done in" not in out
