@@ -55,10 +55,9 @@ _BOOTSTRAP_SECONDS = 15
 """The request timeout, in seconds."""
 _TIMEOUT = 10
 
-"""The failure a registry with no usable administrator produces."""
-_NO_ADMIN = (
-    "no admin Jellyfin account configured; configure your own admin account "
-    "before account items can be synced."
+"""The failure a registry with no declared account produces."""
+_NO_ACCOUNT = (
+    "no Jellyfin account is declared, add one to src/users/<user>/jellyfin.json"
 )
 
 
@@ -166,21 +165,44 @@ def _say(level: Level | None, message: str) -> None:
     report(_COMMAND, level, message)
 
 
+def _wizard_complete(server: Server) -> bool:
+    """Return whether the server startup wizard is already finished."""
+    reply = call(server, "GET", "/System/Info/Public")
+    if reply.status != 200:
+        return False
+    return as_object(reply.body).get("StartupWizardCompleted") is True
+
+
 def admin_token(
     server: Server, credentials: Sequence[Credentials], wait: Callable[[float], None]
 ) -> str:
     """Return an administrator token, bootstrapping the server when needed.
 
-    The second pass exists because the first apply meets a server whose startup
-    wizard is still open, so no account can log in until it is completed.
+    A finished startup wizard means the declared account already exists on the
+    server, so a server that rejects every declared pair is failing on the
+    password and says so instead of asking for another account. An open wizard
+    is the first apply, where the bootstrap creates the account.
     """
     if not credentials:
-        raise JellyfinError(_NO_ADMIN)
+        raise JellyfinError(_NO_ACCOUNT)
+    signed_in: list[Credentials] = []
     for account in credentials:
         token = authenticate(server, account)
-        if token and is_admin(server, token):
+        if not token:
+            continue
+        if is_admin(server, token):
             return token
+        signed_in.append(account)
+    if signed_in:
+        raise JellyfinError(
+            f"{signed_in[0].username} signed in but is not a Jellyfin administrator"
+        )
     bootstrap = credentials[0]
+    if _wizard_complete(server):
+        raise JellyfinError(
+            f"cannot sign in to Jellyfin as {bootstrap.username}, check "
+            "jellyfin_username and jellyfin_password in src/secrets/users/<user>.yml"
+        )
     started = call(
         server,
         "POST",
@@ -196,7 +218,7 @@ def admin_token(
         if token and is_admin(server, token):
             return token
         wait(1)
-    raise JellyfinError(_NO_ADMIN)
+    raise JellyfinError(f"Jellyfin startup did not complete for {bootstrap.username}")
 
 
 def _converge(

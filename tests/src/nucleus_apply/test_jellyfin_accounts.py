@@ -51,7 +51,9 @@ class _Server:
         """Answer one call the way the server would."""
         self.calls.append((method, path, token))
         if path == "/System/Info/Public":
-            return (200, {}) if self.ready else (0, None)
+            if not self.ready:
+                return 0, None
+            return 200, {"StartupWizardCompleted": not self.startup_open}
         if path == "/Users/AuthenticateByName":
             name = _field(body, "Username")
             if self.passwords.get(str(name)) != _field(body, "Pw"):
@@ -240,17 +242,55 @@ def test_the_bootstrap_path_completes_startup(
 
 
 def test_no_admin_is_an_actionable_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Nothing declared can administer, so the operator is told to act."""
+    """No declared account can administer, so the operator is told to act."""
     server = _Server()
     _patched(monkeypatch, server)
-    with pytest.raises(jellyfin_accounts.JellyfinError, match="no admin Jellyfin"):
+    with pytest.raises(
+        jellyfin_accounts.JellyfinError, match="cannot sign in to Jellyfin as poly"
+    ):
         jellyfin_accounts.sync_accounts(_server(), (_ACCOUNT,), wait=lambda _s: None)
 
 
-def test_no_declared_credentials_report_no_admin() -> None:
-    """A library pass with no declared account reports, rather than indexing."""
-    with pytest.raises(jellyfin_accounts.JellyfinError, match="no admin Jellyfin"):
+def test_a_completed_server_reports_the_sign_in_failure_without_bootstrapping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A finished wizard cannot create the account, so the password is the fault."""
+    server = _Server()
+    _patched(monkeypatch, server)
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.admin_token(
+            _server(),
+            (jellyfin_accounts.Credentials("owner", "secret"),),
+            lambda _s: None,
+        )
+    assert str(raised.value) == (
+        "cannot sign in to Jellyfin as owner, check jellyfin_username and "
+        "jellyfin_password in src/secrets/users/<user>.yml"
+    )
+    assert not any(path == "/Startup/User" for _, path, _token in server.calls)
+
+
+def test_a_signed_in_non_admin_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A token without the policy is a different failure from a rejected pair."""
+    server = _Server()
+    server.add("owner", "secret", is_admin=False)
+    _patched(monkeypatch, server)
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.admin_token(
+            _server(),
+            (jellyfin_accounts.Credentials("owner", "secret"),),
+            lambda _s: None,
+        )
+    assert str(raised.value) == "owner signed in but is not a Jellyfin administrator"
+
+
+def test_no_declared_account_names_the_file_to_edit() -> None:
+    """A library pass with no declared account points at the declaration."""
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
         jellyfin_accounts.admin_token(_server(), (), lambda _s: None)
+    assert str(raised.value) == (
+        "no Jellyfin account is declared, add one to src/users/<user>/jellyfin.json"
+    )
 
 
 def test_a_working_password_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
