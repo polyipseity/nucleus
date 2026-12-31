@@ -189,6 +189,7 @@ def test_pre_build_uses_the_host_system_derivation(
     arguments, options = calls.entries[0]
     assert arguments == ("build", "--no-link", f"{tmp_path}/src#{attribute}")
     assert options["as_root"] is as_root
+    assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
     assert "pre-building system derivation closure" in capsys.readouterr().out
 
 
@@ -284,6 +285,7 @@ def test_rebuild_passes_the_store_lock_bound(
     assert watch.interval == 45
     assert watch.on_expire is nix.expired
     assert watch.on_end is not None
+    assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
 
 
 def test_no_marker_never_triggers_the_lock_watch(

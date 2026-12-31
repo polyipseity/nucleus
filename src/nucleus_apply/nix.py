@@ -43,11 +43,13 @@ def run(
     watch: stream.LockWatch | None = None,
     report: stream.Report | None = None,
     stage: str = "",
+    progress_seconds: float | None = None,
 ) -> process.Completed:
     """Run ``nix arguments`` and return its completed result, repairing the eval cache once.
 
     A non-zero status whose stderr carries the keep-derivations GC signature is
-    retried once with ``eval-cache = false``, and only then.
+    retried once with ``eval-cache = false``, and only then. ``progress_seconds``
+    is the hidden stage's heartbeat interval.
     """
     pinned = _nixpkgs(root, report=report, stage=stage)
 
@@ -63,6 +65,7 @@ def run(
             nixpkgs=pinned,
             report=report,
             stage=stage,
+            progress_seconds=progress_seconds,
         )
 
     return run_repairing_eval_cache(attempt, warn=warn)
@@ -156,6 +159,7 @@ def _attempt(
     nixpkgs: str | None = None,
     report: stream.Report | None = None,
     stage: str = "",
+    progress_seconds: float | None = None,
 ) -> process.Completed:
     """Run one attempt with the configuration that attempt needs.
 
@@ -188,6 +192,7 @@ def _attempt(
         check=False,
         report=report,
         stage=stage,
+        progress_seconds=progress_seconds,
     )
 
 

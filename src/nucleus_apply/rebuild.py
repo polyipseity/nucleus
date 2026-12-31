@@ -39,6 +39,9 @@ _DEFAULT_STORE_LOCK_DEADLINE = 600
 """The default progress heartbeat interval, in seconds."""
 _DEFAULT_PROGRESS_INTERVAL = 30
 
+"""The heartbeat interval reported while a build stage hides its output, in seconds."""
+_HEARTBEAT_SECONDS = 60.0
+
 """The system root whose ``repo-root`` file activation reads."""
 _SYSTEM_ROOT = {
     "MacBook": Path("/Library/Application Support/nucleus"),
@@ -104,6 +107,7 @@ def pre_build(
                 prefix=prefix,
                 report=report,
                 stage=stage,
+                progress_seconds=_HEARTBEAT_SECONDS,
             )
         case "NixOS":
             console.say("pre-building system derivation closure...", label="pre-build")
@@ -114,6 +118,7 @@ def pre_build(
                 prefix=prefix,
                 report=report,
                 stage=stage,
+                progress_seconds=_HEARTBEAT_SECONDS,
             )
         case _:
             user = (
@@ -136,6 +141,7 @@ def pre_build(
                 prefix=prefix,
                 report=report,
                 stage=stage,
+                progress_seconds=_HEARTBEAT_SECONDS,
             )
     _require(completed)
 
@@ -338,6 +344,7 @@ def rebuild(
         watch=watch,
         report=report,
         stage=stage,
+        progress_seconds=_HEARTBEAT_SECONDS,
     )
     _require(completed)
 

@@ -58,6 +58,30 @@ def test_a_clean_run_is_one_attempt(
     assert options["env"][sudo.NONINTERACTIVE_ENV] == "1"
     assert options["watch"] is None
     assert options["check"] is False
+    assert options["progress_seconds"] is None
+
+
+def test_the_progress_interval_reaches_the_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stage heartbeat interval is forwarded to the one supervised child."""
+    attempts: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the options the invocation received."""
+        attempts.append(options)
+        return _completed(0)
+
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(nix.stream, "run", fake)
+    nix.run(
+        tmp_path,
+        ("build", "./src#probe"),
+        as_root=False,
+        prefix=sudo.SUDO_PREFIX,
+        progress_seconds=60.0,
+    )
+    assert attempts[0]["progress_seconds"] == 60.0
 
 
 def test_an_unrelated_failure_is_not_retried(
