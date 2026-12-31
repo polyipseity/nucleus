@@ -1420,7 +1420,7 @@ def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(
         lambda _src, *_args: (
             sys.executable,
             "-c",
-            "import sys; sys.stdout.write('post-apply-child\\n')",
+            "import sys; sys.stdout.write('gc: 2 paths collected\\n')",
         ),
     )
     log = tmp_path / "apply.log"
@@ -1434,10 +1434,11 @@ def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(
     captured_out = capsys.readouterr()
     assert captured["step"] is True
     assert captured["gc_status"] == 0
-    assert "post-apply-child" not in captured_out.out
+    assert "gc: 2 paths collected" not in captured_out.out
     assert "running" not in captured_out.out + captured_out.err
     hidden_log = log.read_text(encoding="utf-8")
-    assert hidden_log.count("post-apply: post-apply-child") == 2
+    assert hidden_log.count("gc: 2 paths collected") == 2
+    assert "post-apply: gc:" not in hidden_log
 
     shown_log = tmp_path / "shown.log"
     shown = stream.Report(frozenset({"post-apply"}), shown_log)
@@ -1448,7 +1449,8 @@ def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(
         == 0
     )
     captured_out = capsys.readouterr()
-    assert captured_out.out.count("post-apply: post-apply-child") == 2
+    assert captured_out.out.count("gc: 2 paths collected") == 2
+    assert "post-apply: gc:" not in captured_out.out
     assert "running" not in captured_out.out + captured_out.err
     assert sys.executable not in captured_out.out + captured_out.err
     assert shown_log.read_text(encoding="utf-8") == ""

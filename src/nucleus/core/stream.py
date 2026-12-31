@@ -2,8 +2,9 @@
 
 ``nucleus.core.stream.run`` is the one engine for every child process: it
 forwards child output immediately and unbuffered, prefixes every forwarded
-line with the caller's label, writes complete lines atomically, and still
-returns the raw captured streams as :class:`nucleus.core.process.Completed`.
+line with the caller's label unless that label is empty, writes complete lines
+atomically, and still returns the raw captured streams as
+:class:`nucleus.core.process.Completed`.
 ``Display.LIVE`` forwards child output immediately and unbuffered while
 ``Display.HIDDEN`` stays silent and requires a :class:`HiddenReason`. A stage a
 report hides runs silent, so ``progress_seconds`` draws the child's newest line
@@ -216,8 +217,9 @@ def run(
 ) -> process.Completed:
     """Run one child, forwarding LIVE child output immediately and unbuffered.
 
-    ``progress_seconds`` draws a hidden stage's newest line as one transient
-    console line and reports a heartbeat on that interval.
+    An empty ``label`` forwards each child line unmodified, for a child that
+    writes its own label. ``progress_seconds`` draws a hidden stage's newest
+    line as one transient console line and reports a heartbeat on that interval.
     """
     if not argv:
         raise ValueError("argv must not be empty")
@@ -906,13 +908,17 @@ def _write_line(
     paint: output.Palette,
     stopped: threading.Event,
 ) -> None:
-    """Write one prefixed child line to every active sink atomically."""
-    plain = f"{label}: {line}\n" if line else f"{label}:\n"
-    console = (
-        f"{output.format_stream_line(label, line, paint)}\n"
-        if sink is not None
-        else None
-    )
+    """Write one child line to every active sink atomically, prefixed only when labelled."""
+    if label:
+        plain = f"{label}: {line}\n" if line else f"{label}:\n"
+        console = (
+            f"{output.format_stream_line(label, line, paint)}\n"
+            if sink is not None
+            else None
+        )
+    else:
+        plain = f"{line}\n"
+        console = f"{line}\n" if sink is not None else None
     with _LOCK:
         if stopped.is_set():
             return

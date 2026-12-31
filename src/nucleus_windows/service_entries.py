@@ -809,11 +809,11 @@ def post_apply_main(
 def _run_post_apply_child(
     argv: tuple[str, ...], *, report: stream.Report | None, stage: str
 ) -> process.Completed:
-    """Run one post-apply child through the shared report and run log."""
+    """Run one nucleus post-apply child through the shared report under its own label."""
     return stream.run(
         argv,
         display=stream.Display.LIVE,
-        label="post-apply",
+        label="",
         merge=True,
         check=False,
         report=report,

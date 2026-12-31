@@ -356,6 +356,37 @@ def test_live_prefixes_every_forwarded_line_and_keeps_completed_raw() -> None:
     assert completed.stderr == "bad\n"
 
 
+def test_an_empty_label_forwards_the_line_unprefixed() -> None:
+    """With an empty label the child's own label reaches the console verbatim."""
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(
+        _python("print('ai: 2 models installed')"),
+        display=stream.Display.LIVE,
+        label="",
+        stage="post-apply",
+        report=stream.Report(frozenset({"post-apply"}), None),
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == "ai: 2 models installed\n"
+    assert err.getvalue() == ""
+
+
+def test_an_empty_label_writes_the_line_and_blank_lines_verbatim_to_the_log(
+    tmp_path: Path,
+) -> None:
+    """An empty label logs the child's lines verbatim, an empty line included."""
+    log = tmp_path / "apply.log"
+    stream.run(
+        _python("print('ai: 2 models installed'); print()"),
+        display=stream.Display.LIVE,
+        label="",
+        stage="post-apply",
+        report=stream.Report(frozenset(), log),
+    )
+    assert log.read_text(encoding="utf-8") == "ai: 2 models installed\n\n"
+
+
 def test_concurrent_streams_write_atomic_prefixed_lines() -> None:
     """Two concurrent live children never interleave a line body."""
     shared = io.StringIO()

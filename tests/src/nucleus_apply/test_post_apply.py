@@ -1,5 +1,6 @@
 """Tests for the post-apply steps: order, best-effort failures, and the log."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -242,4 +243,16 @@ def test_every_step_uses_the_shared_report_and_stage(
         assert "log" not in options
         assert options["merge"] is True
         assert options["display"] is stream.Display.LIVE
-        assert options["label"] == "post-apply"
+        assert options["label"] == ""
+
+
+def test_a_nucleus_child_is_not_double_labelled(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A nucleus step keeps its own label instead of taking the post-apply prefix."""
+    assert post_apply._Steps(tmp_path)._logged(
+        (sys.executable, "-c", "print('ai: sync completed')"), report=None
+    )
+    out = capsys.readouterr().out
+    assert "ai: sync completed" in out
+    assert "post-apply: ai:" not in out

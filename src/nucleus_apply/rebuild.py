@@ -73,6 +73,7 @@ def run_health_check(
             ("run", f"{root}/src#nucleus", "--", "apply", *arguments),
             as_root=False,
             prefix=prefix,
+            label="",
             report=report,
             stage=stage,
         )

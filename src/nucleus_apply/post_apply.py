@@ -145,11 +145,11 @@ class _Steps:
         return command_argv(self.root / "src", command, *arguments)
 
     def _logged(self, argv: tuple[str, ...], *, report: stream.Report | None) -> bool:
-        """Run one step through the shared report and run log."""
+        """Run one step through the shared report and run log under its own label."""
         return stream.run(
             argv,
             display=stream.Display.LIVE,
-            label="post-apply",
+            label="",
             env=self._environment(),
             merge=True,
             check=False,

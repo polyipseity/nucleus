@@ -41,6 +41,7 @@ def run(
     as_root: bool,
     prefix: tuple[str, ...],
     watch: stream.LockWatch | None = None,
+    label: str = "apply",
     report: stream.Report | None = None,
     stage: str = "",
     progress_seconds: float | None = None,
@@ -48,8 +49,9 @@ def run(
     """Run ``nix arguments`` and return its completed result, repairing the eval cache once.
 
     A non-zero status whose stderr carries the keep-derivations GC signature is
-    retried once with ``eval-cache = false``, and only then. ``progress_seconds``
-    is the hidden stage's heartbeat interval.
+    retried once with ``eval-cache = false``, and only then. ``label`` is the
+    child's console label, empty for a nucleus child that labels its own lines.
+    ``progress_seconds`` is the hidden stage's heartbeat interval.
     """
     pinned = _nixpkgs(root, report=report, stage=stage)
 
@@ -63,6 +65,7 @@ def run(
             prefix=prefix,
             watch=watch,
             nixpkgs=pinned,
+            label=label,
             report=report,
             stage=stage,
             progress_seconds=progress_seconds,
@@ -157,6 +160,7 @@ def _attempt(
     prefix: tuple[str, ...],
     watch: stream.LockWatch | None = None,
     nixpkgs: str | None = None,
+    label: str = "apply",
     report: stream.Report | None = None,
     stage: str = "",
     progress_seconds: float | None = None,
@@ -186,7 +190,7 @@ def _attempt(
             stage=stage,
         ),
         display=stream.Display.LIVE,
-        label="apply",
+        label=label,
         env=environment,
         watch=watch,
         check=False,
