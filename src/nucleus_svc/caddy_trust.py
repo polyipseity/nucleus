@@ -1,10 +1,10 @@
 """Trust Caddy's locally managed CA root, restarting the proxy when it is down.
 
 ``caddy trust`` talks to the admin API, so a proxy that is not running cannot be
-trusted: a bounded poll waits for one that is still starting, and the launchd
-restart on the elevated path clears one that sits in the penalty box. The trust
-itself reports one line and returns a status; the caller owns what that status
-means.
+trusted: a bounded poll waits for one that is still starting, on either path,
+and the launchd restart on the elevated path clears one that sits in the penalty
+box. The trust itself reports one line and returns a status; the caller owns
+what that status means.
 """
 
 import os
@@ -56,13 +56,14 @@ def run(
         return 2 if argv and argv[0] not in ("-h", "--help") else 0
     mode = argv[0]
     if shutil.which("caddy") is None:
-        console.notice(f"{NAME}: caddy not found in PATH; skipping local CA trust")
+        console.notice("caddy not found in PATH, skipping local CA trust", label=NAME)
         return 1
     address = admin_address()
-    if mode == "sudo" and not _answering(address):
-        console.notice("admin endpoint is down, restarting the service", label=NAME)
-        if not _restart(sudo_prefix, report=report, stage=stage):
-            return _failed(address)
+    if not _answering(address):
+        if mode == "sudo":
+            console.notice("admin endpoint is down, restarting the service", label=NAME)
+            if not _restart(sudo_prefix, report=report, stage=stage):
+                return _failed(address)
         if not _settle(address):
             return _failed(address)
     if not _attempt(mode, address, sudo_prefix, report=report, stage=stage):
@@ -158,19 +159,17 @@ def _restart(
     report: stream.Report | None = None,
     stage: str = "post-apply",
 ) -> bool:
-    """Boot the proxy job out and load it again from its plist."""
+    """Boot the proxy job out and load it again from its plist.
+
+    Returns whether the job came back and reports nothing: ``run`` owns the one
+    line a failed step writes, and launchctl's own text is already archived in
+    the hidden child.
+    """
     if not supervisor.bootout_wait(
         PROXY_TARGET, sudo_prefix, report=report, stage=stage
     ):
-        console.warn(
-            f"HTTPS proxy service could not be reloaded: launchctl bootout did not "
-            f"unload {PROXY_TARGET}",
-            label=NAME,
-        )
         return False
-    loaded, output = supervisor.bootstrap_plist(
+    loaded, _ = supervisor.bootstrap_plist(
         "system", PROXY_PLIST, PROXY_TARGET, sudo_prefix, report=report, stage=stage
     )
-    if not loaded:
-        console.warn(f"HTTPS proxy service could not be reloaded: {output}", label=NAME)
     return loaded

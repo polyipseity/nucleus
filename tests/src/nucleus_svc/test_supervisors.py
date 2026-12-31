@@ -376,10 +376,10 @@ def test_systemd_backend_threads_scope_prefix_through_every_operation(
         assert all(call[:1] == ("systemctl",) for call in recorder.calls)
 
 
-def test_supervisor_read_probes_stay_hidden_and_actions_stream(
+def test_supervisor_probes_and_reload_stay_hidden_and_commands_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Read-only probes hide, a parsed dump stays out of the log, commands stream."""
+    """Read-only probes and the reload hide, a parsed dump stays out of the log, commands stream."""
     seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def run(argv: tuple[str, ...], **options: object) -> process.Completed:

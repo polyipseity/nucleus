@@ -154,6 +154,52 @@ def test_a_working_endpoint_is_never_restarted(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(caddy_trust, "_attempt", lambda *a, **k: True)
 
     assert caddy_trust.run(("sudo",), sudo_prefix=("sudo",)) == 0
+
+    monkeypatch.setattr(caddy_trust, "_attempt", lambda *a, **k: False)
+    assert caddy_trust.run(("sudo",), sudo_prefix=("sudo",)) != 0
+    assert restarts == []
+
+
+def test_a_failed_restart_prints_one_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A restart that fails must not add a second line to the one failure report."""
+    _no_sleep(monkeypatch)
+    _stub_caddy(monkeypatch)
+    monkeypatch.setattr(caddy_trust, "_answering", lambda address: False)
+    monkeypatch.setattr(
+        caddy_trust.supervisor, "bootout_wait", lambda target, prefix, **kwargs: False
+    )
+    monkeypatch.setattr(caddy_trust, "_attempt", lambda *a, **k: True)
+
+    assert caddy_trust.run(("sudo",), sudo_prefix=("sudo",)) != 0
+    lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
+    assert len(lines) == 1
+    assert "local CA trust did not take" in lines[0]
+
+
+def test_a_slow_proxy_on_the_user_path_is_waited_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A proxy that is still starting is waited for on either path, not reported."""
+    _no_sleep(monkeypatch)
+    _stub_caddy(monkeypatch)
+    state = {"polls": 0, "up": False}
+
+    def answering(_address: str) -> bool:
+        """Come up only once the poll has given the proxy time to start."""
+        state["polls"] += 1
+        state["up"] = state["polls"] >= 3
+        return state["up"]
+
+    restarts: list[str] = []
+    monkeypatch.setattr(caddy_trust, "_answering", answering)
+    monkeypatch.setattr(
+        caddy_trust, "_restart", lambda *a, **k: restarts.append("restart") or True
+    )
+    monkeypatch.setattr(caddy_trust, "_attempt", lambda *a, **k: state["up"])
+
+    assert caddy_trust.run(("user",), sudo_prefix=()) == 0
     assert restarts == []
 
 
@@ -161,6 +207,7 @@ def test_the_user_path_never_restarts_the_system_job(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Only the elevated path may unload the job, which is a system daemon."""
+    _no_sleep(monkeypatch)
     _stub_caddy(monkeypatch)
     monkeypatch.setattr(caddy_trust, "_answering", lambda address: False)
     restarts: list[str] = []
@@ -211,6 +258,7 @@ def test_a_missing_caddy_is_a_notice_not_a_failure(
     assert caddy_trust.run(("user",), sudo_prefix=()) == 1
     out = capsys.readouterr().out
     assert "skipping local CA trust" in out
+    assert ";" not in out
     assert "local CA trust did not take" not in out
 
 

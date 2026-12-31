@@ -338,7 +338,7 @@ def _stub_darwin(
     )
     monkeypatch.setattr(cli, "_prek_hooks", lambda r, **kwargs: order.append("prek"))
     monkeypatch.setattr(
-        cli, "_caddy_trust", lambda _mode, _prefix, **kwargs: order.append("caddy")
+        cli.caddy_trust, "run", lambda _argv, **kwargs: order.append("caddy")
     )
 
     def fake_post_apply(r: Path, **options: object) -> cli.post_apply.PostApply:
@@ -466,7 +466,7 @@ def test_a_nixos_post_rebuild_runs_the_nixos_job_list(
 
     monkeypatch.setattr(cli.post_activation, "run", run)
     monkeypatch.setattr(cli, "_prek_hooks", lambda *_a, **_k: order.append("prek"))
-    monkeypatch.setattr(cli, "_caddy_trust", lambda *_a, **_k: order.append("caddy"))
+    monkeypatch.setattr(cli.caddy_trust, "run", lambda *_a, **_k: order.append("caddy"))
     monkeypatch.setattr(
         cli.post_apply,
         "run",
@@ -539,7 +539,7 @@ def test_a_host_registry_the_phase_cannot_use_still_runs_the_later_phases(
         cli.post_activation, "run", lambda *_a, **_k: order.append("post-activation")
     )
     monkeypatch.setattr(cli, "_prek_hooks", lambda *_a, **_k: order.append("prek"))
-    monkeypatch.setattr(cli, "_caddy_trust", lambda *_a, **_k: order.append("caddy"))
+    monkeypatch.setattr(cli.caddy_trust, "run", lambda *_a, **_k: order.append("caddy"))
     monkeypatch.setattr(
         cli.post_apply,
         "run",
@@ -627,9 +627,9 @@ def test_darwin_threads_the_session_prefix_to_privileged_phases(
     monkeypatch.setattr(cli.post_activation, "run", lambda *_a, **_k: None)
     monkeypatch.setattr(cli, "_prek_hooks", lambda _root, **_k: None)
     monkeypatch.setattr(
-        cli,
-        "_caddy_trust",
-        lambda _mode, received, **_k: record("caddy", {"prefix": received}),
+        cli.caddy_trust,
+        "run",
+        lambda _argv, **k: record("caddy", {"prefix": k["sudo_prefix"]}),
     )
     monkeypatch.setattr(
         cli.post_apply,
@@ -773,22 +773,6 @@ def test_sudo_auth_failure_returns_an_apply_error(
         "apply: error: sudo -v failed with status 1: a password is required\n"
         f"apply: see the full log: {log}\n"
     )
-
-
-def test_caddy_trust_receives_the_session_prefix(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The apply wrapper hands its active session prefix to caddy trust."""
-    seen: list[tuple[tuple[str, ...], object]] = []
-
-    def fake_run(argv: tuple[str, ...], **options: object) -> int:
-        """Record the arguments and report success."""
-        seen.append((tuple(argv), options["sudo_prefix"]))
-        return 0
-
-    monkeypatch.setattr(cli.caddy_trust, "run", fake_run)
-    cli._caddy_trust("sudo", sudo.SUDO_PREFIX)
-    assert seen == [(("sudo",), sudo.SUDO_PREFIX)]
 
 
 def test_audit_store_uses_one_session_prefix_on_darwin(

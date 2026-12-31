@@ -1122,7 +1122,9 @@ def _post_rebuild(
         failed_post_rebuild = error
         run.record_failure()
     _prek_hooks(run.root, report=report, stage=stage)
-    _caddy_trust(trust, prefix, report=report, stage=stage)
+    # WHY no status check: the step writes its own failure line, and apply
+    # succeeds without local CA trust.
+    caddy_trust.run((trust,), sudo_prefix=prefix, report=report, stage=stage)
     outcome = post_apply.run(
         run.root,
         ai_sync=options.ai_sync,
@@ -1167,17 +1169,6 @@ def _jobs_for(root: Path, host: str) -> tuple[str, tuple[post_activation.Job, ..
 def _prek_hooks(root: Path, *, report: stream.Report, stage: str) -> None:
     """Install the prek hooks the rebuild's activation expects."""
     prek.install_hooks(root, report=report, stage=stage)
-
-
-def _caddy_trust(
-    mode: str,
-    prefix: tuple[str, ...],
-    *,
-    report: stream.Report | None = None,
-    stage: str = "post-apply",
-) -> None:
-    """Trust the local CA, leaving the failure line and the status to the step."""
-    caddy_trust.run((mode,), sudo_prefix=prefix, report=report, stage=stage)
 
 
 def _sudo_session(
