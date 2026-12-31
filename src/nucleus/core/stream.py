@@ -860,7 +860,7 @@ def _emit_failure_tail(
     """Report one hidden child's failure with its bounded tail and optional hint."""
     summary = f"hidden child failed with status {status}: {shlex.join(command)}"
     if log_path is not None:
-        summary = f"{summary}; log: {log_path}"
+        summary = f"{summary}, log: {log_path}"
     lines: list[str] = []
     if tail:
         lines.extend(

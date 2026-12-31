@@ -94,6 +94,14 @@ def test_post_apply_accepts_all_bare_switches_together(
     assert options.no_vm_sync
 
 
+def test_post_apply_fails_the_entry_when_a_step_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed post-apply step answers non-zero instead of reading as a success."""
+    monkeypatch.setattr(post_apply, "post_apply", lambda *_args, **_options: ("svc",))
+    assert service_entries.post_apply_main(("--repo-root", str(tmp_path))) == 1
+
+
 @pytest.mark.parametrize(
     "flag",
     tuple(flag for flag, _attribute in _SWITCHES),

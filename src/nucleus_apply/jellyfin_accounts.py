@@ -121,6 +121,17 @@ class Reply:
     body: JSON = None
 
 
+@dataclass(frozen=True, slots=True)
+class _Policy:
+    """What one account's policy read said, with the status the server gave it."""
+
+    is_admin: bool | None
+    """Whether the account is an administrator, or ``None`` when unread."""
+
+    status: int
+    """The status ``/Users/Me`` answered."""
+
+
 def sync_accounts(
     server: Server,
     accounts: Sequence[Account],
@@ -196,28 +207,25 @@ def admin_token(
     if not credentials:
         raise JellyfinError(_NO_ACCOUNT)
     signed_in: list[Credentials] = []
-    unread: list[Credentials] = []
+    unread: list[tuple[Credentials, int]] = []
     for account in credentials:
         token = authenticate(server, account)
         if not token:
             continue
-        privileged = _admin_state(server, token)
-        if privileged is True:
+        policy = _admin_state(server, token)
+        if policy.is_admin is True:
             return token
-        if privileged is False:
+        if policy.is_admin is False:
             signed_in.append(account)
         else:
-            unread.append(account)
+            unread.append((account, policy.status))
     if signed_in:
         raise JellyfinError(
             f"{signed_in[0].username} signed in but is not a Jellyfin administrator"
         )
     if unread:
-        raise JellyfinError(
-            f"signed in to Jellyfin as {unread[0].username} but apply could not read "
-            "its permissions, check that the Jellyfin dashboard lists the account "
-            "as an administrator"
-        )
+        account, status = unread[0]
+        raise JellyfinError(_unread_message(account, status))
     bootstrap = credentials[0]
     if _wizard_complete(server):
         raise JellyfinError(
@@ -348,18 +356,31 @@ def authenticate(server: Server, account: Credentials) -> str:
 
 def is_admin(server: Server, token: str) -> bool:
     """Return whether the token belongs to an administrator."""
-    return _admin_state(server, token) is True
+    return _admin_state(server, token).is_admin is True
 
 
-def _admin_state(server: Server, token: str) -> bool | None:
-    """Return the administrator policy, or ``None`` when the server did not say."""
+def _admin_state(server: Server, token: str) -> _Policy:
+    """Return the administrator policy and the status the server answered with it."""
     reply = call(server, "GET", "/Users/Me", token=token)
     if reply.status != 200 or not isinstance(reply.body, dict):
-        return None
+        return _Policy(None, reply.status)
     policy = as_object(reply.body).get("Policy")
     if not isinstance(policy, dict):
-        return None
-    return as_object(policy).get("IsAdministrator") is True
+        return _Policy(None, reply.status)
+    return _Policy(as_object(policy).get("IsAdministrator") is True, reply.status)
+
+
+def _unread_message(account: Credentials, status: int) -> str:
+    """Return the message for a sign-in whose administrator policy was unreadable."""
+    if status == 200:
+        return (
+            f"signed in to Jellyfin as {account.username} but apply could not read its "
+            "permissions, the server answered 200 for /Users/Me without a policy"
+        )
+    return (
+        f"signed in to Jellyfin as {account.username} but apply could not read its "
+        f"permissions, the server answered {status} for /Users/Me"
+    )
 
 
 def _find(body: JSON, username: str) -> Mapping[str, JSON] | None:

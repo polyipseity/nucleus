@@ -46,7 +46,11 @@ class _Steps:
         """Sync the Jellyfin mirror from every user's declarations."""
         try:
             jellyfin.sync(self.root, report=self.report, stage="post-apply")
-        except console.ApplyError:
+        except console.ApplyError as error:
+            if not error.reported:
+                # WHY re-raised: this arm only owns the failure that already wrote
+                # its diagnosis, so anything else must reach the run as it stands.
+                raise
             # WHY no line here: the sync reported the cause as an error, so the
             # recorded name is all the run summary still owes the reader.
             self.failed.append("jellyfin-sync")

@@ -505,7 +505,7 @@ def _report_failure(error: Exception, state: _RunState) -> int:
     if detail is None:
         detail = message
     hidden = state.report is None or not state.report.shows(state.stage)
-    suffix = f"; log: {state.log.path}" if state.log is not None and not hidden else ""
+    suffix = f", log: {state.log.path}" if state.log is not None and not hidden else ""
     _emit(f"{prefix}{detail}{suffix}", Level.ERROR)
     if hidden and state.log is not None:
         if completed is not None:

@@ -1134,7 +1134,7 @@ def test_hidden_child_failure_tail_is_bounded_and_names_log(
     assert lines[0].startswith("apply: error: ")
     assert "status 1" in lines[0]
     assert shlex.join(argv) in lines[0]
-    assert str(log_path) in lines[0]
+    assert lines[0].endswith(f"status 1: {shlex.join(argv)}, log: {log_path}")
     assert lines[1:] == [f"apply: line-{i}" for i in range(10, 30)]
 
     long_argv = _python("import sys; sys.stdout.write('x' * 5000 + '\\n'); sys.exit(1)")

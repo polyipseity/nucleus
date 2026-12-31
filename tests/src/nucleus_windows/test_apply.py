@@ -825,6 +825,41 @@ def test_a_hidden_service_failure_has_one_summary_and_console_only_tail(
     assert f"see the full log: {log}" in captured.err
 
 
+def test_a_shown_failure_summary_names_the_log_after_a_comma(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A verbose stage's summary joins the log path with a comma, never a semicolon."""
+    completed = process.Completed(
+        argv=("caddy", "--enabled", "true"), returncode=3, stdout="", stderr=""
+    )
+
+    def fail(argv: object, *, report: object = None, stage: str = "") -> int:
+        """Raise the child failure a failing service step sees."""
+        del argv, report, stage
+        raise process.CommandFailed(completed)
+
+    def services(
+        *_args: object, report: stream.Report | None = None, stage: str = ""
+    ) -> None:
+        """Run one failing service through the real Windows service wrapper."""
+        assert report is not None
+        apply_module._service("caddy", "--enabled", "true", report=report, stage=stage)
+
+    _failure_phases(monkeypatch, tmp_path, services=services)
+    monkeypatch.setattr(apply_module.service_entries, "run", fail)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    arguments = Invocation("apply", ("--verbose=rebuild",), frozenset(), {})
+    assert apply_module.main(arguments) == 1
+    err = capsys.readouterr().err
+    log = next((tmp_path / "logs").glob("apply-*.log"))
+    assert (
+        f"rebuild: caddy: caddy --enabled true failed with exit status 3, log: {log}"
+        in err
+    )
+
+
 @pytest.mark.parametrize(
     ("verbose", "shown"),
     (("--verbose=preflight", False), ("--verbose=rebuild", True)),

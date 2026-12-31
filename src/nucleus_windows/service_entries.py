@@ -778,7 +778,7 @@ def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
 def post_apply_main(
     argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> int:
-    """Run the best-effort post-apply steps, reporting the ones that failed."""
+    """Run the post-apply steps, failing this entry when one of them failed."""
     parsed = _parse(argv, ("--repo-root",), switches=_POST_APPLY_FLAGS)
     if parsed is None:
         return 2
@@ -792,14 +792,17 @@ def post_apply_main(
         no_ai_sync="--no-ai-sync" in parsed,
         no_vm_sync="--no-vm-sync" in parsed,
     )
-    incomplete = post_apply.post_apply(
+    failed = post_apply.post_apply(
         repo_root,
         options=options,
         run=lambda step, root: _run_step(step, root, report=report, stage=stage),
         available=_on_path,
         gc=lambda root: _collect(root, report=report, stage=stage),
     )
-    del incomplete
+    # WHY the names gate the status: each failed step already reported its own
+    # cause, so this entry owes the apply a failure instead of answering zero.
+    if failed:
+        return 1
     return 0
 
 

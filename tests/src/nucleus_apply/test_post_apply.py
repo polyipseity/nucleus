@@ -56,10 +56,10 @@ def test_absent_scripts_do_not_skip_a_step(
     assert "running" not in out
 
 
-def test_a_failed_step_warns_and_names_its_phase(
+def test_a_failed_step_warns_once_naming_itself(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failing refresh records its phase name and never raises."""
+    """A failing refresh names its own step once and never raises."""
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result(1))
     outcome = post_apply.run(tmp_path)
@@ -168,6 +168,21 @@ def test_a_required_post_apply_step_is_never_downgraded(
     outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     assert outcome.ok is False
     assert outcome.failed == ("jellyfin-sync",)
+    assert capsys.readouterr().err == ""
+
+
+def test_an_unreported_jellyfin_failure_still_reaches_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Jellyfin failure that wrote no line is raised instead of being swallowed."""
+
+    def fail(_root: Path, **kwargs: object) -> None:
+        """Raise the failure before any line reports it."""
+        raise console.ApplyError("no Jellyfin account is declared")
+
+    monkeypatch.setattr(post_apply.jellyfin, "sync", fail)
+    with pytest.raises(console.ApplyError, match="no Jellyfin account is declared"):
+        post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     assert capsys.readouterr().err == ""
 
 

@@ -36,6 +36,7 @@ class _Server:
         self.ready = True
         self.public_status = 200
         self.me_status = 200
+        self.me_policy = True
         self.listed = 200
         self.policy_updates = 0
 
@@ -72,6 +73,8 @@ class _Server:
                 return 401, {}
             if self.me_status != 200:
                 return self.me_status, {}
+            if not self.me_policy:
+                return 200, {}
             return 200, {
                 "Policy": {"IsAdministrator": self.users[name]["IsAdministrator"]}
             }
@@ -315,7 +318,27 @@ def test_an_unread_permission_is_named_apart_from_a_failed_sign_in(
         )
     assert str(raised.value) == (
         "signed in to Jellyfin as owner but apply could not read its permissions, "
-        "check that the Jellyfin dashboard lists the account as an administrator"
+        "the server answered 500 for /Users/Me"
+    )
+
+
+def test_a_permission_reply_without_a_policy_names_that_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 200 that carries no policy is reported as that, not as a missing role."""
+    server = _Server()
+    server.add("owner", "secret", is_admin=False)
+    server.me_policy = False
+    _patched(monkeypatch, server)
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.admin_token(
+            _server(),
+            (jellyfin_accounts.Credentials("owner", "secret"),),
+            lambda _s: None,
+        )
+    assert str(raised.value) == (
+        "signed in to Jellyfin as owner but apply could not read its permissions, "
+        "the server answered 200 for /Users/Me without a policy"
     )
 
 
