@@ -8,6 +8,7 @@ themselves are in ``.agents/instructions/output-handling.instructions.md``.
 
 import os
 import re
+import shutil
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -24,7 +25,9 @@ __all__ = (
     "Palette",
     "Printer",
     "Style",
+    "clear_transient",
     "command_label",
+    "duration",
     "emit",
     "format_done",
     "format_message",
@@ -32,6 +35,7 @@ __all__ = (
     "format_usage",
     "palette",
     "palette_for",
+    "transient",
     "write_json",
 )
 
@@ -63,6 +67,9 @@ class Level(StrEnum):
 
 """The escape byte that opens and closes every SGR sequence."""
 _ESC = "\x1b"
+
+"""The escape that erases from the cursor to the end of the line."""
+_ERASE_LINE = "\x1b[K"
 
 """The SGR parameters sent as ``ESC [ <code> m`` for each attribute."""
 _SGR: Mapping[Style, str] = MappingProxyType(
@@ -194,6 +201,39 @@ def _is_terminal(stream: object) -> bool:
     if not callable(isatty):
         return False
     return bool(isatty())
+
+
+def _terminal_width() -> int:
+    """Return this process's terminal width in columns, or 80 when unknown."""
+    return shutil.get_terminal_size((80, 24)).columns
+
+
+def duration(seconds: float) -> str:
+    """Render a span as a compact human duration such as 4m38s or 38s."""
+    total = int(seconds)
+    if total < 60:
+        return f"{total}s"
+    if total < 3600:
+        return f"{total // 60}m{total % 60:02d}s"
+    return f"{total // 3600}h{total % 3600 // 60:02d}m"
+
+
+def transient(text: str, *, stream: TextIO) -> None:
+    """Rewrite the one transient console line, or write nothing when redirected."""
+    if not _is_terminal(stream):
+        return
+    width = _terminal_width()
+    clipped = text if len(text) <= width - 1 else text[: width - 4] + "..."
+    stream.write(f"\r{_ERASE_LINE}{clipped}")
+    stream.flush()
+
+
+def clear_transient(*, stream: TextIO) -> None:
+    """Erase the transient console line, or write nothing when redirected."""
+    if not _is_terminal(stream):
+        return
+    stream.write(f"\r{_ERASE_LINE}")
+    stream.flush()
 
 
 def format_message(

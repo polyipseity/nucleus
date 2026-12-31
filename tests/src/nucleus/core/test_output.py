@@ -8,6 +8,7 @@ from typing import override
 
 import pytest
 
+from nucleus.core import output
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import (
     Level,
@@ -15,7 +16,9 @@ from nucleus.core.output import (
     Printer,
     Style,
     _is_terminal,
+    clear_transient,
     command_label,
+    duration,
     emit,
     format_done,
     format_message,
@@ -23,6 +26,7 @@ from nucleus.core.output import (
     format_usage,
     palette,
     palette_for,
+    transient,
     write_json,
 )
 from tests.conftest import clear_color_environment
@@ -660,3 +664,53 @@ def test_write_json_accepts_a_read_only_mapping() -> None:
     out = io.StringIO()
     write_json(out, MappingProxyType({"a": 1}))
     assert out.getvalue() == '{\n  "a": 1,\n  "version": 1\n}\n'
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    (
+        (0.0, "0s"),
+        (38.4, "38s"),
+        (59.9, "59s"),
+        (60.0, "1m00s"),
+        (278.0, "4m38s"),
+        (3599.0, "59m59s"),
+        (3600.0, "1h00m"),
+        (5410.0, "1h30m"),
+    ),
+)
+def test_duration_renders_a_compact_span(seconds: float, expected: str) -> None:
+    """A span reads as seconds, minutes, or hours with zero-padded lower parts."""
+    assert duration(seconds) == expected
+
+
+def test_a_transient_line_is_rewritten_in_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each transient write returns to column zero and erases what was there."""
+    monkeypatch.setattr(output, "_terminal_width", lambda: 80)
+    stream = _Terminal()
+    transient("rebuild: building drv", stream=stream)
+    transient("rebuild: building next", stream=stream)
+    clear_transient(stream=stream)
+    assert stream.getvalue() == (
+        "\r\x1b[Krebuild: building drv\r\x1b[Krebuild: building next\r\x1b[K"
+    )
+
+
+def test_a_long_transient_line_is_clipped_to_the_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A line wider than the terminal is shortened so it cannot wrap."""
+    monkeypatch.setattr(output, "_terminal_width", lambda: 20)
+    stream = _Terminal()
+    transient("rebuild: " + "x" * 40, stream=stream)
+    assert stream.getvalue() == "\r\x1b[Krebuild: " + "x" * 7 + "..."
+
+
+def test_a_redirected_stream_gets_no_escapes() -> None:
+    """A sink that is not a terminal receives neither the line nor the erase."""
+    stream = io.StringIO()
+    transient("rebuild: building drv", stream=stream)
+    clear_transient(stream=stream)
+    assert stream.getvalue() == ""
