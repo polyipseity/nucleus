@@ -740,7 +740,7 @@ def test_plain_linux_home_manager_starts_sudo_session(
     monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
     monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
     assert cli.main(_invocation("--user=admin")) == 0
-    assert "rebuild: done in " in capsys.readouterr().out
+    assert "✓ rebuild done in " in capsys.readouterr().out
     assert order == [
         "sudo-start",
         "pre:preflight",
@@ -1149,9 +1149,9 @@ def test_each_stage_reports_its_result(
     _stub_darwin(monkeypatch, root, empty_history)
     assert cli.main(_invocation()) == 0
     out = capsys.readouterr().out
-    assert "preflight: done in " in out
-    assert "rebuild: done in " in out
-    assert "post-apply: done in " in out
+    assert "✓ preflight done in " in out
+    assert "✓ rebuild done in " in out
+    assert "✓ post-apply done in " in out
     assert out.rstrip().endswith("apply: done")
 
 
@@ -1168,18 +1168,18 @@ def test_a_nixos_run_reports_each_stage_result(
     monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
     assert cli.main(_invocation()) == 0
     out = capsys.readouterr().out
-    assert "preflight: done in " in out
-    assert "rebuild: done in " in out
-    assert "post-apply: done in " in out
+    assert "✓ preflight done in " in out
+    assert "✓ rebuild done in " in out
+    assert "✓ post-apply done in " in out
     assert out.rstrip().endswith("apply: done")
 
 
-def test_a_failed_stage_reports_no_result_and_no_done(
+def test_a_failed_stage_reports_a_cross_result_and_no_done(
     empty_history: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failed stage prints neither its result line nor the closing done line."""
+    """A failed stage prints its cross result and no closing done line."""
     root = empty_history.parent / "repo"
     _stub_darwin(monkeypatch, root, empty_history)
 
@@ -1190,17 +1190,18 @@ def test_a_failed_stage_reports_no_result_and_no_done(
     monkeypatch.setattr(cli.rebuild, "rebuild", fail)
     assert cli.main(_invocation()) == 1
     out = capsys.readouterr().out
-    assert "preflight: done in " in out
-    assert "rebuild: done in" not in out
+    assert "✓ preflight done in " in out
+    assert "✗ rebuild failed after " in out
+    assert "✓ rebuild done in" not in out
     assert "apply: done" not in out
 
 
-def test_an_interrupted_stage_reports_no_result_and_no_done(
+def test_an_interrupted_stage_reports_a_cross_result_and_no_done(
     empty_history: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An interrupted stage prints neither its result line nor the closing done line."""
+    """An interrupted stage prints its cross result and no closing done line."""
     root = empty_history.parent / "repo"
     _stub_darwin(monkeypatch, root, empty_history)
 
@@ -1211,8 +1212,9 @@ def test_an_interrupted_stage_reports_no_result_and_no_done(
     monkeypatch.setattr(cli.rebuild, "rebuild", interrupt)
     assert cli.main(_invocation()) == 130
     out = capsys.readouterr().out
-    assert "preflight: done in " in out
-    assert "rebuild: done in" not in out
+    assert "✓ preflight done in " in out
+    assert "✗ rebuild failed after " in out
+    assert "✓ rebuild done in" not in out
     assert "apply: done" not in out
 
 
@@ -2506,8 +2508,23 @@ def test_the_stage_frame_prints_the_stage_name_and_elapsed(
     with cli._Stage(stages.PREFLIGHT, "checking pre-flight prerequisites..."):
         pass
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].endswith("preflight: checking pre-flight prerequisites...")
-    assert lines[1].endswith("preflight: done in 0s")
+    assert lines[0] == f"{'━' * 34} preflight {'━' * 35}"
+    assert lines[1] == "preflight: checking pre-flight prerequisites..."
+    assert lines[2] == "✓ preflight done in 0s"
+
+
+def test_a_failed_stage_prints_a_cross_result(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A stage that raises prints the cross result with its elapsed time."""
+    monkeypatch.setattr(cli.time, "monotonic", lambda: 10.0)
+    with (
+        pytest.raises(RuntimeError, match="boom"),
+        cli._Stage(stages.REBUILD, "rebuilding..."),
+    ):
+        raise RuntimeError("boom")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == "✗ rebuild failed after 0s"
 
 
 def _draw_row(progress: Progress) -> None:
@@ -2537,7 +2554,7 @@ def test_the_stage_clears_its_row_on_normal_return(
     assert captured.err.endswith("\r\x1b[K")
     assert "⠋ rebuild" in captured.err
     assert "⠋" not in captured.out
-    assert captured.out.splitlines()[1].endswith("rebuild: done in 0s")
+    assert captured.out.splitlines()[2] == "✓ rebuild done in 0s"
 
 
 def test_the_stage_clears_its_row_when_the_body_raises(
@@ -2555,7 +2572,8 @@ def test_the_stage_clears_its_row_when_the_body_raises(
     captured = capsys.readouterr()
     assert captured.err.endswith("\r\x1b[K")
     assert "⠋" not in captured.out
-    assert len(captured.out.splitlines()) == 1
+    assert len(captured.out.splitlines()) == 3
+    assert captured.out.splitlines()[-1] == "✗ rebuild failed after 0s"
 
 
 def test_the_stage_clears_its_row_on_operator_interrupt(
@@ -2573,7 +2591,8 @@ def test_the_stage_clears_its_row_on_operator_interrupt(
     captured = capsys.readouterr()
     assert captured.err.endswith("\r\x1b[K")
     assert "⠋" not in captured.out
-    assert len(captured.out.splitlines()) == 1
+    assert len(captured.out.splitlines()) == 3
+    assert captured.out.splitlines()[-1] == "✗ rebuild failed after 0s"
 
 
 def test_the_verbose_error_lists_stage_display_names(

@@ -872,7 +872,18 @@ class _Stage:
         self._progress: Progress | None = None
 
     def __enter__(self) -> Progress:
-        """Print the start line, mark the start, and open the stage's one progress."""
+        """Print the stage rule and message, mark the start, and open the stage's one progress."""
+        out = sys.stdout
+        output.write_line(
+            out,
+            output.format_stage_header(
+                self._identity,
+                paint=output.palette(),
+                columns=output.terminal_columns(out),
+                glyphs=output.glyphs_for(out),
+            )
+            + "\n",
+        )
         console.say(self._message, label=self._identity.name)
         self._started = time.monotonic()
         self._progress = Progress(self._identity)
@@ -884,14 +895,23 @@ class _Stage:
         _exc: BaseException | None,
         _tb: TracebackType | None,
     ) -> None:
-        """Clear the progress row and print the result line only when nothing raised."""
+        """Clear the progress row and print the tick or cross result line."""
         if self._progress is not None:
             if output.has_transient(sys.stderr):
                 output.clear_transient(sys.stderr)
             self._progress.close()
-        if exc_type is None:
-            elapsed = output.duration(time.monotonic() - self._started)
-            console.say(f"done in {elapsed}", label=self._identity.name)
+        out = sys.stdout
+        output.write_line(
+            out,
+            output.format_stage_result(
+                self._identity,
+                ok=exc_type is None,
+                elapsed=time.monotonic() - self._started,
+                paint=output.palette(),
+                glyphs=output.glyphs_for(out),
+            )
+            + "\n",
+        )
 
 
 def _darwin(
