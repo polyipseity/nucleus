@@ -97,7 +97,7 @@ def setup_uv(
     *,
     repo_root: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge the declared uv tool set declaratively, installing and pruning.
 
@@ -325,7 +325,7 @@ def _prime_session(uv_bin_dir: str) -> None:
 
 
 def _installed_tools(
-    uv: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    uv: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> tuple[tuple[str, str], ...]:
     """Return every tool ``uv tool list`` reports, with its version.
 
@@ -409,7 +409,7 @@ def _install(
     installed: Sequence[tuple[str, str]],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Install ``package`` the way its pin asks, returning whether the child succeeded.
 

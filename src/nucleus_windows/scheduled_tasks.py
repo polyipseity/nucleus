@@ -117,7 +117,7 @@ def _command(script: str) -> tuple[str, str, str, str]:
 
 
 def run(
-    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    script: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Run one Task Scheduler statement, failing when it exits non-zero.
 
@@ -139,7 +139,7 @@ def run(
 
 
 def _probe(
-    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    script: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> process.Completed:
     """Run one read-only Task Scheduler probe without raising on a non-zero exit."""
     return stream.run(
@@ -160,7 +160,7 @@ def _available() -> bool:
 
 
 def _present(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Answer whether the scheduler knows ``name`` without failing when absent."""
     if not _available():
@@ -175,7 +175,7 @@ def _present(
 
 
 def exists(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Answer whether Task Scheduler knows ``name``.
 
@@ -186,7 +186,7 @@ def exists(
 
 
 def state(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> user_services.TaskState | None:
     """Return the live task's state, or ``None`` when it is not registered."""
     if not _present(name, report=report, stage=stage):
@@ -206,14 +206,14 @@ def register(
     argument: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Register ``name`` to run ``execute`` with ``argument`` at logon."""
     run(logon_task_script(name, execute, argument), report=report, stage=stage)
 
 
 def unregister(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Remove the registered task ``name``."""
     run(
@@ -224,7 +224,7 @@ def unregister(
 
 
 def restart(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Start the newly registered task ``name``."""
     run(f"Start-ScheduledTask -TaskName {quote(name)}", report=report, stage=stage)
@@ -234,13 +234,13 @@ class LiveTasks:
     """Drive the Windows scheduling cmdlets for :class:`user_services.Tasks`."""
 
     def existing(
-        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+        self, name: str, *, report: stream.Report | None = None, stage: str = "apply"
     ) -> user_services.TaskState | None:
         """Return the live task's state, or ``None`` when it is not registered."""
         return state(name, report=report, stage=stage)
 
     def unregister(
-        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+        self, name: str, *, report: stream.Report | None = None, stage: str = "apply"
     ) -> None:
         """Remove the registered task ``name``."""
         unregister(name, report=report, stage=stage)
@@ -252,13 +252,13 @@ class LiveTasks:
         argument: str,
         *,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> None:
         """Register ``name`` to run ``execute`` with ``argument`` at logon."""
         register(name, execute, argument, report=report, stage=stage)
 
     def restart(
-        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+        self, name: str, *, report: stream.Report | None = None, stage: str = "apply"
     ) -> None:
         """Start the newly registered task ``name``."""
         restart(name, report=report, stage=stage)

@@ -215,7 +215,7 @@ def test_instance(
     endpoint: Mapping[str, jsonio.JSON] | None = None,
     probe: Callable[[Mapping[str, jsonio.JSON]], bool | None] | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str:
     """Apply the rule table to one instance and return the rule that decided it.
 
@@ -266,7 +266,7 @@ def iteration(
     scope: str | None = None,
     probe: Callable[[Mapping[str, jsonio.JSON]], bool | None] | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[str, ...]:
     """Run the rule table once over every managed instance.
 
@@ -311,7 +311,7 @@ def _prefix_instances(
     host_entry: Mapping[str, jsonio.JSON],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Return the configured and live ids a prefix-match entry expands to.
 
@@ -347,7 +347,7 @@ def run(
     sleep: Callable[[float], None] | None = None,
     scope: str | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Run the watchdog once, or forever, and return the exit status."""
     sleeper = time.sleep if sleep is None else sleep
@@ -376,7 +376,7 @@ def _while_live(
     endpoint: Mapping[str, jsonio.JSON] | None,
     probe: Callable[[Mapping[str, jsonio.JSON]], bool | None] | None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str:
     """Apply the live-service rules: loop, broken, wedged, then healthy.
 
@@ -456,7 +456,7 @@ def _not_loaded(
     *,
     store: health_records.HealthStore,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Mark an instance not-loaded and report the transition once."""
     store.initialize(instance, report=report, stage=stage)
@@ -472,7 +472,7 @@ def _report_blocked(
     *,
     store: health_records.HealthStore,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Report a blocked record once per state and class pair."""
     state = store.field(instance, "state")
@@ -489,7 +489,7 @@ def _adapter(
     host_entry: Mapping[str, jsonio.JSON],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> _Supervisor:
     """Return the adapter for ``host_entry``, or raise for an unowned kind."""
     adapter = _adapter_or_none(host_entry, report=report, stage=stage)
@@ -504,7 +504,7 @@ def _adapter_or_none(
     host_entry: Mapping[str, jsonio.JSON],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> _Supervisor | None:
     """Return the adapter for ``host_entry``, or ``None`` when no kind owns it.
 

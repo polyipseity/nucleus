@@ -105,7 +105,7 @@ def check_managed_ssh_private_key(
     ssh_keygen_exe: Path,
     timeout_seconds: int = 15,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Probe one managed SSH private key for validity, raising when it is unusable.
 
@@ -175,7 +175,7 @@ def verify_secrets(
     ssh_keygen_exe: Path,
     username: str,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Run the five post-apply checks over the managed material of ``username``.
 
@@ -364,7 +364,7 @@ def _run_probe(
     timeout_seconds: int,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> process.Completed:
     """Return the bounded ``ssh-keygen -l`` run over ``probe_link``.
 
@@ -428,7 +428,7 @@ def _encrypted_blob(path: Path) -> bool:
 
 
 def _secret_key_listing(
-    gpg_exe: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+    gpg_exe: Path, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str:
     """Return the merged stdout and stderr of the keyring's secret-key listing."""
     completed = stream.run(
@@ -465,7 +465,7 @@ def _read(path: Path) -> str:
 
 
 def _home(
-    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    username: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> Path | None:
     """Return ``username``'s profile directory, or ``None`` when there is none.
 
@@ -483,7 +483,7 @@ def _home(
 
 
 def _profile_record(
-    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    username: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str:
     """Return the profile directory in ``username``'s profile record, else ``""``.
 

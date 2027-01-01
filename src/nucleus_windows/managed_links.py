@@ -62,7 +62,7 @@ def converge_links(
     enabled: bool,
     protect: bool = True,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[Path, ...]:
     """Converge ``links``, returning the destinations that changed.
 
@@ -130,7 +130,7 @@ def _unlink_managed(
     label: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Remove ``destination`` when it is a managed symlink, and nothing else."""
     if not destination.is_symlink():

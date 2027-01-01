@@ -105,7 +105,7 @@ def setup_source_build(
     *,
     repo_root: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge every declaratively source-built package on this Windows host.
 
@@ -224,7 +224,7 @@ def _converge(
     install_root: Path,
     cache_root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Build and install ``package`` at the revision ``pins`` holds for it."""
     pin = _lookup(pins, package.id)
@@ -349,7 +349,7 @@ def _already_installed(
     package: _Package,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Return whether ``install_dir`` holds ``rev`` and a binary that reports it.
 

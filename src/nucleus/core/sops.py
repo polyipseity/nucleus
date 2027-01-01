@@ -114,7 +114,7 @@ def decrypt(
     gnupg_home: Path | None = None,
     run: Runner | None = None,
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> str:
     """Return the plaintext ``secret_file`` decrypts to, or raise :class:`SopsError`.
@@ -170,7 +170,7 @@ def _run(
     env: Mapping[str, str],
     *,
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> process.Completed:
     """Run one decryption child hidden, with the environment the chain resolved."""
@@ -193,7 +193,7 @@ def _run_register(
     env: Mapping[str, str],
     *,
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> process.Completed:
     """Run one registration child hidden, keeping its machine-read output out of the log."""
@@ -268,7 +268,7 @@ def register_machine_age_key(
     sops: str = "sops",
     run: Runner | None = None,
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> None:
     """Add this host's age recipient to ``.sops.yaml`` and rewrap every SOPS file.
@@ -396,7 +396,7 @@ def _user_ssh_key_paths(
     repo_root: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> tuple[Path, ...]:
     """Return every manifest entry of every secret user, users in sorted name order.
@@ -432,7 +432,7 @@ def _user_home(
     username: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> Path | None:
     """Return ``username``'s home directory, or ``None`` when none resolves.
@@ -497,7 +497,7 @@ def _which(name: str) -> bool:
 def _current_login(
     *,
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> str:
     """Return the invoking user's login name, as ``id -un`` reports it.

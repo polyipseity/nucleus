@@ -111,7 +111,7 @@ def committed_skills(
     enabled: bool,
     effects: Effects | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Link every committed skill from ``sources`` into ``skills_dir``.
 
@@ -152,7 +152,7 @@ def clawhub_skills(
     enabled: bool,
     effects: Effects | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Install the slugs ``manifest`` lists and remove the fetched ones it dropped.
 
@@ -184,7 +184,7 @@ def clawhub_skills(
 
 
 def default_effects(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> Effects:
     """Return the effects bound to the real filesystem and the POSIX protections."""
 
@@ -397,7 +397,7 @@ def _clawhub_install(
     workdir: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> process.Completed:
     """Install ``slug`` through ``clawhub``, never prompting."""
     return stream.run(

@@ -87,7 +87,7 @@ def sync_vscode_config(
     enabled: bool,
     username: str | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Link every managed VS Code config item, or remove the links.
 
@@ -137,7 +137,7 @@ def _sync_link(
     noun: str,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Converge one managed item and return whether the run may continue."""
     if not enabled:
@@ -173,7 +173,7 @@ def _sync_chat_language_models(
     *,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge the merge-managed ``chatLanguageModels.json`` of one channel."""
     destination = user_dir / "chatLanguageModels.json"
@@ -334,7 +334,7 @@ def _resolve_file(repo_root: Path, user: str, relative: str) -> Path:
 
 
 def _require_symlink_privilege(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Refuse to create symlinks without Developer Mode or an elevated session."""
     if sys.platform != "win32":
@@ -348,7 +348,7 @@ def _require_symlink_privilege(
 
 
 def _developer_mode(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Return whether Windows Developer Mode grants unprivileged symlink creation."""
     completed = stream.run(
@@ -375,7 +375,7 @@ def _set_delete_protection(
     *,
     remove: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Deny the invoking user the delete permission on the symlink ``path``, or clear it.
 

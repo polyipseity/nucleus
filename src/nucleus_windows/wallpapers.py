@@ -125,7 +125,7 @@ def sync_inventory(
     users: Sequence[str],
     decrypt: Callable[[Path], bytes],
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> Path | None:
     """Deploy every overlay wallpaper of ``users`` and return the first one.
 
@@ -297,7 +297,7 @@ def _make_read_only(path: Path) -> None:
 
 
 def _protect_symlink(
-    path: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+    path: Path, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Deny the invoking user the delete permission on the symlink ``path``.
 

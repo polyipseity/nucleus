@@ -191,8 +191,8 @@ _APPLY_OPTIONS = (
         takes_value=True,
         repeatable=True,
         optional_value=True,
-        help="Stream child lines live; --verbose alone selects all stages.",
-        metavar="STAGE[,STAGE...]",
+        help="Stream child lines live; --verbose alone selects all phases.",
+        metavar="PHASE[,PHASE...]",
     ),
 )
 
@@ -817,7 +817,7 @@ def _report(
     except ValueError as error:
         names = ", ".join(identity.name for identity in stage_table)
         _usage_error(
-            f"invalid --verbose value: {error}, valid stages: {names}",
+            f"invalid --verbose value: {error}, valid phases: {names}",
             command,
         )
 

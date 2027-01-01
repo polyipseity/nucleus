@@ -65,7 +65,7 @@ def initialize_ssh_host_key(
     timeout_seconds: int = 10,
     present: bool | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Generate the SSH host key by starting sshd once, answering whether it exists.
 
@@ -114,7 +114,7 @@ def initialize_ssh_host_key(
 
 
 def windows_rdp(
-    *, enabled: bool = True, report: stream.Report | None = None, stage: str = "rebuild"
+    *, enabled: bool = True, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Converge the Remote Desktop service and its firewall rule.
 
@@ -165,7 +165,7 @@ def _exists(path: Path) -> bool:
 
 
 def _service_known(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Return whether ``name`` resolves as a service."""
     return stream.run(
@@ -181,7 +181,7 @@ def _service_known(
 
 
 def _service_running(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Return whether ``name`` is running."""
     completed = stream.run(
@@ -202,7 +202,7 @@ def _service(
     action: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Start or stop ``name``.
 
@@ -222,7 +222,7 @@ def _service(
 
 
 def _firewall(
-    verb: str, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    verb: str, name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Add or delete the inbound firewall rule ``name``.
 

@@ -243,8 +243,8 @@ COMMAND_SPEC = CommandSpec(
             takes_value=True,
             repeatable=True,
             optional_value=True,
-            help="Stream child lines live; --verbose alone selects all stages.",
-            metavar="STAGE[,STAGE...]",
+            help="Stream child lines live; --verbose alone selects all phases.",
+            metavar="PHASE[,PHASE...]",
         ),
         Option(
             long="--help",
@@ -581,7 +581,7 @@ def _apply_options(parsed: Parsed) -> _Options:
         stream.Report.for_command(_STAGES, verbose, None)
     except ValueError as error:
         raise UsageError(
-            f"invalid --verbose value: {error}, valid stages: {', '.join(_STAGES)}",
+            f"invalid --verbose value: {error}, valid phases: {', '.join(_STAGES)}",
             core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         ) from error
     users = core_cli.values(parsed, "user")

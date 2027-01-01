@@ -142,7 +142,7 @@ def sync_vscode_extension_manifest(
     repo_root: Path,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Install the managed extensions on both channels, or remove them.
 
@@ -169,7 +169,7 @@ def _sync_channel(
     *,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge ``channel``'s extensions, then prune its extension directory."""
     # WHY: what this converges is Windows state -- the VS Code CLIs below the
@@ -205,7 +205,7 @@ def _install(
     version: str | None,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Install one managed extension, raising when the CLI exits non-zero."""
     spec = extension_id if version is None else f"{extension_id}@{version}"
@@ -236,7 +236,7 @@ def _uninstall(
     extension_id: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Remove one managed extension, raising when the CLI exits non-zero."""
     completed = stream.run(

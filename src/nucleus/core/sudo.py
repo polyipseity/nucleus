@@ -121,7 +121,7 @@ class SudoSession:
         self._failure: _Failure | None = None
         self._start_failure: _Failure | None = None
         self._report: stream.Report | None = None
-        self._stage = "preflight"
+        self._stage = "pre-apply"
 
     @property
     def prefix(self) -> tuple[str, ...]:
@@ -140,7 +140,7 @@ class SudoSession:
         self,
         *,
         report: stream.Report | None = None,
-        stage: str = "preflight",
+        stage: str = "pre-apply",
     ) -> SudoSession:
         """Offer one prompt in interactive mode, or verify hidden in strict mode."""
         self._report = report

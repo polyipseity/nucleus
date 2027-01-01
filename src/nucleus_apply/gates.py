@@ -36,7 +36,7 @@ def clear(
     host: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> tuple[str, ...]:
     """Clear every managed enable gate for ``host`` and return the targets cleared.
@@ -72,7 +72,7 @@ def repair(
     *,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
     progress: Progress | None = None,
 ) -> None:
     """Start every ``targets`` entry the rebuild left unloaded.
@@ -155,7 +155,7 @@ def _loaded(
     *,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Return whether the supervisor already holds ``target`` as a loaded job."""
     svc_type = entry.get("type")
@@ -181,7 +181,7 @@ def _launchd_loaded(
     *,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Return whether launchd knows ``target``, telling absence from a failed probe."""
     if shutil.which("launchctl") is None:
@@ -218,7 +218,7 @@ def _systemd_loaded(
     scope: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Return whether systemd holds ``target`` loaded, failing closed when unknown."""
     if shutil.which("systemctl") is None:
@@ -247,7 +247,7 @@ def _systemd_enabled(
     scope_flag: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Return whether ``unit`` has install information, as ``service_enabled`` asks."""
     probe = _probe(
@@ -277,7 +277,7 @@ def _resolve_target(
     label: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str:
     """Return the launchd target ``supervisor_resolve_target`` builds."""
     if scope == "system":
@@ -290,7 +290,7 @@ def _resolve_target(
     return f"{domain}/{uid}/{label}"
 
 
-def _session_uid(*, report: stream.Report | None = None, stage: str = "rebuild") -> str:
+def _session_uid(*, report: stream.Report | None = None, stage: str = "apply") -> str:
     """Return the session owner's uid, the console user when this process is root."""
     probe = _probe(("id", "-u"), report=report, stage=stage)
     if not probe.ok:
@@ -310,7 +310,7 @@ def _probe(
     argv: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> process.Completed:
     """Run one state probe hidden, keeping its parsed output off every sink."""
     return stream.run(

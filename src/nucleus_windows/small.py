@@ -42,7 +42,7 @@ def set_delete_protection(
     *,
     dry_run: bool = False,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Deny the invoking user the delete permission on the symlink ``path``.
 
@@ -70,7 +70,7 @@ def remove_delete_protection(
     *,
     dry_run: bool = False,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Clear the delete-permission denial on the symlink ``path``.
 
@@ -100,7 +100,7 @@ def _change_acl(
     failure: str,
     dry_run: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Apply one ``icacls`` change to the link ``path``, or report it when gated.
 

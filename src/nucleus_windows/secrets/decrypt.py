@@ -64,7 +64,7 @@ def secret(
     run: Runner,
     primary_ssh_key_path: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> JSON:
     """Decrypt the SOPS-encrypted file ``file_path`` and return its data.
 
@@ -139,7 +139,7 @@ def _decrypt(
     repo_root: Path,
     run: Runner,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str | None:
     """Return the stdout of the first identity that decrypts ``argv``, else ``None``.
 
@@ -227,7 +227,7 @@ def _has_gpg_secret_key(gpg_exe: Path, run: Runner) -> bool:
 
 
 def _user_ssh_key_paths(
-    repo_root: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+    repo_root: Path, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> tuple[Path, ...]:
     """Return every manifest entry of every user, users in sorted name order."""
     users_secrets = repo_root.joinpath(*_USER_SECRETS)
@@ -253,7 +253,7 @@ def _user_ssh_key_paths(
 
 
 def _home(
-    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    username: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> Path | None:
     """Return ``username``'s profile directory, or ``None`` when there is none.
 

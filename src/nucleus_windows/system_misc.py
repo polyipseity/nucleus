@@ -81,7 +81,7 @@ def replica_sync_scheduled_task(
     *,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Converge the replica sync task, answering whether it should exist.
 

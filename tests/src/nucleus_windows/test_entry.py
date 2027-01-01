@@ -122,7 +122,7 @@ def test_help_answers_the_shared_usage_text(capsys):
     assert "--min-free-bytes" in out
     assert "Require this many free bytes on the system drive (default: " in out
     assert "--user                 <NAME>..." in out
-    assert "--verbose              [<STAGE[,STAGE...]>]..." in out
+    assert "--verbose              [<PHASE[,PHASE...]>]..." in out
     assert out == (
         Path(entry.__file__).with_name("apply-usage.txt").read_text(encoding="utf-8")
     )

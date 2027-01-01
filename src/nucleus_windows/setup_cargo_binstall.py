@@ -89,7 +89,7 @@ def setup_cargo_binstall(
     *,
     repo_root: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge the declared cargo-binstall package set declaratively.
 
@@ -255,7 +255,7 @@ def _desired_packages(entries: Sequence[JSON]) -> tuple[_Package, ...]:
 
 
 def _installed_crates(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> tuple[tuple[str, str], ...]:
     """Return every crate ``cargo install --list`` reports, with its version.
 
@@ -336,7 +336,7 @@ def _install(
     pins: Mapping[str, JSON],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Install ``package`` the way its pin asks, returning whether the child succeeded.
 

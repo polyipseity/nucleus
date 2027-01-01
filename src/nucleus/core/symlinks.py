@@ -133,7 +133,7 @@ def protect_symlink(
     path: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Make ``path`` immutable on Darwin so nothing outside an apply removes it.
 
@@ -151,7 +151,7 @@ def unprotect_symlink(
     path: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Clear the Darwin immutable flag from ``path`` so it can be replaced.
 
@@ -168,7 +168,7 @@ def _flag(
     action: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Apply or clear ``flag`` on ``path``, doing nothing off Darwin.
 

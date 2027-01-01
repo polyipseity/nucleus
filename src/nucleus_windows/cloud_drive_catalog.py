@@ -280,7 +280,7 @@ def converge(
     cloud_drive_dir: Path,
     effects: _Effects | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Create each mount and replica directory, then register each mount task.
 
@@ -344,7 +344,7 @@ class _Effects:
 
 
 def _default_effects(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> _Effects:
     """Return the effects bound to the real scheduled-task boundary."""
     return _Effects(
@@ -357,7 +357,7 @@ def _default_effects(
 
 
 def _run_task(
-    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    script: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Register one scheduled task through the shared Task Scheduler adapter.
 

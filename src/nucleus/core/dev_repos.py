@@ -148,7 +148,7 @@ def converge(
     protection: Protection | None = None,
     effects: Effects | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Provision every declared repository and submodule directory below ``home``.
 
@@ -541,7 +541,7 @@ def run_git(
     env: Mapping[str, str] | None = None,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> GitResult:
     """Run one git command, streaming it live and keeping both streams."""
     completed = stream.run(
@@ -569,7 +569,7 @@ def _text(entry: Mapping[str, JSON], key: str) -> str:
 
 
 def _default_effects(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> Effects:
     """Return the effects bound to the real filesystem and to ``git``."""
     return Effects(

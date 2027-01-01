@@ -84,7 +84,7 @@ def clear_sccache_cache(
     environ: Mapping[str, str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Stop the sccache server and delete the local cache files.
 
@@ -108,7 +108,7 @@ def assert_tool_available(
     tool_type: str = "Command",
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Verify that the required tool ``name`` is available.
 
@@ -207,7 +207,7 @@ def _tool_available(
     tool_type: ToolType,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Return whether ``name`` resolves, by the probe ``tool_type`` selects.
 
@@ -223,7 +223,7 @@ def _module_available(
     name: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Return whether ``Get-Module -ListAvailable`` lists the module ``name``.
 
@@ -253,7 +253,7 @@ def _stop_server(
     sccache: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Stop the running sccache server, whatever it answers.
 

@@ -62,7 +62,7 @@ def sync_redis_service(
     *,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Converge the Redis service, answering whether it should exist."""
     if not repo_root.is_dir():
@@ -144,7 +144,7 @@ def sync_postgres_service(
     *,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Converge the PostgreSQL service and its role, answering whether it should exist."""
     if not repo_root.is_dir():
@@ -241,7 +241,7 @@ def sync_litellm_service(
     secrets_file: Path,
     decrypt: Callable[[Path], Mapping[str, object]],
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Converge the LiteLLM service, answering whether it should exist.
 
@@ -356,7 +356,7 @@ def _link(
     context: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> Path:
     """Replace ``link`` with a protected symlink to ``source``.
 
@@ -378,7 +378,7 @@ def _initialise(
     password: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Create the data directory, removing the password file even on failure."""
     password_file.parent.mkdir(parents=True, exist_ok=True)
@@ -401,7 +401,7 @@ def _run(
     argv: tuple[str, ...],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> process.Completed:
     """Run one child and return its status."""
     return stream.run(
@@ -423,7 +423,7 @@ def _bootstrap(
     password: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Create the role and database, then hand their ownership to the role."""
     deadline = 60
@@ -517,7 +517,7 @@ def _binary(name: str, program_files: Path) -> str | None:
 
 
 def _install(
-    package: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    package: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Install ``package`` from WinGet, which is the only authorised source."""
     if shutil.which("winget") is None:

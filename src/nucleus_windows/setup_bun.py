@@ -90,7 +90,7 @@ def setup_bun(
     *,
     repo_root: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge the declared bun global package set declaratively.
 
@@ -385,7 +385,7 @@ def _install(
     bun_bin_dir: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Install ``package`` the way its pin asks, returning whether it converged.
 

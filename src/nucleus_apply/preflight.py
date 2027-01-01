@@ -45,7 +45,7 @@ _HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key")
 
 
 def ensure_not_root(
-    *, report: stream.Report | None = None, stage: str = "preflight"
+    *, report: stream.Report | None = None, stage: str = "pre-apply"
 ) -> None:
     """Refuse to run as root, because the git ownership and sudo prompts assume a user."""
     if env.is_root(report=report, stage=stage):
@@ -80,7 +80,7 @@ def install_host_keys(
     *,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> None:
     """Generate the host SSH key when missing, then register its age recipient.
@@ -134,7 +134,7 @@ def linux_builder(
     root: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> bool:
     """Start the linux-builder when ``svc`` knows it, returning whether this call did."""
@@ -171,7 +171,7 @@ def stop_linux_builder(
     root: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> None:
     """Stop the linux-builder after the apply that started it."""

@@ -137,7 +137,7 @@ def enable_managed_service_set(
     host_key: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[str, ...]:
     """Clear the enable gate of every live registry target on ``host_key``.
 
@@ -163,7 +163,7 @@ def repair_managed_service_set(
     targets: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Repair only the ``targets`` that are still not loaded after convergence.
 
@@ -200,7 +200,7 @@ def _rows(
     caller: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[_Row, ...]:
     """Read the registry at ``registry_path`` and expand ``host_key``'s live targets."""
     if not registry_path.is_file():
@@ -260,7 +260,7 @@ def _service_rows(
     registry: Mapping[str, _Entry],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[_Row, ...]:
     """Expand filtered registry entries into live service rows, ordered by registry key.
 
@@ -299,7 +299,7 @@ def _service_rows(
 
 
 def _clear_gate(
-    row: _Row, *, report: stream.Report | None = None, stage: str = "rebuild"
+    row: _Row, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Clear the enable gate of one live row, refusing a type that has neither gate."""
     svc_type = _text(row.host_entry.get("type"))
@@ -326,7 +326,7 @@ def _repair_row(
     target: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Repair one row that is still not loaded, refusing a type it cannot act on."""
     host_entry = row.host_entry
@@ -378,7 +378,7 @@ def _split_target(target: str) -> tuple[str, str]:
 
 
 def _scm_loaded(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Report whether ``name`` is registered, enabled, and running.
 
@@ -403,7 +403,7 @@ def _scm_loaded(
 
 
 def _task_enabled(
-    path: str, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    path: str, name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool | None:
     """Report whether the task ``name`` in ``path`` is enabled, or ``None`` when unregistered.
 
@@ -426,7 +426,7 @@ def _task_enabled(
 
 
 def _scm_binary_path(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str | None:
     """Return the registered command line of ``name``, or ``None`` when SCM has no registration.
 
@@ -445,7 +445,7 @@ def _scm_binary_path(
 
 
 def _set_startup_automatic(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Set a native service's startup type to Automatic without starting it.
 
@@ -460,7 +460,7 @@ def _set_startup_automatic(
 
 
 def _enable_scheduled_task(
-    path: str, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    path: str, name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Enable the scheduled task ``name`` in ``path`` without starting it.
 
@@ -479,7 +479,7 @@ def _set_service(
     display_name: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Create or update the service ``name`` and start it.
 
@@ -506,7 +506,7 @@ def _not_loaded(message: str) -> bool:
 
 
 def _powershell(
-    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    script: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> process.Completed:
     """Run one PowerShell program and return its captured result.
 

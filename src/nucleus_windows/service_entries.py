@@ -179,7 +179,7 @@ def _program_data() -> Path:
 
 
 def redis_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge the Redis service from ``--repo-root`` and ``--enabled``."""
     repo_root, enabled = _common(argv, "redis")
@@ -192,7 +192,7 @@ def redis_main(
 
 
 def postgres_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge the PostgreSQL service from ``--repo-root`` and ``--enabled``."""
     repo_root, enabled = _common(argv, "postgres")
@@ -205,7 +205,7 @@ def postgres_main(
 
 
 def litellm_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge the LiteLLM service, which also needs the secrets bundle.
 
@@ -256,7 +256,7 @@ def _runner(
     env: Mapping[str, str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> process.Completed:
     """Run one decryption command hidden with the environment the chain resolved."""
     resolved = dict(env)
@@ -283,7 +283,7 @@ def decrypted(
     sops_exe: Path,
     primary_ssh_key_path: Path | None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> Mapping[str, JSON]:
     """Decrypt one SOPS file through the shared secrets module.
 
@@ -311,7 +311,7 @@ def _chain(
     repo_root: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> Callable[[Path], Mapping[str, JSON]]:
     """Return the decryptor every step that reads encrypted config binds."""
     primary = parsed["--primary-ssh-key-path"]
@@ -389,7 +389,7 @@ def _parse(
 
 
 def run(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Dispatch on ``argv[0]``, which names the service to converge.
 
@@ -411,7 +411,7 @@ def run(
 
 
 def caddy_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge the Caddy TLS ingress from ``--repo-root`` and ``--enabled``."""
     repo_root, enabled = _common(argv, "caddy")
@@ -424,7 +424,7 @@ def caddy_main(
 
 
 def caddy_ca_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Trust the local Caddy CA from ``--repo-root`` and ``--enabled``."""
     repo_root, enabled = _common(argv, "caddy-ca")
@@ -437,7 +437,7 @@ def caddy_ca_main(
 
 
 def openssh_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge the OpenSSH Server role from ``--enabled``."""
     parsed = _parse(argv, ("--enabled",))
@@ -450,7 +450,7 @@ def openssh_main(
 
 
 def power_policy_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge the host power policy from ``--enabled``."""
     parsed = _parse(argv, ("--enabled",))
@@ -463,7 +463,7 @@ def power_policy_main(
 
 
 def wifi_mac_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge Wi-Fi MAC randomization from ``--enabled``."""
     parsed = _parse(argv, ("--enabled",))
@@ -476,7 +476,7 @@ def wifi_mac_main(
 
 
 def rdp_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge Remote Desktop from ``--enabled``."""
     parsed = _parse(argv, ("--enabled",))
@@ -489,7 +489,7 @@ def rdp_main(
 
 
 def ssh_host_key_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Make sure the SSH host key exists, generating it when absent."""
     parsed = _parse(argv, ("--key-path", "--timeout-seconds"))
@@ -517,7 +517,7 @@ def ssh_host_key_main(
 
 
 def ensure_log_dir_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Create every declared log directory below ``--services-json``."""
     parsed = _parse(argv, ("--services-json", "--repo-root"))
@@ -530,7 +530,7 @@ def ensure_log_dir_main(
 
 
 def agent_host_shell_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Write the agent-host shell wrapper into program data."""
     parsed = _parse(argv, ("--program-data",))
@@ -541,7 +541,7 @@ def agent_host_shell_main(
 
 
 def replica_task_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Register or remove the replica-sync scheduled task."""
     repo_root, enabled = _common(argv, "replica-task")
@@ -558,7 +558,7 @@ def replica_task_main(
 
 
 def steamcmd_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Provision SteamCMD for the users named by repeated ``--user name=home``."""
     parsed = _parse(
@@ -617,7 +617,7 @@ def _repeated(argv: Sequence[str], name: str) -> tuple[str, ...]:
 
 
 def winget_configuration_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Render the DSC configuration from ``--config-path``, wallpaper, and roots."""
     parsed = _parse(
@@ -649,7 +649,7 @@ def winget_configuration_main(
 
 
 def jellyfin_accounts_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge the declared Jellyfin accounts."""
     parsed, repo_root = _jellyfin(argv, "jellyfin-accounts")
@@ -673,7 +673,7 @@ def jellyfin_accounts_main(
 
 
 def jellyfin_libraries_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge the declared Jellyfin libraries."""
     parsed, repo_root = _jellyfin(argv, "jellyfin-libraries")
@@ -815,7 +815,7 @@ def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
 
 
 def post_apply_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Run the post-apply steps, failing this entry when one of them failed.
 
@@ -909,7 +909,7 @@ def _collect(
 
 
 def winget_dsc_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Convert a WinGet lockfile into a DSC configuration document."""
     parsed = _parse(
@@ -945,7 +945,7 @@ _POST_APPLY_STEPS = {
 
 
 def user_configs_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Deploy the declared user configs, or the one ``--config`` names."""
     parsed = _parse(
@@ -978,7 +978,7 @@ def user_configs_main(
 
 
 def user_state_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge one user projection: ``menu-bar`` or ``path``."""
     if not argv:
@@ -1023,7 +1023,7 @@ def _user_path(argv: Sequence[str]) -> int:
 
 
 def rv_packages_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Sync the live checkout's rv project, rejecting an unusable root.
 
@@ -1053,7 +1053,7 @@ def rv_packages_main(
 
 
 def artifacts_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge the pinned model and corpus artifacts by lockfile section."""
     parsed = _parse(argv, ("--repo-root",), optional=("--enabled", "--section"))
@@ -1099,7 +1099,7 @@ def artifacts_main(
 
 
 def camilladsp_service_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Register or remove the camilladsp supervisor task."""
     parsed = _parse(
@@ -1136,7 +1136,7 @@ def camilladsp_service_main(
 
 
 def camilladsp_gui_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Register or remove the CamillaGUI backend task."""
     parsed = _parse(argv, ("--enabled", "--home"))
@@ -1171,7 +1171,7 @@ def _log_root(parsed: Mapping[str, str], *, system: bool = False) -> Path:
 
 
 def camilladsp_heartbeat_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Register or remove the heartbeat task and write its stream wrapper."""
     parsed = _parse(
@@ -1216,7 +1216,7 @@ def camilladsp_heartbeat_main(
 
 
 def discord_music_rpc_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Link the app config file and converge its scheduled task."""
     parsed = _parse(argv, ("--enabled", "--user"))
@@ -1264,7 +1264,7 @@ def _discord_config_link(user: str) -> None:
 
 
 def links_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge one declaration's managed symlinks for one user."""
     parsed = _parse(argv, ("--repo-root", "--user", "--enabled", "--label"))
@@ -1316,7 +1316,7 @@ def _home(user: str, repo_root: str) -> Path:
 
 
 def superpowers_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge the pinned superpowers plugin checkout and its two links."""
     repo_root, enabled = _common(argv, "superpowers-plugin")
@@ -1331,7 +1331,7 @@ def superpowers_main(
 
 
 def skills_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Link the committed skills, layering any optional extra source on top."""
     parsed = _parse(
@@ -1377,7 +1377,7 @@ def skills_main(
 
 
 def clawhub_skills_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Install the fetched skills the manifest lists and drop the ones it dropped."""
     parsed = _parse(argv, ("--repo-root", "--user", "--enabled"))
@@ -1401,7 +1401,7 @@ def clawhub_skills_main(
 
 
 def app_configs_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Merge one app's managed keys into every selected user's config."""
     parsed = _parse(argv, ("--repo-root", "--enabled", "--app"), optional=("--host",))
@@ -1432,7 +1432,7 @@ def app_configs_main(
 
 
 def app_shim_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Write or remove the ``nucleus-*`` command shims on the managed PATH.
 
@@ -1461,7 +1461,7 @@ _APP_MODULES = {"obsidian": "obsidian", "picard": "picard", "rimsort": "rimsort"
 
 
 def symlink_manifest_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge every selected user's declared links and record them."""
     parsed = _parse(argv, ("--repo-root", "--enabled"))
@@ -1511,7 +1511,7 @@ def _symlinks(record: Mapping[str, JSON]) -> tuple[Mapping[str, JSON], ...]:
 
 
 def language_list_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Rewrite the Windows input language list when it differs."""
     parsed = _parse(argv, ("--enabled",))
@@ -1528,7 +1528,7 @@ def language_list_main(
 
 
 def safe_delete_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Deploy or remove the ``rip`` shims and the manifest the filter reads."""
     parsed = _parse(argv, ("--repo-root", "--enabled"))
@@ -1554,7 +1554,7 @@ def safe_delete_main(
 
 
 def shell_profile_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Write or remove the managed block in the PowerShell profiles."""
     parsed = _parse(argv, ("--repo-root", "--user", "--enabled"))
@@ -1580,7 +1580,7 @@ def _llvm_bin() -> str:
 
 
 def harness_models_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Merge the model slots into each harness's config for this host."""
     parsed = _parse(
@@ -1615,7 +1615,7 @@ def harness_models_main(
 
 
 def qtpass_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Write or remove each selected user's QtPass settings in their own hive."""
     parsed = _parse(argv, ("--repo-root", "--enabled"))
@@ -1643,7 +1643,7 @@ def qtpass_main(
 
 
 def dev_repos_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Provision every declared development repository below ``~/dev``."""
     parsed = _parse(argv, ("--repo-root", "--user", "--enabled"))
@@ -1683,7 +1683,7 @@ def dev_repos_main(
 
 
 def cloud_drives_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Create each user's mount and replica directories and register the tasks."""
     parsed = _parse(argv, ("--repo-root", "--enabled"))
@@ -1777,7 +1777,7 @@ def _record(repo_root: Path, user: str) -> Mapping[str, JSON]:
 
 
 def libreoffice_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Merge or remove each user's managed LibreOffice profile entries."""
     parsed = _parse(argv, ("--repo-root", "--enabled"))
@@ -1802,7 +1802,7 @@ def libreoffice_main(
 
 
 def git_ssh_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge each managed profile's Git and SSH config, then the system scope."""
     parsed = _parse(argv, ("--repo-root", "--host", "--enabled", "--system-drive"))
@@ -1844,7 +1844,7 @@ def git_ssh_main(
 
 
 def hermes_config_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge one user's Hermes profile, its skills, and its autostart.
 
@@ -1903,7 +1903,7 @@ def hermes_config_main(
 
 
 def wallpapers_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Deploy the managed wallpapers and remove every stale one."""
     parsed, repo_root = _jellyfin(argv, "wallpapers", user=True, output=True)
@@ -1940,7 +1940,7 @@ def wallpapers_main(
 
 
 def user_registry_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Assemble the Windows user registry and print it as JSON."""
     parsed = _parse(argv, ("--repo-root",))
@@ -1950,7 +1950,7 @@ def user_registry_main(
 
 
 def paths_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Print one managed path, or resolve one executable name.
 
@@ -1989,7 +1989,7 @@ def paths_main(
 
 
 def service_health_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Clear one scoped health store, or report one instance from that scope."""
     parsed = _parse(argv, ("--scope",), optional=("--instance",))
@@ -2031,7 +2031,7 @@ def service_health_main(
 
 
 def managed_services_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Clear or repair the registry's service enable gates for one host."""
     parsed = _parse(
@@ -2065,14 +2065,14 @@ def managed_services_main(
 
 
 def watchdog_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Run the service watchdog through the shared command entry point."""
     return watchdog_cli.main(argv, report=report, stage=stage)
 
 
 def setup_misc_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Create the dev root and install the prek hooks of a declared repository."""
     parsed = _parse(
@@ -2109,7 +2109,7 @@ def _prek_run(
     cwd: str | Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> setup_misc._Result:
     """Run one prek invocation from ``cwd`` and answer its status."""
     completed = stream.run(
@@ -2125,7 +2125,7 @@ def _prek_run(
 
 
 def editors_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Converge every managed editor surface from one named flag."""
     parsed = _parse(
@@ -2187,7 +2187,7 @@ def editors_main(
 
 
 def setup_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Run the provisioning step ``--name`` selects, in the apply's order."""
     parsed = _parse(
@@ -2257,7 +2257,7 @@ def setup_main(
 
 
 def _pwsh_modules(
-    lockfile: str | None, *, report: stream.Report | None = None, stage: str = "rebuild"
+    lockfile: str | None, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Install every PSGallery module the lockfile pins."""
     del lockfile
@@ -2265,7 +2265,7 @@ def _pwsh_modules(
 
 
 def secrets_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Run the secret step ``--name`` selects: register, sync, remove, or verify."""
     parsed = _parse(argv, ("--repo-root", "--name"), optional=_SECRET_ARGUMENTS)
@@ -2377,7 +2377,7 @@ _SECRET_STEP_ARGUMENTS = {
 
 
 def misc_main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Run the residual helper ``--name`` selects."""
     parsed = _parse(

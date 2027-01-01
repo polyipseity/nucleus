@@ -101,7 +101,7 @@ class HealthStore:
         instance: str,
         *,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> None:
         """Create the record of ``instance`` unless it already carries one.
 
@@ -153,7 +153,7 @@ class HealthStore:
         *,
         dry_run: bool = False,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> None:
         """Store ``value`` as ``name`` in the record of ``instance``.
 
@@ -181,7 +181,7 @@ class HealthStore:
         *,
         dry_run: bool = False,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> None:
         """Block ``instance`` with ``class_`` and ``remedy``, stamped with this boot.
 
@@ -227,7 +227,7 @@ class HealthStore:
         instance: str,
         *,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> bool:
         """Return whether a block from this boot still stands on ``instance``.
 
@@ -257,7 +257,7 @@ class HealthStore:
         *,
         dry_run: bool = False,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> None:
         """Mark ``state`` as reported for ``instance``."""
         if dry_run:
@@ -270,7 +270,7 @@ class HealthStore:
         instance: str,
         *,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> bool:
         """Re-arm ``instance``: drop the block, the reported state, and the history.
 
@@ -306,7 +306,7 @@ class HealthStore:
         return True
 
     def clear_all(
-        self, *, report: stream.Report | None = None, stage: str = "rebuild"
+        self, *, report: stream.Report | None = None, stage: str = "apply"
     ) -> None:
         """Re-arm every instance this store holds, folder-qualified ids included."""
         directory = self.state_dir
@@ -321,7 +321,7 @@ class HealthStore:
         reason: str = "",
         *,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> None:
         """Record a restart of ``instance`` and prune the ones older than the window.
 
@@ -348,7 +348,7 @@ class HealthStore:
         *,
         dry_run: bool = False,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> None:
         """Stamp the last success and the last liveness observation of ``instance``.
 
@@ -437,7 +437,7 @@ class HealthStore:
         *,
         dry_run: bool = False,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> None:
         """Record ``exit_code`` as the last exit code of ``instance``."""
         if dry_run:
@@ -465,7 +465,7 @@ def reset_scope(
     scope: Scope,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Re-arm every health record held by ``scope``'s store."""
     HealthStore.for_scope(scope).clear_all(report=report, stage=stage)
@@ -482,7 +482,7 @@ def safe_instance_name(instance: str) -> str:
     return _RESERVED_NAME_CHARS.sub("_", instance)
 
 
-def boot_id(*, report: stream.Report | None = None, stage: str = "rebuild") -> str:
+def boot_id(*, report: stream.Report | None = None, stage: str = "apply") -> str:
     """Return the identity of the current boot, or ``unknown`` when it is unavailable.
 
     The identity is asked for on every call and never cached, because a record's

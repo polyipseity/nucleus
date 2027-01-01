@@ -83,7 +83,7 @@ def converge(
     enabled: bool,
     effects: _Effects | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge ``declared`` for one user and record the links in ``user_root``.
 
@@ -224,7 +224,7 @@ def _resolve(home: Path, value: str) -> Path:
 
 
 def _default_effects(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> _Effects:
     """Return the effects bound to the real filesystem and the delete-protection pair."""
     return _Effects(

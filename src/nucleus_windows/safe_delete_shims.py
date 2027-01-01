@@ -123,7 +123,7 @@ def converge(
     environ: Mapping[str, str] | None = None,
     effects: _Effects | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Deploy or remove the shims, their manifest, and the two shell hooks.
 
@@ -211,7 +211,7 @@ def _copy(source: Path, target: Path) -> None:
 
 
 def _default_effects(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> _Effects:
     """Return the effects bound to the real filesystem."""
     return _Effects(
@@ -239,7 +239,7 @@ def _remove(path: Path) -> None:
 
 
 def _note_autorun(
-    doskey: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+    doskey: Path, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Write the doskey aliases and register them in cmd.exe's AutoRun.
 
@@ -264,7 +264,7 @@ def _append_autorun(
     marker: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Append ``entry`` to ``HKCU``'s AutoRun value unless ``marker`` is there.
 

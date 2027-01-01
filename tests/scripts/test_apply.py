@@ -177,7 +177,7 @@ def test_main_prints_usage_for_apply_help_without_uv(
     assert output.out == usage
     assert output.err == ""
     if not command:
-        assert "Stream child lines live; --verbose alone selects all stages." in (
+        assert "Stream child lines live; --verbose alone selects all phases." in (
             output.out
         )
     assert captured == []

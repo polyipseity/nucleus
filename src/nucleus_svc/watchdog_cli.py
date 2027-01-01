@@ -23,7 +23,7 @@ _COMMAND = "system services"
 
 
 def main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Run the watchdog once or forever from the shared daemon parser."""
     try:
@@ -38,7 +38,7 @@ def main(
 
 
 def run(
-    parsed: Parsed, *, report: stream.Report | None = None, stage: str = "rebuild"
+    parsed: Parsed, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Run the watchdog with the options already parsed by the shared grammar."""
     oneshot = (

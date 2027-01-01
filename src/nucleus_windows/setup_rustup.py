@@ -67,7 +67,7 @@ def setup_rustup(
     user: str | None = None,
     repo_root: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge the rustup toolchain set declaratively, installing and zapping.
 
@@ -205,7 +205,7 @@ def _rustup_pins(repo_root: Path) -> dict[str, str]:
 
 
 def _installed_toolchains(
-    rustup: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    rustup: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> tuple[str, ...]:
     """Return the toolchain names ``rustup toolchain list`` reports.
 

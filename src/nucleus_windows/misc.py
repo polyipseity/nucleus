@@ -103,7 +103,7 @@ class KeySpec:
 
 
 def check_archiving_stack(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Return whether the 7-Zip CLI and application are both usable.
 
@@ -154,7 +154,7 @@ def check_archiving_stack(
 
 
 def _seven_zip_help(
-    seven_zip: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    seven_zip: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str | None:
     """Return the failure text of ``seven_zip --help``, or ``None`` when it ran.
 
@@ -199,7 +199,7 @@ def set_nucleus_service(
     *,
     dry_run: bool = False,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Create or update the managed service ``name`` and start it.
 
@@ -257,7 +257,7 @@ def remove_nucleus_service(
     *,
     dry_run: bool = False,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Stop and delete the managed service ``name`` when it exists.
 
@@ -276,7 +276,7 @@ def remove_nucleus_service(
 
 
 def service_exists(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Return whether the SCM knows ``name``.
 
@@ -287,7 +287,7 @@ def service_exists(
 
 
 def _service_status(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str | None:
     """Return the SCM status of ``name``, or ``None`` when no such service exists.
 
@@ -309,7 +309,7 @@ def _change_service_state(
     *,
     starting: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Start or stop the service ``name``, raising when the SCM refuses.
 
@@ -321,7 +321,7 @@ def _change_service_state(
 
 
 def _sc(
-    *arguments: str, report: stream.Report | None = None, stage: str = "rebuild"
+    *arguments: str, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Run one ``sc.exe`` invocation, streaming both streams live under its label.
 
@@ -346,7 +346,7 @@ def _powershell(
     *,
     label: str = "system-service",
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> process.Completed:
     """Run one PowerShell program under ``label`` and return its captured result."""
     # WHY one function: Get-Service, Start-Service, and Stop-Service exist only
@@ -376,7 +376,7 @@ def create_hub(
     program_data: Path | None = None,
     dry_run: bool = False,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Create ``user_home/.nucleus`` with its ``user`` and ``system`` junctions.
 
@@ -432,7 +432,7 @@ def _link_junction(
     target: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Point ``link`` at the directory ``target`` with a junction, recreating it when it moved.
 
@@ -467,7 +467,7 @@ def _create_junction(
     target: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Create ``link`` as a Windows junction to the directory ``target``.
 

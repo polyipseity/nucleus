@@ -71,17 +71,19 @@ class _Steps:
     report: stream.Report | None = None
     progress: Progress | None = None
     sudo_prefix: tuple[str, ...] = ()
+    stage: str = stages.POST_APPLY.id
     failed: list[Identity] = field(default_factory=list)
 
     def jellyfin(self) -> None:
         """Sync the Jellyfin mirror from every user's declarations."""
+        stage = self.stage
         with frames.Step(stages.JELLYFIN, self.progress, suppress=True) as step:
             try:
                 jellyfin.sync(
                     self.root,
                     sudo_prefix=self.sudo_prefix,
                     report=self.report,
-                    stage=stages.POST_APPLY.id,
+                    stage=stage,
                     progress=self.progress,
                 )
             except console.ApplyError as error:
@@ -164,11 +166,12 @@ class _Steps:
 
     def _child(self, argv: tuple[str, ...]) -> bool:
         """Run one step's child and report whether it succeeded."""
+        stage = self.stage
         return _run_child(
             self.root,
             argv,
             report=self.report,
-            stage=stages.POST_APPLY.id,
+            stage=stage,
             progress=self.progress,
         )
 
@@ -206,8 +209,7 @@ def run(
     progress: Progress | None = None,
 ) -> PostApply:
     """Run every post-apply step in its fixed order and record the failures."""
-    del stage
-    steps = _Steps(root, report, progress, tuple(sudo_prefix))
+    steps = _Steps(root, report, progress, tuple(sudo_prefix), stage)
     steps.jellyfin()
     steps.models(enabled=ai_sync)
     steps.replica(enabled=replica_sync)

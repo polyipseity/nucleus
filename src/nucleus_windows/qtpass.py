@@ -113,7 +113,7 @@ def converge(
     write: Callable[[str, Sequence[RegistryValue]], None] | None = None,
     remove: Callable[[str, Sequence[str]], None] | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Write or remove each user's QtPass settings.
 
@@ -186,7 +186,7 @@ def _write(
     values: Sequence[RegistryValue],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Write every value below the user's QtPass key."""
     _powershell(_write_script(user, values), report=report, stage=stage)
@@ -197,7 +197,7 @@ def _remove(
     names: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Remove the named values, and the key itself once it holds nothing else."""
     _powershell(_remove_script(user, names), report=report, stage=stage)
@@ -284,7 +284,7 @@ def _hive_program(user: str, body: Sequence[str]) -> str:
 
 
 def _powershell(
-    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    script: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Run one PowerShell program and fail loudly on a non-zero exit."""
     completed = stream.run(

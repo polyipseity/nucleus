@@ -408,6 +408,36 @@ def test_every_step_uses_the_shared_report_and_stage(
         assert options["label"] == ""
 
 
+def test_the_passed_stage_reaches_every_post_apply_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's stage reaches the Jellyfin sync and every child step."""
+    seen: list[object] = []
+
+    def fake_sync(_root: Path, **kwargs: object) -> None:
+        """Record the stage the Jellyfin sync received."""
+        seen.append(kwargs.get("stage"))
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the stage each child received and succeed."""
+        del argv
+        seen.append(options.get("stage"))
+        return _result()
+
+    report = stream.Report(frozenset({"apply"}), tmp_path / "apply.log")
+    monkeypatch.setattr(post_apply.jellyfin, "sync", fake_sync)
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", fake_run)
+    outcome = post_apply.run(
+        tmp_path,
+        replica_sync=True,
+        report=report,
+        stage="apply",
+    )
+    assert outcome.ok is True
+    assert seen and set(seen) == {"apply"}
+
+
 def test_a_nucleus_child_line_carries_only_its_own_label(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

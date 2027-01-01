@@ -90,7 +90,7 @@ def prefix_instance_list(
     tasks: Sequence[tuple[str, str]] | None = None,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[str, ...]:
     """Return the live instance ids of a prefix-match entry, sorted.
 
@@ -185,7 +185,7 @@ def configured_instance_list(
 
 
 def scheduled_tasks(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> tuple[tuple[str, str], ...]:
     """Return every registered scheduled task as its folder path and task name."""
     # WHY a PowerShell child: Get-ScheduledTask is the only live enumeration of

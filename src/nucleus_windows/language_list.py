@@ -90,7 +90,7 @@ def converge(
     read: Callable[[], tuple[Language, ...]] | None = None,
     write: Callable[[], process.Completed] | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Rewrite the language list when it differs from :data:`DESIRED`.
 
@@ -148,7 +148,7 @@ def parse(document: JSON) -> tuple[Language, ...]:
 
 
 def _read(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> tuple[Language, ...]:
     """Read the current list through PowerShell and parse it."""
     completed = _powershell(_READ_SCRIPT, report=report, stage=stage)
@@ -160,14 +160,14 @@ def _read(
 
 
 def _write(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> process.Completed:
     """Write the desired list through PowerShell."""
     return _powershell(_SET_SCRIPT, report=report, stage=stage)
 
 
 def _powershell(
-    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    script: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> process.Completed:
     """Run one PowerShell program and return its captured result."""
     return stream.run(

@@ -39,7 +39,7 @@ def run_config(
     document: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> process.Completed:
     """Run ``dsc config <verb> --file <document>`` and return its result.
 

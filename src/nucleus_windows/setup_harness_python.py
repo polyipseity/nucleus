@@ -81,7 +81,7 @@ def setup_harness_python(
     user_root: str | None = None,
     uv_path: str | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> HarnessPythonVenv:
     """Provision the harness venv and install its pinned PyYAML, returning it.
 

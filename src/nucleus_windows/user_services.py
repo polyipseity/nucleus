@@ -43,13 +43,13 @@ class Tasks(Protocol):
     """The four scheduling operations, injected so no test needs Windows."""
 
     def existing(
-        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+        self, name: str, *, report: stream.Report | None = None, stage: str = "apply"
     ) -> TaskState | None:
         """Return the live task's state, or ``None`` when it is not registered."""
         ...
 
     def unregister(
-        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+        self, name: str, *, report: stream.Report | None = None, stage: str = "apply"
     ) -> None:
         """Remove a registered task."""
         ...
@@ -61,13 +61,13 @@ class Tasks(Protocol):
         argument: str,
         *,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
     ) -> None:
         """Register a task under a name, with an execute path and its argument."""
         ...
 
     def restart(
-        self, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+        self, name: str, *, report: stream.Report | None = None, stage: str = "apply"
     ) -> None:
         """Restart a task that was running before it was re-registered."""
         ...
@@ -91,7 +91,7 @@ def camilladsp_service(
     state_file: Path,
     repo_root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Register or remove the camilladsp supervisor task.
 
@@ -133,7 +133,7 @@ def camilladsp_gui_service(
     tasks: Tasks,
     home: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Register or remove the CamillaGUI backend task.
 
@@ -164,7 +164,7 @@ def camilladsp_heartbeat_service(
     stdout_log: Path,
     stderr_log: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Register or remove the heartbeat task that splits its two streams.
 
@@ -200,7 +200,7 @@ def discord_music_rpc(
     deploy: Callable[[], None],
     on_path: Callable[[str], bool],
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Register or remove the Discord Music RPC task and link its config.
 
@@ -227,7 +227,7 @@ def _remove(
     command: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Unregister ``name`` when it exists, reporting under ``command``."""
     if tasks.existing(name, report=report, stage=stage) is None:
@@ -244,7 +244,7 @@ def _register(
     execute: str,
     argument: str,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Register ``name``, restarting it when it was already running.
 

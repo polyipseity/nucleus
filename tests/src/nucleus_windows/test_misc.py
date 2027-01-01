@@ -357,8 +357,8 @@ def test_the_hub_is_created_with_both_junctions(
     assert (hub / "user").resolve() == user
     assert (hub / "system").resolve() == system
     assert calls == [
-        (hub / "user", user, None, "rebuild"),
-        (hub / "system", system, None, "rebuild"),
+        (hub / "user", user, None, "apply"),
+        (hub / "system", system, None, "apply"),
     ]
     assert capsys.readouterr().out == (
         f"nucleus hub: created hub at '{hub}', user -> '{user}', system -> '{system}'\n"
@@ -408,8 +408,8 @@ def test_a_hub_entry_pointing_elsewhere_is_recreated(
     misc.create_hub(home, local_app_data=user, program_data=system)
     assert (home / ".nucleus" / "user").resolve() == user
     assert calls == [
-        (home / ".nucleus" / "user", user, None, "rebuild"),
-        (home / ".nucleus" / "system", system, None, "rebuild"),
+        (home / ".nucleus" / "user", user, None, "apply"),
+        (home / ".nucleus" / "system", system, None, "apply"),
     ]
 
 

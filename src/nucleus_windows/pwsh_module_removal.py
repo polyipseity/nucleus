@@ -172,7 +172,7 @@ def current_user_module_path(
 
 
 def enable_module_tree_removal(
-    path: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+    path: Path, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Make the module tree at ``path`` actually deletable.
 
@@ -237,7 +237,7 @@ def enable_module_tree_removal(
 
 
 def clear_module_tree_read_only_attribute(
-    path: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+    path: Path, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Clear the read-only attribute across the module tree at ``path``.
 
@@ -361,7 +361,7 @@ def invoke_powershell_module_setup(
     module_path: str | None = None,
     repo_root: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Idempotently install every PowerShell module ``lockfile.json`` pins.
 
@@ -573,7 +573,7 @@ def _module_pins(document: JSON) -> dict[str, str]:
 
 
 def _module_copies(
-    module_name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    module_name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> list[_Copy]:
     """Return every copy ``Get-Module -ListAvailable`` lists for ``module_name``.
 
@@ -596,7 +596,7 @@ def _module_copies(
 
 
 def _powershell(
-    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    script: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> process.Completed:
     """Run one PowerShell program and return its captured result.
 

@@ -250,7 +250,7 @@ def run(hook: str, paths: Path, *, label: str = "activation") -> int:
         try:
             code = step(resolved)
         except OSError as error:
-            _error(f"activation step '{name}' failed: {error}")
+            _error(f"activation step '{_display_name(name)}' failed: {error}")
             return 1
         if code != 0:
             return code

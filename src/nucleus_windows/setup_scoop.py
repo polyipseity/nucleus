@@ -102,7 +102,7 @@ def setup_scoop(
     *,
     repo_root: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge the declared Scoop package set declaratively.
 
@@ -326,7 +326,7 @@ def _add_bucket(
     url: str | None = None,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Register ``bucket`` unless it is listed already, returning whether it is.
 
@@ -363,7 +363,7 @@ def _add_bucket(
 
 
 def _bucket_listing(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str:
     """Return ``scoop bucket list`` output, with both streams contributing."""
     completed = stream.run(
@@ -392,7 +392,7 @@ def _installed_apps(shims: Path) -> tuple[str, ...]:
 
 
 def _installed_versions(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> dict[str, str]:
     """Return the version ``scoop list`` reports for each app, keyed casefolded.
 

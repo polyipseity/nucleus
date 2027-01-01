@@ -112,7 +112,7 @@ def setup_pi(
     *,
     repo_root: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge the declared pi extension set declaratively.
 

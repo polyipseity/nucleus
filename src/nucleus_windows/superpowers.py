@@ -106,7 +106,7 @@ def converge(
     environ: Mapping[str, str] | None = None,
     effects: _Effects | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge the pinned superpowers plugin and its two links.
 
@@ -139,7 +139,7 @@ def converge(
 
 
 def _default_effects(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> _Effects:
     """Return the effects bound to the real filesystem, git, and ACL pair."""
     return _Effects(
@@ -350,7 +350,7 @@ def _remove(path: Path) -> None:
 
 
 def _git_head(
-    checkout: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+    checkout: Path, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str | None:
     """Return the checkout's current revision, or ``None`` when git says nothing."""
     result = stream.run(

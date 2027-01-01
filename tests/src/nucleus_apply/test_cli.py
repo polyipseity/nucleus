@@ -92,8 +92,8 @@ def test_help_prints_the_caller_facing_text(capsys: pytest.CaptureFixture[str]) 
     out = capsys.readouterr().out
     assert out == _USAGE
     assert "--verbose" in out
-    assert "[<STAGE[,STAGE...]>]..." in out
-    assert "Stream child lines live; --verbose alone selects all stages." in out
+    assert "[<PHASE[,PHASE...]>]..." in out
+    assert "Stream child lines live; --verbose alone selects all phases." in out
 
 
 def test_help_text_matches_the_shared_resource(
@@ -1558,13 +1558,13 @@ def test_invalid_verbose_stage_is_a_usage_error_listing_valid_stages(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Unknown or empty stage tokens exit 2 with valid stages and usage text."""
+    """Unknown or empty phase tokens exit 2 with valid phases and usage text."""
     root = tmp_path / "repo"
     monkeypatch.setattr(cli.env, "repository_root", lambda: root)
     monkeypatch.setattr(cli.env, "log_dir", lambda _root: tmp_path / "logs")
     assert cli.main(_invocation(f"--verbose={value}")) == 2
     err = capsys.readouterr().err
-    assert "valid stages: pre-apply, apply, post-apply, manual" in err
+    assert "valid phases: pre-apply, apply, post-apply, manual" in err
     assert "usage: nucleus apply" in err
 
 
@@ -2813,8 +2813,8 @@ def test_the_stage_clears_its_row_on_operator_interrupt(
 def test_the_verbose_error_lists_stage_display_names(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A bad stage selection names the valid stages by display name."""
+    """A bad phase selection names the valid phases by display name."""
     with pytest.raises(cli.ApplyError):
         cli._report((stages.FLAKE_INPUTS,), ("bogus",), None, ())
     err = capsys.readouterr().err
-    assert "valid stages: flake inputs" in err
+    assert "valid phases: flake inputs" in err

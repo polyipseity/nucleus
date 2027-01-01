@@ -1,5 +1,9 @@
 """The F1 lines ``nucleus gc`` writes. The grammar and the colour rules live in
 :mod:`nucleus.core.output`, and this module fixes the command label.
+
+Inside a :func:`step`, every line carries the active step's label and an
+explicit ``label`` argument is ignored; outside a step the explicit ``label``
+wins, falling back to the program name.
 """
 
 import sys
@@ -84,12 +88,17 @@ class GcError(Exception):
 
 
 def say(message: str, *, label: str | None = None) -> None:
-    """Write one unlevelled line to stdout."""
+    """Write one unlevelled line to stdout.
+
+    Inside a :func:`step` the active step label takes precedence over ``label``.
+    """
     _emit(message, level=None, label=label)
 
 
 def error(message: str, *, label: str | None = None, code: int = 1) -> NoReturn:
     """Write one ``error`` line to stderr and abandon the run with ``code``.
+
+    Inside a :func:`step` the active step label takes precedence over ``label``.
 
     Raises:
         GcError: Always, so the caller unwinds to the exit-code boundary.
@@ -99,12 +108,17 @@ def error(message: str, *, label: str | None = None, code: int = 1) -> NoReturn:
 
 
 def warn(message: str, *, label: str | None = None) -> None:
-    """Write one ``warning`` line to stderr and continue."""
+    """Write one ``warning`` line to stderr and continue.
+
+    Inside a :func:`step` the active step label takes precedence over ``label``.
+    """
     _emit(message, level=Level.WARNING, label=label)
 
 
 def error_line(message: str, *, label: str | None = None) -> None:
     """Write one ``error`` line to stderr without abandoning the run.
+
+    Inside a :func:`step` the active step label takes precedence over ``label``.
 
     WHY this exists: a step may record an error line and still continue to the
     closing ``failed steps`` report. The line stays an error and the step still
@@ -114,17 +128,26 @@ def error_line(message: str, *, label: str | None = None) -> None:
 
 
 def notice(message: str, *, label: str | None = None) -> None:
-    """Write one ``[notice]`` line to stdout."""
+    """Write one ``[notice]`` line to stdout.
+
+    Inside a :func:`step` the active step label takes precedence over ``label``.
+    """
     _emit(message, level=Level.NOTICE, label=label)
 
 
 def dry_run(message: str, *, label: str | None = None) -> None:
-    """Write one ``[dry-run]`` line to stdout and change nothing."""
+    """Write one ``[dry-run]`` line to stdout and change nothing.
+
+    Inside a :func:`step` the active step label takes precedence over ``label``.
+    """
     _emit(message, level=Level.DRY_RUN, label=label)
 
 
 def done(*, label: str | None = None, elapsed: float | None = None) -> None:
-    """Write the closing ``done`` line, carrying the elapsed time when given."""
+    """Write the closing ``done`` line, carrying the elapsed time when given.
+
+    Inside a :func:`step` the active step label takes precedence over ``label``.
+    """
     message = (
         "done" if elapsed is None else f"done in {output.result_duration(elapsed)}"
     )
@@ -132,12 +155,19 @@ def done(*, label: str | None = None, elapsed: float | None = None) -> None:
 
 
 def die(message: str, *, label: str | None = None) -> NoReturn:
-    """Write one ``error`` line and abandon the run with status 1."""
+    """Write one ``error`` line and abandon the run with status 1.
+
+    Inside a :func:`step` the active step label takes precedence over ``label``.
+    """
     error(message, label=label, code=1)
 
 
 def _emit(message: str, *, level: Level | None, label: str | None) -> None:
-    """Write ``message`` at ``level`` under the active step, ``label``, or the program name."""
+    """Write ``message`` at ``level`` under the active step, ``label``, or the program name.
+
+    The active step label wins inside :func:`step`, so an explicit ``label`` is
+    ignored there; pass ``label`` only for lines written outside a step.
+    """
     active = _STATE
     resolved = active.label if active is not None else label or _PROGRAM
     output.emit(

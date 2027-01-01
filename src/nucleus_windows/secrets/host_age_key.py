@@ -57,7 +57,7 @@ def register_host_age_key(
     secrets_dir: Path,
     repo_root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Register this machine's age recipient in ``sops_yaml_path`` and rewrap.
 

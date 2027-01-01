@@ -191,7 +191,7 @@ def gate_targets(
     host: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[str, ...]:
     """Return the ids a pre-rebuild enable pass clears for ``host``.
 

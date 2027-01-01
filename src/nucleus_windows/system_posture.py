@@ -64,7 +64,7 @@ def trust_caddy_local_ca(
     enabled: bool,
     attempts: int = 20,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Trust Caddy's local CA, answering whether trust converged.
 
@@ -118,7 +118,7 @@ def openssh_server(
     *,
     enabled: bool = True,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Converge OpenSSH Server's config, service state, and firewall rule."""
     config = program_data / "ssh" / "sshd_config"
@@ -154,7 +154,7 @@ def openssh_server(
 
 
 def wifi_mac_randomization(
-    *, enabled: bool, report: stream.Report | None = None, stage: str = "rebuild"
+    *, enabled: bool, report: stream.Report | None = None, stage: str = "apply"
 ) -> tuple[str, ...]:
     """Set the randomisation value on every Wi-Fi adapter, returning their names.
 
@@ -210,7 +210,7 @@ def power_policy(
     *,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[tuple[str, ...], ...]:
     """Converge the active power scheme, returning the commands it ran.
 
@@ -400,7 +400,7 @@ def _is_wireless(name: str | int | None, description: str | int | None) -> bool:
 
 
 def _registry_exists(
-    path: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    path: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Return whether the registry key ``path`` exists."""
     return (
@@ -409,7 +409,7 @@ def _registry_exists(
 
 
 def _registry_children(
-    path: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    path: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> tuple[str, ...]:
     """Return the child key names below ``path``."""
     printed = _powershell(
@@ -421,7 +421,7 @@ def _registry_children(
 
 
 def _registry_value(
-    path: str, name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    path: str, name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str | int | None:
     """Return one registry value, or ``None`` when it is absent."""
     printed = _powershell(
@@ -438,7 +438,7 @@ def _registry_value(
 
 
 def _registry_make(
-    path: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    path: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Create the registry key ``path``."""
     _powershell(f"$null = New-Item -Path '{path}' -Force", report=report, stage=stage)
@@ -450,7 +450,7 @@ def _registry_set(
     value: int,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Set one ``DWORD`` registry value, answering whether it took."""
     printed = _powershell(
@@ -462,7 +462,7 @@ def _registry_set(
 
 
 def _powershell(
-    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    script: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str:
     """Run one PowerShell expression and return its trimmed output.
 
@@ -485,7 +485,7 @@ def _powershell(
 
 
 def _service_known(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Return whether ``name`` resolves as a service."""
     return stream.run(
@@ -501,7 +501,7 @@ def _service_known(
 
 
 def _service_running(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Return whether ``name`` is running."""
     completed = stream.run(
@@ -522,7 +522,7 @@ def _service(
     action: str,
     *arguments: str,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Start, stop, or reconfigure ``name``."""
     stream.run(
@@ -540,7 +540,7 @@ def _firewall(
     *,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Enable or disable the built-in firewall rule ``name``."""
     verb = "enable" if enabled else "disable"

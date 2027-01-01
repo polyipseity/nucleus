@@ -81,7 +81,7 @@ def sync_secret_file(
     run: decrypt.Runner,
     ssh_key_fallback_path: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Decrypt the SOPS file ``file_path`` and materialize its payloads.
 
@@ -197,7 +197,7 @@ def _sync_gpg_key(
     name: str,
     value: str,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Import the GPG material ``value`` and record its primary fingerprint.
 
@@ -282,7 +282,7 @@ def _sync_ssh_key(
     public_manifest: Path,
     value: str,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Write one ``ssh_*`` payload below ``ssh_dir`` and record what it is.
 
@@ -343,7 +343,7 @@ def _sync_rclone_pass(
     value: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Write the rclone config passphrase to ``path`` when it differs."""
     existing = path.read_text(encoding="utf-8") if path.is_file() else None
@@ -388,7 +388,7 @@ def _restrict_acl(
     *,
     readable_only: bool = False,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Restrict the ACL of ``path`` to the invoking user, read-only when asked.
 
@@ -428,7 +428,7 @@ def _principal() -> str:
 
 
 def _home(
-    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    username: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> Path | None:
     """Return ``username``'s profile directory, or ``None`` when there is none.
 

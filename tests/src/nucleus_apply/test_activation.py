@@ -435,7 +435,7 @@ def test_a_step_os_error_fails_the_hook(
     )
     assert activation.run("postActivation", _activate_paths_file(tmp_path)) == 1
     err = capsys.readouterr().err
-    assert "activation step 'configure_ssh_access' failed" in err
+    assert "activation step 'configure ssh access' failed" in err
     assert "already allowing all users" not in err
 
 

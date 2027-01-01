@@ -82,7 +82,7 @@ def sync_user_secret(
     username: str,
     ssh_key_fallback_path: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Materialize ``username``'s per-user SOPS file and report the completion.
 
@@ -157,7 +157,7 @@ def materialize_jit_secrets(
 
 
 def remove_managed_secret(
-    *, users: Sequence[str], report: stream.Report | None = None, stage: str = "rebuild"
+    *, users: Sequence[str], report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Delete the repository-managed secret files of each user in ``users``.
 
@@ -192,7 +192,7 @@ def _materialize(
     user_secret_file: Path,
     username: str,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Decrypt ``user_secret_file`` into ``username``'s profile, fallback included."""
     sync.sync_secret_file(
@@ -227,7 +227,7 @@ def _managed_paths(home: Path, username: str) -> tuple[Path, ...]:
 
 
 def _home(
-    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    username: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> Path | None:
     """Return ``username``'s profile directory, or ``None`` when there is none.
 
@@ -248,7 +248,7 @@ def _home(
 
 
 def _profile_record(
-    username: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    username: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str:
     """Return the profile directory in ``username``'s profile record, else ``""``.
 

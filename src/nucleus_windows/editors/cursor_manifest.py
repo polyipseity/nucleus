@@ -127,7 +127,7 @@ def sync_cursor_extension_manifest(
     repo_root: Path,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Install the managed extensions on Cursor, or remove them.
 
@@ -142,7 +142,7 @@ def _converge(
     *,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge Cursor's extension set and extension directory on this host.
 
@@ -180,7 +180,7 @@ def _install(
     version: str | None,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Install one managed extension, reporting a refusal without aborting."""
     spec = extension_id if version is None else f"{extension_id}@{version}"
@@ -206,7 +206,7 @@ def _uninstall(
     extension_id: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Remove one managed extension, reporting a refusal without aborting."""
     _report_refusal(

@@ -176,7 +176,7 @@ def _host_log_root(root: Path, field: str) -> Path:
     return services.expand_template(template)
 
 
-def is_root(*, report: stream.Report | None = None, stage: str = "preflight") -> bool:
+def is_root(*, report: stream.Report | None = None, stage: str = "pre-apply") -> bool:
     """Return whether the effective uid is 0, as ``id -u`` reports it."""
     return (
         stream.run(
@@ -192,7 +192,7 @@ def is_root(*, report: stream.Report | None = None, stage: str = "preflight") ->
     )
 
 
-def login_name(*, report: stream.Report | None = None, stage: str = "preflight") -> str:
+def login_name(*, report: stream.Report | None = None, stage: str = "pre-apply") -> str:
     """Return the invoking user's login name, as ``id -un`` reports it."""
     return stream.run(
         ("id", "-un"),

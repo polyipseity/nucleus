@@ -232,7 +232,7 @@ def converge(
     effects: _Effects | None = None,
     decrypt: Callable[[Path, str], Mapping[str, str]] | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge one user's Hermes profile.
 
@@ -565,7 +565,7 @@ class _Effects:
 
 
 def _default_effects(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> _Effects:
     """Return the effects bound to the real Windows boundaries."""
 
@@ -607,7 +607,7 @@ def _directory_link(
     link: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Link ``source`` at ``link``, protecting it.
 
@@ -629,7 +629,7 @@ def _remove_protected(
     path: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Clear the delete protection and remove one managed link."""
     small.remove_delete_protection(name, path, report=report, stage=stage)
@@ -648,7 +648,7 @@ def _run(
     arguments: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> _Result:
     """Run one program, keeping both streams so a diagnostic is never hidden."""
     completed = stream.run(
@@ -666,7 +666,7 @@ def _run(
 
 
 def _powershell(
-    script: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    script: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Run one PowerShell program.
 
@@ -692,7 +692,7 @@ def _set_env(
     value: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Set one per-user environment variable."""
     _powershell(
@@ -707,7 +707,7 @@ def _set_run_value(
     command: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Set one per-user Run value."""
     _powershell(
@@ -721,7 +721,7 @@ def _set_run_value(
 
 
 def _remove_run_value(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Remove one per-user Run value, treating absence as converged."""
     _powershell(
@@ -734,7 +734,7 @@ def _remove_run_value(
 
 
 def _remove_service(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Remove an SCM service this step no longer uses, treating absence as converged."""
     _powershell(
@@ -747,7 +747,7 @@ def _remove_service(
 
 
 def _remove_task(
-    name: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    name: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Remove a scheduled task an earlier install left behind."""
     _powershell(
@@ -759,7 +759,7 @@ def _remove_task(
 
 
 def _remove_startup_items(
-    pattern: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    pattern: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Remove startup-folder items matching ``pattern``."""
     _powershell(
@@ -773,7 +773,7 @@ def _remove_startup_items(
 
 
 def _symlinks_allowed(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Answer whether this session can create a symlink."""
     return _run(
@@ -801,7 +801,7 @@ def _write_secret(
     text: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Write one secret file, restricted to the current user.
 
@@ -831,7 +831,7 @@ def _write_secret(
         )
 
 
-def _identity(*, report: stream.Report | None = None, stage: str = "rebuild") -> str:
+def _identity(*, report: stream.Report | None = None, stage: str = "apply") -> str:
     """Return the current Windows identity, as ``icacls`` names it."""
     return _run(
         (

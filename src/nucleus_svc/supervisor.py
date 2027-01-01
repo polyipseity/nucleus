@@ -53,7 +53,7 @@ _DEFINITIVE = (
 SUPPORTED_TYPES = frozenset({"macos-launchctl", "nixos-systemctl"})
 
 
-def session_uid(*, report: stream.Report | None = None, stage: str = "rebuild") -> int:
+def session_uid(*, report: stream.Report | None = None, stage: str = "apply") -> int:
     """Return the console user's uid, which a root process needs for the gui domain."""
     uid = context.uid()
     if uid != 0:
@@ -88,7 +88,7 @@ def resolve_target(
     label: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str:
     """Return the target for ``scope``, ignoring a per-user domain for the system scope."""
     if scope == "system":
@@ -112,7 +112,7 @@ def job_loaded(
     prefix: Sequence[str] = (),
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
     progress: Progress | None = None,
 ) -> bool:
     """Return whether launchd holds ``service_target``, telling absence from a failed read."""
@@ -135,7 +135,7 @@ def service_enabled(
     prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str:
     """Return ``enabled``, ``disabled``, or ``unknown``, reading only that exact pair of lines."""
     completed = stream.run(
@@ -196,7 +196,7 @@ def bootout_wait(
     prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
     progress: Progress | None = None,
 ) -> bool:
     """Unload ``service_target`` and wait until launchd no longer knows it.
@@ -254,7 +254,7 @@ def bootstrap_plist(
     prefix: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
     progress: Progress | None = None,
 ) -> tuple[bool, str]:
     """Load ``plist`` into ``domain``, retrying the asynchronous-unload race.
@@ -297,7 +297,7 @@ def recover(
     uid: int,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Reload a job stuck in a state ``launchctl start`` cannot clear.
 
@@ -352,7 +352,7 @@ def live_instances(
     sudo_prefix: Sequence[str] = (),
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[str, ...]:
     """Return the live runtime ids ``entry`` stands for, sorted as ``LC_ALL=C`` sorts."""
     if entry.get("prefixMatch") is not True:
@@ -492,7 +492,7 @@ def systemd_state(
     *,
     sudo_prefix: Sequence[str] = (),
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str:
     """Return one ``systemctl is-`` answer, empty when the unit does not exist."""
     completed = stream.run(
@@ -514,7 +514,7 @@ def systemd_show(
     *,
     sudo_prefix: Sequence[str] = (),
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str:
     """Return one ``systemctl show -p`` value, empty when the unit does not exist."""
     completed = stream.run(
@@ -537,7 +537,7 @@ def systemd_run(
     *,
     sudo_prefix: Sequence[str] = (),
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> process.Completed:
     """Run one ``systemctl`` verb without raising on a non-zero status."""
     return stream.run(
@@ -710,7 +710,7 @@ def _launchd_instances(
     sudo_prefix: Sequence[str] = (),
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[str, ...]:
     """Return the launchd labels that start with ``prefix``."""
     scope = _entry_scope(entry)
@@ -763,7 +763,7 @@ def _systemd_instances(
     sudo_prefix: Sequence[str] = (),
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[str, ...]:
     """Return the systemd units that start with ``prefix``."""
     scope = _entry_scope(entry)

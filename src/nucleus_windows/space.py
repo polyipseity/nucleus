@@ -23,7 +23,7 @@ class SpaceCheckError(RuntimeError):
 
 
 def system_drive_free_bytes(
-    drive: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    drive: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Return one drive's FreeSpace bytes from ``Win32_LogicalDisk``."""
     drive = _require_drive(drive)
@@ -55,7 +55,7 @@ def system_drive_free_bytes(
 
 
 def check_system_drive(
-    min_free_bytes: int, *, report: stream.Report | None = None, stage: str = "rebuild"
+    min_free_bytes: int, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Require the system drive's free space to meet the policy floor."""
     if min_free_bytes == 0:

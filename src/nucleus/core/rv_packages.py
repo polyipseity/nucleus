@@ -70,7 +70,7 @@ def rv_packages(
     rv_exe: str = "",
     run: Callable[[Sequence[str]], int] | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Sync the rv project below ``repo_root`` from its committed lockfile.
 
@@ -120,7 +120,7 @@ def rv_packages_live(
     rv_exe: str = "",
     run: Callable[[Sequence[str]], int] | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Sync the rv project of the live checkout, whatever root activation passes.
 
@@ -244,7 +244,7 @@ def _sync(
 
 
 def _run(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Run one rv command live in the inherited environment and answer its status."""
     return stream.run(

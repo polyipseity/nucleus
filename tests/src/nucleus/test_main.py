@@ -508,7 +508,7 @@ def test_root_help_labels_command_specific_flag_arities(
     )
     assert "(commands: apply)" in out
     assert "(commands: svc)" in out
-    assert "[<STAGE[,STAGE...]>]..." in out
+    assert "[<PHASE[,PHASE...]>]..." in out
 
 
 @pytest.mark.parametrize(

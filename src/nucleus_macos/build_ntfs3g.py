@@ -153,7 +153,7 @@ def run(
     argv: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Build the fork when the installed copy no longer matches its inputs.
 
@@ -394,7 +394,7 @@ def _build(
     identity: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Copy the sources, run every stage, then record the install.
 
@@ -474,7 +474,7 @@ def _stages(
     identity: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Patch, regenerate autotools, configure, build, and install, logging each.
 
@@ -573,7 +573,7 @@ def _exec(
     *,
     stdin: Path | None = None,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Run one stage live, teeing its ordered prefixed lines into ``log``."""
     if stdin is None:

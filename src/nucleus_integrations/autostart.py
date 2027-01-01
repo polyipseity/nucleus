@@ -150,7 +150,7 @@ def load(root: Path) -> list[dict[str, jsonio.JSON]]:
 
 
 def _launchagents_dir(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> Path:
     """Return the LaunchAgents directory of the console user.
 
@@ -206,7 +206,7 @@ def _label(bundle_id: str) -> str:
 
 
 def _plist_path(
-    bundle_id: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    bundle_id: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> Path:
     """Return the LaunchAgent plist path this module owns."""
     return _launchagents_dir(report=report, stage=stage) / f"{_label(bundle_id)}.plist"
@@ -276,7 +276,7 @@ def _owning_program(plist_path: Path) -> str:
 
 
 def _fskit_registered(
-    bundle_id: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    bundle_id: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Report whether an FSKit module appears in the enabled extension list.
 
@@ -300,7 +300,7 @@ def _fskit_registered(
 
 
 def _extension_present(
-    bundle_id: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    bundle_id: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Report whether a system extension is approved."""
     try:
@@ -328,7 +328,7 @@ def _remove_app_agent(
     app_path: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Remove an app-owned plist only when its program points at ``app_path``."""
     if not app_path:
@@ -365,7 +365,7 @@ def _converge_launchagent(
     enabled: bool,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Write or remove this module's LaunchAgent for one app."""
     host_entry = _host_entry(entry)
@@ -391,7 +391,7 @@ def _expand(value: str) -> str:
 
 
 def _run_value_present(
-    key: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    key: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> bool:
     """Report whether our Run-key value exists for one app."""
     completed = stream.run(
@@ -411,7 +411,7 @@ def _converge_run_key(
     enabled: bool,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Write or remove this module's Run-key value for one app.
 
@@ -486,7 +486,7 @@ def _observed(
     entry: Mapping[str, jsonio.JSON],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str:
     """Return the observed auto-start state of one app."""
     host_entry = _host_entry(entry)
@@ -524,7 +524,7 @@ def state(
     entry: Mapping[str, jsonio.JSON],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> State:
     """Return the declared and observed state of one registry entry."""
     host_entry = _host_entry(entry)
@@ -565,7 +565,7 @@ def converge(
     entry: Mapping[str, jsonio.JSON],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Bring one app to its declared auto-start state."""
     current = state(entry, report=report, stage=stage)
@@ -600,7 +600,7 @@ def resolve(
     names: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> list[State]:
     """Return the states of ``names``, failing on a name the registry lacks."""
     by_key = {_text(entry, "key"): entry for entry in entries}
@@ -648,7 +648,7 @@ def _action_list(
     names: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """List every app and its auto-start state."""
     json_output = "--json" in names
@@ -662,7 +662,7 @@ def _action_status(
     names: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Show the auto-start state of the named apps, or of every app."""
     json_output = "--json" in names
@@ -693,7 +693,7 @@ def _action_set(
     *,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Enable or disable auto-start for the named apps for this run."""
     if not [name for name in names if not name.startswith("--")]:
@@ -721,7 +721,7 @@ def _action_apply(
     names: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Converge every app to its declared state."""
     del names
@@ -740,7 +740,7 @@ def _action_disable_all(
     names: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Remove this module's auto-start entry for every converged app.
 
@@ -767,7 +767,7 @@ def _action_verify(
     names: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Fail when any app's observed state contradicts its declaration."""
     wanted = [name for name in names if not name.startswith("--")]
@@ -813,7 +813,7 @@ def run(
     *,
     root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Run one auto-start action over the registry at ``root``."""
     if not argv:
@@ -838,7 +838,7 @@ def main(
     argv: Sequence[str],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Run one action against this checkout's registry.
 
@@ -853,7 +853,7 @@ def verify(
     entries: Sequence[Mapping[str, jsonio.JSON]],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Fail when any entry drifted, for callers that hold their own registry."""
     return _action_verify(entries, (), report=report, stage=stage)

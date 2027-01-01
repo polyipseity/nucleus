@@ -55,7 +55,7 @@ def apply_configuration(
     fallback_wallpaper: Path | None = None,
     run: bool = True,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> Path:
     """Apply ``config_path``, returning the file the DSC engine was handed.
 

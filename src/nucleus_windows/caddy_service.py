@@ -50,7 +50,7 @@ def sync_caddy_service(
     *,
     enabled: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Converge the TLS ingress, answering whether it should exist.
 

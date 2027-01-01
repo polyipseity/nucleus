@@ -134,7 +134,7 @@ def load(root: Path) -> list[dict[str, jsonio.JSON]]:
 
 
 def _console_user(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> tuple[str, int] | None:
     """Return the logged-in console user's name and uid, or ``None``.
 
@@ -172,7 +172,7 @@ def _asuser(
     *,
     root_user: bool = False,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str | None:
     """Run a ``defaults`` command as the console user, returning its stdout.
 
@@ -234,7 +234,7 @@ def _write_defaults(
     *,
     root_user: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Write one ``defaults`` value, failing when the write does not happen."""
     argv = ("/usr/bin/defaults", "write", domain, key, flag, value)
@@ -291,7 +291,7 @@ def _write_defaults(
 
 
 def _restart_daemon(
-    bundle_id: str, *, report: stream.Report | None = None, stage: str = "rebuild"
+    bundle_id: str, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Restart the owning daemon so a plist preference takes effect.
 
@@ -395,7 +395,7 @@ def converge(
     *,
     root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> bool:
     """Set one app's icon preference and return whether it needs a person.
 
@@ -464,7 +464,7 @@ def _current(
     status: Mapping[str, jsonio.JSON],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str | None:
     """Return the app's current preference value, or ``None`` unreadably."""
     kind = _text(status, "kind")
@@ -500,7 +500,7 @@ def state(
     entry: Mapping[str, jsonio.JSON],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> State:
     """Return the declared and observed icon state of one entry."""
     status = _status(entry)
@@ -568,7 +568,7 @@ def _action_list(
     *,
     root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """List every app and its menu-bar icon state."""
     del root
@@ -584,7 +584,7 @@ def _action_status(
     *,
     root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Show the icon state of the named apps, or of every app."""
     del root
@@ -602,7 +602,7 @@ def _set(
     root: Path,
     visible: bool,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Write the requested visibility for the named apps."""
     wanted = [name for name in names if not name.startswith("--")]
@@ -648,7 +648,7 @@ def _action_apply(
     *,
     root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Converge every app to its declared icon state."""
     del names
@@ -671,7 +671,7 @@ def _action_disable_all(
     *,
     root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Hide every icon this module can write.
 
@@ -700,7 +700,7 @@ def _action_verify(
     *,
     root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Fail when any app's icon contradicts its declaration."""
     del root
@@ -734,7 +734,7 @@ def run(
     *,
     root: Path,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Run one menu-bar action over the registry at ``root``."""
     if not argv:
@@ -775,7 +775,7 @@ def run(
 
 
 def main(
-    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
+    argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "apply"
 ) -> int:
     """Run one action against this checkout's registry."""
     return run(
@@ -787,7 +787,7 @@ def verify(
     entries: Sequence[Mapping[str, jsonio.JSON]],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> int:
     """Fail when any entry drifted, for callers holding their own registry."""
     return _action_verify(entries, (), root=Path(), report=report, stage=stage)

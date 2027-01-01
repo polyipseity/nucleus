@@ -113,7 +113,7 @@ _VERSION_PATTERN = re.compile(r"CamillaDSP (\S+)", re.IGNORECASE)
 
 
 def install_dsp(
-    *, repo_root: Path, report: stream.Report | None = None, stage: str = "rebuild"
+    *, repo_root: Path, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Install or update the CamillaDSP prebuilt binary for Windows.
 
@@ -249,7 +249,7 @@ def _pinned_version(repo_root: Path, name: str, fallback: str) -> str:
 
 
 def _reported_version(
-    binary_path: Path, *, report: stream.Report | None = None, stage: str = "rebuild"
+    binary_path: Path, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> str | None:
     """Return the version ``binary_path`` reports, or ``None`` when it reports none.
 

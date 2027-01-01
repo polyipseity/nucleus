@@ -614,8 +614,8 @@ def test_help_prints_the_usage_and_exits_zero(
     assert apply_module.main(Invocation("apply", ("--help",), frozenset(), {})) == 0
     out = capsys.readouterr().out
     assert out == core_cli.render_help(apply_module.COMMAND_SPEC)
-    assert "--verbose" in out and "[<STAGE[,STAGE...]>]..." in out
-    assert "Stream child lines live; --verbose alone selects all stages." in out
+    assert "--verbose" in out and "[<PHASE[,PHASE...]>]..." in out
+    assert "Stream child lines live; --verbose alone selects all phases." in out
 
 
 def test_unknown_argument_reports_a_usage_error_and_usage_text(
@@ -666,13 +666,13 @@ def test_mixed_bare_and_valued_verbose_keeps_all_stages(
 def test_invalid_verbose_stage_is_refused_with_valid_stages(
     value: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An invalid --verbose value is a usage error listing the valid stages."""
+    """An invalid --verbose value is a usage error listing the valid phases."""
     assert (
         apply_module.main(Invocation("apply", (f"--verbose={value}",), frozenset(), {}))
         == 2
     )
     err = capsys.readouterr().err
-    assert "valid stages: pre-apply, apply, post-apply" in err
+    assert "valid phases: pre-apply, apply, post-apply" in err
     assert "usage: nucleus apply" in err
 
 
