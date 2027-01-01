@@ -7,20 +7,26 @@ alwaysApply: true
 
 # Output and error handling
 
-Severity depends on whether the host is correct without the operation. ERROR hard-fails required convergence or config work: POSIX `die`/`error` then `exit 1`, PowerShell `Write-Error` then `throw`. It covers `src/` privilege gaps, inverse-family elevated runs, activation convergence, secrets and identity, symlink and ACL hardening, missing Jellyfin admin token, stale Tier 2 allow or deny entries, missing preflight tools, and cloud-drive path conflicts. Activation never warns past a required failure.
+Severity depends on whether the host is correct without the operation. ERROR hard-fails required convergence or config work: POSIX `die`/`error` then `exit 1`, PowerShell `Write-Error` then `throw`. It covers `src/` privilege gaps and activation convergence. Activation never warns past a required failure.
 
-WARNING is best-effort work safe to skip and needs `# check-suppress:suppression_doc: <reason>`. INFO and NOTICE cover progress, success, and dry runs, never failures. Never downgrade an error because it is inconvenient, never `|| true`, `2>/dev/null`, or `-ErrorAction SilentlyContinue` without annotation, and never substitute a default for a missing or failed value. Every warning and error has a disposition: `fix`, `upstream`, `by-design`, or `consequence`, with the evidence line.
+WARNING is best-effort work safe to skip and needs `# check-suppress:suppression_doc: <reason>`. INFO and NOTICE cover progress, success, and dry runs, never failures. Never downgrade an error, never `|| true`, `2>/dev/null`, or `-ErrorAction SilentlyContinue` without annotation, and never substitute a default for a missing or failed value.
 
 ## Formats and streams
 
-F1 is `[<ts> ]<cmd>: [<level>: ]<msg>` with optional dim timestamp, command label, and `notice`/`error`/`warning`/`[dry-run]` levels; errors and warnings go to stderr and others to stdout. Source labels follow `.agents/instructions/step-runner.instructions.md`, with child text verbatim and a trailing partial line flushed as `label: <partial>`. Python writes through `nucleus.core.output` and `nucleus.core.steps.Reporter`; PowerShell entry points write F1 directly.
+F1 is `[<ts> ]<cmd>: [<level>: ]<msg>` with optional dim timestamp, command label, and `notice`/`error`/`warning`/`[dry-run]` levels; errors and warnings go to stderr and others to stdout. Source labels follow `step-runner.instructions.md`, with child text verbatim and a partial line flushed as `label: <partial>`. Python writes through `nucleus.core.output`; PowerShell entry points write F1 directly.
 
-`nucleus apply` shows warnings, errors, and one failure summary by default; POSIX apply adds stage start and result lines and Windows adds none; a hidden stage adds a newest-line transient drawn only on a terminal and a heartbeat on stderr, and `--verbose` streams every stage or only `--verbose=<stage>`, with one per-run log.
+Formatting is rich on a terminal. Stage rules carry the display name and elapsed, and results carry a tick or cross with a bold green or red name. Child lines dim under a bold label, and the live row shows the spinner with elapsed time and output age. Non-terminal sinks stay plain; other encodings get ASCII glyphs.
 
-Every nucleus-owned message says what happened and what the operator should do about it. The rule covers messages emitted through `nucleus.core.output` and the PowerShell F1 writers; verbatim child text is not a nucleus message. No semicolons and no parentheses, because both hide a second fact or an aside: split it into another line or drop it. One fact per line. Do not restate what the closing line or the failure summary already prints, and never print the same line twice. A probe's text is an answer, not a message, so it is never shown. Suppress a justified exception with `# check-suppress:message_wording: <reason>`.
+`nucleus apply` shows warnings, errors, and one failure summary by default; POSIX apply adds a stage rule and tick or cross result per stage and Windows adds none. Hidden stages share one transient row and heartbeat through `Progress`. The row is terminal-only and erased before another line. The heartbeat keeps a hidden stage silent no longer than its interval. `--verbose` streams every stage or `--verbose=<id>`.
 
-Logs use `services.json` roots (`<root>/logs`); `stdout.log`/`stderr.log` stay paired. Color uses shared helpers only: `NO_COLOR` disables, `FORCE_COLOR`/`CLICOLOR_FORCE` enables, redirected output stays plain, and raw ANSI, `tput`, `echo -e`, and `[char]27` stay banned.
+Every step and stage has a kebab-case id for selection and a lower-case display name printed in the log, from `nucleus.core.identity` or the command's stage table. The run log holds plain complete lines; transient rows and ANSI stay on the terminal. The manual is framed by two full-width rules with a verbatim body.
 
-`nucleus.core.stream.run` is the child runner: `Display.LIVE` forwards immediate unbuffered child output under the caller's label; `Display.HIDDEN` stays silent and needs a `HiddenReason` (`SECRET`, `PROTOCOL`, or `BACKGROUND`); live output never announces argv or stdin. `nucleus check` and `nucleus test` stream steps under per-step labels. Lock waits are bounded only after their marker. `SudoSession` prompts only via a controlling terminal; strict callers fail without a cached ticket and never prompt. Nucleus labels omit `nucleus:`; shell integration uses `nucleus: <integration>:` prefixes and plain logs. Rules: `privilege-policy.md`, `shell-execution-policy.md`.
+Every nucleus-owned message says what happened and what to do about it; verbatim child text is not a nucleus message. No semicolons or parentheses. One fact per line. Never restate the closing line or the failure summary. A probe's text is an answer, never a message. Suppress a justified exception with `# check-suppress:message_wording: <reason>`.
+
+`nucleus.core.output` formats every nucleus line and its shared bold helper formats a label; nothing else writes SGR or erase bytes and step 12 enforces both.
+
+Logs use `services.json` roots (`<root>/logs`); `stdout.log`/`stderr.log` stay paired. `NO_COLOR` disables colour and `FORCE_COLOR`/`CLICOLOR_FORCE` enables it; redirected output stays plain and raw ANSI stays banned.
+
+`nucleus.core.stream.run` is the child runner: `Display.LIVE` forwards unbuffered child output under the caller's label; `Display.HIDDEN` stays silent and needs a `HiddenReason` (`SECRET`, `PROTOCOL`, or `BACKGROUND`). `SudoSession` prompts only via a controlling terminal; strict callers fail without a cached ticket and never prompt. Shell integration uses `nucleus: <integration>:` prefixes.
 
 Details: `.agents/skills/nucleus-policy/references/output-handling.md`.
