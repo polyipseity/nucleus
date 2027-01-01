@@ -14,6 +14,7 @@ import pytest
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
 from nucleus.core import frames, output, process, space, stream, sudo
+from nucleus.core.identity import Identity
 from nucleus.core.post_activation import Job
 from nucleus.core.progress import Progress
 from nucleus_apply import cli, history, stages
@@ -1134,10 +1135,56 @@ def test_apply_phase_announcements(
     out = capsys.readouterr().out
     preflight_at = out.index("pre-apply: checking pre-flight prerequisites...")
     apply_at = out.index("apply: switching host configuration...")
-    post_apply_at = out.index("post-apply: applying post-apply steps")
+    post_apply_at = out.index("post-apply: syncing models, Jellyfin, VMs, and caches")
     manual_at = out.index("manual: reading the host manual")
     assert preflight_at < apply_at < post_apply_at < manual_at
     assert "running" not in out
+
+
+def test_the_post_apply_phase_announces_what_it_syncs(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The post-apply phase opens naming the models, Jellyfin, VMs, and caches."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    assert cli.main(_invocation()) == 0
+    out = capsys.readouterr().out
+    assert "post-apply: syncing models, Jellyfin, VMs, and caches\n" in out
+
+
+def test_the_git_hook_installation_label_inside_apply_stays_bold_and_unprefixed(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The hook warning inside apply keeps its own bold label and no nucleus prefix."""
+    for name in ("NO_COLOR", "CLICOLOR_FORCE", "TERM"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(empty_history / "logs"))
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    (root / "prek.toml").write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        cli,
+        "_prek_hooks",
+        lambda hook_root, **kwargs: cli.prek.install_hooks(hook_root, **kwargs),
+    )
+    monkeypatch.setattr(cli.prek.shutil, "which", lambda _name: None)
+    assert cli.main(_invocation()) == 0
+    captured = capsys.readouterr()
+    message = f"prek binary not found; skipping hook installation for {root}"
+    expected = output.format_message(
+        "git hook installation",
+        message,
+        level=output.Level.WARNING,
+        paint=output.palette(),
+    )
+    assert expected.startswith("\x1b[1mgit hook installation\x1b[0m: ")
+    assert expected in captured.err
+    assert "nucleus:" not in captured.err
 
 
 def test_each_stage_reports_its_result(
@@ -1377,7 +1424,7 @@ def test_default_apply_hides_child_output_and_logs_each_line_once(
     assert "apply: preflight-child" not in captured.out
     assert "apply: rebuild-child" not in captured.out
     assert "apply: running" not in captured.err
-    assert "post-apply: applying post-apply steps" in captured.out
+    assert "post-apply: syncing models, Jellyfin, VMs, and caches" in captured.out
     assert "running" not in captured.out + captured.err
     report = reports[0]
     assert isinstance(report, stream.Report)
@@ -1638,7 +1685,7 @@ def test_the_summary_names_the_failed_post_apply_step_once(
     monkeypatch.setattr(
         cli.post_apply,
         "run",
-        lambda *_args, **_options: cli.post_apply.PostApply(False, ("jellyfin-sync",)),
+        lambda *_args, **_options: cli.post_apply.PostApply(False, (stages.JELLYFIN,)),
     )
     assert cli.main(_invocation()) == 1
     err = capsys.readouterr().err.splitlines()
@@ -1647,19 +1694,21 @@ def test_the_summary_names_the_failed_post_apply_step_once(
     assert ";" not in err[-1]
 
 
-def test_an_unmapped_post_apply_failure_id_is_reported_verbatim(
+def test_a_post_apply_failure_names_the_step_display_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A failure id outside the display table names itself instead of raising."""
+    """A failed step identity reports its display name in the final error line."""
     _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
     monkeypatch.setattr(
         cli.post_apply,
         "run",
-        lambda *_args, **_options: cli.post_apply.PostApply(False, ("new-step",)),
+        lambda *_args, **_options: cli.post_apply.PostApply(
+            False, (Identity("new-step", "new step"),)
+        ),
     )
     assert cli.main(_invocation()) == 1
     err = capsys.readouterr().err.splitlines()
-    assert "failed at new-step" in err[-1]
+    assert "post-apply: failed at new step, log: " in err[-1]
 
 
 def test_the_log_path_is_announced_before_the_first_phase_and_after_the_last(
@@ -1696,7 +1745,7 @@ def test_the_failure_summary_names_every_failed_post_apply_step_and_the_log(
         cli.post_apply,
         "run",
         lambda *_args, **_options: cli.post_apply.PostApply(
-            False, ("jellyfin-sync", "vm")
+            False, (stages.JELLYFIN, stages.VM)
         ),
     )
     assert cli.main(_invocation()) == 1
@@ -1749,9 +1798,9 @@ def test_the_manual_phase_frames_the_host_manual_after_post_apply(
     manual.write_text("manual body\n", encoding="utf-8")
     assert cli.main(_invocation()) == 0
     out = capsys.readouterr().out
-    assert out.index("post-apply: applying post-apply steps") < out.index(
-        "manual: reading the host manual"
-    )
+    assert out.index(
+        "post-apply: syncing models, Jellyfin, VMs, and caches"
+    ) < out.index("manual: reading the host manual")
     assert "manual: steps apply cannot run" in out
     assert "manual body" in out
     assert out.index("end of manual") < out.index("✓ manual done in ")
@@ -2712,6 +2761,7 @@ def test_the_stage_clears_its_row_on_normal_return(
 ) -> None:
     """A phase that returns erases its transient row before the result line."""
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setattr(frames.time, "monotonic", lambda: 10.0)
     monkeypatch.setenv("NO_COLOR", "1")
     with frames.Phase(stages.APPLY, "rebuilding...") as progress:
         _draw_row(progress)
@@ -2719,7 +2769,7 @@ def test_the_stage_clears_its_row_on_normal_return(
     assert captured.err.endswith("\r\x1b[K")
     assert "⠋ apply" in captured.err
     assert "⠋" not in captured.out
-    assert captured.out.splitlines()[2].startswith("✓ apply done in ")
+    assert captured.out.splitlines()[2] == "✓ apply done in 0.0s"
 
 
 def test_the_stage_clears_its_row_when_the_body_raises(

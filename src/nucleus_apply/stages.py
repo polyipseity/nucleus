@@ -1,8 +1,5 @@
 """The identities every ``nucleus apply`` phase and step prints in the console and log."""
 
-from collections.abc import Mapping
-from types import MappingProxyType
-
 from nucleus.core.identity import GIT_HOOKS, Identity
 
 """Public API of this module."""
@@ -28,7 +25,6 @@ __all__ = (
     "MENU_BAR",
     "POST_ACTIVATION",
     "POST_APPLY",
-    "POST_APPLY_FAILURE_NAMES",
     "PRE_APPLY",
     "PRE_BUILD",
     "REPAIR_GATES",
@@ -149,17 +145,6 @@ APPLY_STEPS: tuple[Identity, ...] = (
     REPLICA_SYNC,
     VM,
     GC,
-)
-
-"""The display name of each post-apply failure id a step records."""
-POST_APPLY_FAILURE_NAMES: Mapping[str, str] = MappingProxyType(
-    {
-        f"{JELLYFIN.id}-sync": JELLYFIN.name,
-        f"{AI.id}-sync": AI.name,
-        REPLICA_SYNC.id: REPLICA_SYNC.name,
-        VM.id: VM.name,
-        GC.id: GC.name,
-    }
 )
 
 

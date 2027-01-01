@@ -1,9 +1,10 @@
-"""The post-apply steps: model, replica, VM, and GC refreshes after a rebuild.
+"""The post-apply steps: Jellyfin, model, replica, VM, and GC refreshes.
 
 No step raises past its own phase, so one failure never hides the steps after
-it. Each failed step records its name, and the run reports the first failure
-once at the end. A required step reports its own diagnosis as an error and
-records the name without a second line.
+it. A step whose child failed prints its own diagnosis inside the step result
+and records its identity, and the run reports every failed step once at the
+end. A required step reports its own diagnosis as an error and records its
+identity without a second line.
 """
 
 import os
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from nucleus.core import frames, output, stream
 from nucleus.core.command import command_argv
+from nucleus.core.identity import Identity
 from nucleus.core.progress import Progress
 from nucleus_apply import console, jellyfin, stages
 
@@ -30,10 +32,34 @@ _MANUAL_PATHS = {
 
 @dataclass(frozen=True)
 class PostApply:
-    """What the steps did: whether any failed, and which ones by step name."""
+    """What the steps did: whether any failed, and which ones by step identity."""
 
     ok: bool
-    failed: tuple[str, ...]
+    failed: tuple[Identity, ...]
+
+
+def _run_child(
+    root: Path,
+    argv: tuple[str, ...],
+    *,
+    report: stream.Report | None,
+    stage: str,
+    progress: Progress | None,
+) -> bool:
+    """Run one step through the shared report and run log under its own label."""
+    environment = dict(os.environ)
+    environment["NUCLEUS_REPO_ROOT"] = str(root)
+    return stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="",
+        env=environment,
+        merge=True,
+        check=False,
+        report=report,
+        stage=stage,
+        progress=progress,
+    ).ok
 
 
 @dataclass
@@ -43,7 +69,7 @@ class _Steps:
     root: Path
     report: stream.Report | None = None
     progress: Progress | None = None
-    failed: list[str] = field(default_factory=list)
+    failed: list[Identity] = field(default_factory=list)
 
     def jellyfin(self) -> None:
         """Sync the Jellyfin mirror from every user's declarations."""
@@ -60,9 +86,7 @@ class _Steps:
                     # WHY re-raised: this arm only owns the failure that already wrote
                     # its diagnosis, so anything else must reach the run as it stands.
                     raise
-                # WHY no line here: the sync reported the cause as an error, so the
-                # recorded name is all the run summary still owes the reader.
-                self.failed.append(f"{stages.JELLYFIN.id}-sync")
+                self.failed.append(stages.JELLYFIN)
                 step.fail()
 
     def models(self, *, enabled: bool) -> None:
@@ -80,12 +104,8 @@ class _Steps:
             return
         console.say("post-apply AI model sync", label=stages.AI.name)
         with frames.Step(stages.AI, self.progress, suppress=True) as step:
-            if not self._logged(self._command("ai", "sync"), report=self.report):
-                console.warn(
-                    "ai-sync failed: nucleus ai sync exited with an error",
-                    label=stages.AI.name,
-                )
-                self.failed.append(f"{stages.AI.id}-sync")
+            if not self._child(self._command("ai", "sync")):
+                self.failed.append(stages.AI)
                 step.fail()
 
     def replica(self, *, enabled: bool) -> None:
@@ -104,80 +124,50 @@ class _Steps:
             return
         console.say("post-apply replica sync", label=stages.REPLICA_SYNC.name)
         with frames.Step(stages.REPLICA_SYNC, self.progress, suppress=True) as step:
-            if not self._logged(self._command("cloud", "sync"), report=self.report):
-                console.warn(
-                    "replica-sync failed: nucleus cloud sync exited with an error",
-                    label=stages.REPLICA_SYNC.name,
-                )
-                self.failed.append(stages.REPLICA_SYNC.id)
+            if not self._child(self._command("cloud", "sync")):
+                self.failed.append(stages.REPLICA_SYNC)
                 step.fail()
 
     def vm(self, *, setup: bool, sync: bool) -> None:
         """Provision the VMs, or refresh their shared config after a successful rebuild."""
         if setup:
             console.say("post-apply VM provisioning: setup", label=stages.VM.name)
-            with frames.Step(stages.VM, self.progress, suppress=True) as step:
-                if not self._logged(
-                    self._command("vm", "setup", "--accept-gsi-license"),
-                    report=self.report,
-                ):
-                    console.warn(
-                        "vm failed: nucleus vm setup exited with an error",
-                        label=stages.VM.name,
-                    )
-                    self.failed.append(stages.VM.id)
-                    step.fail()
-            return
-        if not sync:
+            arguments = ("setup", "--accept-gsi-license")
+        elif not sync:
             console.say(
                 "--no-vm-sync set, skipping post-apply VM config refresh",
                 label=stages.VM.name,
             )
             return
-        console.say("post-apply VM config refresh: sync", label=stages.VM.name)
+        else:
+            console.say("post-apply VM config refresh: sync", label=stages.VM.name)
+            arguments = ("sync",)
         with frames.Step(stages.VM, self.progress, suppress=True) as step:
-            if not self._logged(self._command("vm", "sync"), report=self.report):
-                console.warn(
-                    "vm failed: nucleus vm sync exited with an error",
-                    label=stages.VM.name,
-                )
-                self.failed.append(stages.VM.id)
+            if not self._child(self._command("vm", *arguments)):
+                self.failed.append(stages.VM)
                 step.fail()
 
     def gc(self) -> None:
         """Collect caches and generations so a rebuild does not leave them to pile up."""
         console.say("post-apply garbage collection", label=stages.GC.name)
         with frames.Step(stages.GC, self.progress, suppress=True) as step:
-            if not self._logged(self._command("gc"), report=self.report):
-                console.warn(
-                    "gc failed: nucleus gc exited with an error", label=stages.GC.name
-                )
-                self.failed.append(stages.GC.id)
+            if not self._child(self._command("gc")):
+                self.failed.append(stages.GC)
                 step.fail()
 
     def _command(self, command: str, *arguments: str) -> tuple[str, ...]:
         """Return the child argv that runs one nucleus command from this checkout."""
         return command_argv(self.root / "src", command, *arguments)
 
-    def _logged(self, argv: tuple[str, ...], *, report: stream.Report | None) -> bool:
-        """Run one step through the shared report and run log under its own label."""
-        return stream.run(
+    def _child(self, argv: tuple[str, ...]) -> bool:
+        """Run one step's child and report whether it succeeded."""
+        return _run_child(
+            self.root,
             argv,
-            display=stream.Display.LIVE,
-            label="",
-            env=self._environment(),
-            merge=True,
-            check=False,
-            report=report,
+            report=self.report,
             stage=stages.POST_APPLY.id,
             progress=self.progress,
-        ).ok
-
-    def _environment(self) -> dict[str, str]:
-        """Return this process's environment with the live checkout recorded."""
-        environment = dict(os.environ)
-        environment["NUCLEUS_REPO_ROOT"] = str(self.root)
-        return environment
+        )
 
 
 def manual(root: Path, manual_host: str) -> None:

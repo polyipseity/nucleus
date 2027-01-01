@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process, stream
+from nucleus.core import output, process, stream
 from nucleus_apply import prek
 from nucleus_apply.console import ApplyError
 from nucleus_logs import activity
@@ -72,6 +72,20 @@ def test_a_missing_prek_warns_and_skips(
     assert [(record.level, record.message) for record in plain] == [
         ("warning", message)
     ]
+    for name in ("NO_COLOR", "CLICOLOR_FORCE", "TERM"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    prek.install_hooks(tmp_path)
+    bold = capsys.readouterr()
+    expected = output.format_message(
+        "git hook installation",
+        message,
+        level=output.Level.WARNING,
+        paint=output.palette(),
+    )
+    assert expected.startswith("\x1b[1mgit hook installation\x1b[0m: ")
+    assert bold.err == f"{expected}\n"
+    assert "nucleus:" not in bold.err
 
 
 def test_a_failing_prek_install_is_an_error(

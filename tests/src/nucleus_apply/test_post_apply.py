@@ -69,19 +69,54 @@ def test_absent_scripts_do_not_skip_a_step(
     assert "running" not in out
 
 
-def test_a_failed_step_warns_once_naming_itself(
+def test_a_failed_step_prints_one_cross_and_no_warning(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failing refresh names its own step once and never raises."""
+    """A failing refresh records its own step identity once and never raises."""
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result(1))
     outcome = post_apply.run(tmp_path)
     assert outcome.ok is False
-    assert outcome.failed == ("ai-sync", "vm", "gc")
-    err = capsys.readouterr().err
-    assert "ai: warning: ai-sync failed: nucleus ai sync exited with an error" in err
-    assert "vm: warning: vm failed: nucleus vm sync exited with an error" in err
-    assert "gc: warning: gc failed: nucleus gc exited with an error" in err
+    assert outcome.failed == (stages.AI, stages.VM, stages.GC)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert "✗ ai failed after " in captured.out
+    assert "✗ vm failed after " in captured.out
+    assert "✗ gc failed after " in captured.out
+
+
+def test_a_failed_vm_step_records_the_step_without_a_second_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed VM child records the step identity without a duplicate warning."""
+
+    def fail_vm(_root: Path, argv: tuple[str, ...], **_options: object) -> bool:
+        """Answer the status a failing VM child reports and succeed elsewhere."""
+        return "vm" not in argv
+
+    monkeypatch.setattr(post_apply, "_run_child", fail_vm)
+    outcome = post_apply.run(tmp_path, vm_sync=True, ai_sync=False)
+    assert outcome.ok is False
+    assert [step.name for step in outcome.failed] == ["vm"]
+    assert "vm failed: nucleus vm sync" not in capsys.readouterr().err
+
+
+def test_a_successful_post_apply_run_prints_one_result_per_step(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every enabled step closes with one tick and no duplicate warning line."""
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    outcome = post_apply.run(tmp_path, replica_sync=True)
+    assert outcome.ok is True
+    assert outcome.failed == ()
+    captured = capsys.readouterr()
+    for name in ("jellyfin", "ai", "replica sync", "vm", "gc"):
+        assert captured.out.count(f"✓ {name} done in ") == 1
+        assert f"✗ {name} failed after " not in captured.out
+    assert captured.err == ""
 
 
 def test_steps_run_in_order(
@@ -180,14 +215,14 @@ def test_a_required_post_apply_step_is_never_downgraded(
     monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
     outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     assert outcome.ok is False
-    assert outcome.failed == ("jellyfin-sync",)
+    assert outcome.failed == (stages.JELLYFIN,)
     assert capsys.readouterr().err == ""
 
 
-def test_every_recorded_failure_id_has_a_display_name(
+def test_every_failed_step_carries_its_step_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every failure id the post-apply steps record is in the display-name table."""
+    """Each failed step records the identity its result line named."""
 
     def fail(_root: Path, **kwargs: object) -> None:
         """Raise the reported failure the convergence already diagnosed."""
@@ -198,13 +233,19 @@ def test_every_recorded_failure_id_has_a_display_name(
     monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result(1))
     outcome = post_apply.run(tmp_path, replica_sync=True, vm_setup=True)
     assert outcome.failed == (
-        "jellyfin-sync",
-        "ai-sync",
-        "replica-sync",
+        stages.JELLYFIN,
+        stages.AI,
+        stages.REPLICA_SYNC,
+        stages.VM,
+        stages.GC,
+    )
+    assert [step.name for step in outcome.failed] == [
+        "jellyfin",
+        "ai",
+        "replica sync",
         "vm",
         "gc",
-    )
-    assert set(outcome.failed) <= set(stages.POST_APPLY_FAILURE_NAMES)
+    ]
 
 
 def test_an_unreported_jellyfin_failure_still_reaches_the_run(
@@ -355,7 +396,11 @@ def test_a_nucleus_child_line_carries_only_its_own_label(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A nucleus step's whole line reaches the console with its own label alone."""
-    assert post_apply._Steps(tmp_path)._logged(
-        (sys.executable, "-c", "print('ai: sync completed')"), report=None
+    assert post_apply._run_child(
+        tmp_path,
+        (sys.executable, "-c", "print('ai: sync completed')"),
+        report=None,
+        stage=stages.POST_APPLY.id,
+        progress=None,
     )
     assert capsys.readouterr().out == "ai: sync completed\n"

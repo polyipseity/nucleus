@@ -86,7 +86,7 @@ _PRE_APPLY_MESSAGE = "checking pre-flight prerequisites..."
 _APPLY_MESSAGE = "switching host configuration..."
 
 """The phase status line the post-apply portion opens with."""
-_POST_APPLY_MESSAGE = "applying post-apply steps"
+_POST_APPLY_MESSAGE = "syncing models, Jellyfin, VMs, and caches"
 
 """The phase status line the manual portion opens with."""
 _MANUAL_MESSAGE = "reading the host manual"
@@ -1251,9 +1251,7 @@ def _post_rebuild(
     if not outcome.ok:
         # WHY the phase stays ``post-apply``: the record and the summary below
         # both name the phase, and every failed step belongs in the detail once.
-        failed = ", ".join(
-            stages.POST_APPLY_FAILURE_NAMES.get(name, name) for name in outcome.failed
-        )
+        failed = ", ".join(identity.name for identity in outcome.failed)
         raise ApplyError(f"failed at {failed}", 1)
     if failed_post_rebuild is not None:
         # WHY the error's own text: it already names every failed job or the registry
