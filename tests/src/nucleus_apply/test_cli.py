@@ -1785,7 +1785,7 @@ def test_install_repo_root_runs_once_per_apply(
     assert order.index("repo-root") < order.index("rebuild")
 
 
-def test_the_manual_phase_frames_the_host_manual_after_post_apply(
+def test_the_manual_phase_runs_nested_inside_the_post_apply_frame(
     empty_history: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

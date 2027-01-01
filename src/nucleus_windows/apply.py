@@ -685,9 +685,9 @@ def _apply(
     if state is not None:
         state.report = report
         state.stage = "pre-apply"
-        state.step = "preflight"
+        state.step = "prerequisites"
     try:
-        _set_phase(record, state, "pre-apply", "preflight")
+        _set_phase(record, state, "pre-apply", "prerequisites")
         selected, config_files = _preflight(
             document, options, report=report, stage="pre-apply"
         )

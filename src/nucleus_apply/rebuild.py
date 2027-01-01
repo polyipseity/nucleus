@@ -1,7 +1,7 @@
-"""The pre-rebuild phases: health check, pre-build, pins, and the rebuild itself.
+"""The pre-apply and apply steps: health check, pre-build, pins, and the rebuild itself.
 
-Each function is one phase of the rebuild ordering, and each reports through
-the same labels so an operator's log reads the same.
+Each function is one step of the apply ordering, and each reports through the
+same labels so an operator's log reads the same.
 """
 
 import os

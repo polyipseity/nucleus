@@ -2,7 +2,7 @@
 
 A prefix-match entry stands in for one runtime service per configured mount or
 live instance, so every consumer expands it the same way: :func:`live_targets`
-for a listing, :func:`gate_targets` for the enable pass around a rebuild.
+for a listing, :func:`gate_targets` for the enable pass that clears the gates in pre-apply.
 """
 
 import os
@@ -193,7 +193,7 @@ def gate_targets(
     report: stream.Report | None = None,
     stage: str = "apply",
 ) -> tuple[str, ...]:
-    """Return the ids a pre-rebuild enable pass clears for ``host``.
+    """Return the ids the pre-apply enable pass clears for ``host``.
 
     A prefix-match row contributes one id per live instance and nothing when none
     is live: a configured-only instance has no unit to enable, and the row's own
