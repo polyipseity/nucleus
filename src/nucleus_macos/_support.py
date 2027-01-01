@@ -100,13 +100,13 @@ class ConsoleUser:
     name: str
 
 
-def capture(argv: Sequence[str]) -> process.Completed:
-    """Run one iCloud probe child hidden and return its captured output."""
+def capture(argv: Sequence[str], *, label: str | None = None) -> process.Completed:
+    """Run one probe child hidden and return its captured output."""
     return stream.run(
         argv,
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.BACKGROUND,
-        label=_ICLOUD_LABEL,
+        label=label or _ICLOUD_LABEL,
         check=False,
     )
 

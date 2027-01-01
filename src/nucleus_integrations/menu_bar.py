@@ -397,21 +397,21 @@ def converge(
     root: Path,
     report: stream.Report | None = None,
     stage: str = "rebuild",
-) -> None:
-    """Set one app's icon preference to its declared state."""
+) -> bool:
+    """Set one app's icon preference and return whether it needs a person.
+
+    A ``manual`` entry is a setting only a person can change, so it writes
+    nothing and answers ``True`` for the caller to report in one line.
+    """
     status = _status(entry)
     kind = _text(status, "kind")
-    name = _text(entry, "displayName", _text(entry, "key"))
+    name = _name(entry)
     visible = status.get("iconVisible") is True
     if kind == "manual":
-        console.warn(
-            f"{name}: manual icon entry, not auto-provisioned, set it in the app's UI",
-            label="menu-bar",
-        )
-        return
+        return True
     if kind == "json-file-key":
         _write_json_key(status, visible)
-        return
+        return False
     if kind == "macos-defaults-key":
         _write_defaults(
             _text(status, "domain"),
@@ -422,7 +422,7 @@ def converge(
             report=report,
             stage=stage,
         )
-        return
+        return False
     if kind == "macos-plist":
         _write_defaults(
             _text(status, "plistPath"),
@@ -436,8 +436,29 @@ def converge(
         host_entry = _object(entry.get("hostEntry"))
         if host_entry is not None:
             _restart_daemon(_text(host_entry, "bundleId"), report=report, stage=stage)
-        return
+        return False
     raise RegistryError(f"{name}: unsupported statusIcon kind {kind!r}")
+
+
+def _name(entry: Mapping[str, jsonio.JSON]) -> str:
+    """Return the display name of one app entry, falling back to its key."""
+    return _text(entry, "displayName", _text(entry, "key"))
+
+
+def _report_manual(names: Sequence[str]) -> None:
+    """Report every manual icon entry in one line naming each app."""
+    if not names:
+        return
+    listed = ", ".join(sorted(names))
+    if len(names) == 1:
+        console.warn(
+            f"1 manual entry needs setting in the app, {listed}", label="menu-bar"
+        )
+        return
+    count = len(names)
+    console.warn(
+        f"{count} manual entries need setting in the app, {listed}", label="menu-bar"
+    )
 
 
 def _current(
@@ -590,15 +611,18 @@ def _set(
         print("menu-bar: error: missing app name", file=sys.stderr)
         return 2
     status = 0
+    manual: list[str] = []
     for name in wanted:
         try:
             entry = _entries_for(entries, (name,))[0]
-            converge(
+            if converge(
                 _with_visibility(entry, visible), root=root, report=report, stage=stage
-            )
+            ):
+                manual.append(_name(entry))
         except RegistryError as cause:
             console.warn(str(cause), label="menu-bar")
             status = 1
+    _report_manual(manual)
     return status
 
 
@@ -630,12 +654,15 @@ def _action_apply(
     """Converge every app to its declared icon state."""
     del names
     status = 0
+    manual: list[str] = []
     for entry in entries:
         try:
-            converge(entry, root=root, report=report, stage=stage)
+            if converge(entry, root=root, report=report, stage=stage):
+                manual.append(_name(entry))
         except RegistryError as cause:
             console.warn(str(cause), label="menu-bar")
             status = 1
+    _report_manual(manual)
     return status
 
 
@@ -654,14 +681,17 @@ def _action_disable_all(
     """
     del names
     status = 0
+    manual: list[str] = []
     for entry in entries:
         try:
-            converge(
+            if converge(
                 _with_visibility(entry, False), root=root, report=report, stage=stage
-            )
+            ):
+                manual.append(_name(entry))
         except RegistryError as cause:
             console.warn(str(cause), label="menu-bar")
             status = 1
+    _report_manual(manual)
     return status
 
 

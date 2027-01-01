@@ -33,7 +33,9 @@ def record(
     recorded = Recorded()
     answers = {} if responses is None else dict(responses)
 
-    def fake(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    def fake(
+        argv: Sequence[str], **_options: object
+    ) -> subprocess.CompletedProcess[str]:
         """Record one call and return its canned result."""
         call = tuple(argv)
         recorded.calls.append(call)
@@ -65,7 +67,9 @@ class Script:
     answers: list[subprocess.CompletedProcess[str]] = field(default_factory=list)
     calls: list[tuple[str, ...]] = field(default_factory=list)
 
-    def __call__(self, argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self, argv: Sequence[str], **_options: object
+    ) -> subprocess.CompletedProcess[str]:
         """Record one call and return the next canned result."""
         call = tuple(argv)
         self.calls.append(call)

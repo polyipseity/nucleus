@@ -208,9 +208,11 @@ def admin_token(
         raise JellyfinError(_NO_ACCOUNT)
     signed_in: list[Credentials] = []
     unread: list[tuple[Credentials, int]] = []
+    rejected: list[tuple[Credentials, int]] = []
     for account in credentials:
-        token = authenticate(server, account)
+        token, status = _sign_in(server, account)
         if not token:
+            rejected.append((account, status))
             continue
         policy = _admin_state(server, token)
         if policy.is_admin is True:
@@ -229,8 +231,7 @@ def admin_token(
     bootstrap = credentials[0]
     if _wizard_complete(server):
         raise JellyfinError(
-            f"cannot sign in to Jellyfin as {bootstrap.username}, check "
-            "jellyfin_username and jellyfin_password in src/secrets/users/<user>.yml"
+            _sign_in_message(bootstrap, _sign_in_status(rejected, bootstrap))
         )
     started = call(
         server,
@@ -342,6 +343,11 @@ def _converge(
 
 def authenticate(server: Server, account: Credentials) -> str:
     """Return an access token for ``account``, or an empty string."""
+    return _sign_in(server, account)[0]
+
+
+def _sign_in(server: Server, account: Credentials) -> tuple[str, int]:
+    """Return the access token the server issued, or an empty token, and its status."""
     reply = call(
         server,
         "POST",
@@ -349,9 +355,36 @@ def authenticate(server: Server, account: Credentials) -> str:
         body={"Username": account.username, "Pw": account.password},
     )
     if reply.status != 200 or not isinstance(reply.body, dict):
-        return ""
+        return "", reply.status
     token = as_object(reply.body).get("AccessToken")
-    return token if isinstance(token, str) else ""
+    return (token if isinstance(token, str) else ""), reply.status
+
+
+def _sign_in_status(
+    failed: Sequence[tuple[Credentials, int]], account: Credentials
+) -> int:
+    """Return the status the server answered for ``account``, or 0 when it never answered."""
+    for candidate, status in failed:
+        if candidate.username == account.username:
+            return status
+    return 0
+
+
+def _sign_in_message(account: Credentials, status: int) -> str:
+    """Return the message for declared credentials the server did not accept.
+
+    WHY 401 alone: a rejected pair is the operator's to update, while any other
+    status says nothing about the declared credentials.
+    """
+    if status == 401:
+        return (
+            f"Jellyfin rejected the credentials for {account.username}, update "
+            "jellyfin_password in src/secrets/users/<user>.yml"
+        )
+    return (
+        f"cannot sign in to Jellyfin as {account.username}, check "
+        "jellyfin_username and jellyfin_password in src/secrets/users/<user>.yml"
+    )
 
 
 def is_admin(server: Server, token: str) -> bool:

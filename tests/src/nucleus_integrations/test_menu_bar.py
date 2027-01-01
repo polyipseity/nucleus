@@ -19,6 +19,14 @@ def _registry(path: Path, entries: dict[str, jsonio.JSON]) -> Path:
     return path
 
 
+def _manual_entry(name: str) -> dict[str, jsonio.JSON]:
+    """Return one app whose icon only a person can set."""
+    return {
+        "displayName": name,
+        "hosts": {"MacBook": {"statusIcon": {"kind": "manual", "iconVisible": True}}},
+    }
+
+
 def _defaults_entry(*, visible: bool) -> dict[str, jsonio.JSON]:
     """Return one app whose icon is a ``defaults`` key in its own domain."""
     return {
@@ -139,6 +147,45 @@ def test_a_manual_entry_is_reported_and_counted_as_converged(
 
     assert menu_bar.run(("apply",), root=root) == 0
     assert menu_bar.state(menu_bar.load(root)[0]).converged
+
+
+def test_manual_menu_bar_entries_print_one_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Manual icons are listed once in one line, never one warning per app."""
+    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
+    root = _registry(
+        tmp_path,
+        {
+            "WeChat": _manual_entry("WeChat"),
+            "Parsec": _manual_entry("Parsec"),
+            "Hand": _manual_entry("Hand"),
+        },
+    )
+
+    assert menu_bar.run(("apply",), root=root) == 0
+    lines = [line for line in capsys.readouterr().err.splitlines() if "manual" in line]
+    assert len(lines) == 1
+    assert lines[0].endswith(
+        "3 manual entries need setting in the app, Hand, Parsec, WeChat"
+    )
+
+
+def test_a_single_manual_menu_bar_entry_reads_as_one_entry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """One manual icon is named with the singular noun."""
+    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
+    root = _registry(tmp_path, {"Hand": _manual_entry("Hand")})
+
+    assert menu_bar.run(("apply",), root=root) == 0
+    assert capsys.readouterr().err.endswith(
+        "1 manual entry needs setting in the app, Hand\n"
+    )
 
 
 def test_verify_reports_drift_only_when_a_value_is_readable(

@@ -469,6 +469,37 @@ def test_verify_treats_an_unconfigured_prefix_as_not_a_service(
     assert "verify summary: 2 changed, 0 unchanged" in captured.out
 
 
+def _add_timer_service(repo: Path) -> None:
+    """Add a timer-firing service to the fixture registry."""
+    path = repo / "src" / "nucleus_svc" / "services.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["demo-timer"] = {
+        "displayName": "Demo Timer",
+        "firing": "timer",
+        "logging": {"capture": "none"},
+        "hosts": {
+            "MacBook": {
+                "type": "macos-launchctl",
+                "service": "local.demo-timer",
+                "scope": "user",
+                "launchdDomain": "gui",
+            }
+        },
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
+def test_verify_treats_an_idle_timer_as_active(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A periodic oneshot between runs is idle by design, not a verify failure."""
+    _add_timer_service(repo)
+    assert _run("verify", "demo-timer") == 0
+    captured = capsys.readouterr()
+    assert "demo-timer" not in captured.err
+    assert "all services active" in captured.out
+
+
 def test_endpoint_prints_one_or_every_endpoint(
     macos: None, repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

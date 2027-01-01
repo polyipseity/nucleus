@@ -39,6 +39,7 @@ class _Server:
         self.me_policy = True
         self.listed = 200
         self.policy_updates = 0
+        self.auth_status = 401
 
     def add(self, name: str, password: str, *, is_admin: bool) -> None:
         """Add one existing account."""
@@ -63,7 +64,7 @@ class _Server:
         if path == "/Users/AuthenticateByName":
             name = _field(body, "Username")
             if self.passwords.get(str(name)) != _field(body, "Pw"):
-                return 401, {}
+                return self.auth_status, {}
             token = f"token-{self.users[str(name)]['Id']}"
             self.tokens[token] = str(name)
             return 200, {"AccessToken": token}
@@ -258,7 +259,8 @@ def test_a_rejected_sign_in_stops_the_sync(monkeypatch: pytest.MonkeyPatch) -> N
     server = _Server()
     _patched(monkeypatch, server)
     with pytest.raises(
-        jellyfin_accounts.JellyfinError, match="cannot sign in to Jellyfin as poly"
+        jellyfin_accounts.JellyfinError,
+        match="Jellyfin rejected the credentials for poly",
     ):
         jellyfin_accounts.sync_accounts(_server(), (_ACCOUNT,), wait=lambda _s: None)
 
@@ -276,10 +278,29 @@ def test_a_completed_server_reports_the_sign_in_failure_without_bootstrapping(
             lambda _s: None,
         )
     assert str(raised.value) == (
+        "Jellyfin rejected the credentials for owner, update jellyfin_password "
+        "in src/secrets/users/<user>.yml"
+    )
+    assert not any(path == "/Startup/User" for _, path, _token in server.calls)
+
+
+def test_a_server_error_during_sign_in_keeps_the_generic_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only a rejected pair blames the password; a server fault does not."""
+    server = _Server()
+    server.auth_status = 500
+    _patched(monkeypatch, server)
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.admin_token(
+            _server(),
+            (jellyfin_accounts.Credentials("owner", "secret"),),
+            lambda _s: None,
+        )
+    assert str(raised.value) == (
         "cannot sign in to Jellyfin as owner, check jellyfin_username and "
         "jellyfin_password in src/secrets/users/<user>.yml"
     )
-    assert not any(path == "/Startup/User" for _, path, _token in server.calls)
 
 
 def test_an_unanswered_wizard_probe_names_the_address(

@@ -49,6 +49,8 @@ class Row:
     entry: Mapping[str, jsonio.JSON]
     instance: str
     row_class: str
+    firing_kind: str
+    """The service firing model: ``daemon`` or ``timer``; empty on an error row."""
 
     @property
     def is_error(self) -> bool:
@@ -125,20 +127,22 @@ class Registry:
         """Return every row one registry entry stands for."""
         display = _display(value)
         platform = _host_entry(value)
+        firing_kind = _firing_kind(value)
         if platform.get("prefixMatch") is not True:
-            return (Row(key, display, platform, key, "live"),)
+            return (Row(key, display, platform, key, "live", firing_kind=firing_kind),)
         live = supervisor.live_instances(platform, self.sudo_prefix)
         configured = entries.configured_instance_ids(platform, self.mounts)
         rows: list[Row] = [
-            _instance_row(key, display, platform, instance, "live") for instance in live
+            _instance_row(key, display, platform, instance, "live", firing_kind)
+            for instance in live
         ]
         rows.extend(
-            _instance_row(key, display, platform, instance, "configured")
+            _instance_row(key, display, platform, instance, "configured", firing_kind)
             for instance in configured
             if instance not in live
         )
         if not live and not configured:
-            rows.append(Row(key, display, platform, key, "pseudo"))
+            rows.append(Row(key, display, platform, key, "pseudo", firing_kind))
         return tuple(rows)
 
     def _resolve_instance(self, name: str) -> Row:
@@ -155,11 +159,16 @@ class Registry:
         if found is None:
             return _error_row(name, "service not found in registry")
         key, value, platform = found
+        firing_kind = _firing_kind(value)
         if name in supervisor.live_instances(platform, self.sudo_prefix):
-            return _instance_row(key, _display(value), platform, name, "live")
+            return _instance_row(
+                key, _display(value), platform, name, "live", firing_kind
+            )
         for expected in entries.configured_instance_ids(platform, self.mounts):
             if expected == name:
-                return _instance_row(key, _display(value), platform, name, "configured")
+                return _instance_row(
+                    key, _display(value), platform, name, "configured", firing_kind
+                )
         prefix = entries.text(platform, "service")
         return _error_row(
             name, f"no such instance with prefix '{prefix}', run 'nucleus svc list'"
@@ -354,6 +363,7 @@ def _for_host(
             "displayName": service.get("displayName"),
             "description": service.get("description"),
             "network": service.get("network"),
+            "firing": service.get("firing"),
             "hostEntry": declared,
         }
     return filtered
@@ -404,6 +414,7 @@ def _instance_row(
     platform: Mapping[str, jsonio.JSON],
     instance: str,
     row_class: str,
+    firing_kind: str,
 ) -> Row:
     """Return one expanded prefix-match row."""
     suffix = services.instance_suffix(platform, instance)
@@ -413,6 +424,7 @@ def _instance_row(
         entry=entries.instance_entry(platform, instance),
         instance=instance,
         row_class=row_class,
+        firing_kind=firing_kind,
     )
 
 
@@ -424,7 +436,21 @@ def _error_row(name: str, message: str) -> Row:
         entry={"error": message},
         instance=name,
         row_class="error",
+        firing_kind="",
     )
+
+
+def _firing_kind(value: jsonio.JSON) -> str:
+    """Return one filtered service row's firing model, ``daemon`` when it declares none.
+
+    WHY the default: services.schema.json declares ``firing`` optional with the
+    default ``daemon``, so an absent field means a persistent daemon.
+    """
+    service = context.object_of(value)
+    if service is None:
+        return "daemon"
+    firing = service.get("firing")
+    return firing if isinstance(firing, str) and firing else "daemon"
 
 
 def _display(value: jsonio.JSON) -> str:

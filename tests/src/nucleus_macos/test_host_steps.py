@@ -34,7 +34,7 @@ from nucleus_macos import (
     set_utm_prefs,
     setup_networking,
 )
-from tests.src.nucleus_macos._steps import answer, record
+from tests.src.nucleus_macos._steps import Script, answer, record
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -742,10 +742,10 @@ def test_rosetta_fails_when_the_install_fails(
     assert "rosetta: error: installation failed." in capsys.readouterr().err
 
 
-def test_networking_loads_and_confirms_the_daemon(
+def test_networking_probes_then_confirms_the_daemon(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The daemon is loaded, then confirmed, then the Wi-Fi state is reported."""
+    """The daemon's loaded state is probed, confirmed, then the Wi-Fi state reported."""
     recorded = record(
         monkeypatch,
         {
@@ -761,15 +761,92 @@ def test_networking_loads_and_confirms_the_daemon(
     assert recorded.calls[:2] == [
         (
             "/bin/launchctl",
-            "load",
-            "-w",
-            "/System/Library/LaunchDaemons/com.apple.screensharing.plist",
+            "print",
+            "system/com.apple.screensharing",
         ),
         ("/bin/launchctl", "list", "com.apple.screensharing"),
     ]
     out = capsys.readouterr().out
     assert "wi-fi: en0: permanent HW MAC" in out
     assert "Rotating mode" in out
+
+
+def test_networking_skips_the_load_when_the_daemon_is_already_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An already-loaded daemon is steady state, never a second load call."""
+    script = Script(
+        [
+            answer(("/bin/launchctl", "print"), 0),
+            answer(("/bin/launchctl", "list"), 0),
+            answer(("/usr/sbin/networksetup",), 0, ""),
+        ]
+    )
+    monkeypatch.setattr(_support, "run", script)
+    monkeypatch.setattr(_support, "capture", script)
+
+    assert setup_networking.run(()) == 0
+
+    assert script.calls[0] == (
+        "/bin/launchctl",
+        "print",
+        "system/com.apple.screensharing",
+    )
+    assert not any("load" in call for call in script.calls)
+
+
+def test_networking_loads_a_daemon_that_is_not_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A daemon launchd does not hold is loaded once, then confirmed."""
+    script = Script(
+        [
+            answer(("/bin/launchctl", "print"), 113, "", "Could not find service"),
+            answer(("/bin/launchctl",), 0),
+            answer(("/bin/launchctl", "list"), 0),
+            answer(("/usr/sbin/networksetup",), 0, ""),
+        ]
+    )
+    monkeypatch.setattr(_support, "run", script)
+    monkeypatch.setattr(_support, "capture", script)
+
+    assert setup_networking.run(()) == 0
+
+    assert script.calls[:3] == [
+        ("/bin/launchctl", "print", "system/com.apple.screensharing"),
+        (
+            "/bin/launchctl",
+            "load",
+            "-w",
+            "/System/Library/LaunchDaemons/com.apple.screensharing.plist",
+        ),
+        ("/bin/launchctl", "list", "com.apple.screensharing"),
+    ]
+
+
+def test_networking_runs_every_launchctl_child_hidden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """launchctl's raw Load failed dump is suppressed; nucleus reports the outcome."""
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one child call and answer it plausibly."""
+        seen.append((tuple(argv), options))
+        code = 113 if "print" in argv else 0
+        return process.Completed(
+            argv=tuple(argv), returncode=code, stdout="", stderr=""
+        )
+
+    monkeypatch.setattr(_support.stream, "run", fake_run)
+
+    assert setup_networking.run(()) == 0
+
+    launchctl = [options for argv, options in seen if argv[0] == "/bin/launchctl"]
+    assert launchctl
+    for options in launchctl:
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["label"] == "rdp"
 
 
 def test_networking_warns_when_the_daemon_is_not_listed(

@@ -163,16 +163,6 @@ _COLOR_SYNC_PLIST = Path("/Library/Preferences/com.apple.ColorSync.DeviceCache.p
 """The ColorSync device cache domain the defaults delete removes."""
 _COLOR_SYNC_DOMAIN = "/Library/Preferences/com.apple.ColorSync.DeviceCache"
 
-"""The warn-only line verify_services prints when an instance is inactive."""
-_SERVICES_WARNING = (
-    "svc: some services are inactive, non-fatal, check journalctl for details"
-)
-
-"""The warn-only line verify_nixos_services prints when an instance is inactive."""
-_NIXOS_SERVICES_WARNING = (
-    "svc: warning: some services are inactive, non-fatal, check journalctl for details"
-)
-
 """The keys only the NixOS activation paths document carries."""
 _NIXOS_PATH_KEYS = frozenset(
     {"userLogDir", "userHome", "username", "userGroup", "nvimProfileDir"}
@@ -602,10 +592,12 @@ def ensure_camilladsp_log_dir(_paths: ActivationPaths) -> int:
 
 
 def verify_services(_paths: ActivationPaths) -> int:
-    """Verify the services and warn without failing activation when any is inactive."""
-    code = svc_cli.main(Invocation("svc", ("verify",), frozenset(), {}))
-    if code != 0:
-        sys.stderr.write(f"{_SERVICES_WARNING}\n")
+    """Verify the services and never fail activation when any is inactive.
+
+    WHY no extra line: ``nucleus svc verify`` already names every inactive
+    service and the command to inspect its log.
+    """
+    _discard_verify_status()
     return 0
 
 
@@ -680,11 +672,14 @@ def provision_nixos_log_tree(paths: ActivationPaths) -> int:
 
 
 def verify_nixos_services(_paths: ActivationPaths) -> int:
-    """Verify services and warn without failing NixOS activation when inactive."""
-    code = svc_cli.main(Invocation("svc", ("verify",), frozenset(), {}))
-    if code != 0:
-        sys.stderr.write(f"{_NIXOS_SERVICES_WARNING}\n")
+    """Verify services and never fail NixOS activation when inactive."""
+    _discard_verify_status()
     return 0
+
+
+def _discard_verify_status() -> None:
+    """Run ``nucleus svc verify``, discarding its status because activation continues."""
+    svc_cli.main(Invocation("svc", ("verify",), frozenset(), {}))
 
 
 """The step functions keyed by the name the hook table lists."""
