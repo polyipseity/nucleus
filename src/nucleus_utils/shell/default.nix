@@ -22,6 +22,8 @@ let
 
   # Alias/env fragments stay isolated so sort order can be audited on its own.
   shellAliases = import ./aliases.nix { };
+  # label.nix mirrors SHELL.name in src/nucleus/core/identity.py.
+  shellLabel = import ./label.nix;
   managedPaths = import ../../nucleus/config/managed-paths.nix { inherit pkgs; };
   sopsUtils = import ../../nucleus/config/sops-utils.nix;
   envVarsHelpers = import ../../nucleus/config/env-secrets.nix {
@@ -283,7 +285,7 @@ in
         export LITELLM_MASTER_KEY="$_nucleus_litellm_master_key"
       else
         command nucleus utils shell log shell warning 'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'
-        printf '%s\n' 'nucleus: shell: warning: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2
+        printf '%s\n' '${shellLabel.name}: warning: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2
       fi
       unset _nucleus_litellm_master_key
     fi

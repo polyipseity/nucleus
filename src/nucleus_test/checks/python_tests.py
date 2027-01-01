@@ -20,7 +20,7 @@ _ID = "pytest"
 _NUMBER = 3
 
 """The step's display name."""
-_NAME = "Python tests (pytest)"
+_NAME = "Python tests with pytest"
 
 
 def run(context: RunContext, paths: tuple[str, ...]) -> int:

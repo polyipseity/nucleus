@@ -89,7 +89,7 @@ ACTIVATE_SETTINGS = (
 )
 
 """The terminal label for hidden iCloud xattr children."""
-_ICLOUD_LABEL = "nucleus: iCloud"
+_ICLOUD_LABEL = "iCloud"
 
 
 @dataclass(frozen=True)

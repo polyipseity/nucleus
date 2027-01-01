@@ -286,7 +286,7 @@ def test_append_plain_writes_the_exact_f1_line(
     monkeypatch.setattr(activity, "_now", lambda: NOW)
     activity.append_plain("iCloud", level, "marked /x", directory=tmp_path)
     assert (tmp_path / "shell-iCloud.log").read_bytes() == (
-        f"{NOW} nucleus: iCloud: {rendered}marked /x\n".encode()
+        f"{NOW} iCloud: {rendered}marked /x\n".encode()
     )
 
 
@@ -299,7 +299,7 @@ def test_append_plain_normalizes_newlines(
         "shell", "notice", "first\nsecond\r\nthird", directory=tmp_path
     )
     assert (tmp_path / "shell-shell.log").read_text(encoding="utf-8") == (
-        f"{NOW} nucleus: shell: first second third\n"
+        f"{NOW} shell integration: first second third\n"
     )
 
 
@@ -333,7 +333,7 @@ def test_append_plain_escapes_surrogates_and_decode_plain_succeeds(
     activity.append_plain("shell", "warning", "stale path \udcff", directory=tmp_path)
     path = tmp_path / "shell-shell.log"
     assert path.read_bytes() == (
-        f"{NOW} nucleus: shell: warning: stale path \\udcff\n".encode()
+        f"{NOW} shell integration: warning: stale path \\udcff\n".encode()
     )
     record = activity.decode_plain(
         "shell-shell",
@@ -359,9 +359,9 @@ def test_reporter_terminal_and_log_escape_surrogates(
     activity.Reporter("shell", directory=tmp_path).warning("stale path \udcff")
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "nucleus: shell: warning: stale path \\udcff\n"
+    assert captured.err == "shell integration: warning: stale path \\udcff\n"
     assert (tmp_path / "shell-shell.log").read_bytes() == (
-        f"{NOW} nucleus: shell: warning: stale path \\udcff\n".encode()
+        f"{NOW} shell integration: warning: stale path \\udcff\n".encode()
     )
 
 
@@ -384,10 +384,10 @@ def test_reporter_writes_plain_event_and_terminal_only_when_shown(
     )
     reporter.record(shown, message="marked /x", show=True)
     captured = capsys.readouterr()
-    assert captured.out == "nucleus: iCloud: marked /x\n"
+    assert captured.out == "iCloud: marked /x\n"
     assert captured.err == ""
     assert (tmp_path / "shell-iCloud.log").read_text(encoding="utf-8") == (
-        f"{NOW} nucleus: iCloud: marked /x\n"
+        f"{NOW} iCloud: marked /x\n"
     )
     assert len((tmp_path / "shell-iCloud.events.log").read_text().splitlines()) == 1
 
@@ -400,7 +400,7 @@ def test_reporter_writes_plain_event_and_terminal_only_when_shown(
     assert captured.err == ""
     assert (tmp_path / "shell-iCloud.log").read_text(encoding="utf-8").splitlines()[
         1
-    ] == (f"{NOW} nucleus: iCloud: unchanged /y")
+    ] == (f"{NOW} iCloud: unchanged /y")
     assert len((tmp_path / "shell-iCloud.events.log").read_text().splitlines()) == 2
 
 
@@ -419,12 +419,11 @@ def test_reporter_warning_and_error_render_without_a_timestamp(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "nucleus: completions: warning: could not generate\n"
-        "nucleus: completions: error: missing tool\n"
+        "completions: warning: could not generate\ncompletions: error: missing tool\n"
     )
     assert (tmp_path / "shell-completions.log").read_text(encoding="utf-8") == (
-        f"{NOW} nucleus: completions: warning: could not generate\n"
-        f"{NOW} nucleus: completions: error: missing tool\n"
+        f"{NOW} completions: warning: could not generate\n"
+        f"{NOW} completions: error: missing tool\n"
     )
 
 
@@ -560,21 +559,21 @@ def test_decode_line_requires_end_scan_counts_and_forbids_them_on_start() -> Non
 def test_decode_plain_reads_each_level() -> None:
     """A plain line decodes to its timestamp, integration, level, and message."""
     plain = activity.decode_plain(
-        "shell-iCloud", f"{NOW} nucleus: iCloud: marked /x", path="<p>", line_number=1
+        "shell-iCloud", f"{NOW} iCloud: marked /x", path="<p>", line_number=1
     )
     assert plain == activity.PlainRecord(
         timestamp=NOW, integration="iCloud", level="notice", message="marked /x"
     )
     warning = activity.decode_plain(
         "shell-iCloud",
-        f"{NOW} nucleus: iCloud: warning: careful",
+        f"{NOW} iCloud: warning: careful",
         path="<p>",
         line_number=1,
     )
     assert warning.level == "warning" and warning.message == "careful"
     error = activity.decode_plain(
         "shell-completions",
-        f"{NOW} nucleus: completions: error: broken",
+        f"{NOW} completions: error: broken",
         path="<p>",
         line_number=1,
     )
@@ -586,26 +585,30 @@ def test_decode_plain_reads_each_level() -> None:
     (
         (
             "shell-iCloud",
-            "not-a-time nucleus: iCloud: marked /x",
+            "not-a-time iCloud: marked /x",
             "malformed timestamp",
         ),
         (
             "shell-iCloud",
-            "2026-13-40T00:00:00Z nucleus: iCloud: marked /x",
+            "2026-13-40T00:00:00Z iCloud: marked /x",
             "malformed timestamp",
         ),
-        ("shell-iCloud", f"{NOW} iCloud: marked /x", "missing 'nucleus: ' prefix"),
         (
             "shell-iCloud",
+            f"{NOW} nucleus: iCloud: marked /x",
+            "missing 'iCloud: ' prefix",
+        ),
+        (
+            "shell-completions",
             f"{NOW} nucleus: completions: marked /x",
-            "wrong integration 'completions'",
+            "missing 'completions: ' prefix",
         ),
     ),
 )
 def test_decode_plain_rejects_malformed_lines(
     log_name: str, line: str, message: str
 ) -> None:
-    """Malformed timestamp, prefix, and integration each fail with a reason."""
+    """Malformed timestamp and prefix each fail with a reason."""
     with pytest.raises(console.LogsError, match=message) as raised:
         activity.decode_plain(log_name, line, path="<p>", line_number=4)
     assert str(raised.value).startswith("<p>:4: ")
@@ -615,7 +618,7 @@ def test_decode_plain_rejects_an_unknown_log_identity() -> None:
     """A non-activity plain log identity has no expected integration."""
     with pytest.raises(console.LogsError, match="unknown plain log identity"):
         activity.decode_plain(
-            "mystery", f"{NOW} nucleus: shell: hello", path="<p>", line_number=1
+            "mystery", f"{NOW} shell integration: hello", path="<p>", line_number=1
         )
 
 
@@ -732,7 +735,7 @@ def test_cli_plain_show_tail_stats_json_and_filters(
     assert _invoke(["show", "shell-iCloud", "--since", NOW]) == 0
     assert capsys.readouterr().out == path.read_text(encoding="utf-8")
     assert _invoke(["tail", "shell-iCloud", "--lines", "1"]) == 0
-    assert capsys.readouterr().out == f"{NOW} nucleus: iCloud: warning: careful\n"
+    assert capsys.readouterr().out == f"{NOW} iCloud: warning: careful\n"
     assert _invoke(["show", "shell-iCloud", "--json"]) == 0
     payload = cast("list[Mapping[str, object]]", json.loads(capsys.readouterr().out))
     assert payload == [

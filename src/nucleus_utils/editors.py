@@ -51,13 +51,13 @@ from nucleus_utils.spec import COMMAND_SPEC, require_action
 __all__ = ("run",)
 
 """The context every VS Code line this verb writes carries."""
-_VSCODE_LABEL = "VS Code"
+_VSCODE_LABEL = "VS Code config"
 
 """The context every Cursor line this verb writes carries."""
 _CURSOR_LABEL = "cursor-config"
 
 """The context the Cursor extension bridge's link lines carry."""
-_CURSOR_EXTENSION_LABEL = "Cursor"
+_CURSOR_EXTENSION_LABEL = "Cursor extensions"
 
 """The label every launch-nvim command line carries."""
 _LAUNCH_NVIM_LABEL = "launch-nvim"
@@ -578,7 +578,7 @@ def _converge_extension_dir(label: str, source: Path, directory: Path) -> None:
     """
     if directory.is_symlink():
         raise _ExtensionError(
-            f"{label} extensions: {directory} is a symlink, "
+            f"{label}: {directory} is a symlink, "
             "remove it, recreate a directory, and re-apply"
         )
     directory.mkdir(parents=True, exist_ok=True)

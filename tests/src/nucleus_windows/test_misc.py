@@ -361,8 +361,7 @@ def test_the_hub_is_created_with_both_junctions(
         (hub / "system", system, None, "rebuild"),
     ]
     assert capsys.readouterr().out == (
-        f"New-NucleusHub: created hub at '{hub}', user -> '{user}', "
-        f"system -> '{system}'\n"
+        f"nucleus hub: created hub at '{hub}', user -> '{user}', system -> '{system}'\n"
     )
 
 
@@ -426,7 +425,7 @@ def test_a_real_directory_at_a_hub_entry_is_refused(
     with pytest.raises(misc.MiscError) as raised:
         misc.create_hub(home, local_app_data=user, program_data=system)
     assert str(raised.value) == (
-        f"New-NucleusHub: refused to replace the directory {home / '.nucleus' / 'user'}"
+        f"nucleus hub: refused to replace the directory {home / '.nucleus' / 'user'}"
     )
     assert calls == []
 
@@ -459,7 +458,7 @@ def test_junction_creation_runs_new_item_in_powershell_under_the_hub_label(
     )
     assert argv == (_exe("powershell"), "-NoProfile", "-Command", script)
     assert options["display"] is stream.Display.LIVE
-    assert options["label"] == "New-NucleusHub"
+    assert options["label"] == "nucleus hub"
     assert options["out"] is sys.stderr
     assert options["err"] is sys.stderr
     assert options["check"] is True
@@ -504,7 +503,7 @@ def test_a_failed_junction_child_becomes_a_misc_error(
     with pytest.raises(misc.MiscError) as raised:
         misc._create_junction(link, target)
     assert str(raised.value) == (
-        f"New-NucleusHub: failed to create junction '{link}' -> '{target}': "
+        f"nucleus hub: failed to create junction '{link}' -> '{target}': "
         f"{_exe('powershell')} exited with status 5"
     )
 

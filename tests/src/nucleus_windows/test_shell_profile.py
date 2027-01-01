@@ -215,16 +215,18 @@ def test_shared_profile_warnings_route_through_shell_log() -> None:
     prefixed_warnings = [
         line.strip()
         for line in text.splitlines()
-        if line.lstrip().startswith('Write-Warning "nucleus: shell:')
+        if line.lstrip().startswith('Write-Warning "__NUCLEUS_SHELL_LABEL__:')
     ]
-    assert prefixed_warnings == ['Write-Warning "nucleus: shell: warning: $Message"']
+    assert prefixed_warnings == [
+        'Write-Warning "__NUCLEUS_SHELL_LABEL__: warning: $Message"'
+    ]
     prefixed_errors = [
         line.strip()
         for line in text.splitlines()
-        if line.lstrip().startswith('Write-Error "nucleus: shell:')
+        if line.lstrip().startswith('Write-Error "__NUCLEUS_SHELL_LABEL__:')
     ]
     assert prefixed_errors == [
-        'Write-Error "nucleus: shell: error: $Message" -ErrorAction Stop'
+        'Write-Error "__NUCLEUS_SHELL_LABEL__: error: $Message" -ErrorAction Stop'
     ]
     assert "Write-NucleusShellLog -Level 'warning' -Message $Message" in text
     assert "Write-NucleusShellLog -Level 'error' -Message $Message" in text
@@ -248,7 +250,7 @@ def test_shared_profile_warnings_route_through_shell_log() -> None:
         "'env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported'"
     )
     env_print = (
-        "[Console]::Error.WriteLine('nucleus: shell: warning: "
+        "[Console]::Error.WriteLine('__NUCLEUS_SHELL_LABEL__: warning: "
         "env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported')"
     )
     assert env_log in text
@@ -258,7 +260,7 @@ def test_shared_profile_warnings_route_through_shell_log() -> None:
         'Expected one of: gs, gswin64c, gswin32c"'
     )
     ghostscript_throw = (
-        'throw "nucleus: shell: error: Ghostscript CLI not found. '
+        'throw "__NUCLEUS_SHELL_LABEL__: error: Ghostscript CLI not found. '
         'Expected one of: gs, gswin64c, gswin32c"'
     )
     assert ghostscript_log in text
@@ -284,6 +286,16 @@ def _profile_function_header(profile: Path) -> str:
     )
 
 
+def _rendered_profile(tmp_path: Path) -> Path:
+    """Render the real shared template with its tokens substituted into a profile file."""
+    shared = _REAL_SHARED_PROFILE.read_text(encoding="utf-8")
+    profile = tmp_path / "profile.ps1"
+    profile.write_text(
+        "\n".join(shell_profile.block(shared, (), (), "")) + "\n", encoding="utf-8"
+    )
+    return profile
+
+
 def test_profile_hook_verb_memoizes_directories_and_calls_generic_hook(
     tmp_path: Path,
 ) -> None:
@@ -294,7 +306,7 @@ def test_profile_hook_verb_memoizes_directories_and_calls_generic_hook(
     first.mkdir()
     second.mkdir()
     script = (
-        _profile_function_header(_REAL_SHARED_PROFILE)
+        _profile_function_header(_rendered_profile(tmp_path))
         + "$fn = $ast.FindAll({ param($n) "
         "$n -is [System.Management.Automation.Language.FunctionDefinitionAst] "
         "-and $n.Name -eq 'Invoke-NucleusHookIfNeeded' }, $true) "
@@ -337,7 +349,7 @@ def test_profile_warning_and_error_helpers_log_plain_shell_lines(
     launcher = tmp_path / "launcher.py"
     launcher.write_text(_LAUNCHER_SOURCE, encoding="utf-8")
     script = (
-        _profile_function_header(_REAL_SHARED_PROFILE)
+        _profile_function_header(_rendered_profile(tmp_path))
         + "$names = @('Write-NucleusShellLog', 'Write-NucleusShellWarning', "
         "'Write-NucleusShellError')\n"
         "$defs = $ast.FindAll({ param($n) "
@@ -372,7 +384,7 @@ def test_profile_warning_and_error_helpers_log_plain_shell_lines(
     assert completed.returncode == 0, completed.stdout + completed.stderr
     output = completed.stdout + completed.stderr
     assert "error-caught=True" in output
-    assert "nucleus: shell: warning: system-wide Python is banned." in output
+    assert "shell integration: warning: system-wide Python is banned." in output
     path = log_dir / "shell-shell.log"
     records = [
         activity.decode_plain("shell-shell", line, path=str(path), line_number=index)

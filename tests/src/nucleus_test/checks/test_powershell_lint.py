@@ -19,7 +19,7 @@ def _context(root: Path) -> RunContext:
     """Return the run's context for ``root``."""
     return RunContext(
         number=2,
-        label="test[02 powershell-lint-test]",
+        label="test[02 PowerShell lint with PSSA]",
         repo_root=root,
         wave=root,
         nix_config="",
@@ -185,5 +185,5 @@ def test_the_step_reports_without_section_markers(
     out = capsys.readouterr().out
     assert "---" not in out
     assert out == (
-        "test[02 powershell-lint-test]: PowerShell lint check passed for 1 files.\n"
+        "test[02 PowerShell lint with PSSA]: PowerShell lint check passed for 1 files.\n"
     )

@@ -116,10 +116,10 @@ def _context(
     the body it runs takes its own scope or finds its own files.
     """
     started = time.monotonic()
-    name = next(step.name for step in registered_steps() if step.number == number)
+    step = next(step for step in registered_steps() if step.number == number)
     return StepContext(
         number=number,
-        label=step_label("check", number, name),
+        label=step_label("check", number, step),
         repo_root=repo_root,
         wave=wave(run_dir),
         nix_config=nix_config(os.environ.get("NIX_CONFIG")),

@@ -38,7 +38,7 @@ __all__ = ("setup_scoop",)
 _COMMAND = "scoop"
 
 """The command label the guard lines carry."""
-_PROBE_COMMAND = "Invoke-ScoopSetup"
+_PROBE_COMMAND = "scoop setup"
 
 """The consolidated lockfile, relative to the repository root."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"

@@ -112,12 +112,12 @@ def _expected_output(failed: frozenset[str] = frozenset()) -> str:
     """Return the stdout the step writes for a run where ``failed`` rules fire."""
     lines: list[str] = []
     for title, passed in _EXPECTED:
-        lines.append(f"check[12 Repository policy (pattern-based)]: --- {title} ---")
+        lines.append(f"check[12 repository policy pattern rules]: --- {title} ---")
         if title not in failed:
-            lines.append(f"check[12 Repository policy (pattern-based)]: {passed}")
+            lines.append(f"check[12 repository policy pattern rules]: {passed}")
     if not failed:
         lines.append(
-            "check[12 Repository policy (pattern-based)]: repository policy (pattern-based) passed."
+            "check[12 repository policy pattern rules]: repository policy (pattern-based) passed."
         )
     return "".join(f"{line}\n" for line in lines)
 
@@ -159,12 +159,12 @@ def test_step_12_pins_the_release_ages_reference_as_a_fixture(
     assert code == 1
     assert captured.out == _expected_output(frozenset({"config method compliance"}))
     assert captured.err == (
-        "check[12 Repository policy (pattern-based)]: error: release-ages.json : referenced but no "
+        "check[12 repository policy pattern rules]: error: release-ages.json : referenced but no "
         "'# check-suppress:config-method' comment found on or before reference "
         "lines\n"
-        "check[12 Repository policy (pattern-based)]: error: config method compliance check failed, "
+        "check[12 repository policy pattern rules]: error: config method compliance check failed, "
         "error count 1\n"
-        "check[12 Repository policy (pattern-based)]: error: repository policy (pattern-based) check failed\n"
+        "check[12 repository policy pattern rules]: error: repository policy (pattern-based) check failed\n"
     )
 
 
@@ -215,7 +215,7 @@ def test_step_12_registers_under_its_step_number_and_mode() -> None:
     """Step 12 keeps the number, display name, and ``any`` mode it declares."""
     step = next(step for step in registered() if step.number == 12)
 
-    assert step.name == "Repository policy (pattern-based)"
+    assert step.name == "repository policy pattern rules"
     assert step.mode is Mode.ANY
 
 

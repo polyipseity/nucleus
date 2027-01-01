@@ -400,7 +400,7 @@ def test_the_entry_point_reports_a_missing_repository_root(
     )
     assert status == 2
     assert capsys.readouterr().err == (
-        f"system/services: error: rv-packages: RepoRoot does not exist: {absent}\n"
+        f"system services: error: rv-packages: RepoRoot does not exist: {absent}\n"
     )
 
 

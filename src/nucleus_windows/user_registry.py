@@ -24,7 +24,7 @@ from nucleus.core.output import Level
 __all__ = ("UserRecord", "assemble", "main", "user_records")
 
 """The label every error line carries."""
-_COMMAND = "Load-UserRegistry"
+_COMMAND = "user registry"
 
 """The host whose keyed fields the registry resolves, since only Windows reads it."""
 _HOST = "Windows"

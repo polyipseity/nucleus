@@ -168,7 +168,7 @@ def test_a_missing_desired_registry_reports_and_returns(
     missing = tmp_path / "repo" / "src" / "nucleus_packages" / "desired.json"
     setup_bun.setup_bun(repo_root=tmp_path / "repo")
     assert capsys.readouterr().err == (
-        f"Invoke-BunSetup: error: desired package registry not found at '{missing}'\n"
+        f"bun setup: error: desired package registry not found at '{missing}'\n"
     )
 
 
@@ -180,7 +180,7 @@ def test_a_registry_without_this_host_reports_and_returns(
     monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_bun.setup_bun(repo_root=_repo(tmp_path, host_list=False))
     assert capsys.readouterr().err == (
-        "Invoke-BunSetup: error: desired package registry has no bun list for host "
+        "bun setup: error: desired package registry has no bun list for host "
         f"'{_HOST}'\n"
     )
 
@@ -200,7 +200,7 @@ def test_a_malformed_desired_package_list_reports_and_returns(
     )
     setup_bun.setup_bun(repo_root=_repo(tmp_path, host_value=malformed))
     assert capsys.readouterr().err == (
-        "Invoke-BunSetup: error: malformed desired package registry: bun list for "
+        "bun setup: error: malformed desired package registry: bun list for "
         f"host '{_HOST}' is not a list\n"
     )
     assert os.environ["PATH"] == "/usr/bin"
@@ -215,7 +215,7 @@ def test_a_missing_bun_reports_and_returns(
     _fake_children(monkeypatch, bun=False)
     setup_bun.setup_bun(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "Invoke-BunSetup: error: bun not found on PATH, ensure Oven-sh.Bun was "
+        "bun setup: error: bun not found on PATH, ensure Oven-sh.Bun was "
         "installed by WinGet DSC before calling this function\n"
     )
 
@@ -602,7 +602,7 @@ def test_an_unparseable_global_registry_is_a_warning(
         "install -g --linker hoisted clawhub@0.23.3",
     ]
     assert capsys.readouterr().err.startswith(
-        f"Invoke-BunSetup: warning: could not parse '{path}', treating as empty "
+        f"bun setup: warning: could not parse '{path}', treating as empty "
         "installed set\n"
     )
 

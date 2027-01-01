@@ -147,7 +147,7 @@ __all__ = (
 
 
 """The command name every line reports under."""
-_COMMAND = "system/services"
+_COMMAND = "system services"
 
 """The log file the camilladsp supervisor writes."""
 _CAMILLADSP_LOG = "camilladsp/combined.log"

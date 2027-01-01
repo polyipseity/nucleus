@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import output
+from nucleus.core import identity, output
 from nucleus.core.output import Level
 from nucleus_logs import activity
 
@@ -24,7 +24,7 @@ __all__ = ("SetupError", "dev_directory", "prek_hook")
 _DEV_COMMAND = "provision-devdirectory"
 
 """The display command the git hook installation step reports under."""
-_GIT_HOOK_COMMAND = "nucleus: git-hook-installation"
+_GIT_HOOK_COMMAND = identity.GIT_HOOKS.name
 
 """The integration whose plain activity log receives the installation outcome."""
 _GIT_HOOK_INTEGRATION = "git-hook-installation"

@@ -5,18 +5,21 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 
+from nucleus.core import identity
 from nucleus_logs import console
 
 """Public API of this module."""
 __all__ = (
     "EXPECTED_SCHEMAS",
     "PLAIN_LOG_INTEGRATIONS",
+    "PLAIN_LOG_LABELS",
     "SCHEMA_DIR",
     "SCHEMA_VERSIONS",
     "expected_schema_for_log",
     "integration_for_log",
     "parse_urn",
     "plain_log_for_integration",
+    "plain_log_label",
     "render_columns",
     "schema_id_for",
     "schema_path",
@@ -46,13 +49,23 @@ EXPECTED_SCHEMAS: Mapping[str, str] = MappingProxyType(
     }
 )
 
-"""The exact plain log identities and the integration prefix each one carries."""
+"""The exact plain log identities and the integration key each one carries."""
 PLAIN_LOG_INTEGRATIONS: Mapping[str, str] = MappingProxyType(
     {
         "shell-completions": "completions",
         "shell-git-hook-installation": "git-hook-installation",
         "shell-iCloud": "iCloud",
         "shell-shell": "shell",
+    }
+)
+
+"""The display label each plain integration prints before its level word."""
+PLAIN_LOG_LABELS: Mapping[str, str] = MappingProxyType(
+    {
+        "completions": "completions",
+        "git-hook-installation": identity.GIT_HOOKS.name,
+        "iCloud": "iCloud",
+        "shell": identity.SHELL.name,
     }
 )
 
@@ -136,7 +149,7 @@ def expected_schema_for_log(log_name: str) -> str | None:
 
 
 def integration_for_log(log_name: str) -> str | None:
-    """Return the integration prefix a plain log identity carries, or ``None``."""
+    """Return the integration key a plain log identity carries, or ``None``."""
     return PLAIN_LOG_INTEGRATIONS.get(log_name)
 
 
@@ -146,6 +159,11 @@ def plain_log_for_integration(integration: str) -> str | None:
         if known == integration:
             return log_name
     return None
+
+
+def plain_log_label(integration: str) -> str | None:
+    """Return the display label ``integration`` prints, or ``None``."""
+    return PLAIN_LOG_LABELS.get(integration)
 
 
 def render_columns(schema_id: str) -> Mapping[str, tuple[str, ...]]:

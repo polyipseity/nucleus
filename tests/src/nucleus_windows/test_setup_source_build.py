@@ -138,7 +138,7 @@ def test_a_missing_registry_reports_it_and_stops(
     monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path, registry=False))
     assert capsys.readouterr().err == (
-        "Invoke-SourceBuild: error: registry not found at "
+        "source build: error: registry not found at "
         f"'{tmp_path / 'repo' / _REGISTRY}'\n"
     )
     assert (home / "source-builds" / "stale").is_dir()
@@ -159,7 +159,7 @@ def test_a_package_absent_from_the_registry_is_pruned(
     assert not stale.exists()
     assert (install_root / ".cache").is_dir()
     assert capsys.readouterr().out == (
-        f"Invoke-SourceBuild: pruning absent package 'oldpkg' at '{stale}'\n"
+        f"source build: pruning absent package 'oldpkg' at '{stale}'\n"
     )
 
 
@@ -174,7 +174,7 @@ def test_an_unpinned_package_is_skipped_with_a_warning(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "Invoke-SourceBuild: warning: no lockfile pin for 'ncdu', skipping build. "
+        "source build: warning: no lockfile pin for 'ncdu', skipping build. "
         "Add it to lockfile.json source-builds\n"
     )
 
@@ -190,7 +190,7 @@ def test_a_missing_build_dependency_is_skipped_with_a_warning(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "Invoke-SourceBuild: warning: missing build dependency 'zig' for 'ncdu', "
+        "source build: warning: missing build dependency 'zig' for 'ncdu', "
         "skipping. Ensure zig is installed via Scoop before calling "
         "Invoke-SourceBuild.\n"
     )
@@ -209,7 +209,7 @@ def test_a_package_already_at_its_pin_is_skipped(
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path))
     assert [call[0] for call in calls] == [str(install_dir / "ncdu.exe")]
     assert capsys.readouterr().out.endswith(
-        f"Invoke-SourceBuild: 'ncdu' v{_REV} already installed at '{install_dir}'\n"
+        f"source build: 'ncdu' v{_REV} already installed at '{install_dir}'\n"
     )
 
 
@@ -250,10 +250,10 @@ def test_an_off_pin_marker_rebuilds_the_package(
         encoding="utf-8"
     ).strip() == _REV
     assert capsys.readouterr().out == (
-        "Invoke-SourceBuild: cloning ncdu from https://code.blicky.net/yorhel/"
+        "source build: cloning ncdu from https://code.blicky.net/yorhel/"
         "ncdu.git\n"
-        f"Invoke-SourceBuild: building ncdu v{_REV} with zig\n"
-        f"Invoke-SourceBuild: installed ncdu v{_REV} to '{install_dir}'\n"
+        f"source build: building ncdu v{_REV} with zig\n"
+        f"source build: installed ncdu v{_REV} to '{install_dir}'\n"
     )
 
 
@@ -282,9 +282,7 @@ def test_a_locked_version_names_the_installed_line(
     pin = {"rev": _REV, "source": _SOURCE, "version": "1.21"}
     repo = _repo(tmp_path, pins={"ncdu": pin})
     setup_source_build.setup_source_build(repo_root=repo)
-    assert "Invoke-SourceBuild: building ncdu v1.21 with zig\n" in (
-        capsys.readouterr().out
-    )
+    assert "source build: building ncdu v1.21 with zig\n" in (capsys.readouterr().out)
 
 
 def test_a_failed_clone_reports_and_returns(
@@ -301,7 +299,7 @@ def test_a_failed_clone_reports_and_returns(
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path))
     assert len(calls) == 1
     assert capsys.readouterr().err == (
-        "Invoke-SourceBuild: error: git clone failed for 'ncdu'\n"
+        "source build: error: git clone failed for 'ncdu'\n"
     )
 
 
@@ -313,7 +311,7 @@ def test_a_failed_checkout_reports_the_revision(
     _fake_children(monkeypatch, failures={f"git checkout {_REV}": 1})
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        f"Invoke-SourceBuild: error: git checkout {_REV} failed for 'ncdu'\n"
+        f"source build: error: git checkout {_REV} failed for 'ncdu'\n"
     )
 
 
@@ -326,7 +324,7 @@ def test_an_unsupported_build_system_reports_it(
     repo = _repo(tmp_path, packages=[_package(buildSystem="cargo")])
     setup_source_build.setup_source_build(repo_root=repo)
     assert capsys.readouterr().err == (
-        "Invoke-SourceBuild: error: unsupported build system 'cargo' for 'ncdu'\n"
+        "source build: error: unsupported build system 'cargo' for 'ncdu'\n"
     )
     assert not (home / "source-builds" / "ncdu").exists()
 
@@ -339,7 +337,7 @@ def test_a_failed_build_reports_it(
     _fake_children(monkeypatch, failures={"zig build": 1})
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "Invoke-SourceBuild: error: zig build failed for 'ncdu'\n"
+        "source build: error: zig build failed for 'ncdu'\n"
     )
     assert not (home / "source-builds" / "ncdu").exists()
 
@@ -353,7 +351,7 @@ def test_a_missing_built_binary_reports_its_path(
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path))
     built = home / "source-builds" / ".cache" / "ncdu" / "zig-out" / "bin" / "ncdu.exe"
     assert capsys.readouterr().err == (
-        f"Invoke-SourceBuild: error: built binary not found at '{built}' for 'ncdu'\n"
+        f"source build: error: built binary not found at '{built}' for 'ncdu'\n"
     )
 
 
@@ -427,6 +425,6 @@ def test_an_absent_lockfile_answers_no_pins(
     monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_source_build.setup_source_build(repo_root=_repo(tmp_path, lockfile=False))
     assert capsys.readouterr().err == (
-        "Invoke-SourceBuild: warning: no lockfile pin for 'ncdu', skipping build. "
+        "source build: warning: no lockfile pin for 'ncdu', skipping build. "
         "Add it to lockfile.json source-builds\n"
     )

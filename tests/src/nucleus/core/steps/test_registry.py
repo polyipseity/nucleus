@@ -22,8 +22,8 @@ def _succeed(_context: object, _paths: tuple[str, ...]) -> int:
 def _step(
     number: int = 1,
     *,
-    step_id: str = "",
-    name: str = "Probe",
+    step_id: str = "probe",
+    name: str = "probe step",
     mode: Mode = Mode.ANY,
     requires: tuple[str, ...] = (),
     multiplier: float = 1.0,
@@ -53,9 +53,9 @@ def test_register_keeps_every_defaulted_field() -> None:
     assert registry.registered() == (
         Step(
             number=1,
-            name="Probe",
+            name="probe step",
             run=_succeed,
-            id="",
+            id="probe",
             mode=Mode.ANY,
             requires=(),
             multiplier=1.0,
@@ -74,7 +74,7 @@ def test_register_keeps_every_declared_field() -> None:
         _step(
             number=5,
             step_id="declared",
-            name="Declared",
+            name="declared step",
             mode=Mode.SCOPED,
             requires=("nix",),
             multiplier=2.5,
@@ -120,12 +120,20 @@ def test_register_rejects_a_duplicate_number() -> None:
     assert len(registry.registered()) == 1
 
 
-def test_register_allows_many_steps_without_an_id() -> None:
-    """A command that selects by number names no step, so an empty id is not a clash."""
+def test_register_rejects_an_empty_id() -> None:
+    """Every step carries a kebab id, so an empty one cannot register."""
     registry: Registry[object] = Registry()
-    registry.register(_step(1))
-    registry.register(_step(2))
-    assert len(registry.registered()) == 2
+    with pytest.raises(ValueError, match="id"):
+        registry.register(_step(step_id=""))
+    assert registry.registered() == ()
+
+
+def test_register_rejects_a_name_outside_the_display_grammar() -> None:
+    """A Title Case name breaks the display-name grammar and cannot register."""
+    registry: Registry[object] = Registry()
+    with pytest.raises(ValueError, match="display name"):
+        registry.register(_step(name="Probe Check"))
+    assert registry.registered() == ()
 
 
 @pytest.mark.parametrize("multiplier", [0.0, -1.0])

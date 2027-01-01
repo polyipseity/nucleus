@@ -217,7 +217,7 @@ def test_annotated_none_checksum_passes(
     assert code == 0
     err_lines = captured.err.splitlines()
     assert all(
-        line.startswith("check[01 Code formatting and linting]: ") for line in err_lines
+        line.startswith("check[01 code formatting and linting]: ") for line in err_lines
     )
     assert not any(": error: " in line for line in err_lines)
     assert not any(": running " in line for line in err_lines)

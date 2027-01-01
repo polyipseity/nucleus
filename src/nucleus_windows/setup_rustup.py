@@ -30,7 +30,7 @@ __all__ = ("setup_rustup",)
 _COMMAND = "rustup"
 
 """The command label the missing-rustup report carries."""
-_PROBE_COMMAND = "Invoke-RustupSetup"
+_PROBE_COMMAND = "rustup setup"
 
 """The declared toolchain channels: add a name to install it, remove it to zap it."""
 _DESIRED_CHANNELS = ("stable",)

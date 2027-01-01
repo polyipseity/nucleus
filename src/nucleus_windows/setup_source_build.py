@@ -34,7 +34,7 @@ from nucleus.core.output import Level
 __all__ = ("setup_source_build",)
 
 """The command label every line carries."""
-_COMMAND = "Invoke-SourceBuild"
+_COMMAND = "source build"
 
 """The package registry, which lives with the host it describes."""
 _REGISTRY = Path("src") / "nucleus_windows" / "host" / "source-builds.json"

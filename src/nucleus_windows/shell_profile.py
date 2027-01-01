@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from nucleus.core import fs, output
+from nucleus.core import fs, identity, output
 from nucleus.core.output import Level
 from nucleus_windows import config_deploy
 
@@ -43,6 +43,9 @@ _APPEND = "__NUCLEUS_APPEND_PATH__"
 
 """The token the LLVM bin directory replaces."""
 _LLVM = "__NUCLEUS_LLVM_BIN_DIR__"
+
+"""The token the shell integration display name replaces."""
+_SHELL_NAME_TOKEN = "__NUCLEUS_SHELL_LABEL__"
 
 """The POSIX-only tokens cleared into a Windows profile."""
 _POSIX_TOKENS = (
@@ -91,6 +94,7 @@ def block(
         (_PREPEND, _path_lines(prepend, before=True)),
         (_APPEND, _path_lines(append, before=False)),
         (_LLVM, llvm_bin),
+        (_SHELL_NAME_TOKEN, identity.SHELL.name),
     ):
         replacement = lines if isinstance(lines, str) else "\r\n".join(lines)
         text = text.replace(token, replacement)

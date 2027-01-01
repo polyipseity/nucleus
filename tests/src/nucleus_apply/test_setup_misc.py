@@ -112,7 +112,7 @@ def test_prek_installs_the_hooks(tmp_path, capsys):
     assert calls == [("C:/prek.exe", ("install", "--quiet"), str(tmp_path))]
     captured = capsys.readouterr()
     message = f"installed the Git hooks declared by {marker}"
-    assert captured.out == f"nucleus: git-hook-installation: {message}\n"
+    assert captured.out == f"git hook installation: {message}\n"
     assert captured.err == ""
     plain = _plain_records(tmp_path)
     assert [(record.level, record.message) for record in plain] == [("notice", message)]

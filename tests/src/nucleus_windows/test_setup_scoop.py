@@ -187,7 +187,7 @@ def test_a_missing_desired_registry_reports_and_returns(
     missing = tmp_path / "repo" / "src" / "nucleus_packages" / "desired.json"
     setup_scoop.setup_scoop(repo_root=tmp_path / "repo")
     assert capsys.readouterr().err == (
-        f"Invoke-ScoopSetup: error: desired package registry not found at '{missing}'\n"
+        f"scoop setup: error: desired package registry not found at '{missing}'\n"
     )
 
 
@@ -199,7 +199,7 @@ def test_a_registry_without_this_host_reports_and_returns(
     monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_scoop.setup_scoop(repo_root=_repo(tmp_path, host_list=False))
     assert capsys.readouterr().err == (
-        "Invoke-ScoopSetup: error: desired package registry has no scoop list for "
+        "scoop setup: error: desired package registry has no scoop list for "
         f"host '{_HOST}'\n"
     )
 
@@ -213,7 +213,7 @@ def test_a_missing_scoop_shim_reports_and_returns(
     monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_scoop.setup_scoop(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "Invoke-ScoopSetup: error: scoop not found at "
+        "scoop setup: error: scoop not found at "
         f"'{_shims(home)}\\scoop.cmd', ensure the ScoopInstall DSC "
         "bootstrap ran before calling this function\n"
     )

@@ -43,7 +43,7 @@ _GROUPS = (
 _BUCKETS = ("direnv", "home-manager", "nix-profile", "flake-registry", "other")
 
 """The launchd label the linux-builder job registers under."""
-_BUILDER_LABEL = "org.nixos.linux-builder"
+_BUILDER_DOMAIN = "org.nixos.linux-builder"
 
 """The regex that extracts a store path's name, applied to its first match."""
 _STORE_NAME = re.compile(r"/nix/store/[^-]+-(?P<name>[^/]+)")
@@ -464,7 +464,7 @@ def _builder_ready(
     if _builder(root, "status", report=report, stage=stage).ok:
         return True
     loaded = stream.run(
-        ("launchctl", "print", f"system/{_BUILDER_LABEL}"),
+        ("launchctl", "print", f"system/{_BUILDER_DOMAIN}"),
         display=stream.Display.LIVE,
         label=_LABEL,
         env=sudo.with_noninteractive_env({}),
@@ -478,11 +478,11 @@ def _builder_ready(
         return True
     console.say(
         "linux-builder launchd job not running, attempting: sudo launchctl "
-        f"kickstart -k system/{_BUILDER_LABEL}"
+        f"kickstart -k system/{_BUILDER_DOMAIN}"
     )
     kicked = stream.run(
         _privileged(
-            ("launchctl", "kickstart", "-k", f"system/{_BUILDER_LABEL}"),
+            ("launchctl", "kickstart", "-k", f"system/{_BUILDER_DOMAIN}"),
             prefix,
             report=report,
             stage=stage,
@@ -497,7 +497,7 @@ def _builder_ready(
     if not kicked.ok:
         console.error(
             "failed to start linux-builder, run 'sudo launchctl kickstart -k "
-            f"system/{_BUILDER_LABEL}' then retry"
+            f"system/{_BUILDER_DOMAIN}' then retry"
         )
     return True
 

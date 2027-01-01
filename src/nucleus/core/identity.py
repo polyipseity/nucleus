@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 
 """Public API of this module."""
-__all__ = ("GIT_HOOKS", "SHELL", "Identity", "IdentityError")
+__all__ = ("GIT_HOOKS", "SHELL", "Identity", "IdentityError", "validate_name")
 
 """The grammar of a step id: lower-case kebab words starting with a letter."""
 _ID = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
@@ -28,10 +28,10 @@ class Identity:
         """Refuse an id that is not kebab case and a name outside the display grammar."""
         if _ID.fullmatch(self.id) is None:
             raise IdentityError(f"step id {self.id!r} is not lower-case kebab case")
-        _validate_name(self.name)
+        validate_name(self.name)
 
 
-def _validate_name(name: str) -> None:
+def validate_name(name: str) -> None:
     """Refuse a display name outside the word grammar or written in Title Case."""
     words = name.split(" ")
     if any(_NAME_WORD.fullmatch(word) is None for word in words):

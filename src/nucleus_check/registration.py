@@ -1,9 +1,10 @@
 """The check steps' table and the context their bodies receive.
 
 ``nucleus check`` names a step by its two-digit number, so its registry is keyed
-by number and its steps carry no id. The context carries the step's identity,
-its paths, prepared file lists, and a deadline, because an in-process body
-cannot be killed from outside and must bound its own children instead.
+by number while every step still carries its kebab id and display name. The
+context carries the step's identity, its paths, prepared file lists, and a
+deadline, because an in-process body cannot be killed from outside and must
+bound its own children instead.
 """
 
 import os

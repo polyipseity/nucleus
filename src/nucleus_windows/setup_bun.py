@@ -40,7 +40,7 @@ __all__ = ("setup_bun",)
 _COMMAND = "bun-setup"
 
 """The command label the guard lines carry."""
-_PROBE_COMMAND = "Invoke-BunSetup"
+_PROBE_COMMAND = "bun setup"
 
 """The consolidated lockfile, relative to the repository root."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"

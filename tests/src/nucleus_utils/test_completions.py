@@ -267,9 +267,8 @@ def test_a_failing_generator_warns_keeps_existing_file_and_logs(
     )
     assert status == 0
     captured = capsys.readouterr()
-    assert (
-        "nucleus: completions: warning: generating _bat: failed, skipping (more detail)"
-        in (captured.err)
+    assert "completions: warning: generating _bat: failed, skipping (more detail)" in (
+        captured.err
     )
     assert "done" not in captured.err
     assert "done" not in captured.out
@@ -322,9 +321,7 @@ def test_a_generator_the_os_refuses_to_start_warns_and_keeps_the_existing_file(
     status = invoke_utils(completions, argv)
     captured = capsys.readouterr()
     assert status == 0
-    assert (
-        "nucleus: completions: warning: generating _bat: could not run" in captured.err
-    )
+    assert "completions: warning: generating _bat: could not run" in captured.err
     assert str(stale) not in captured.out
     assert stale.read_text(encoding="utf-8") == "#compdef stale\n"
     assert list(installed.glob(".*_bat*.tmp")) == []
@@ -352,7 +349,7 @@ def test_a_generator_the_os_refuses_to_start_warns_and_keeps_the_existing_file(
     timestamp = body.split(" ", 1)[0]
     assert decoded.timestamp == timestamp
     assert line == (
-        f"{timestamp} nucleus: completions: warning: generating _bat: could not run, "
+        f"{timestamp} completions: warning: generating _bat: could not run, "
         f"skipping ({refusal})\n"
     )
 
@@ -384,7 +381,7 @@ def test_a_missing_binary_fails_the_step(
     argv = (*(str(path) for path in binaries), str(missing), str(source))
     assert invoke_utils(completions, argv) == 1
     captured = capsys.readouterr().err
-    assert "nucleus: completions: error: generating _uv: no such binary" in captured
+    assert "completions: error: generating _uv: no such binary" in captured
     assert str(missing) in captured
     records = _decoded_event_lines(log_dir)
     errors = [record for record in records if record.outcome == "error"]
@@ -430,7 +427,7 @@ def test_an_empty_completions_source_fails_the_step(
         invoke_utils(completions, (*(str(path) for path in binaries), str(source))) == 1
     )
     captured = capsys.readouterr().err
-    assert "nucleus: completions: error: no committed completions under" in captured
+    assert "completions: error: no committed completions under" in captured
     assert str(source) in captured
 
 
@@ -522,8 +519,8 @@ def test_clipboard_and_completions_stream_without_polluting_stdout(
     )
     captured = capsys.readouterr()
     assert "completion-body" not in captured.out
-    assert "nucleus: completions: generated _tool" in captured.out
-    assert "nucleus: completions: generated _tool" not in captured.err
+    assert "completions: generated _tool" in captured.out
+    assert "completions: generated _tool" not in captured.err
     assert "completion-body" in captured.err
     assert "completion-error" in captured.err
     assert calls == [
@@ -565,7 +562,7 @@ def test_read_only_deployed_target_is_replaced_atomically(
         _assert_replacement_mode(target)
         assert list(installed.glob(".*_nucleus*.tmp")) == []
         captured = capsys.readouterr()
-        assert "nucleus: completions: deployed _nucleus" in captured.out
+        assert "completions: deployed _nucleus" in captured.out
         assert captured.err == ""
         assert "done" not in captured.err
         assert "done" not in captured.out
@@ -678,7 +675,7 @@ def test_windows_read_only_retry_failure_restores_mode_and_logs_diagnostic(
             assert not target.stat().st_mode & stat.S_IWRITE
         assert list(tmp_path.glob(".*_nucleus*.tmp")) == []
         captured = capsys.readouterr()
-        assert "nucleus: completions: error: could not write" in captured.err
+        assert "completions: error: could not write" in captured.err
         assert str(target) in captured.err
         assert str(tmp_path) in captured.err
         assert "parent_mode=" in captured.err
@@ -719,7 +716,7 @@ def test_unwritable_target_directory_reports_actionable_diagnostic(
     finally:
         os.chmod(installed, 0o755)
     assert status == 1
-    assert "nucleus: completions: error:" in captured
+    assert "completions: error:" in captured
     assert str(installed / "_nucleus") in captured
     assert str(installed) in captured
     assert "0555" in captured
@@ -759,10 +756,7 @@ def test_an_unwritable_parent_reports_could_not_create(
         os.chmod(share, 0o755)
     assert status == 1
     assert calls == []
-    assert (
-        "nucleus: completions: error: could not create completions directory:"
-        in captured
-    )
+    assert "completions: error: could not create completions directory:" in captured
     assert str(share / "zsh") in captured
     assert list(share.iterdir()) == []
     records = _decoded_event_lines(log_dir)
@@ -834,7 +828,7 @@ def test_unchanged_completions_are_silent_but_logged(
         )
         timestamp = body.split(" ", 1)[0]
         assert decoded.timestamp == timestamp
-        assert line == f"{timestamp} nucleus: completions: {message}\n"
+        assert line == f"{timestamp} completions: {message}\n"
     records = _decoded_event_lines(log_dir)
     assert records
     assert all(record.outcome == "unchanged" for record in records)
@@ -862,7 +856,7 @@ def test_changed_completions_print_and_log_without_done(
     )
     assert status == 0
     captured = capsys.readouterr()
-    assert "nucleus: completions:" in captured.out
+    assert "completions:" in captured.out
     assert captured.err == ""
     assert "done" not in captured.err.lower()
     assert "done" not in captured.out.lower()

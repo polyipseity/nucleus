@@ -34,55 +34,117 @@ from nucleus_check.registration import REGISTRY, StepFn, registered
 """Public API of this module: the populated registry, read by the runner."""
 __all__ = ("registered",)
 
-"""The steps this package implements: number, display name, mode, body, prerequisite tokens."""
-_STEPS: tuple[tuple[int, str, Mode, StepFn, tuple[str, ...]], ...] = (
-    (1, "Code formatting and linting", Mode.ANY, code_formatting.run, ()),
-    (2, "PowerShell syntax", Mode.ANY, powershell_lint.run, ()),
+"""The steps this package implements: number, kebab id, display name, mode, body, prerequisite tokens."""
+_STEPS: tuple[tuple[int, str, str, Mode, StepFn, tuple[str, ...]], ...] = (
+    (
+        1,
+        "code-formatting",
+        "code formatting and linting",
+        Mode.ANY,
+        code_formatting.run,
+        (),
+    ),
+    (
+        2,
+        "powershell-syntax",
+        "PowerShell syntax",
+        Mode.ANY,
+        powershell_lint.run,
+        (),
+    ),
     (
         3,
+        "nix-flake-eval",
         "Nix flake evaluation and managed config keys",
         Mode.ANY,
         nix_flake_eval.run,
         ("nix",),
     ),
-    (4, "Python lint (ruff)", Mode.ANY, python_lint.run, ()),
-    (5, "Lockfile validation", Mode.ANY, lockfile_validation.run, ()),
-    (6, "Python type check (ty)", Mode.ANY, python_type_check.run, ()),
-    (7, "Schema validation (JSON/YAML)", Mode.ANY, schema_validation.run, ()),
-    (8, "Service registry validation", Mode.FULL, service_registry.run, ()),
+    (4, "python-lint", "Python lint with ruff", Mode.ANY, python_lint.run, ()),
+    (
+        5,
+        "lockfile-validation",
+        "lockfile validation",
+        Mode.ANY,
+        lockfile_validation.run,
+        (),
+    ),
+    (
+        6,
+        "python-type-check",
+        "Python type check with ty",
+        Mode.ANY,
+        python_type_check.run,
+        (),
+    ),
+    (
+        7,
+        "schema-validation",
+        "schema validation for JSON and YAML",
+        Mode.ANY,
+        schema_validation.run,
+        (),
+    ),
+    (
+        8,
+        "service-registry",
+        "service registry validation",
+        Mode.FULL,
+        service_registry.run,
+        (),
+    ),
     (
         10,
-        "Completions freshness (generated files match)",
+        "completions-freshness",
+        "completions freshness",
         Mode.FULL,
         completions_fresh.run,
         (),
     ),
-    (11, "Repository policy (grep-heavy)", Mode.ANY, repo_policy_grep.run, ()),
+    (
+        11,
+        "repo-policy-grep",
+        "repository policy grep rules",
+        Mode.ANY,
+        repo_policy_grep.run,
+        (),
+    ),
     (
         12,
-        "Repository policy (pattern-based)",
+        "repo-policy-pattern",
+        "repository policy pattern rules",
         Mode.ANY,
         repo_policy_pattern.run,
         (),
     ),
     (
         13,
-        "Repository policy (data-driven)",
+        "repo-policy-data",
+        "repository policy data rules",
         Mode.ANY,
         repo_policy_data.run,
         (),
     ),
-    (15, "App auto-start registry validation", Mode.FULL, app_registry.run, ()),
+    (
+        15,
+        "app-registry",
+        "app auto-start registry validation",
+        Mode.FULL,
+        app_registry.run,
+        (),
+    ),
     (
         16,
-        "Log event schema validation",
+        "log-event-schemas",
+        "log event schema validation",
         Mode.FULL,
         log_event_schemas.run,
         (),
     ),
     (
         17,
-        "Activation source closure",
+        "activation-sources",
+        "activation source closure",
         Mode.FULL,
         activation_sources.run,
         (),
@@ -92,9 +154,16 @@ _STEPS: tuple[tuple[int, str, Mode, StepFn, tuple[str, ...]], ...] = (
 
 def _register_all() -> None:
     """Record every step in ``_STEPS``, so the loop leaves no module globals."""
-    for number, name, mode, run, requires in _STEPS:
+    for number, step_id, name, mode, run, requires in _STEPS:
         REGISTRY.register(
-            Step(number=number, name=name, run=run, mode=mode, requires=requires)
+            Step(
+                number=number,
+                id=step_id,
+                name=name,
+                run=run,
+                mode=mode,
+                requires=requires,
+            )
         )
 
 

@@ -219,9 +219,9 @@ def test_runner_summary_table_is_unchanged(
         "  sum of steps:  1.250 s\n"
         "  wall clock:    1.500 s\n"
         "\n"
-        "  Failed steps: 03 three\n"
+        "  Failed steps: 03 Three\n"
     )
-    assert captured.err == "probe: error: some checks failed: steps 03 three\n"
+    assert captured.err == "probe: error: some checks failed: steps 03 Three\n"
 
 
 def test_fail_fast_stops_at_the_first_failure(
@@ -289,8 +289,8 @@ def test_test_progress_lines_carry_step_label_and_quiet_hides_only_progress_and_
         policy=Policy(order=Order.NUMBER, progress=True),
     )
     captured = capsys.readouterr()
-    assert "probe[01 one]: started" in captured.out
-    assert "probe[01 one]: finished (0.000 s)" in captured.out
+    assert "probe[01 One]: started" in captured.out
+    assert "probe[01 One]: finished (0.000 s)" in captured.out
     assert "probe: all checks passed." in captured.out
 
     run(
@@ -328,7 +328,7 @@ def test_quiet_keeps_skip_and_failure_lines(
     assert code == 1
     assert "probe[01 One]: not applicable (mode: full)" in captured.out
     assert "  step  1  –" in captured.out
-    assert "probe[02 two]: started" not in captured.out
-    assert "probe[02 two]: finished (" not in captured.out
-    assert "probe: error: some checks failed: steps 02 two" in captured.err
-    assert "  Failed steps: 02 two" in captured.out
+    assert "probe[02 Two]: started" not in captured.out
+    assert "probe[02 Two]: finished (" not in captured.out
+    assert "probe: error: some checks failed: steps 02 Two" in captured.err
+    assert "  Failed steps: 02 Two" in captured.out

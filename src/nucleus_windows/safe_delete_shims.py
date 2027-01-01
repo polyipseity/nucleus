@@ -27,7 +27,7 @@ from nucleus_windows import managed_paths
 __all__ = ("SafeDeleteError", "converge", "manifest", "manifest_path")
 
 """The command every reported line carries."""
-_LABEL = "Sync-SafeDelete"
+_LABEL = "safe-delete shims"
 
 """The deletion-command names, as the Windows union spells them."""
 SHIM_NAMES: tuple[str, ...] = (

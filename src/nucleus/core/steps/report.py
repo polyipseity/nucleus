@@ -29,11 +29,16 @@ __all__ = ("Reporter", "label", "prepare_label", "step_label")
 
 def label(command: str, number: int, identity: Identity) -> str:
     """Return the F1 label a step's lines carry: ``command[NN display name]``."""
-    return f"{command}[{number:02d} {identity.name}]"
+    return _format_label(command, number, identity.name)
 
 
-def step_label(command: str, number: int, name: str) -> str:
-    """Return the F1 label a step's lines carry: ``command[NN name]``."""
+def step_label[ContextT](command: str, number: int, step: Step[ContextT]) -> str:
+    """Return the F1 label a step's own lines carry, from its display name."""
+    return _format_label(command, number, step.name)
+
+
+def _format_label(command: str, number: int, name: str) -> str:
+    """Return one step label: the command, the two-digit number, and the name."""
     return f"{command}[{number:02d} {name}]"
 
 
@@ -119,9 +124,7 @@ class Reporter:
         self, steps: Sequence[Step[ContextT]], *, paint: Palette
     ) -> None:
         """Write the closing failure pair: the F1 error line and the failed list."""
-        listed = ", ".join(
-            f"{step.number:02d} {step.id or step.name}" for step in steps
-        )
+        listed = ", ".join(f"{step.number:02d} {step.name}" for step in steps)
         self.error(f"some checks failed: steps {listed}", paint=paint)
         _write(sys.stdout, f"  Failed steps: {listed}\n")
 

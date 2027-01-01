@@ -123,10 +123,10 @@ def test_a_clean_tree_passes_every_sub_check(
     assert captured.err == ""
     lines: list[str] = []
     for title, passed in _EXPECTED:
-        lines.append(f"check[11 Repository policy (grep-heavy)]: --- {title} ---")
-        lines.append(f"check[11 Repository policy (grep-heavy)]: {passed}")
+        lines.append(f"check[11 repository policy grep rules]: --- {title} ---")
+        lines.append(f"check[11 repository policy grep rules]: {passed}")
     lines.append(
-        "check[11 Repository policy (grep-heavy)]: repository policy (grep-heavy) passed."
+        "check[11 repository policy grep rules]: repository policy (grep-heavy) passed."
     )
     assert captured.out == "".join(f"{line}\n" for line in lines)
 
@@ -151,11 +151,11 @@ def test_a_finding_fails_the_whole_step(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "check[11 Repository policy (grep-heavy)]: error: ./src/probe.ps1:1 (-ErrorAction SilentlyContinue)\n"
-        "check[11 Repository policy (grep-heavy)]: error: repository policy (grep-heavy) check failed\n"
+        "check[11 repository policy grep rules]: error: ./src/probe.ps1:1 (-ErrorAction SilentlyContinue)\n"
+        "check[11 repository policy grep rules]: error: repository policy (grep-heavy) check failed\n"
     )
     assert (
-        "check[11 Repository policy (grep-heavy)]:   add '# check-suppress:suppression_doc: reason' comment "
+        "check[11 repository policy grep rules]:   add '# check-suppress:suppression_doc: reason' comment "
         "to explain intentional suppressions.\n" in captured.out
     )
 
@@ -164,7 +164,7 @@ def test_step_11_registers_under_its_step_number_and_mode() -> None:
     """Step 11 is registered with its number, display name, and ``any`` mode."""
     step = next(step for step in registered() if step.number == 11)
 
-    assert step.name == "Repository policy (grep-heavy)"
+    assert step.name == "repository policy grep rules"
     assert step.mode is Mode.ANY
 
 

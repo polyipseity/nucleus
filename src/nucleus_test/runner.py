@@ -274,7 +274,7 @@ def _context(
     """Return the context ``step`` receives from the run's prepared state."""
     return RunContext(
         number=step.number,
-        label=step_label("test", step.number, step.id),
+        label=step_label("test", step.number, step),
         repo_root=repo_root,
         wave=files.wave,
         nix_config=files.nix_config,

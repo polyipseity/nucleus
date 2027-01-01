@@ -564,15 +564,10 @@ def decode_plain(
     timestamp = parts[0]
     if not _timestamp(timestamp):
         raise console.LogsError(f"{where}: malformed timestamp '{timestamp}'")
-    prefix = "nucleus: "
+    prefix = f"{_label(integration)}: "
     if len(parts) == 1 or not parts[1].startswith(prefix):
-        raise console.LogsError(f"{where}: missing 'nucleus: ' prefix")
-    body = parts[1].removeprefix(prefix)
-    found, separator, message = body.partition(": ")
-    if not separator:
-        raise console.LogsError(f"{where}: malformed plain line")
-    if found != integration:
-        raise console.LogsError(f"{where}: wrong integration '{found}'")
+        raise console.LogsError(f"{where}: missing '{prefix}' prefix")
+    message = parts[1].removeprefix(prefix)
     level: Level = "notice"
     if message.startswith("warning: "):
         level, message = "warning", message.removeprefix("warning: ")
@@ -926,16 +921,24 @@ def _mapping(schema_id: str, values: Mapping[str, str | int | None]) -> dict[str
     return mapping
 
 
+def _label(integration: str) -> str:
+    """Return the display label an integration prints on its plain and terminal lines."""
+    label = schemas.plain_log_label(integration)
+    if label is None:
+        raise console.LogsError(f"unknown integration '{integration}'")
+    return label
+
+
 def _plain_line(timestamp: str, integration: str, level: Level, message: str) -> str:
     """Return the exact plain log line for one integration message."""
     text = _normalize(_safe_text(message))
-    return f"{timestamp} nucleus: {integration}: {_level_word(level)}{text}"
+    return f"{timestamp} {_label(integration)}: {_level_word(level)}{text}"
 
 
 def _terminal_line(integration: str, level: Level, message: str) -> str:
     """Return the terminal line, which carries no timestamp."""
     text = _normalize(_safe_text(message))
-    return f"nucleus: {integration}: {_level_word(level)}{text}"
+    return f"{_label(integration)}: {_level_word(level)}{text}"
 
 
 def _level_word(level: str) -> str:

@@ -66,7 +66,7 @@ def _context(root: Path, files: tuple[str, ...]) -> RunContext:
     """Return the run's context for a tree holding ``files``."""
     return RunContext(
         number=1,
-        label="test[01 nix-tests]",
+        label="test[01 Nix tests]",
         repo_root=root,
         wave=root,
         nix_config="",
@@ -145,9 +145,9 @@ def test_a_failed_evaluation_is_named(
     assert nix_tests.run(_context(tmp_path, (name,)), ()) == 1
 
     captured = capsys.readouterr()
-    assert f"test[01 nix-tests]: FAIL: {name}\n" in captured.out
-    assert "test[01 nix-tests]: error: FAILED Nix tests:\n" in captured.err
-    assert f"test[01 nix-tests]: {name}\n" in captured.out
+    assert f"test[01 Nix tests]: FAIL: {name}\n" in captured.out
+    assert "test[01 Nix tests]: error: FAILED Nix tests:\n" in captured.err
+    assert f"test[01 Nix tests]: {name}\n" in captured.out
 
 
 def test_a_quiet_run_still_reports_step_and_child_output(
@@ -158,7 +158,7 @@ def test_a_quiet_run_still_reports_step_and_child_output(
     name = _write(tmp_path, "tests/src/nucleus_test/one-tests.nix", _FORCING)
     context = RunContext(
         number=1,
-        label="test[01 nix-tests]",
+        label="test[01 Nix tests]",
         repo_root=tmp_path,
         wave=tmp_path,
         nix_config="",
@@ -170,9 +170,9 @@ def test_a_quiet_run_still_reports_step_and_child_output(
     assert nix_tests.run(context, ()) == 0
 
     out = capsys.readouterr().out
-    assert f"test[01 nix-tests]: Testing: {name}\n" in out
-    assert f"test[01 nix-tests]: PASS: {name}\n" in out
-    assert "test[01 nix-tests]: all Nix tests passed.\n" in out
+    assert f"test[01 Nix tests]: Testing: {name}\n" in out
+    assert f"test[01 Nix tests]: PASS: {name}\n" in out
+    assert "test[01 Nix tests]: all Nix tests passed.\n" in out
 
 
 def test_an_unbuildable_pin_names_the_derivation(

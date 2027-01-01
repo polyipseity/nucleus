@@ -7,7 +7,7 @@ The apply already holds the repo root, so the whole step is a manifest probe, a
 import shutil
 from pathlib import Path
 
-from nucleus.core import stream
+from nucleus.core import identity, stream
 from nucleus_apply import console
 from nucleus_logs import activity
 
@@ -15,7 +15,7 @@ from nucleus_logs import activity
 __all__ = ("install_hooks",)
 
 """The display label every line from this step carries."""
-_LABEL = "nucleus: git-hook-installation"
+_LABEL = identity.GIT_HOOKS.name
 
 """The integration whose plain activity log receives outcome diagnostics."""
 _INTEGRATION = "git-hook-installation"

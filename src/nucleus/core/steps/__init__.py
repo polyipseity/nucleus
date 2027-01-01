@@ -11,7 +11,7 @@ from nucleus.core.steps.registry import (
     Status,
     Step,
 )
-from nucleus.core.steps.report import Reporter, prepare_label, step_label
+from nucleus.core.steps.report import Reporter, label, prepare_label, step_label
 from nucleus.core.steps.runner import Order, Policy, run
 from nucleus.core.steps.select import (
     UsageError,
@@ -38,6 +38,7 @@ __all__ = (
     "effective_timeout",
     "environment",
     "execute",
+    "label",
     "nix_config",
     "prepare_label",
     "run",

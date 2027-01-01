@@ -20,6 +20,7 @@ from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.platform_ import Host
+from nucleus_apply import stages
 from nucleus_logs import console as logs_console
 from nucleus_logs import tree
 from nucleus_logs.console import LogsError
@@ -355,7 +356,7 @@ def configure_xcode_select(
     completed = stream.run(
         (_XCODE_SELECT, "--switch", str(sdk)),
         display=stream.Display.LIVE,
-        label="activation",
+        label=stages.ACTIVATION.name,
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
@@ -481,7 +482,7 @@ def configure_ssh_access(
     completed = stream.run(
         (_DSEDITGROUP, "-o", "delete", "-q", _SSH_ACCESS_GROUP),
         display=stream.Display.LIVE,
-        label="activation",
+        label=stages.ACTIVATION.name,
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
@@ -546,7 +547,7 @@ def configure_monitor_color_profile(
     completed = stream.run(
         (_DEFAULTS, "delete", _COLOR_SYNC_DOMAIN),
         display=stream.Display.LIVE,
-        label="activation",
+        label=stages.ACTIVATION.name,
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,

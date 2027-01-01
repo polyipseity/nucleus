@@ -2,7 +2,7 @@
 
 The flags keep the ``--name value`` form the Windows scheduler handover passes.
 A parse failure exits 2 and a watchdog failure exits 1, each after one error line
-under the ``system/services`` label so service logs keep a stable command name.
+under the ``system services`` label so service logs keep a stable command name.
 """
 
 import sys
@@ -19,7 +19,7 @@ from nucleus_svc.daemon_spec import DAEMON_SPEC
 __all__ = ("main",)
 
 """The command name every error line reports under."""
-_COMMAND = "system/services"
+_COMMAND = "system services"
 
 
 def main(

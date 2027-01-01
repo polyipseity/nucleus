@@ -171,24 +171,21 @@ def test_a_fresh_tree_passes(
     out, err = _lines(capsys)
     _assert_quiet_live_child(err)
     assert (
-        "check[10 Completions freshness (generated files match)]: nucleus app manifest matches its flake derivation."
+        "check[10 completions freshness]: nucleus app manifest matches its flake derivation."
         in out
     )
     assert (
-        "check[10 Completions freshness (generated files match)]: gen-completions: check: all generated completion files "
+        "check[10 completions freshness]: gen-completions: check: all generated completion files "
         "match the tree." in out
     )
     assert any(
         line.startswith(
-            "check[10 Completions freshness (generated files match)]: completions-fresh: "
+            "check[10 completions freshness]: completions-fresh: "
             "nucleus_check.completions.generate --check:"
         )
         for line in out
     )
-    assert (
-        out[-1]
-        == "check[10 Completions freshness (generated files match)]: completions freshness passed."
-    )
+    assert out[-1] == "check[10 completions freshness]: completions freshness passed."
 
 
 def test_a_stale_generated_file_fails(
@@ -210,7 +207,7 @@ def test_a_stale_generated_file_fails(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: generated completions are stale: regenerate "
+        "check[10 completions freshness]: error: generated completions are stale: regenerate "
         "with the nucleus_check.completions.generate module"
     ) in err
 
@@ -226,7 +223,7 @@ def test_a_missing_generated_file_fails(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: missing zsh completion file "
+        "check[10 completions freshness]: error: missing zsh completion file "
         "src/nucleus_check/completions/zsh/_nucleus"
     ) in err
     assert not any("generated completions are stale" in line for line in err)
@@ -244,9 +241,9 @@ def test_a_failing_generator_is_reported(
     assert completions_fresh.run(_context(root), ()) == 1
 
     _, err = _lines(capsys)
-    assert "check[10 Completions freshness (generated files match)]: boom" in err
+    assert "check[10 completions freshness]: boom" in err
     assert (
-        "check[10 Completions freshness (generated files match)]: error: nucleus_check.completions.generate "
+        "check[10 completions freshness]: error: nucleus_check.completions.generate "
         "--check failed (exit 1): boom"
     ) in err
     assert not any("generated completions are stale" in line for line in err)
@@ -265,7 +262,7 @@ def test_a_generator_without_its_own_error_still_names_the_exit(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: nucleus_check.completions.generate "
+        "check[10 completions freshness]: error: nucleus_check.completions.generate "
         "--check failed (exit 3)"
     ) in err
 
@@ -370,10 +367,7 @@ def test_a_failing_build_is_reported(
     assert completions_fresh._manifest_matches(context) is False
 
     _, err = _lines(capsys)
-    assert (
-        "check[10 Completions freshness (generated files match)]: error: nix: boom"
-        in err
-    )
+    assert "check[10 completions freshness]: error: nix: boom" in err
     assert any("failed to build ./src#nucleus-apps" in line for line in err)
 
 
@@ -391,7 +385,7 @@ def test_a_missing_spec_names_the_path(
     _, err = _lines(capsys)
     assert err == [
         (
-            "check[10 Completions freshness (generated files match)]: error: nucleus CLI spec not found: "
+            "check[10 completions freshness]: error: nucleus CLI spec not found: "
             f"{tmp_path / 'src' / 'nucleus_check' / 'completions' / 'nucleus-cli-spec.json'}"
         )
     ]
@@ -439,7 +433,7 @@ def test_a_missing_zsh_file_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: missing zsh completion file "
+        "check[10 completions freshness]: error: missing zsh completion file "
         "src/nucleus_check/completions/zsh/_nucleus" in err
     )
 
@@ -458,7 +452,7 @@ def test_a_missing_completer_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: expected exactly one pwsh completer entry for nucleus "
+        "check[10 completions freshness]: error: expected exactly one pwsh completer entry for nucleus "
         "in src/nucleus_utils/shell/profile.ps1.in, found 0" in err
     )
 
@@ -479,7 +473,7 @@ def test_a_duplicate_completer_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: expected exactly one pwsh completer entry for nucleus "
+        "check[10 completions freshness]: error: expected exactly one pwsh completer entry for nucleus "
         "in src/nucleus_utils/shell/profile.ps1.in, found 2" in err
     )
 
@@ -500,7 +494,7 @@ def test_a_missing_flag_inventory_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: missing pwsh flag inventory $nucleusDemoFlags for "
+        "check[10 completions freshness]: error: missing pwsh flag inventory $nucleusDemoFlags for "
         "nucleus demo in src/nucleus_utils/shell/profile.ps1.in" in err
     )
 
@@ -517,7 +511,7 @@ def test_a_missing_flag_inventory_for_a_later_command_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: missing pwsh flag inventory $nucleusDemoToolFlags "
+        "check[10 completions freshness]: error: missing pwsh flag inventory $nucleusDemoToolFlags "
         "for nucleus demo-tool in src/nucleus_utils/shell/profile.ps1.in" in err
     )
 
@@ -536,7 +530,7 @@ def test_a_referenced_inventory_nothing_defines_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: profile.ps1.in references flag inventories nothing "
+        "check[10 completions freshness]: error: profile.ps1.in references flag inventories nothing "
         "defines: $nucleusGhostFlags" in err
     )
 
@@ -555,7 +549,7 @@ def test_a_missing_root_flag_inventory_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: profile.ps1.in references flag inventories nothing "
+        "check[10 completions freshness]: error: profile.ps1.in references flag inventories nothing "
         "defines: $nucleusRootFlags" in err
     )
 
@@ -588,7 +582,7 @@ def test_a_list_flag_missing_from_help_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: nucleus demo: completion wires --list-things but "
+        "check[10 completions freshness]: error: nucleus demo: completion wires --list-things but "
         "--help output lacks it" in err
     )
 
@@ -608,7 +602,7 @@ def test_help_that_exits_non_zero_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: nucleus demo: --help failed during introspection: boom"
+        "check[10 completions freshness]: error: nucleus demo: --help failed during introspection: boom"
         in err
     )
 
@@ -681,11 +675,11 @@ def test_a_failing_provider_command_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: nucleus demo: completion provider command exited "
+        "check[10 completions freshness]: error: nucleus demo: completion provider command exited "
         "with status 1: nucleus demo --probe" in err
     )
     assert (
-        "check[10 Completions freshness (generated files match)]: error: ModuleNotFoundError: nucleus_demo"
+        "check[10 completions freshness]: error: ModuleNotFoundError: nucleus_demo"
         in err
     )
     # WHY only stderr: a provider's stdout is the candidate list, not its reason.
@@ -870,7 +864,7 @@ def test_a_provider_with_shell_redirection_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: nucleus demo: completion provider command cannot "
+        "check[10 completions freshness]: error: nucleus demo: completion provider command cannot "
         "be run without a shell: nucleus demo --probe 2>/dev/null" in err
     )
 
@@ -886,13 +880,10 @@ def test_help_flag_only_in_help_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: demo: help flag --extra missing from spec"
+        "check[10 completions freshness]: error: demo: help flag --extra missing from spec"
         in err
     )
-    assert (
-        "check[10 Completions freshness (generated files match)]: error: help/spec drift detected"
-        in err
-    )
+    assert "check[10 completions freshness]: error: help/spec drift detected" in err
 
 
 def test_a_help_flag_named_help_is_still_checked_against_the_spec(
@@ -906,13 +897,10 @@ def test_a_help_flag_named_help_is_still_checked_against_the_spec(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: demo: help flag --help missing from spec"
+        "check[10 completions freshness]: error: demo: help flag --help missing from spec"
         in err
     )
-    assert (
-        "check[10 Completions freshness (generated files match)]: error: help/spec drift detected"
-        in err
-    )
+    assert "check[10 completions freshness]: error: help/spec drift detected" in err
 
 
 def test_the_help_extractor_reads_usage_groups_and_option_lines() -> None:
@@ -941,7 +929,7 @@ def test_spec_flag_missing_from_help_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: demo: spec flag --flag missing from help"
+        "check[10 completions freshness]: error: demo: spec flag --flag missing from help"
         in err
     )
 
@@ -957,7 +945,7 @@ def test_a_platform_scoped_spec_flag_is_required_in_the_python_help(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: demo: spec flag --windows-only missing from help"
+        "check[10 completions freshness]: error: demo: spec flag --windows-only missing from help"
         in err
     )
 
@@ -1193,7 +1181,7 @@ def test_a_nested_subcommand_flag_missing_from_its_own_help_is_reported(
     assert completions_fresh._drift(_context(root)) is False
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: demo: spec flag --json missing from help"
+        "check[10 completions freshness]: error: demo: spec flag --json missing from help"
         in err
     )
     assert calls == [
@@ -1222,7 +1210,7 @@ def test_a_nested_help_failure_names_the_nested_command(
     assert completions_fresh._drift(_context(root)) is False
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: demo status: --help failed through the python entry point: boom"
+        "check[10 completions freshness]: error: demo status: --help failed through the python entry point: boom"
         in err
     )
 
@@ -1250,7 +1238,7 @@ def test_a_help_source_that_fails_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: demo: --help failed through the python entry "
+        "check[10 completions freshness]: error: demo: --help failed through the python entry "
         "point: boom" in err
     )
 
@@ -1266,7 +1254,7 @@ def test_a_help_source_that_fails_without_stderr_names_the_entry_point(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: demo: --help failed through the python entry point"
+        "check[10 completions freshness]: error: demo: --help failed through the python entry point"
         in err
     )
 
@@ -1282,7 +1270,7 @@ def test_a_missing_help_source_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: demo: help source not found: no src/nucleus_demo"
+        "check[10 completions freshness]: error: demo: help source not found: no src/nucleus_demo"
         in err
     )
 
@@ -1326,7 +1314,7 @@ def test_a_missing_command_function_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: completion file lacks a function for nucleus demo: "
+        "check[10 completions freshness]: error: completion file lacks a function for nucleus demo: "
         f"{root / 'src' / 'nucleus_check' / 'completions' / 'zsh' / '_nucleus'}" in err
     )
 
@@ -1350,6 +1338,6 @@ def test_a_truncated_command_function_is_reported(
 
     _, err = _lines(capsys)
     assert (
-        "check[10 Completions freshness (generated files match)]: error: completion file lacks a function for nucleus demo: "
+        "check[10 completions freshness]: error: completion file lacks a function for nucleus demo: "
         f"{root / 'src' / 'nucleus_check' / 'completions' / 'zsh' / '_nucleus'}" in err
     )

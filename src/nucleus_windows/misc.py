@@ -48,7 +48,7 @@ _SEVEN_ZIP = "7z.exe"
 _SEVEN_ZIP_APP = "7-Zip"
 
 """The command label the hub line carries."""
-_HUB_COMMAND = "New-NucleusHub"
+_HUB_COMMAND = "nucleus hub"
 
 """The USER and SYSTEM root directory name below ``%LOCALAPPDATA%`` and ``%ProgramData%``."""
 _ROOT_NAME = "nucleus"

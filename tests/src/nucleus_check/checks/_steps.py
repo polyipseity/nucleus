@@ -56,12 +56,12 @@ def make_context(
 ) -> StepContext:
     """Return a step context under ``tmp_path``, empty except what the test sets."""
     root = tmp_path if repo_root is None else repo_root
-    name = next(
-        (step.name for step in registered_steps() if step.number == number), "Step"
-    )
+    step = next((step for step in registered_steps() if step.number == number), None)
+    if step is None:
+        raise LookupError(f"no check step numbered {number:02d}")
     return StepContext(
         number=number,
-        label=step_label("check", number, name),
+        label=step_label("check", number, step),
         repo_root=root,
         wave=tmp_path / "wave",
         nix_config=nix_config,

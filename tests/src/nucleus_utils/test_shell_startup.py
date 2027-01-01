@@ -19,6 +19,7 @@ from typing import Literal, NoReturn
 import pytest
 
 from nucleus import main as nucleus_main
+from nucleus.core import identity as identity_module
 from nucleus.core import process, stream
 from nucleus.core.cli import Subcommand, render_help
 from nucleus_logs import activity
@@ -140,7 +141,7 @@ _EXPECTED_WRAPPERS = (
 """Messages blocked commands must print on stderr."""
 _BANNED_EXPECTED: Mapping[str, str] = {
     "npm": (
-        "nucleus: shell: error: system-wide npm is not used in this environment.\n"
+        "shell integration: error: system-wide npm is not used in this environment.\n"
         "         Use bun equivalents instead:\n"
         "         - bun install     install packages\n"
         "         - bun add <pkg>   add a dependency\n"
@@ -149,33 +150,33 @@ _BANNED_EXPECTED: Mapping[str, str] = {
         "         Shell shortcuts -n* for bun also work.\n"
     ),
     "npx": (
-        "nucleus: shell: error: system-wide npx is not used in this environment.\n"
+        "shell integration: error: system-wide npx is not used in this environment.\n"
         "         Use bun x <cmd> for one-shot package execution instead.\n"
     ),
     "node": (
-        "nucleus: shell: error: system-wide Node.js is not used in this environment.\n"
+        "shell integration: error: system-wide Node.js is not used in this environment.\n"
         "         Use bun as the JavaScript runtime instead:\n"
         "         - bun <script>   run a script\n"
         "         - bun run        run package.json scripts\n"
     ),
     "corepack": (
-        "nucleus: shell: error: corepack is not used in this environment.\n"
+        "shell integration: error: corepack is not used in this environment.\n"
         "         Use bun for package management instead.\n"
     ),
-    "rm": "nucleus: shell: error: rm is disabled. Use safe-rm or rip2 instead.\n",
-    "del": "nucleus: shell: error: del is disabled. Use safe-rm or rip2 instead.\n",
-    "rd": "nucleus: shell: error: rd is disabled. Use safe-rm or rip2 instead.\n",
-    "rmdir": "nucleus: shell: error: rmdir is disabled. Use safe-rm or rip2 instead.\n",
-    "erase": "nucleus: shell: error: erase is disabled. Use safe-rm or rip2 instead.\n",
-    "ri": "nucleus: shell: error: ri is disabled. Use safe-rm or rip2 instead.\n",
-    "unlink": "nucleus: shell: error: unlink is disabled. Use safe-rm or rip2 instead.\n",
-    "shred": "nucleus: shell: error: shred is disabled. Use safe-rm or rip2 instead.\n",
+    "rm": "shell integration: error: rm is disabled. Use safe-rm or rip2 instead.\n",
+    "del": "shell integration: error: del is disabled. Use safe-rm or rip2 instead.\n",
+    "rd": "shell integration: error: rd is disabled. Use safe-rm or rip2 instead.\n",
+    "rmdir": "shell integration: error: rmdir is disabled. Use safe-rm or rip2 instead.\n",
+    "erase": "shell integration: error: erase is disabled. Use safe-rm or rip2 instead.\n",
+    "ri": "shell integration: error: ri is disabled. Use safe-rm or rip2 instead.\n",
+    "unlink": "shell integration: error: unlink is disabled. Use safe-rm or rip2 instead.\n",
+    "shred": "shell integration: error: shred is disabled. Use safe-rm or rip2 instead.\n",
 }
 
 """Messages managed dev tools warn when unavailable."""
 _DEV_TOOL_WARNINGS: Mapping[str, str] = {
     "bun": (
-        "nucleus: shell: warning: managed bun is unavailable right now.\n"
+        "shell integration: warning: managed bun is unavailable right now.\n"
         "         For development, use one of these managed entrypoints:\n"
         "         - Enter a project directory with .envrc, "
         "direnv auto-loads the devShell\n"
@@ -184,21 +185,21 @@ _DEV_TOOL_WARNINGS: Mapping[str, str] = {
         "         Shell shortcuts -n* for bun also work inside a devShell.\n"
     ),
     "cargo": (
-        "nucleus: shell: warning: managed cargo is unavailable right now.\n"
+        "shell integration: warning: managed cargo is unavailable right now.\n"
         "         For Rust development, use one of these managed entrypoints:\n"
         "         - Enter a project directory with .envrc, "
         "direnv auto-loads the devShell\n"
         "         - Or add a rust-toolchain.toml file to this directory\n"
     ),
     "rustc": (
-        "nucleus: shell: warning: managed rustc is unavailable right now.\n"
+        "shell integration: warning: managed rustc is unavailable right now.\n"
         "         For Rust development, use one of these managed entrypoints:\n"
         "         - Enter a project directory with .envrc, "
         "direnv auto-loads the devShell\n"
         "         - Or add a rust-toolchain.toml file to this directory\n"
     ),
     "uv": (
-        "nucleus: shell: warning: managed uv is unavailable right now.\n"
+        "shell integration: warning: managed uv is unavailable right now.\n"
         "         For Python development, use one of these managed entrypoints:\n"
         "         - Enter a project directory with .envrc, "
         "direnv auto-loads the devShell\n"
@@ -209,7 +210,7 @@ _DEV_TOOL_WARNINGS: Mapping[str, str] = {
 
 """Exact Python ban message."""
 _PYTHON_BAN = (
-    "nucleus: shell: error: system-wide Python is banned to prevent accidental modifications.\n"
+    "shell integration: error: system-wide Python is banned to prevent accidental modifications.\n"
     "         Use one of these approaches instead:\n"
     "         - nix develop, activate project devShell with scoped Python\n"
     "         - uv run <cmd>, run Python via uv package manager\n"
@@ -219,7 +220,7 @@ _PYTHON_BAN = (
 
 """Exact pip ban message."""
 _PIP_BAN = (
-    "nucleus: shell: error: system-wide pip is banned to prevent breaking system dependencies.\n"
+    "shell integration: error: system-wide pip is banned to prevent breaking system dependencies.\n"
     "         pip is allowed only with an active virtual environment, "
     "VIRTUAL_ENV or CONDA_PREFIX.\n"
     "         Use one of these approaches instead:\n"
@@ -230,7 +231,7 @@ _PIP_BAN = (
 
 """Exact error message when srt is absent."""
 _SRT_REQUIRED = (
-    "nucleus: shell: error: srt, the sandbox runtime, is required but not installed. "
+    "shell integration: error: srt, the sandbox runtime, is required but not installed. "
     "Run 'nucleus apply' to install it.\n"
 )
 
@@ -612,7 +613,7 @@ def test_zsh_scrub_env_writes_actions_and_reports(
     assert invoke_utils(shell, ("zsh-scrub-env",)) == 0
     captured = capsys.readouterr()
     assert captured.out == "export\x00PATH\x00/usr/bin\x00"
-    assert captured.err == "nucleus: shell: warning: report line\n"
+    assert captured.err == "shell integration: warning: report line\n"
 
 
 def test_zsh_scrub_env_prints_nothing_when_clean(
@@ -658,7 +659,7 @@ def test_zsh_scrub_env_reads_inherited_environment_as_actions(
     captured = capsys.readouterr()
     assert captured.out == "unset\x00NIX_CC\x00"
     assert captured.err.startswith(
-        "nucleus: shell: warning: this shell inherited nix store paths that no longer exist, dropped: "
+        "shell integration: warning: this shell inherited nix store paths that no longer exist, dropped: "
     )
 
 
@@ -1160,7 +1161,7 @@ def test_unknown_wrapper_reports_error_and_returns_1(
     assert invoke_utils(shell, ("zsh-run-command", "ifconfig", "/default")) == 1
     assert (
         capsys.readouterr().err
-        == "nucleus: shell: error: unknown wrapper command: ifconfig\n"
+        == "shell integration: error: unknown wrapper command: ifconfig\n"
     )
     assert calls == []
 
@@ -1194,7 +1195,7 @@ def test_shell_wrapper_ban_logs_plain_error_without_structured_events(
     assert [record.level for record in records] == ["error"]
     assert records[0].message == _NEWLINE_RUN.sub(
         " ",
-        _BANNED_EXPECTED["npm"].removeprefix("nucleus: shell: error: ").rstrip("\n"),
+        _BANNED_EXPECTED["npm"].removeprefix("shell integration: error: ").rstrip("\n"),
     )
     assert list((tmp_path / _LOG_DIR).glob("*events*")) == []
 
@@ -1221,7 +1222,7 @@ def test_shell_wrapper_dev_tool_warning_logs_plain_warning(
     assert records[0].message == _NEWLINE_RUN.sub(
         " ",
         _DEV_TOOL_WARNINGS["bun"]
-        .removeprefix("nucleus: shell: warning: ")
+        .removeprefix("shell integration: warning: ")
         .rstrip("\n"),
     )
     assert list((tmp_path / _LOG_DIR).glob("*events*")) == []
@@ -1234,12 +1235,29 @@ def test_shell_diagnostic_notice_writes_stdout_and_plain_log(
     shell_startup._diagnostic("notice", "something changed")
 
     captured = capsys.readouterr()
-    assert captured.out == "nucleus: shell: something changed\n"
+    assert captured.out == f"{identity_module.SHELL.name}: something changed\n"
     assert captured.err == ""
     records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
     assert [(record.level, record.message) for record in records] == [
         ("notice", "something changed")
     ]
+
+
+def test_the_profile_template_carries_the_shell_label_token() -> None:
+    """The shared profile leaves its label to the token the startup injects."""
+    text = (_REPO_ROOT / "src/nucleus_utils/shell/profile.ps1.in").read_text(
+        encoding="utf-8"
+    )
+    assert "__NUCLEUS_SHELL_LABEL__:" in text
+    assert "nucleus: shell:" not in text
+
+
+def test_the_nix_shell_label_matches_the_python_identity() -> None:
+    """The Nix shell label constant matches the Python shell identity name."""
+    text = (_REPO_ROOT / "src/nucleus_utils/shell/label.nix").read_text(
+        encoding="utf-8"
+    )
+    assert f'name = "{identity_module.SHELL.name}";' in text
 
 
 def test_shell_scrub_env_logs_each_warning_plain_line(
@@ -1265,7 +1283,7 @@ def test_shell_scrub_env_logs_each_warning_plain_line(
         "this shell inherited nix store paths that no longer exist, "
         "dropped: PATH, 1 of 2 entries"
     )
-    assert captured.err == f"nucleus: shell: warning: {message}\n"
+    assert captured.err == f"shell integration: warning: {message}\n"
     records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
     assert [(record.level, record.message) for record in records] == [
         ("warning", message)
@@ -1291,7 +1309,7 @@ def test_git_hook_install_logs_attempt_plain_and_prints_terminal(
 
     captured = capsys.readouterr()
     message = f"installed hooks in {repo}"
-    assert captured.out == f"nucleus: git-hook-installation: {message}\n"
+    assert captured.out == f"git hook installation: {message}\n"
     assert captured.err == ""
     events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
     assert events == [
@@ -1332,7 +1350,7 @@ def test_git_hook_missing_prek_logs_skip_and_warns_without_prek_child(
     captured = capsys.readouterr()
     message = f"prek binary not found, skipped hook installation for {repo}"
     assert captured.out == ""
-    assert captured.err == f"nucleus: git-hook-installation: warning: {message}\n"
+    assert captured.err == f"git hook installation: warning: {message}\n"
     assert calls == [("/fake/git", "-C", str(repo), "rev-parse", "--show-toplevel")]
     events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
     assert events == [
@@ -1459,7 +1477,7 @@ def test_git_hook_failure_logs_attempt_error_and_plain_error(
     captured = capsys.readouterr()
     message = f"failed to install hooks in {repo}, exit 3"
     assert captured.out == ""
-    assert captured.err == f"nucleus: git-hook-installation: error: {message}\n"
+    assert captured.err == f"git hook installation: error: {message}\n"
     events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
     assert events == [
         activity.GitHookAttempt(
@@ -1511,7 +1529,7 @@ def test_hook_prek_installs_once_per_session(
     for _argv, cwd, options in calls:
         assert options["display"] is stream.Display.HIDDEN
         assert options["reason"] is stream.HiddenReason.BACKGROUND
-        assert options["label"] == "nucleus: git-hook-installation"
+        assert options["label"] == "git hook installation"
         assert cwd in (None, repo)
     assert capsys.readouterr().err == ""
 
@@ -1554,7 +1572,7 @@ def test_hook_prek_failure_reports_once(
         options.get("display") is stream.Display.HIDDEN for options in options_seen
     )
     assert capsys.readouterr().err == (
-        f"nucleus: git-hook-installation: error: failed to install hooks in {repo}, exit 3\n"
+        f"git hook installation: error: failed to install hooks in {repo}, exit 3\n"
     )
 
 
@@ -1621,18 +1639,16 @@ def test_shell_startup_probes_capture_hidden_without_child_lines(
     probe_options = calls[0][1]
     assert probe_options["display"] is stream.Display.HIDDEN
     assert probe_options["reason"] is stream.HiddenReason.BACKGROUND
-    assert probe_options["label"] == "nucleus: git-hook-installation"
+    assert probe_options["label"] == "git hook installation"
     assert probe_options["check"] is False
     prek_options = calls[1][1]
     assert prek_options["display"] is stream.Display.HIDDEN
     assert prek_options["reason"] is stream.HiddenReason.BACKGROUND
-    assert prek_options["label"] == "nucleus: git-hook-installation"
+    assert prek_options["label"] == "git hook installation"
     assert prek_options["cwd"] == repo
     assert prek_options.get("stdio", stream.Stdio.PIPE) is stream.Stdio.PIPE
     captured = capfd.readouterr()
-    assert (
-        captured.out == f"nucleus: git-hook-installation: installed hooks in {repo}\n"
-    )
+    assert captured.out == f"git hook installation: installed hooks in {repo}\n"
     assert captured.err == ""
 
 
@@ -1769,9 +1785,7 @@ def test_hook_skips_without_git_or_prek(
     assert recorded == [
         ("/fake/git", "-C", str(tmp_path), "rev-parse", "--show-toplevel")
     ]
-    assert capsys.readouterr().err.startswith(
-        "nucleus: git-hook-installation: warning: "
-    )
+    assert capsys.readouterr().err.startswith("git hook installation: warning: ")
 
 
 def test_hook_skips_when_git_probe_fails_or_is_empty(
@@ -2060,7 +2074,7 @@ def test_shell_module_exports_icloud_config_and_darwin_only_hooks() -> None:
         "'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'"
     )
     print_call = (
-        "printf '%s\\n' 'nucleus: shell: warning: "
+        "printf '%s\\n' '${shellLabel.name}: warning: "
         "env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2"
     )
     assert log_call in text
@@ -2128,7 +2142,7 @@ def test_scrub_env_surrogate_scalar_logs_valid_utf8_and_reaches_stderr(
         f"dropped: CUSTOM_VALUE={_DEAD_STORE}\udcff"
     )
     assert stderr.buffer.getvalue() == (
-        f"nucleus: shell: warning: {terminal_message}\n".encode(
+        f"shell integration: warning: {terminal_message}\n".encode(
             "utf-8", errors="surrogateescape"
         )
     )

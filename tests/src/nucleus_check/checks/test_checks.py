@@ -94,7 +94,7 @@ def test_step_01_formats_the_caller_paths_then_validates_the_templates(
     assert calls[1][1:] == ("init", ".")
     assert any(call[1] == "validate" for call in calls[1:])
     assert captured.out.endswith(
-        "check[01 Code formatting and linting]: Packer template validation passed.\n"
+        "check[01 code formatting and linting]: Packer template validation passed.\n"
     )
     assert captured.err == ""
 
@@ -119,7 +119,7 @@ def test_step_01_formats_the_whole_tree_when_it_gets_no_paths(
         _validated_directories()
     )
     assert (
-        "check[01 Code formatting and linting]: Packer template validation passed.\n"
+        "check[01 code formatting and linting]: Packer template validation passed.\n"
         in captured.out
     )
 
@@ -140,8 +140,8 @@ def test_step_01_reports_no_template_in_scope_without_running_the_verb(
     assert code == 0
     assert calls == [("treefmt", "AGENTS.md")]
     assert captured.out == (
-        "check[01 Code formatting and linting]: treefmt OK.\n"
-        "check[01 Code formatting and linting]: 0 Packer templates in scope — check-packer not run.\n"
+        "check[01 code formatting and linting]: treefmt OK.\n"
+        "check[01 code formatting and linting]: 0 Packer templates in scope — check-packer not run.\n"
     )
 
 
@@ -163,8 +163,8 @@ def test_step_01_returns_the_formatters_code_and_stops_there(
     assert code == 2
     assert len(calls) == 1
     assert captured.err == (
-        "check[01 Code formatting and linting]: error: cannot format src/flake.nix\n"
-        "check[01 Code formatting and linting]: error: treefmt failed with exit code 2\n"
+        "check[01 code formatting and linting]: error: cannot format src/flake.nix\n"
+        "check[01 code formatting and linting]: error: treefmt failed with exit code 2\n"
     )
 
 
@@ -551,7 +551,7 @@ def test_step_01_runs_each_child_live_under_the_step_label(
 
     code_formatting.run(context, ("a.pkr.hcl",))
 
-    label = "check[01 Code formatting and linting]"
+    label = "check[01 code formatting and linting]"
     assert [option["display"] for option in options] == [stream.Display.LIVE] * (
         1 + 3 * directories
     )
@@ -815,7 +815,7 @@ def test_step_01_on_windows_formats_each_tool_then_validates_the_templates(
     ]
     assert "treefmt OK." not in captured.out
     assert captured.out.endswith(
-        "check[01 Code formatting and linting]: Packer template validation passed.\n"
+        "check[01 code formatting and linting]: Packer template validation passed.\n"
     )
 
 
@@ -840,9 +840,9 @@ def test_step_01_on_windows_stops_after_the_first_failing_tool(
     captured = capsys.readouterr()
     assert code == 1
     assert len(calls) == 2
-    assert captured.out == "check[01 Code formatting and linting]: bad.yml:3:1\n"
+    assert captured.out == "check[01 code formatting and linting]: bad.yml:3:1\n"
     assert captured.err == (
-        "check[01 Code formatting and linting]: error: yamllint found issues in YAML files.\n"
+        "check[01 code formatting and linting]: error: yamllint found issues in YAML files.\n"
     )
 
 
@@ -862,15 +862,15 @@ def test_step_01_on_windows_names_every_empty_scope_in_a_scoped_run(
     assert code == 0
     assert calls == []
     assert captured.out == (
-        "check[01 Code formatting and linting]: 0 shell files in scope — shfmt not run.\n"
-        "check[01 Code formatting and linting]: 0 YAML files in scope — yamllint not run.\n"
-        "check[01 Code formatting and linting]: 0 TOML files in scope — taplo not run.\n"
-        "check[01 Code formatting and linting]: 0 Packer templates in scope — packer fmt not run.\n"
-        "check[01 Code formatting and linting]: 0 workflow files in scope — actionlint not run.\n"
-        "check[01 Code formatting and linting]: 0 workflow files in scope — pinact not run.\n"
-        "check[01 Code formatting and linting]: 0 workflow files in scope — zizmor not run.\n"
-        "check[01 Code formatting and linting]: 0 files in scope for every formatter and linter — nothing to check.\n"
-        "check[01 Code formatting and linting]: 0 Packer templates in scope — check-packer not run.\n"
+        "check[01 code formatting and linting]: 0 shell files in scope — shfmt not run.\n"
+        "check[01 code formatting and linting]: 0 YAML files in scope — yamllint not run.\n"
+        "check[01 code formatting and linting]: 0 TOML files in scope — taplo not run.\n"
+        "check[01 code formatting and linting]: 0 Packer templates in scope — packer fmt not run.\n"
+        "check[01 code formatting and linting]: 0 workflow files in scope — actionlint not run.\n"
+        "check[01 code formatting and linting]: 0 workflow files in scope — pinact not run.\n"
+        "check[01 code formatting and linting]: 0 workflow files in scope — zizmor not run.\n"
+        "check[01 code formatting and linting]: 0 files in scope for every formatter and linter — nothing to check.\n"
+        "check[01 code formatting and linting]: 0 Packer templates in scope — check-packer not run.\n"
     )
 
 
