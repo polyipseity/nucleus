@@ -5,7 +5,6 @@ live instance, so every consumer expands it the same way: :func:`live_targets`
 for a listing, :func:`gate_targets` for the enable pass around a rebuild.
 """
 
-import getpass
 import os
 import sys
 from collections.abc import Mapping, Sequence
@@ -399,8 +398,10 @@ def configured_mounts(host: str) -> tuple[jsonio.JSON, ...]:
         registry = users.assemble(context.repository_root(), host)
     except users.RegistryError as error:
         raise console.SvcError(f"cannot read the user registry for {host}") from error
-    username = os.environ.get("SUDO_USER") or getpass.getuser()
-    user = context.object_of(registry.get(username))
+    invoking = context.invoking_user()
+    if invoking is None:
+        return ()
+    user = context.object_of(registry.get(invoking.name))
     if user is None:
         return ()
     cloud = context.object_of(user.get("cloudDrives"))

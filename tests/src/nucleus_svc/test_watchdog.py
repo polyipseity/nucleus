@@ -435,6 +435,32 @@ def test_scope_filter_reads_each_declared_scope(
         watchdog.managed_services(unscoped, scope="user")
 
 
+def test_a_scope_filter_skips_an_omitted_entry_with_no_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host that omits a service declares no scope, and it never ends the tick."""
+    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
+    document = {
+        "rdp": {"hosts": {"MacBook": {"type": "omitted", "platform": "macOS"}}},
+        "kept": {
+            "hosts": {
+                "MacBook": {
+                    "type": "macos-launchctl",
+                    "service": "local.kept",
+                    "scope": "user",
+                }
+            }
+        },
+    }
+
+    for scope in ("user", "system", None):
+        kept = watchdog.managed_services(document, scope=scope)
+
+        assert [key for key, _, _ in kept] == (["kept"] if scope != "system" else []), (
+            scope
+        )
+
+
 def test_prefix_entry_expands_every_instance(store: health_records.HealthStore) -> None:
     """A prefix-match entry contributes declared and live instances, deduplicated."""
     host_entry = {"type": "windows-schtask", "prefixMatch": True}

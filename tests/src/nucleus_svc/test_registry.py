@@ -1,7 +1,7 @@
 """The registry's own reads: the mounts a prefix-match entry expands to."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -27,7 +27,10 @@ def _checkout(root: Path, *, mounts: list[object]) -> Path:
 def _invoking_user(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the invoking user the fixture's own, so no real identity is read."""
     monkeypatch.delenv("SUDO_USER", raising=False)
-    monkeypatch.setattr(registry.getpass, "getuser", lambda: "tester")
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    monkeypatch.setattr(registry.context, "elevated", lambda: False)
+    monkeypatch.setattr(registry.context, "uid", lambda: 501)
+    monkeypatch.setattr(registry.context.getpass, "getuser", lambda: "tester")
 
 
 def test_the_configured_mounts_come_from_the_assembled_registry(
@@ -78,7 +81,7 @@ def test_an_unknown_invoking_user_contributes_no_mounts(
     """A user the registry does not hold expands to nothing rather than failing."""
     _checkout(tmp_path, mounts=[{"id": "One", "localPath": "clouds/One"}])
     monkeypatch.setattr(registry.context, "repository_root", lambda: tmp_path)
-    monkeypatch.setattr(registry.getpass, "getuser", lambda: "absent")
+    monkeypatch.setattr(registry.context.getpass, "getuser", lambda: "absent")
 
     assert registry.configured_mounts("MacBook") == ()
 
@@ -342,3 +345,82 @@ def test_the_host_filter_accepts_exactly_the_declared_types(
         return
     with pytest.raises(registry.console.SvcError):
         registry.gate_targets(tmp_path, "MacBook")
+
+
+"""The three cloud-drive mounts a fixture user declares."""
+_CLOUD_MOUNTS: list[object] = [
+    {"id": "iCloud", "localPath": "clouds/iCloud", "remoteName": "iCloud"},
+    {"id": "OneDrive", "localPath": "clouds/OneDrive", "remoteName": "OneDrive"},
+    {
+        "id": "GoogleDrive",
+        "localPath": "clouds/GoogleDrive",
+        "remoteName": "GoogleDrive",
+    },
+]
+
+
+def _cloud_drive_registry() -> dict[str, object]:
+    """Return one prefix-match cloud-drive row for the macOS host."""
+    return {
+        "cloud-drive": {
+            "logging": {"dirs": {"user": ["cloud-drive"], "system": []}},
+            "hosts": {
+                "MacBook": {
+                    "type": "macos-launchctl",
+                    "service": "local.cloud-mount.",
+                    "scope": "user",
+                    "prefixMatch": True,
+                }
+            },
+        }
+    }
+
+
+def test_a_prefix_entry_resolves_its_instances_without_sudo_variables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The current uid alone expands the prefix when no sudo pair is set."""
+    _checkout(tmp_path, mounts=_CLOUD_MOUNTS)
+    _services(tmp_path, _cloud_drive_registry())
+    monkeypatch.setattr(registry.context, "repository_root", lambda: tmp_path)
+    monkeypatch.setattr(registry.supervisor, "live_instances", lambda *_a, **_k: ())
+    loaded = registry.Registry.load("MacBook", sudo_prefix=())
+
+    rows = loaded.resolve(("cloud-drive",))
+
+    assert [row.instance for row in rows] == [
+        "local.cloud-mount.iCloud",
+        "local.cloud-mount.OneDrive",
+        "local.cloud-mount.GoogleDrive",
+    ]
+    assert {row.row_class for row in rows} == {"configured"}
+
+
+def test_an_elevated_prefix_entry_names_the_unresolved_invoking_user(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An elevated run with no sudo pair reports it instead of probing root's domain."""
+    _checkout(tmp_path, mounts=_CLOUD_MOUNTS)
+    _services(tmp_path, _cloud_drive_registry())
+    monkeypatch.setattr(registry.context, "repository_root", lambda: tmp_path)
+    monkeypatch.setattr(registry.context, "elevated", lambda: True)
+    calls: list[tuple[str, ...]] = []
+
+    def record(argv: Sequence[str]) -> None:
+        """Record one supervisor probe, which an unresolved run must not make."""
+        calls.append(tuple(argv))
+        raise AssertionError(f"no supervisor probe may run: {tuple(argv)}")
+
+    monkeypatch.setattr(registry.supervisor.stream, "run", record)
+
+    rows = registry.Registry.load("MacBook", sudo_prefix=()).resolve(("cloud-drive",))
+
+    assert calls == []
+    assert capsys.readouterr().err == (
+        "svc: error: local.cloud-mount. — cannot resolve the invoking user while "
+        "elevated, run as that user or with sudo so SUDO_USER and SUDO_UID are set\n"
+    )
+    assert [row.instance for row in rows] == ["cloud-drive"]
+    assert rows[0].row_class == "pseudo"

@@ -12,8 +12,10 @@ from collections.abc import Mapping, Sequence
 from nucleus.core import jsonio
 from nucleus_svc import (
     console,
+    context,
     health_records,
     liveness,
+    logview,
     supervisor,
 )
 from nucleus_svc import (
@@ -63,6 +65,20 @@ def placeholder(row_class: str) -> dict[str, jsonio.JSON]:
 def is_idle_oneshot(row: registry_module.Row) -> bool:
     """Return whether ``row`` fires on a schedule and so idles between runs."""
     return row.firing_kind == "timer"
+
+
+def _idles_between_runs(row: registry_module.Row) -> bool:
+    """Return whether ``row`` is healthy while it is not running.
+
+    WHY these three together: a scheduled oneshot, a socket-activated job, and
+    an on-demand job are each absent by design until something asks for them,
+    so an idle exit is never an inactivity finding. A non-zero exit still is.
+    """
+    return (
+        is_idle_oneshot(row)
+        or row.entry.get("socketActivated") is True
+        or row.entry.get("onDemand") is True
+    )
 
 
 def status_json(
@@ -198,13 +214,14 @@ def render_verify(
 ) -> int:
     """Report every inactive instance and return non-zero so cron or CI can alert."""
     any_inactive = False
-    changed = 0
-    unchanged = 0
+    inactive = 0
+    active = 0
+    document: Mapping[str, jsonio.JSON] | None = None
     for row in rows:
         if row.is_error:
             console.warn(f"{row.instance} — {row.error}")
             any_inactive = True
-            changed += 1
+            inactive += 1
             continue
         if row.row_class == "pseudo":
             prefix = _text(row.entry, "service")
@@ -215,7 +232,7 @@ def render_verify(
             continue
         if row.row_class == "configured":
             any_inactive = True
-            changed += 1
+            inactive += 1
             console.warn(
                 f"{row.instance} — configured but not loaded, run 'nucleus apply', "
                 "or start it with the service manager"
@@ -229,28 +246,49 @@ def render_verify(
                 "run as root or with sudo"
             )
             any_inactive = True
-            changed += 1
+            inactive += 1
             continue
         status = supervisor.status(row.instance, row.entry, sudo_prefix)
         exit_code = status.get("exitCode")
-        # WHY: a timer between runs reports no exit yet or exit 0 after a clean
-        # run, and both are its steady state, never a verify failure.
+        # WHY: a timer between runs, a socket-activated job between connections,
+        # and an on-demand job report no exit yet or exit 0 after a clean run,
+        # and all three are their steady state, never a verify failure.
         idle = exit_code is None or exit_code == 0
-        if status.get("running") is True or (is_idle_oneshot(row) and idle):
-            unchanged += 1
+        if status.get("running") is True or (_idles_between_runs(row) and idle):
+            active += 1
             continue
         any_inactive = True
-        changed += 1
+        inactive += 1
+        if document is None:
+            document = context.services_document()
         console.warn(
             f"{row.instance} — inactive, "
             f"{supervisor.diagnostic(row.entry, sudo_prefix)}, "
-            f"check 'nucleus svc logs {row.instance}'"
+            f"{_follow_up(document, row, sudo_prefix)}"
         )
-    console.say(f"verify summary: {changed} changed, {unchanged} unchanged")
+    console.say(f"verify summary: {inactive} inactive, {active} active")
     if any_inactive:
         return 1
     console.say("all services active")
     return 0
+
+
+def _follow_up(
+    document: Mapping[str, jsonio.JSON],
+    row: registry_module.Row,
+    sudo_prefix: Sequence[str],
+) -> str:
+    """Return the command that explains why ``row`` is inactive.
+
+    WHY both checks: a service that captures nothing, or whose store holds no
+    logs yet, has nothing for ``nucleus svc logs`` to print, so the supervisor
+    state that ``nucleus svc status`` reports is the next fact to read.
+    """
+    if logview.capture(document, row.key) != "none" and logview.has_logs(
+        document, row, sudo_prefix=sudo_prefix
+    ):
+        return f"check 'nucleus svc logs {row.instance}'"
+    return f"check 'nucleus svc status {row.instance}'"
 
 
 def _render_json(

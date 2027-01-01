@@ -713,11 +713,21 @@ def _launchd_instances(
 ) -> tuple[str, ...]:
     """Return the launchd labels that start with ``prefix``."""
     scope = _entry_scope(entry)
-    if scope == "user" and context.uid() == 0:
+    if scope == "user" and context.elevated():
+        # WHY: root owns no user-scope launchd domain, so the elevated probe
+        # addresses the invoking user's domain and reports a run that cannot
+        # name that user instead of listing root's or nobody's.
+        invoking = context.invoking_user()
+        if invoking is None:
+            console.error_line(
+                f"{prefix} — cannot resolve the invoking user while elevated, "
+                "run as that user or with sudo so SUDO_USER and SUDO_UID are set"
+            )
+            return ()
         argv: tuple[str, ...] = (
             "launchctl",
             "asuser",
-            str(context.real_uid()),
+            str(invoking.uid),
             "launchctl",
             "list",
         )

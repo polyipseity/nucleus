@@ -436,7 +436,7 @@ def test_verify_counts_inactive_rows_and_exits_one(
     assert _run("verify") == 1
     captured = capsys.readouterr()
     assert "demo-agent — inactive" in captured.err
-    assert "verify summary: 3 changed, 0 unchanged" in captured.out
+    assert "verify summary: 3 inactive, 0 active" in captured.out
     assert "all services active" not in captured.out
 
 
@@ -447,7 +447,7 @@ def test_verify_reports_all_active(
     _running_agent(runner)
     assert _run("verify", "demo-agent") == 0
     captured = capsys.readouterr()
-    assert "verify summary: 0 changed, 1 unchanged" in captured.out
+    assert "verify summary: 0 inactive, 1 active" in captured.out
     assert "all services active" in captured.out
 
 
@@ -466,7 +466,7 @@ def test_verify_treats_an_unconfigured_prefix_as_not_a_service(
         "cloud-drive — no instances found for prefix 'local.cloud-mount.'"
         in captured.out
     )
-    assert "verify summary: 2 changed, 0 unchanged" in captured.out
+    assert "verify summary: 2 inactive, 0 active" in captured.out
 
 
 def _add_timer_service(repo: Path) -> None:

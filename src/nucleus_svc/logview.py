@@ -17,7 +17,7 @@ from nucleus_svc import console, context, entries
 from nucleus_svc import registry as registry_module
 
 """Public API of this module."""
-__all__ = ("config", "paths", "run")
+__all__ = ("capture", "config", "has_logs", "paths", "run")
 
 """The default number of log lines ``logs`` prints."""
 _DEFAULT_LINES = "10"
@@ -128,18 +128,13 @@ def _listing(
         return
     print("Available services:\n")
     for row in rows:
-        capture = _capture(document, row.key)
+        mode = capture(document, row.key)
         marker = ""
         if row.row_class == "pseudo":
             marker = "  (no instances)"
-        elif not _has_logs(
-            document,
-            row.key,
-            _qualifier(row),
-            sudo_prefix=_scope_prefix(row, sudo_prefix),
-        ):
+        elif not has_logs(document, row, sudo_prefix=sudo_prefix):
             marker = "  (no logs yet)"
-        print(f"  {row.instance:<30} capture={capture:<7}{marker}")
+        print(f"  {row.instance:<30} capture={mode:<7}{marker}")
 
 
 def _one_log(
@@ -254,23 +249,32 @@ def _scope_prefix(
     return ()
 
 
-def _has_logs(
+def has_logs(
     document: Mapping[str, jsonio.JSON],
-    key: str,
-    qualifier: str,
+    row: registry_module.Row,
     *,
     sudo_prefix: Sequence[str],
 ) -> bool:
-    """Return whether a service has written anything, on files or in the journal."""
-    if _log_files(document, key, qualifier):
+    """Return whether ``row`` has written anything, on files or in the journal."""
+    qualifier = _qualifier(row)
+    if _log_files(document, row.key, qualifier):
         return True
     if context.host_name() != "NixOS":
         return False
-    unit = _unit(document, key, qualifier)
+    unit = _unit(document, row.key, qualifier)
     if not unit or shutil.which("journalctl") is None:
         return False
     completed = stream.run(
-        (*sudo_prefix, "journalctl", "-u", unit, "-n", "1", "--quiet", "--no-pager"),
+        (
+            *_scope_prefix(row, sudo_prefix),
+            "journalctl",
+            "-u",
+            unit,
+            "-n",
+            "1",
+            "--quiet",
+            "--no-pager",
+        ),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.BACKGROUND,
         label="svc",
@@ -326,7 +330,7 @@ def _log_dirs(
     return tuple(directories)
 
 
-def _capture(document: Mapping[str, jsonio.JSON], key: str) -> str:
+def capture(document: Mapping[str, jsonio.JSON], key: str) -> str:
     """Return a service's capture mode, host override first."""
     service = context.object_of(document.get(key))
     if service is None:

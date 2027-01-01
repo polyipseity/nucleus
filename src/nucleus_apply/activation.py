@@ -245,7 +245,7 @@ def run(hook: str, paths: Path, *, label: str = "activation") -> int:
         _error(f"cannot read activation paths {paths}: {error}")
         return 1
     for name in steps:
-        macos_support.say(label, name)
+        macos_support.say(label, _display_name(name))
         step = _STEPS[name]
         try:
             code = step(resolved)
@@ -738,6 +738,46 @@ _STEPS: Mapping[str, Step] = MappingProxyType(
     }
 )
 
+"""The lower-case display name each step prints under the activation label.
+
+WHY a table: the hook table keys steps by snake_case callable names, and an
+announcement prints the display name a reader recognises, never the Python key.
+"""
+_STEP_NAMES: Mapping[str, str] = MappingProxyType(
+    {
+        "ensure_local_install_dirs": "ensure local install dirs",
+        "ensure_nucleus_roots": "ensure nucleus roots",
+        "provision_log_tree": "provision log tree",
+        "configure_xcode_select": "configure xcode select",
+        "converge_toolchain_links": "converge toolchain links",
+        "provision_homebrew_gcc16": "provision homebrew gcc16",
+        "remove_command_line_tools": "remove command line tools",
+        "configure_symlink_farm": "configure symlink farm",
+        "configure_battery_policy": "configure battery policy",
+        "configure_charge_limit": "configure charge limit",
+        "configure_menu_bar_icons": "configure menu bar icons",
+        "configure_menu_bar": "configure menu bar",
+        "configure_ssh_access": "configure ssh access",
+        "configure_app_autostart": "configure app autostart",
+        "configure_linearmouse_preferences": "configure linearmouse preferences",
+        "configure_utm_preferences": "configure utm preferences",
+        "configure_gimp_scroll_sensitivity": "configure gimp scroll sensitivity",
+        "configure_mission_control": "configure mission control",
+        "configure_caps_lock": "configure caps lock",
+        "configure_monitor_color_profile": "configure monitor color profile",
+        "clear_finder_cache": "clear finder cache",
+        "disable_spotlight": "disable spotlight",
+        "launch_editors": "launch editors",
+        "ensure_camilladsp_log_dir": "ensure camilladsp log dir",
+        "verify_services": "verify services",
+        "launch_nixos_nvim": "launch nixos nvim",
+        "configure_nixos_root_symlinks": "configure nixos root symlinks",
+        "configure_nixos_hub": "configure nixos hub",
+        "provision_nixos_log_tree": "provision nixos log tree",
+        "verify_nixos_services": "verify nixos services",
+    }
+)
+
 """The hooks ``nucleus apply internal`` can run, each with its ordered step names."""
 _HOOKS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
@@ -780,6 +820,14 @@ _HOOKS: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "nixosVerifyNucleusServices": ("verify_nixos_services",),
     }
 )
+
+
+def _display_name(name: str) -> str:
+    """Return the lower-case display name ``name`` announces with."""
+    known = _STEP_NAMES.get(name)
+    if known is not None:
+        return known
+    return name.replace("_", " ")
 
 
 def _read_paths(path: Path, hook: str | None = None) -> ActivationPaths:

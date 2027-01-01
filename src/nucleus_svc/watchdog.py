@@ -164,9 +164,12 @@ def managed_services(
         host_entry = _object(hosts.get(_host()))
         if host_entry is None:
             continue
-        if scope is not None and registry.scope_of_entry(host_entry) != scope:
-            continue
+        # WHY before the scope filter: a host that omits a service carries no
+        # scope, and reading one there ends the whole tick before any other
+        # service is checked.
         if host_entry.get("type") == "omitted":
+            continue
+        if scope is not None and registry.scope_of_entry(host_entry) != scope:
             continue
         if host_entry.get("socketActivated") is True:
             continue

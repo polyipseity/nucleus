@@ -1,6 +1,7 @@
 """Log surface tests: ``logs``, ``log-paths``, and ``log-config``."""
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -283,3 +284,148 @@ def test_sanitizer_removes_osc_and_control_characters() -> None:
     """The sanitizer keeps text and drops the terminal control it carries."""
     text = "a\x1b]0;title\x07b\x00c\r\n"
     assert logview.sanitize(text) == "abc\n"
+
+
+def _register(
+    repo: Path,
+    key: str,
+    *,
+    host_entry: Mapping[str, object],
+    firing: str = "daemon",
+    logging: Mapping[str, object] | None = None,
+) -> None:
+    """Add one user-scope macOS service to the fixture registry."""
+    path = repo / "src" / "nucleus_svc" / "services.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    service: dict[str, object] = {
+        "displayName": key.title(),
+        "firing": firing,
+        "hosts": {
+            "MacBook": {
+                "platform": "macOS",
+                "type": "macos-launchctl",
+                "launchdDomain": "gui",
+                "scope": "user",
+                **host_entry,
+            }
+        },
+    }
+    if logging is not None:
+        service["logging"] = logging
+    document[key] = service
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
+def _exited(runner: Runner, label: str, code: int) -> None:
+    """Make the labeled agent look loaded-but-stopped with ``code`` as its last exit."""
+    runner.rule(
+        ("launchctl", "print", f"gui/501/{label}"),
+        code=1,
+        out=f"state = not running\n\tlast exit code = {code}\n",
+    )
+
+
+def test_verify_counts_a_socket_activated_service_as_active(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A socket-activated job between connections is listening, never inactive."""
+    _register(
+        repo,
+        "socket-listener",
+        host_entry={"service": "local.socket-listener", "socketActivated": True},
+    )
+    assert _run("verify", "socket-listener") == 0
+    captured = capsys.readouterr()
+    assert "socket-listener" not in captured.err
+    assert "verify summary: 0 inactive, 1 active" in captured.out
+    assert "all services active" in captured.out
+
+
+def test_verify_counts_an_on_demand_service_as_active(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An on-demand job launchd starts only on request is active while stopped."""
+    _register(
+        repo,
+        "on-demand",
+        host_entry={"service": "local.on-demand", "onDemand": True},
+    )
+    _exited(runner, "local.on-demand", 0)
+    assert _run("verify", "on-demand") == 0
+    captured = capsys.readouterr()
+    assert "on-demand" not in captured.err
+    assert "verify summary: 0 inactive, 1 active" in captured.out
+
+
+def test_verify_keeps_a_scheduled_oneshot_active_between_runs(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A timer between runs is its steady state, not an inactivity finding."""
+    _register(
+        repo,
+        "scheduled-sweep",
+        host_entry={"service": "local.scheduled-sweep"},
+        firing="timer",
+    )
+    _exited(runner, "local.scheduled-sweep", 0)
+    assert _run("verify", "scheduled-sweep") == 0
+    captured = capsys.readouterr()
+    assert "scheduled-sweep" not in captured.err
+    assert "verify summary: 0 inactive, 1 active" in captured.out
+
+
+def test_verify_reports_a_real_exit_as_inactive(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An on-demand job that exited non-zero is still an inactivity finding."""
+    _register(
+        repo,
+        "crashy",
+        host_entry={"service": "local.crashy", "onDemand": True},
+    )
+    _exited(runner, "local.crashy", 1)
+    assert _run("verify", "crashy") == 1
+    captured = capsys.readouterr()
+    assert "crashy — inactive, state=not running, exit=1" in captured.err
+    assert "verify summary: 1 inactive, 0 active" in captured.out
+
+
+def test_verify_advises_status_when_a_service_captures_no_logs(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A service with no log store is pointed at ``status``, not an empty ``logs``."""
+    _register(
+        repo,
+        "quiet-daemon",
+        host_entry={"service": "local.quiet-daemon"},
+        logging={"capture": "none"},
+    )
+    _exited(runner, "local.quiet-daemon", 1)
+    assert _run("verify", "quiet-daemon") == 1
+    err = capsys.readouterr().err
+    assert "check 'nucleus svc status quiet-daemon'" in err
+    assert "nucleus svc logs" not in err
+
+
+def test_verify_advises_logs_when_a_service_keeps_a_log_dir(
+    macos: None,
+    repo: Path,
+    home: Path,
+    runner: Runner,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A captured service with log files is pointed at ``logs``."""
+    _register(
+        repo,
+        "noisy-daemon",
+        host_entry={"service": "local.noisy-daemon"},
+        logging={"dirs": {"user": ["noisy-daemon"], "system": []}},
+    )
+    _exited(runner, "local.noisy-daemon", 1)
+    directory = home / "logs" / "noisy-daemon"
+    directory.mkdir(parents=True)
+    (directory / "stdout.log").write_text("boom\n", encoding="utf-8")
+    assert _run("verify", "noisy-daemon") == 1
+    err = capsys.readouterr().err
+    assert "check 'nucleus svc logs noisy-daemon'" in err
+    assert "nucleus svc status" not in err

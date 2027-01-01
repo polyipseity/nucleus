@@ -7,8 +7,10 @@ and SYSTEM roots from :mod:`nucleus.core.roots`, the log roots from
 user's USER store; ``system_root`` has no override.
 """
 
+import getpass
 import os
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -17,9 +19,11 @@ from nucleus_svc import console
 
 """Public API of this module."""
 __all__ = (
+    "InvokingUser",
     "boot_id",
     "elevated",
     "host_name",
+    "invoking_user",
     "log_dir",
     "real_uid",
     "repository_root",
@@ -80,6 +84,42 @@ def real_uid() -> int:
         if sudo_uid.isdigit():
             return int(sudo_uid)
     return uid()
+
+
+@dataclass(frozen=True, slots=True)
+class InvokingUser:
+    """The user a command acts for, by login name and numeric uid."""
+
+    name: str
+    uid: int
+
+
+def invoking_user() -> InvokingUser | None:
+    """Return the invoking user, or ``None`` when an elevated run cannot name it.
+
+    WHY one resolver: the user registry lookup reads the login name while the
+    launchd user domain needs the uid, and two independent guesses would
+    disagree about which user a prefix expansion stands for. ``SUDO_USER`` and
+    ``SUDO_UID`` name the real user under sudo, so they win when present; the
+    current uid answers otherwise. An elevated run that carries no ``SUDO_UID``
+    is unresolved rather than guessed at as root or as nobody.
+    """
+    sudo_name = os.environ.get("SUDO_USER", "")
+    sudo_uid = os.environ.get("SUDO_UID", "")
+    if sudo_uid.isdigit():
+        return InvokingUser(name=sudo_name or _login_name(), uid=int(sudo_uid))
+    if elevated():
+        return None
+    name = sudo_name or _login_name()
+    return InvokingUser(name=name, uid=uid()) if name else None
+
+
+def _login_name() -> str:
+    """Return the login name of the current process, empty when none is known."""
+    try:
+        return getpass.getuser()
+    except OSError:
+        return ""
 
 
 def elevated() -> bool:

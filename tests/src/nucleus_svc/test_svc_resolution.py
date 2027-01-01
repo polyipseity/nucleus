@@ -357,7 +357,7 @@ def test_zero_instances_list_restart_and_verify(tmp_path: Path) -> None:
     rc, output = ws.run_cli("verify", "cloud-drive", live="")
     assert rc == 0, output
     assert "no instances found" in output, output
-    assert "verify summary: 0 changed, 0 unchanged" in output, output
+    assert "verify summary: 0 inactive, 0 active" in output, output
 
 
 def test_unknown_names_and_mistyped_instances_fail(tmp_path: Path) -> None:
@@ -475,7 +475,7 @@ def test_configured_but_not_loaded_mounts(tmp_path: Path) -> None:
     rc, output = ws.run_cli("verify", "cloud-drive", sudo_user="test-user", live="")
     assert rc == 1, output
     assert "configured but not loaded" in output, output
-    assert "verify summary: 3 changed, 0 unchanged" in output, output
+    assert "verify summary: 3 inactive, 0 active" in output, output
     rc, output = ws.run_cli(
         "status", "local.cloud-mount.NotDeclared", sudo_user="test-user", live=""
     )
@@ -488,7 +488,7 @@ def test_verify_reports_inactive_and_active_diagnostics(tmp_path: Path) -> None:
     rc, output = ws.run_cli("verify", "plain-service", live="", failing="local.plain")
     assert rc == 1, output
     assert "plain-service" in output and "inactive" in output, output
-    assert "verify summary: 1 changed, 0 unchanged" in output, output
+    assert "verify summary: 1 inactive, 0 active" in output, output
     rc, output = ws.run_cli("verify", "plain-service", live="local.plain", failing="")
     assert rc == 0, output
-    assert "verify summary: 0 changed, 1 unchanged" in output, output
+    assert "verify summary: 0 inactive, 1 active" in output, output

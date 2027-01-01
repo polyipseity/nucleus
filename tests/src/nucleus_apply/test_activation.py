@@ -1278,6 +1278,39 @@ def test_hook_announces_each_step_in_order(
     ]
 
 
+def test_every_activation_step_announces_its_lower_case_display_name(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each announced step reads as a lower-case display name, never its Python key."""
+
+    def noop(_paths: activation.ActivationPaths) -> int:
+        """Succeed without touching the host."""
+        return 0
+
+    monkeypatch.setattr(
+        activation,
+        "_STEPS",
+        MappingProxyType({key: noop for key in activation._STEPS}),
+    )
+    assert set(activation._STEP_NAMES) == set(activation._STEPS)
+    for hook, steps in activation._HOOKS.items():
+        document = (
+            _nixos_paths_file(tmp_path)
+            if hook.startswith("nixos")
+            else _activate_paths_file(tmp_path)
+        )
+        assert activation.run(hook, document) == 0
+        names = [
+            line.removeprefix("activation: ")
+            for line in capsys.readouterr().out.splitlines()
+        ]
+        assert names == [activation._STEP_NAMES[step] for step in steps], hook
+        for name in names:
+            assert name == name.lower() and "_" not in name, name
+
+
 def test_internal_hook_announces_its_label(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

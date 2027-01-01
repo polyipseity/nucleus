@@ -543,7 +543,15 @@ def test_logview_presence_probe_is_hidden_with_background_reason(
     monkeypatch.setattr(logview, "_log_files", lambda *_a: ())
     monkeypatch.setattr(logview, "_unit", lambda *_a: "demo.service")
     monkeypatch.setattr(logview.shutil, "which", lambda name: f"/usr/bin/{name}")
-    assert logview._has_logs({}, "demo", "", sudo_prefix=()) is True
+    row = registry.Row(
+        key="demo",
+        display="Demo",
+        entry={"scope": "user"},
+        instance="demo",
+        row_class="live",
+        firing_kind="daemon",
+    )
+    assert logview.has_logs({}, row, sudo_prefix=()) is True
     assert seen[0][0] == (
         "journalctl",
         "-u",
@@ -559,7 +567,15 @@ def test_logview_presence_probe_is_hidden_with_background_reason(
     assert options["label"] == "svc"
     assert options["check"] is False
     seen.clear()
-    assert logview._has_logs({}, "demo", "", sudo_prefix=("sudo", "-n")) is True
+    system_row = registry.Row(
+        key="demo",
+        display="Demo",
+        entry={"scope": "system"},
+        instance="demo",
+        row_class="live",
+        firing_kind="daemon",
+    )
+    assert logview.has_logs({}, system_row, sudo_prefix=("sudo", "-n")) is True
     assert seen[0][0] == (
         "sudo",
         "-n",
