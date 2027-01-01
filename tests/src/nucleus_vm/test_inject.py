@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_vm import context, inject, manifest
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.options import Options
@@ -110,6 +110,7 @@ def _record(
         return process.Completed(tuple(argv), code, listing, "")
 
     monkeypatch.setattr(inject, "_execute", fake_execute)
+    monkeypatch.setattr(inject, "_probe", fake_execute)
     return ran
 
 
@@ -585,6 +586,23 @@ def test_macos_errors_without_a_type_base(
 
     with pytest.raises(inject.console.VmError):
         inject.run(Options())
+
+
+def test_the_probe_commands_are_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registered and running listings feed parsing, so neither prints."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with no output."""
+        calls.append(dict(options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(inject.stream, "run", run)
+    assert inject._probe(["tart", "list"]).ok
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
 
 
 def test_the_running_probe_reads_the_libvirt_names(

@@ -288,7 +288,7 @@ def test_the_entry_point_reports_an_undefined_profile(
     )
     assert status == 1
     err = capsys.readouterr().err
-    assert "system/services: error:" in err
+    assert "system services: error:" in err
     assert "Traceback" not in err
 
 
@@ -307,5 +307,5 @@ def test_the_entry_point_reports_a_missing_repository_root(
     )
     assert status == 2
     assert capsys.readouterr().err == (
-        f"system/services: error: nucleus-app-shim: RepoRoot does not exist: {absent}\n"
+        f"system services: error: nucleus-app-shim: RepoRoot does not exist: {absent}\n"
     )

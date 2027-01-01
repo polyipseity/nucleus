@@ -7,7 +7,9 @@ from typing import NoReturn
 import pytest
 
 from nucleus.core import process, stream, sudo
-from nucleus_apply import env, nix, rebuild
+from nucleus.core.identity import Identity
+from nucleus.core.progress import Progress
+from nucleus_apply import env, nix, rebuild, stages
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -45,25 +47,26 @@ def test_a_clean_run_is_one_attempt(
             ("build", "./src#probe"),
             as_root=False,
             prefix=sudo.SUDO_PREFIX,
+            label=stages.REBUILD.name,
         ).returncode
         == 0
     )
     assert len(attempts) == 1
     options = attempts[0]
     assert options["display"] is stream.Display.LIVE
-    assert options["label"] == "apply"
+    assert options["label"] == "rebuild"
     assert isinstance(options["env"], dict)
     assert options["env"]["NIX_PATH"] == "nixpkgs=/nix/store/pinned-nixpkgs"
     assert options["env"][sudo.NONINTERACTIVE_ENV] == "1"
     assert options["watch"] is None
     assert options["check"] is False
-    assert options["progress_seconds"] is None
+    assert options["progress"] is None
 
 
-def test_the_progress_interval_reaches_the_child(
+def test_the_stage_progress_reaches_the_child(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A stage heartbeat interval is forwarded to the one supervised child."""
+    """The stage progress object is forwarded to the one supervised child."""
     attempts: list[dict[str, object]] = []
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
@@ -71,6 +74,7 @@ def test_the_progress_interval_reaches_the_child(
         attempts.append(options)
         return _completed(0)
 
+    stage_progress = Progress(Identity("rebuild", "rebuild"), interval=60.0)
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", fake)
     nix.run(
@@ -78,9 +82,10 @@ def test_the_progress_interval_reaches_the_child(
         ("build", "./src#probe"),
         as_root=False,
         prefix=sudo.SUDO_PREFIX,
-        progress_seconds=60.0,
+        label=stages.REBUILD.name,
+        progress=stage_progress,
     )
-    assert attempts[0]["progress_seconds"] == 60.0
+    assert attempts[0]["progress"] is stage_progress
 
 
 def test_an_unrelated_failure_is_not_retried(
@@ -102,6 +107,7 @@ def test_an_unrelated_failure_is_not_retried(
             ("build", "./src#probe"),
             as_root=False,
             prefix=sudo.SUDO_PREFIX,
+            label=stages.REBUILD.name,
         ).returncode
         == 42
     )
@@ -136,6 +142,7 @@ def test_the_signature_gets_exactly_one_repair_attempt(
             ("build", "./src#probe"),
             as_root=False,
             prefix=sudo.SUDO_PREFIX,
+            label=stages.REBUILD.name,
         ).returncode
         == 0
     )
@@ -161,6 +168,7 @@ def test_a_failed_repair_reports_the_original_status(
         ("build", "./src#probe"),
         as_root=False,
         prefix=sudo.SUDO_PREFIX,
+        label=stages.REBUILD.name,
     )
     assert returned is first
     assert returned.returncode == 42
@@ -198,6 +206,7 @@ def test_the_watch_reaches_the_runner(
             ("build", "./src#probe"),
             as_root=False,
             prefix=sudo.SUDO_PREFIX,
+            label=stages.REBUILD.name,
             watch=watch,
         ).returncode
         == 0
@@ -215,6 +224,7 @@ def test_the_unprivileged_argv_is_nix_with_the_dirty_warning(
         ("build", "./src#probe"),
         as_root=False,
         prefix=sudo.SUDO_PREFIX,
+        label=stages.REBUILD.name,
     ) == (
         "nix",
         "--option",
@@ -238,6 +248,7 @@ def test_the_privileged_argv_forwards_the_configuration(
         as_root=True,
         config="max-jobs = 4",
         prefix=sudo.SUDO_PREFIX,
+        label=stages.REBUILD.name,
     )
     assert argv[:4] == (*sudo.SUDO_PREFIX, "-H", "env")
     assert f"{sudo.NONINTERACTIVE_ENV}=1" in argv
@@ -280,7 +291,9 @@ def test_the_pin_environment_wins_over_the_eval(
         "run",
         lambda argv, **options: calls.append(tuple(argv)) or _completed(0),
     )
-    assert nix._nixpkgs(tmp_path) == "/nix/store/pinned-nixpkgs"
+    assert (
+        nix._nixpkgs(tmp_path, label=stages.REBUILD.name) == "/nix/store/pinned-nixpkgs"
+    )
     assert calls == []
 
 
@@ -298,7 +311,10 @@ def test_a_missing_pin_evaluates_hidden_and_keeps_its_answer_off_the_console(
         return _completed(0, stdout="/nix/store/evaluated-nixpkgs\n")
 
     monkeypatch.setattr(nix.stream, "run", fake)
-    assert nix._nixpkgs(tmp_path) == "/nix/store/evaluated-nixpkgs"
+    assert (
+        nix._nixpkgs(tmp_path, label=stages.REBUILD.name)
+        == "/nix/store/evaluated-nixpkgs"
+    )
     argv, options = calls[0]
     assert argv == (
         "nix",
@@ -310,7 +326,7 @@ def test_a_missing_pin_evaluates_hidden_and_keeps_its_answer_off_the_console(
     assert "cwd" not in options
     assert options["display"] is stream.Display.HIDDEN
     assert options["reason"] is stream.HiddenReason.PROTOCOL
-    assert options["label"] == "apply"
+    assert options["label"] == "rebuild"
     assert options["check"] is True
     assert "out" not in options and "err" not in options
     assert options["report"] is None
@@ -337,7 +353,7 @@ def test_a_missing_pin_eval_failure_reports_the_concrete_error(
 
     monkeypatch.setattr(nix.stream, "run", fail)
     with pytest.raises(nix.ApplyError, match="path does not contain a flake"):
-        nix._nixpkgs(tmp_path)
+        nix._nixpkgs(tmp_path, label=stages.REBUILD.name)
 
 
 def test_nix_run_returns_completed_and_fatal_caller_raises_command_failed(
@@ -357,6 +373,7 @@ def test_nix_run_returns_completed_and_fatal_caller_raises_command_failed(
         ("build", "./src#probe"),
         as_root=False,
         prefix=sudo.SUDO_PREFIX,
+        label=stages.REBUILD.name,
     )
     assert returned is completed
     with pytest.raises(process.CommandFailed) as raised:

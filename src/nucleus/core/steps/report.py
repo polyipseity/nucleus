@@ -3,7 +3,7 @@
 The F1 format lives in :mod:`nucleus.core.output`; this module binds it to a
 command's default label and writes the summary. Every F1 line carries a source
 label: the command itself when no step is involved, or the step's label for a
-step's own messages. A step label is built once by :func:`step_label`, and
+step's own messages. A step label is built once by :func:`label`, and
 prepare probes use :func:`prepare_label`.
 """
 
@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TextIO
 
+from nucleus.core.identity import Identity
 from nucleus.core.output import (
     Level,
     Palette,
@@ -23,11 +24,21 @@ from nucleus.core.steps.registry import Outcome, Status, Step
 from nucleus.core.stream import forward_text
 
 """Public API of this module."""
-__all__ = ("Reporter", "prepare_label", "step_label")
+__all__ = ("Reporter", "label", "prepare_label", "step_label")
 
 
-def step_label(command: str, number: int, name: str) -> str:
-    """Return the F1 label a step's lines carry: ``command[NN name]``."""
+def label(command: str, number: int, identity: Identity) -> str:
+    """Return the F1 label a step's lines carry: ``command[NN display name]``."""
+    return _format_label(command, number, identity.name)
+
+
+def step_label[ContextT](command: str, number: int, step: Step[ContextT]) -> str:
+    """Return the F1 label a step's own lines carry, from its display name."""
+    return _format_label(command, number, step.name)
+
+
+def _format_label(command: str, number: int, name: str) -> str:
+    """Return one step label: the command, the two-digit number, and the name."""
     return f"{command}[{number:02d} {name}]"
 
 
@@ -113,9 +124,7 @@ class Reporter:
         self, steps: Sequence[Step[ContextT]], *, paint: Palette
     ) -> None:
         """Write the closing failure pair: the F1 error line and the failed list."""
-        listed = ", ".join(
-            f"{step.number:02d} {step.id or step.name}" for step in steps
-        )
+        listed = ", ".join(f"{step.number:02d} {step.name}" for step in steps)
         self.error(f"some checks failed: steps {listed}", paint=paint)
         _write(sys.stdout, f"  Failed steps: {listed}\n")
 

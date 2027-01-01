@@ -22,7 +22,7 @@ _ID = "powershell-lint-test"
 _NUMBER = 2
 
 """The step's display name."""
-_NAME = "PowerShell lint (PSSA)"
+_NAME = "PowerShell lint with PSSA"
 
 """The analyzer settings the check reads, relative to the checkout."""
 _SETTINGS = Path("scripts") / "test-PSScriptAnalyzerSettings.psd1"

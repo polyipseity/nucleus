@@ -69,11 +69,10 @@ def _tart_vms(
         return
     completed = stream.run(
         ("tart", "list"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     for name in _tart_names(completed.stdout):
         if name in expected:
@@ -116,11 +115,10 @@ def _libvirt_vms(expected: Sequence[str], *, dry_run: bool) -> None:
         return
     completed = stream.run(
         ("virsh", "list", "--all", "--name"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     for name in (line for line in completed.stdout.splitlines() if line):
         if name in expected:

@@ -82,7 +82,7 @@ def run[ContextT](
     started = time.monotonic()
     index = 0
     for step in schedule:
-        label = step_label(reporter.command, step.number, step.id or step.name)
+        label = step_label(reporter.command, step.number, step)
         state = states[step.number]
         if state is not None:
             reporter.message(state, label=label, paint=paint)

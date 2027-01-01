@@ -10,6 +10,10 @@ import re
 from pathlib import Path
 from typing import cast
 
+import pytest
+
+from nucleus_svc import listing, registry
+
 """Public API of this test module (empty)."""
 __all__ = ()
 
@@ -67,3 +71,17 @@ def test_every_path_the_reference_names_exists() -> None:
 
     assert named
     assert missing == []
+
+
+def test_the_gui_env_login_oneshot_resolves_as_an_idle_oneshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The policy calls gui-env a login one-shot, so verify treats it idle after exit."""
+    monkeypatch.setattr(registry.context, "repository_root", lambda: _REPO_ROOT)
+    monkeypatch.setattr(registry, "configured_mounts", lambda _host: ())
+    loaded = registry.Registry.load("MacBook", sudo_prefix=())
+
+    (row,) = loaded.resolve(("gui-env",))
+
+    assert row.firing_kind == "timer"
+    assert listing.is_idle_oneshot(row)

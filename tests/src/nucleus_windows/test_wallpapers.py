@@ -365,7 +365,7 @@ def test_a_failed_delete_protection_raises_with_both_streams(
         wallpapers.sync_inventory(repo_root=repo, users=[user], decrypt=_decryptor([]))
     message = f"could not apply delete-protection ACL to {target} : denied\n"
     assert str(raised.value) == message
-    assert "Sync-WallpaperInventory: error: " + message in capsys.readouterr().err
+    assert "wallpaper inventory: error: " + message in capsys.readouterr().err
 
 
 def test_no_protection_command_runs_off_windows(

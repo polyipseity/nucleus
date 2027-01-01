@@ -30,7 +30,7 @@ _ID = "nix-tests"
 _NUMBER = 1
 
 """The step's display name."""
-_NAME = "Nix test suite"
+_NAME = "Nix tests"
 
 """A ``builtins.seq`` that discards the ``builtins.deepSeq`` it wraps."""
 _DISCARDED = re.compile(

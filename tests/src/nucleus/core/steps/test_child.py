@@ -106,7 +106,7 @@ def test_empty_child_line_still_names_source(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A blank child line keeps its label, so the reader still sees its source."""
-    label = "test[03 pytest]"
+    label = "test[03 Python tests with pytest]"
     argv = _python("import sys; sys.stdout.write('\\n'); sys.stdout.flush()")
 
     child.run(_Context(label, tmp_path), argv)
@@ -118,7 +118,10 @@ def test_check_and_test_child_probes_stream_live(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A child's marker reaches the console under the step label before it exits."""
-    labels = ("check[01 Code formatting and linting]", "test[03 pytest]")
+    labels = (
+        "check[01 code formatting and linting]",
+        "test[03 Python tests with pytest]",
+    )
     for index, label in enumerate(labels):
         gate = tmp_path / f"gate-{index}"
         ready = tmp_path / f"ready-{index}"

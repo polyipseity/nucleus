@@ -237,7 +237,7 @@ def test_resolver_fails_without_an_installed_command(tmp_path: Path) -> None:
     assert completed.returncode != 0
     flattened = " ".join(re.sub(r"\s*\|\s*", " ", completed.stderr).split())
     assert (
-        "nucleus: shell: error: nucleus command not found; run via nucleus apply"
+        "shell integration: error: nucleus command not found; run via nucleus apply"
         in flattened
     )
 
@@ -250,7 +250,7 @@ def test_resolver_reports_a_failing_installed_command(tmp_path: Path) -> None:
     completed = _run_resolver(profile, command_directory, tmp_path)
     assert completed.returncode != 0
     flattened = " ".join(re.sub(r"\s*\|\s*", " ", completed.stderr).split())
-    assert "nucleus: shell: error: cannot determine the nucleus repository root" in (
+    assert "shell integration: error: cannot determine the nucleus repository root" in (
         flattened
     )
     assert "run via nucleus apply" in flattened

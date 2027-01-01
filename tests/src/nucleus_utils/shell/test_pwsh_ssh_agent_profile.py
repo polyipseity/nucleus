@@ -50,6 +50,7 @@ _SUBSTITUTIONS: tuple[tuple[str, str], ...] = (
     ("__NUCLEUS_PREPEND_PATH__", "# substituted for test"),
     ("__NUCLEUS_APPEND_PATH__", "# substituted for test"),
     ('"__NUCLEUS_LLVM_BIN_DIR__"', '"/tmp"'),
+    ("__NUCLEUS_SHELL_LABEL__", "shell integration"),
 )
 
 

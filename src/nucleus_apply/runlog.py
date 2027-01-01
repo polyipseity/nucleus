@@ -12,6 +12,7 @@ the same one writer counts the dropped bytes for, so the console keeps printing
 past the cap while the log does not.
 """
 
+import re
 import sys
 import threading
 from datetime import UTC, datetime
@@ -23,13 +24,71 @@ from nucleus.core import logs_settings
 from nucleus_apply import console, env
 
 """Public API of this module."""
-__all__ = ("RunLog", "tee")
+__all__ = ("RunLog", "RunLogError", "tee")
 
 """The UTC timestamp format the log name carries."""
 _STAMP = "%Y%m%dT%H%M%SZ"
 
 """The label the run log's closing line carries."""
 _LABEL = "apply"
+
+"""The CSI sequences stripped from a log line, covering SGR colour and erase-line."""
+_CSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+class RunLogError(Exception):
+    """A console write carrying a bare escape byte the run log refuses to store."""
+
+
+class _PlainLines:
+    """Turn console writes into plain complete log lines."""
+
+    def __init__(self, log: logs_settings.CappedLog) -> None:
+        """Write complete lines into ``log`` and hold the pending partial line."""
+        self._log = log
+        self._pending = ""
+        self._transient = False
+
+    def write(self, text: str) -> int:
+        """Buffer ``text`` and write every complete plain line it finishes."""
+        if not text:
+            return 0
+        *complete, tail = text.split("\n")
+        for segment in complete:
+            self._merge(segment)
+            line, self._pending = self._pending, ""
+            self._transient = False
+            self._write_line(line)
+        self._merge(tail)
+        return len(text)
+
+    def _merge(self, segment: str) -> None:
+        """Fold one newline-free ``segment`` into the pending line."""
+        if "\r" in segment:
+            self._pending = segment.rsplit("\r", 1)[-1]
+            self._transient = True
+        elif self._transient:
+            self._pending = segment
+            self._transient = False
+        else:
+            self._pending += segment
+
+    def _write_line(self, line: str) -> None:
+        """Write one line with every CSI sequence removed and no escape byte left."""
+        plain = _CSI.sub("", line)
+        if "\x1b" in plain:
+            raise RunLogError("a bare escape byte reached the run log")
+        self._log.write(plain + "\n")
+
+    def flush(self) -> None:
+        """Flush the log file without writing the pending partial line."""
+        self._log.flush()
+
+    def close(self) -> None:
+        """Drop the pending partial line and flush the log file."""
+        self._pending = ""
+        self._transient = False
+        self._log.flush()
 
 
 class RunLog:
@@ -44,6 +103,7 @@ class RunLog:
         self._handle: logs_settings.CappedLog | None = None
         self._previous_out: TextIO | None = None
         self._previous_err: TextIO | None = None
+        self._tees: list[tee] = []
 
     @classmethod
     def create(cls, root: Path) -> RunLog:
@@ -68,8 +128,11 @@ class RunLog:
         self._previous_out = sys.stdout
         self._previous_err = sys.stderr
         # WHY: the tee implements the console write and stream-query surface sys.stdout uses.
-        sys.stdout = cast(TextIO, tee(self._out, self._handle, self._lock))
-        sys.stderr = cast(TextIO, tee(self._err, self._handle, self._lock))
+        out_tee = tee(self._out, self._handle, self._lock)
+        err_tee = tee(self._err, self._handle, self._lock)
+        self._tees = [out_tee, err_tee]
+        sys.stdout = cast(TextIO, out_tee)
+        sys.stderr = cast(TextIO, err_tee)
         return self
 
     def __exit__(
@@ -84,6 +147,10 @@ class RunLog:
             sys.stdout = self._previous_out
         if self._previous_err is not None:
             sys.stderr = self._previous_err
+        tees = self._tees
+        self._tees = []
+        for stream_tee in tees:
+            stream_tee.close()
         handle = self._handle
         self._handle = None
         if handle is not None:
@@ -109,22 +176,28 @@ class tee:
         """Wrap ``sink`` and mirror every write into the capped run log ``log``."""
         self._sink = sink
         self._log = log
+        self._lines = _PlainLines(log)
         self._lock = lock if lock is not None else threading.RLock()
 
     def write(self, text: str) -> int:
-        """Write ``text`` to the console and the log, flushing both."""
+        """Write ``text`` to the console and the plain complete lines to the log."""
         with self._lock:
             written = self._sink.write(text)
-            self._log.write(text)
+            self._lines.write(text)
             self._sink.flush()
-            self._log.flush()
+            self._lines.flush()
             return written
 
     def flush(self) -> None:
         """Flush both the console and the log."""
         with self._lock:
             self._sink.flush()
-            self._log.flush()
+            self._lines.flush()
+
+    def close(self) -> None:
+        """Drop the pending partial log line so a cut transient never lands on disk."""
+        with self._lock:
+            self._lines.close()
 
     def isatty(self) -> bool:
         """Report whether the wrapped console is a terminal."""

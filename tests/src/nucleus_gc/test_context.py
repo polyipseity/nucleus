@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus_gc import context
 
 """Public API of this test module (empty)."""
@@ -21,6 +22,25 @@ def _checkout(tmp_path: Path, templates: dict[str, str]) -> Path:
         encoding="utf-8",
     )
     return root
+
+
+def test_the_login_probe_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ``id -un`` answer only names the login, so it stays out of the console."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with a login name."""
+        calls.append(dict(options))
+        return process.Completed(
+            argv=tuple(argv), returncode=0, stdout="admin\n", stderr=""
+        )
+
+    monkeypatch.setattr(context.stream, "run", run)
+    assert context._login_from_child() == "admin"
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
 
 
 def test_the_user_log_dir_expands_percent_variables(

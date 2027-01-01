@@ -15,7 +15,7 @@ __all__ = ()
 
 """The missing-uv line, spelled with the step label and an error level."""
 _MISSING_UV = (
-    "Invoke-UvSetup: error: uv not found on PATH, ensure astral-sh.uv was "
+    "uv setup: error: uv not found on PATH, ensure astral-sh.uv was "
     "installed by WinGet DSC before calling this function\n"
 )
 
@@ -133,7 +133,7 @@ def test_a_missing_desired_registry_reports_and_returns(
     root = _repo(tmp_path, registry=False)
     setup_uv.setup_uv(repo_root=root)
     assert capsys.readouterr().err == (
-        "Invoke-UvSetup: error: desired package registry not found at "
+        "uv setup: error: desired package registry not found at "
         f"'{root / 'src' / 'nucleus_packages' / 'desired.json'}'\n"
     )
 
@@ -148,8 +148,7 @@ def test_a_registry_without_a_uv_list_for_the_host_reports_and_returns(
     path.write_text(json.dumps({"uv": {"Linux": []}}), encoding="utf-8")
     setup_uv.setup_uv(repo_root=root)
     assert capsys.readouterr().err == (
-        "Invoke-UvSetup: error: desired package registry has no uv list for host "
-        "'Windows'\n"
+        "uv setup: error: desired package registry has no uv list for host 'Windows'\n"
     )
 
 
@@ -161,7 +160,7 @@ def test_a_non_flake_pin_reports_and_returns(
     root = _repo(tmp_path, entries=[{"name": "yamllint", "pin": "pypi:1.0"}])
     setup_uv.setup_uv(repo_root=root)
     assert capsys.readouterr().err == (
-        "Invoke-UvSetup: error: unsupported pin 'pypi:1.0' for tool 'yamllint', "
+        "uv setup: error: unsupported pin 'pypi:1.0' for tool 'yamllint', "
         "expected 'flake:<node>'\n"
     )
 
@@ -175,7 +174,7 @@ def test_a_flake_pin_without_a_lockfile_reports_and_returns(
     (root / "src" / "flake.lock").unlink()
     setup_uv.setup_uv(repo_root=root)
     assert capsys.readouterr().err == (
-        "Invoke-UvSetup: error: tool 'hermes-agent' is pinned to flake node 'hermes' "
+        "uv setup: error: tool 'hermes-agent' is pinned to flake node 'hermes' "
         f"but '{root / 'src' / 'flake.lock'}' is missing\n"
     )
 
@@ -188,7 +187,7 @@ def test_a_flake_pin_to_a_missing_node_reports_and_returns(
     root = _repo(tmp_path, entries=[{"name": "hermes-agent", "pin": "flake:hermes"}])
     setup_uv.setup_uv(repo_root=root)
     assert capsys.readouterr().err == (
-        "Invoke-UvSetup: error: flake.lock has no locked rev for node 'hermes' "
+        "uv setup: error: flake.lock has no locked rev for node 'hermes' "
         "(pinned by tool 'hermes-agent')\n"
     )
 
@@ -205,7 +204,7 @@ def test_a_flake_pin_to_a_non_github_node_reports_and_returns(
     )
     setup_uv.setup_uv(repo_root=root)
     assert capsys.readouterr().err == (
-        "Invoke-UvSetup: error: flake node 'hermes' is not a github input, cannot "
+        "uv setup: error: flake node 'hermes' is not a github input, cannot "
         "derive an install source for tool 'hermes-agent'\n"
     )
 

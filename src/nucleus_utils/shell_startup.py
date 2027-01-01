@@ -19,7 +19,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import BinaryIO, TextIO, cast
 
-from nucleus.core import stream
+from nucleus.core import identity, stream
 from nucleus_logs import activity
 from nucleus_macos import icloud_hooks
 
@@ -504,7 +504,7 @@ def _diagnostic(level: activity.Level, message: str) -> None:
     word = "" if level == "notice" else f"{level}: "
     text = _NEWLINE_RUN.sub(" ", message)
     target = sys.stdout if level == "notice" else sys.stderr
-    _write_stream(target, f"nucleus: shell: {word}{text}\n")
+    _write_stream(target, f"{identity.SHELL.name}: {word}{text}\n")
 
 
 def run_zsh_scrub_env() -> int:
@@ -686,7 +686,7 @@ def _git_hook_installation_hook(event: str, pwd: Path, session: str) -> None:
         (git, "-C", str(pwd), "rev-parse", "--show-toplevel"),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.BACKGROUND,
-        label="nucleus: git-hook-installation",
+        label=identity.GIT_HOOKS.name,
         check=False,
     )
     if probe.returncode != 0:
@@ -735,7 +735,7 @@ def _git_hook_installation_hook(event: str, pwd: Path, session: str) -> None:
             (prek, "install", "--quiet"),
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.BACKGROUND,
-            label="nucleus: git-hook-installation",
+            label=identity.GIT_HOOKS.name,
             cwd=Path(repo_root),
             check=False,
         )

@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from nucleus.core import jsonio
+from nucleus.core import jsonio, process, stream
 from nucleus_vm import (
     build,
     console,
@@ -672,6 +672,35 @@ def test_redacted_masks_only_the_guest_password() -> None:
     assert build._redacted(argv) == (
         "packer build -var guest_password=<redacted> -var guest_username=user"
     )
+
+
+def test_the_tart_and_release_probes_are_hidden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Tart listing and the GitHub redirect feed parsing, so neither prints."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with an empty or redirect body."""
+        calls.append(dict(options))
+        body = (
+            "location: https://github.com/jqssun/android-lineage-qemu/releases/download/"
+            "tag/boot.img\n"
+            if "-fsI" in argv
+            else ""
+        )
+        return process.Completed(argv=tuple(argv), returncode=0, stdout=body, stderr="")
+
+    monkeypatch.setattr(build.shutil, "which", lambda name: "/usr/bin/tart")
+    monkeypatch.setattr(build.stream, "run", run)
+    assert build._tart_names() == ()
+    assert build._release_tag("boot.img") == "tag"
+    assert len(calls) == 2
+    for options in calls:
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["reason"] is stream.HiddenReason.PROTOCOL
+        assert "out" not in options
+        assert "err" not in options
 
 
 def test_tart_names_are_empty_without_tart(

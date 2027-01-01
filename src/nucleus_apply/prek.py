@@ -7,7 +7,8 @@ The apply already holds the repo root, so the whole step is a manifest probe, a
 import shutil
 from pathlib import Path
 
-from nucleus.core import stream
+from nucleus.core import identity, stream
+from nucleus.core.progress import Progress
 from nucleus_apply import console
 from nucleus_logs import activity
 
@@ -15,7 +16,7 @@ from nucleus_logs import activity
 __all__ = ("install_hooks",)
 
 """The display label every line from this step carries."""
-_LABEL = "nucleus: git-hook-installation"
+_LABEL = identity.GIT_HOOKS.name
 
 """The integration whose plain activity log receives outcome diagnostics."""
 _INTEGRATION = "git-hook-installation"
@@ -26,6 +27,7 @@ def install_hooks(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> None:
     """Install the hooks of the checkout at ``root``.
 
@@ -52,6 +54,7 @@ def install_hooks(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )
     if not completed.ok:
         message = f"failed to install hooks in {root}"

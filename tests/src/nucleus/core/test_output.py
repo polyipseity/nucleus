@@ -9,6 +9,7 @@ from typing import override
 import pytest
 
 from nucleus.core import output
+from nucleus.core.identity import Identity
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import (
     Level,
@@ -42,6 +43,9 @@ PLAIN = Palette(stdout_enabled=False, stderr_enabled=False)
 
 """A palette that colours both streams."""
 COLOURED = Palette(stdout_enabled=True, stderr_enabled=True)
+
+"""The progress identity the transient row names."""
+REBUILD = Identity("rebuild", "rebuild")
 
 
 def _printer(
@@ -85,8 +89,18 @@ class _AsciiTerminal(io.StringIO):
 def test_a_transient_line_replaces_a_glyph_the_console_cannot_encode() -> None:
     """A child glyph the console cannot encode reaches it as a replacement."""
     stream = _AsciiTerminal()
-    transient("rebuild: ✓ built", stream=stream)
-    assert stream.getvalue() == "\r\x1b[Krebuild: ? built"
+    transient(
+        stream,
+        REBUILD,
+        "built ✓",
+        paint=PLAIN,
+        columns=80,
+        glyphs=output.UTF8_GLYPHS,
+        elapsed=0.0,
+        age=0.0,
+        frame=0,
+    )
+    assert stream.getvalue() == "\r\x1b[K? rebuild  0s  last output 0s ago  built ?"
 
 
 def test_an_emitted_message_replaces_a_glyph_the_console_cannot_encode() -> None:
@@ -378,18 +392,19 @@ def test_format_message_colours_a_message_by_the_stream_the_level_selects() -> N
 
 
 def test_format_stream_line_bolds_the_label_and_styles_warnings_and_errors() -> None:
-    """A streamed line bolds its label and keeps the level shapes of its text."""
+    """A streamed line bolds its label, dims its text, and keeps the level shapes."""
     coloured = Palette(stdout_enabled=True, stderr_enabled=True)
+    label = f"{ESC}[1m{ESC}[36mapply{ESC}[0m"
     assert format_stream_line("apply", "built", coloured) == (
-        f"{ESC}[1mapply{ESC}[0m: built"
+        f"{label}: {ESC}[2mbuilt{ESC}[0m"
     )
     assert format_stream_line("apply", "error: bad", coloured) == (
-        f"{ESC}[1mapply{ESC}[0m: {ESC}[1m{ESC}[31merror{ESC}[0m: bad"
+        f"{label}: {ESC}[1m{ESC}[31merror{ESC}[0m: {ESC}[2mbad{ESC}[0m"
     )
     assert format_stream_line("apply", "warning: careful", coloured) == (
-        f"{ESC}[1mapply{ESC}[0m: {ESC}[1m{ESC}[33mwarning{ESC}[0m: careful"
+        f"{label}: {ESC}[1m{ESC}[33mwarning{ESC}[0m: {ESC}[2mcareful{ESC}[0m"
     )
-    assert format_stream_line("apply", "", coloured) == (f"{ESC}[1mapply{ESC}[0m:")
+    assert format_stream_line("apply", "", coloured) == f"{label}:"
 
 
 def test_format_stream_line_keeps_plain_text_and_highlights_semantic_spans() -> None:
@@ -398,8 +413,8 @@ def test_format_stream_line_keeps_plain_text_and_highlights_semantic_spans() -> 
         "apply: see 'a' https://x.test"
     )
     assert format_stream_line("apply", "see 'a' https://x.test", COLOURED) == (
-        f"{ESC}[1mapply{ESC}[0m: see {ESC}[34m'a'{ESC}[0m "
-        f"{ESC}[4;36mhttps://x.test{ESC}[0m"
+        f"{ESC}[1m{ESC}[36mapply{ESC}[0m: {ESC}[2msee {ESC}[34m'a'{ESC}[0m{ESC}[2m "
+        f"{ESC}[4;36mhttps://x.test{ESC}[0m{ESC}[0m"
     )
 
 
@@ -735,33 +750,58 @@ def test_duration_renders_a_compact_span(seconds: float, expected: str) -> None:
     assert duration(seconds) == expected
 
 
-def test_a_transient_line_is_rewritten_in_place(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_transient_line_is_rewritten_in_place() -> None:
     """Each transient write returns to column zero and erases what was there."""
-    monkeypatch.setattr(output, "_terminal_width", lambda: 80)
     stream = _Terminal()
-    transient("rebuild: building drv", stream=stream)
-    transient("rebuild: building next", stream=stream)
-    clear_transient(stream=stream)
+    row = "⠋ rebuild  2s  last output 1s ago  "
+    for newest in ("building drv", "building next"):
+        transient(
+            stream,
+            REBUILD,
+            newest,
+            paint=PLAIN,
+            columns=80,
+            glyphs=output.UTF8_GLYPHS,
+            elapsed=2.0,
+            age=1.0,
+            frame=0,
+        )
+    clear_transient(stream)
     assert stream.getvalue() == (
-        "\r\x1b[Krebuild: building drv\r\x1b[Krebuild: building next\r\x1b[K"
+        f"\r\x1b[K{row}building drv\r\x1b[K{row}building next\r\x1b[K"
     )
 
 
-def test_a_long_transient_line_is_clipped_to_the_terminal(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A line wider than the terminal is shortened so it cannot wrap."""
-    monkeypatch.setattr(output, "_terminal_width", lambda: 20)
+def test_a_long_transient_line_is_clipped_to_the_terminal() -> None:
+    """A row wider than the terminal is shortened so it cannot wrap."""
     stream = _Terminal()
-    transient("rebuild: " + "x" * 40, stream=stream)
-    assert stream.getvalue() == "\r\x1b[Krebuild: " + "x" * 7 + "..."
+    transient(
+        stream,
+        REBUILD,
+        "x" * 40,
+        paint=PLAIN,
+        columns=20,
+        glyphs=output.UTF8_GLYPHS,
+        elapsed=2.0,
+        age=1.0,
+        frame=0,
+    )
+    assert stream.getvalue() == "\r\x1b[K⠋ rebuild  2s  la..."
 
 
 def test_a_redirected_stream_gets_no_escapes() -> None:
-    """A sink that is not a terminal receives neither the line nor the erase."""
+    """A sink that is not a terminal receives neither the row nor the erase."""
     stream = io.StringIO()
-    transient("rebuild: building drv", stream=stream)
-    clear_transient(stream=stream)
+    transient(
+        stream,
+        REBUILD,
+        "building drv",
+        paint=PLAIN,
+        columns=80,
+        glyphs=output.UTF8_GLYPHS,
+        elapsed=0.0,
+        age=0.0,
+        frame=0,
+    )
+    clear_transient(stream)
     assert stream.getvalue() == ""

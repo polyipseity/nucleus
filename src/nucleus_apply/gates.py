@@ -12,6 +12,7 @@ from typing import cast
 
 from nucleus.core import jsonio, process, services, stream, sudo
 from nucleus.core.command import command_argv
+from nucleus.core.progress import Progress
 from nucleus_apply import console
 from nucleus_apply.console import ApplyError
 from nucleus_svc import registry as registry_module
@@ -36,6 +37,7 @@ def clear(
     *,
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> tuple[str, ...]:
     """Clear every managed enable gate for ``host`` and return the targets cleared.
 
@@ -56,6 +58,7 @@ def clear(
             check=False,
             report=report,
             stage=stage,
+            progress=progress,
         )
         if not enabled.ok:
             console.die(f"could not enable {target}", label=_LABEL)
@@ -70,6 +73,7 @@ def repair(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "rebuild",
+    progress: Progress | None = None,
 ) -> None:
     """Start every ``targets`` entry the rebuild left unloaded.
 
@@ -98,6 +102,7 @@ def repair(
                 check=False,
                 report=report,
                 stage=stage,
+                progress=progress,
             )
             if not started.ok:
                 console.die(f"could not start {target}", label=_LABEL)

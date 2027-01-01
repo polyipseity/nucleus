@@ -96,8 +96,8 @@ def test_the_check_registry_owns_the_ruff_and_ty_steps() -> None:
     """Steps 04 and 06 register the ruff and ty checks."""
     names = {step.number: step.name for step in registered_check_steps()}
 
-    assert names[4] == "Python lint (ruff)"
-    assert names[6] == "Python type check (ty)"
+    assert names[4] == "Python lint with ruff"
+    assert names[6] == "Python type check with ty"
 
 
 def test_the_test_registry_owns_the_pytest_step() -> None:

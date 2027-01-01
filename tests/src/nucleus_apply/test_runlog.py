@@ -39,6 +39,118 @@ def _log_for(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return logs
 
 
+class _TestTee:
+    """A tee over a scratch console and a capped scratch log the test can close."""
+
+    def __init__(self, path: Path) -> None:
+        """Hold a scratch console and the capped log at ``path``."""
+        self._log = logs_settings.claim(path, "apply")
+        self._tee = runlog.tee(io.StringIO(), self._log)
+
+    def write(self, text: str) -> int:
+        """Mirror one console write into the log."""
+        return self._tee.write(text)
+
+    def close(self) -> None:
+        """Close the capped log the tee wrote into."""
+        self._log.close()
+
+
+def _tee_for_test(path: Path) -> _TestTee:
+    """Build a tee over a scratch console writing into a capped log at ``path``."""
+    return _TestTee(path)
+
+
+def test_a_transient_row_never_glues_onto_the_next_line(tmp_path: Path) -> None:
+    """A transient row written with a carriage return is dropped before the next line."""
+    path = tmp_path / "log"
+    tee = _tee_for_test(path)
+    tee.write("\r\x1b[Krebuild: copying path '…'")
+    tee.write("\x1b[1mpreflight\x1b[0m: checking pre-flight prerequisites...\n")
+    tee.close()
+    assert path.read_text(encoding="utf-8").splitlines() == [
+        "preflight: checking pre-flight prerequisites..."
+    ]
+
+
+def test_a_second_transient_overwrite_keeps_the_last_only(tmp_path: Path) -> None:
+    """A later carriage-return write replaces the earlier pending transient row."""
+    path = tmp_path / "log"
+    tee = _tee_for_test(path)
+    tee.write("\r\x1b[Krebuild: first")
+    tee.write("\r\x1b[Krebuild: second")
+    tee.write("rebuild: done in 2m31s\n")
+    tee.close()
+    assert path.read_text(encoding="utf-8").splitlines() == ["rebuild: done in 2m31s"]
+
+
+def test_a_split_write_keeps_the_complete_line(tmp_path: Path) -> None:
+    """A line split across writes is buffered until its newline and stripped of colour."""
+    path = tmp_path / "log"
+    tee = _tee_for_test(path)
+    tee.write("\x1b[1msvc\x1b[0m: wa")
+    tee.write("rning: two re")
+    tee.write("asons\n")
+    tee.close()
+    assert path.read_text(encoding="utf-8").splitlines() == [
+        "svc: warning: two reasons"
+    ]
+
+
+def test_a_newline_before_a_carriage_return_keeps_the_complete_line(
+    tmp_path: Path,
+) -> None:
+    """A completed line survives a later carriage-return overwrite in the same write."""
+    path = tmp_path / "log"
+    tee = _tee_for_test(path)
+    tee.write("kept\noverwritten\rpartial\n")
+    tee.close()
+    assert path.read_text(encoding="utf-8").splitlines() == ["kept", "partial"]
+
+
+def test_a_pending_partial_line_is_dropped_at_close(tmp_path: Path) -> None:
+    """A complete line lands in the log and a trailing partial line vanishes at close."""
+    path = tmp_path / "log"
+    tee = _tee_for_test(path)
+    tee.write("started\n\x1b[Ktail without newline")
+    tee.close()
+    assert path.read_text(encoding="utf-8").splitlines() == ["started"]
+
+
+def test_the_real_corrupted_sequence_writes_one_plain_line(tmp_path: Path) -> None:
+    """The transient preflight row and the bold line after it leave one plain line."""
+    path = tmp_path / "log"
+    tee = _tee_for_test(path)
+    tee.write("\r\x1b[Kpreflight: copying path '…'")
+    tee.write("\x1b[1mpreflight\x1b[0m: checking pre-flight prerequisites...\n")
+    tee.close()
+    assert path.read_text(encoding="utf-8") == (
+        "preflight: checking pre-flight prerequisites...\n"
+    )
+
+
+def test_a_bare_escape_byte_is_refused(tmp_path: Path) -> None:
+    """An escape byte no CSI pattern strips fails the log instead of reaching the file."""
+    path = tmp_path / "log"
+    tee = _tee_for_test(path)
+    with pytest.raises(runlog.RunLogError, match="bare escape byte"):
+        tee.write("before\x1b\nafter\n")
+    tee.close()
+
+
+def test_a_partial_console_write_is_dropped_when_the_run_log_exits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A console write with no newline never reaches the log once the run log exits."""
+    _log_for(tmp_path, monkeypatch)
+    console = _Sink()
+    monkeypatch.setattr(sys, "stdout", console)
+    monkeypatch.setattr(sys, "stderr", console)
+    with runlog.RunLog.create(tmp_path) as log:
+        sys.stdout.write("kept\npartial")
+    assert log.path.read_text(encoding="utf-8") == "kept\n"
+
+
 def test_the_tee_mirrors_console_writes_and_restores_streams(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

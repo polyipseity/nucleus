@@ -34,7 +34,7 @@ def _context(root: Path, *, quiet: bool = False) -> RunContext:
     """Return the run's context for ``root``."""
     return RunContext(
         number=3,
-        label="test[03 pytest]",
+        label="test[03 Python tests with pytest]",
         repo_root=root,
         wave=root,
         nix_config="test-nix-config",
@@ -86,7 +86,7 @@ def test_step_03_declares_uv_and_registers_as_step_three() -> None:
     step = next(step for step in registered() if step.id == "pytest")
 
     assert step.number == 3
-    assert step.name == "Python tests (pytest)"
+    assert step.name == "Python tests with pytest"
     assert step.tools == ("uv",)
     assert step.multiplier == 1.0
 
@@ -112,7 +112,7 @@ def test_step_03_runs_pytest_through_uv_without_virtual_env(
     assert options[0]["timeout"] is None
     assert options[0]["check"] is False
     assert options[0]["display"] == stream.Display.LIVE
-    assert options[0]["label"] == "test[03 pytest]"
+    assert options[0]["label"] == "test[03 Python tests with pytest]"
     # WHY the cast: the recorder keeps every option value in one union, so name
     # the shape the step's own ``env`` argument carries and check it at runtime.
     environment = cast("Mapping[str, str]", options[0]["env"])
@@ -120,7 +120,7 @@ def test_step_03_runs_pytest_through_uv_without_virtual_env(
     assert environment["NUCLEUS_KEEP"] == "kept"
     assert environment["NUCLEUS_REPO_ROOT"] == str(tmp_path)
     assert environment["NIX_CONFIG"] == "test-nix-config"
-    assert captured.out == "test[03 pytest]: pytest passed.\n"
+    assert captured.out == "test[03 Python tests with pytest]: pytest passed.\n"
     assert captured.err == ""
 
 
@@ -138,9 +138,9 @@ def test_step_03_streams_child_output_and_the_pass_message(
     captured = capsys.readouterr()
     assert code == 0
     assert captured.out == (
-        "test[03 pytest]: 1 passed\ntest[03 pytest]: pytest passed.\n"
+        "test[03 Python tests with pytest]: 1 passed\ntest[03 Python tests with pytest]: pytest passed.\n"
     )
-    assert captured.err == "test[03 pytest]: warning\n"
+    assert captured.err == "test[03 Python tests with pytest]: warning\n"
 
 
 def test_step_03_keeps_live_child_output_when_quiet(
@@ -157,7 +157,7 @@ def test_step_03_keeps_live_child_output_when_quiet(
     captured = capsys.readouterr()
     assert code == 0
     assert captured.out == (
-        "test[03 pytest]: 1 passed\ntest[03 pytest]: pytest passed.\n"
+        "test[03 Python tests with pytest]: 1 passed\ntest[03 Python tests with pytest]: pytest passed.\n"
     )
     assert captured.err == ""
 
@@ -177,10 +177,10 @@ def test_step_03_streams_child_output_and_returns_the_failure_code(
 
     captured = capsys.readouterr()
     assert code == 2
-    assert captured.out == "test[03 pytest]: FAILED one\n"
+    assert captured.out == "test[03 Python tests with pytest]: FAILED one\n"
     assert captured.err == (
-        "test[03 pytest]: AssertionError\n"
-        "test[03 pytest]: error: pytest failed with exit code 2\n"
+        "test[03 Python tests with pytest]: AssertionError\n"
+        "test[03 Python tests with pytest]: error: pytest failed with exit code 2\n"
     )
 
 
@@ -200,5 +200,5 @@ def test_step_03_reports_a_missing_uv_without_starting_a_child(
     assert calls == []
     assert captured.out == ""
     assert captured.err == (
-        "test[03 pytest]: error: uv is required but was not found in PATH\n"
+        "test[03 Python tests with pytest]: error: uv is required but was not found in PATH\n"
     )

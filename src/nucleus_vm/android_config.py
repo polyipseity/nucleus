@@ -197,12 +197,33 @@ def _execute(argv: Sequence[str], *, timeout: float | None = None) -> Completed:
     """Run one host command and return its captured result.
 
     A command that outlives its deadline reports a failure rather than raising,
-    so a caller sees the timeout as exit 124 instead of an exception.
+    so a caller sees the timeout as exit 124 instead of an exception. Output
+    stays live because these commands mutate guest state and print their own
+    progress.
     """
     try:
         return stream.run(
             tuple(argv),
             display=stream.Display.LIVE,
+            label="vm",
+            timeout=timeout,
+            check=False,
+        )
+    except TimeoutError:
+        return Completed(tuple(argv), returncode=124, stdout="", stderr="timed out")
+
+
+def _host_probe(argv: Sequence[str], *, timeout: float | None = None) -> Completed:
+    """Run one machine-read host command with its output hidden.
+
+    A command that outlives its deadline reports a failure rather than raising,
+    so a caller sees the timeout as exit 124 instead of an exception.
+    """
+    try:
+        return stream.run(
+            tuple(argv),
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
             label="vm",
             timeout=timeout,
             check=False,
@@ -220,12 +241,12 @@ def _state(guest: android.Android) -> str:
     serial = android.adb_serial(guest.vm)
     _execute(("adb", "disconnect", serial), timeout=_PROBE_TIMEOUT)
     _execute(("adb", "connect", serial), timeout=_PROBE_TIMEOUT)
-    listed = _execute(("adb", "devices"), timeout=_PROBE_TIMEOUT).stdout
+    listed = _host_probe(("adb", "devices"), timeout=_PROBE_TIMEOUT).stdout
     for line in listed.splitlines():
         fields = line.split()
         if len(fields) >= 2 and fields[0] == serial:
             return fields[1]
-    state = _execute(("adb", "-s", serial, "get-state"), timeout=_PROBE_TIMEOUT)
+    state = _host_probe(("adb", "-s", serial, "get-state"), timeout=_PROBE_TIMEOUT)
     return state.stdout.strip() or "offline"
 
 
@@ -902,7 +923,7 @@ def _smoke_test_development(guest: android.Android) -> None:
     )
     _execute(argv)
     guest.poll(_SETTLE_SECONDS)
-    logcat = _execute(("adb", "-s", serial, "logcat", "-d", "-t", "30")).stdout
+    logcat = _host_probe(("adb", "-s", serial, "logcat", "-d", "-t", "30")).stdout
     if "failed to set system property" in logcat:
         raise console.VmError(
             "Developer options smoke test failed, Settings property write error, "

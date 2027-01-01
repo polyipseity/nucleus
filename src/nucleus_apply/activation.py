@@ -20,6 +20,8 @@ from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.platform_ import Host
+from nucleus.core.progress import Progress
+from nucleus_apply import stages
 from nucleus_logs import console as logs_console
 from nucleus_logs import tree
 from nucleus_logs.console import LogsError
@@ -160,16 +162,6 @@ _COLOR_SYNC_PLIST = Path("/Library/Preferences/com.apple.ColorSync.DeviceCache.p
 
 """The ColorSync device cache domain the defaults delete removes."""
 _COLOR_SYNC_DOMAIN = "/Library/Preferences/com.apple.ColorSync.DeviceCache"
-
-"""The warn-only line verify_services prints when an instance is inactive."""
-_SERVICES_WARNING = (
-    "svc: some services are inactive, non-fatal, check journalctl for details"
-)
-
-"""The warn-only line verify_nixos_services prints when an instance is inactive."""
-_NIXOS_SERVICES_WARNING = (
-    "svc: warning: some services are inactive, non-fatal, check journalctl for details"
-)
 
 """The keys only the NixOS activation paths document carries."""
 _NIXOS_PATH_KEYS = frozenset(
@@ -344,6 +336,7 @@ def configure_xcode_select(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> int:
     """Select the enhanced apple-sdk as the active developer directory.
 
@@ -355,11 +348,12 @@ def configure_xcode_select(
     completed = stream.run(
         (_XCODE_SELECT, "--switch", str(sdk)),
         display=stream.Display.LIVE,
-        label="activation",
+        label=stages.ACTIVATION.name,
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )
     return completed.returncode
 
@@ -471,6 +465,7 @@ def configure_ssh_access(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> int:
     """Delete the SSH access group so sshd allows every user.
 
@@ -481,11 +476,12 @@ def configure_ssh_access(
     completed = stream.run(
         (_DSEDITGROUP, "-o", "delete", "-q", _SSH_ACCESS_GROUP),
         display=stream.Display.LIVE,
-        label="activation",
+        label=stages.ACTIVATION.name,
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )
     if completed.returncode == 0:
         print(_SSH_REMOVED, flush=True)
@@ -535,6 +531,7 @@ def configure_monitor_color_profile(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> int:
     """Delete the ColorSync device cache when its plist exists.
 
@@ -546,11 +543,12 @@ def configure_monitor_color_profile(
     completed = stream.run(
         (_DEFAULTS, "delete", _COLOR_SYNC_DOMAIN),
         display=stream.Display.LIVE,
-        label="activation",
+        label=stages.ACTIVATION.name,
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )
     return completed.returncode
 
@@ -594,10 +592,12 @@ def ensure_camilladsp_log_dir(_paths: ActivationPaths) -> int:
 
 
 def verify_services(_paths: ActivationPaths) -> int:
-    """Verify the services and warn without failing activation when any is inactive."""
-    code = svc_cli.main(Invocation("svc", ("verify",), frozenset(), {}))
-    if code != 0:
-        sys.stderr.write(f"{_SERVICES_WARNING}\n")
+    """Verify the services and never fail activation when any is inactive.
+
+    WHY no extra line: ``nucleus svc verify`` already names every inactive
+    service and the command to inspect its log.
+    """
+    _discard_verify_status()
     return 0
 
 
@@ -672,11 +672,14 @@ def provision_nixos_log_tree(paths: ActivationPaths) -> int:
 
 
 def verify_nixos_services(_paths: ActivationPaths) -> int:
-    """Verify services and warn without failing NixOS activation when inactive."""
-    code = svc_cli.main(Invocation("svc", ("verify",), frozenset(), {}))
-    if code != 0:
-        sys.stderr.write(f"{_NIXOS_SERVICES_WARNING}\n")
+    """Verify services and never fail NixOS activation when inactive."""
+    _discard_verify_status()
     return 0
+
+
+def _discard_verify_status() -> None:
+    """Run ``nucleus svc verify``, discarding its status because activation continues."""
+    svc_cli.main(Invocation("svc", ("verify",), frozenset(), {}))
 
 
 """The step functions keyed by the name the hook table lists."""

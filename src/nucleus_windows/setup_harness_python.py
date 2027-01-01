@@ -31,7 +31,7 @@ from nucleus_windows.managed_paths import harness_python_exe
 __all__ = ("HarnessPythonSetupError", "HarnessPythonVenv", "setup_harness_python")
 
 """The command label the guard lines carry."""
-_COMMAND = "Invoke-HarnessPythonSetup"
+_COMMAND = "harness Python setup"
 
 """The command label a failed uv child carries."""
 _UV_COMMAND = "uv"

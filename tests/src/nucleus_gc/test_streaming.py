@@ -236,12 +236,12 @@ def test_gc_cache_and_generation_commands_stream(
     assert "cargo-cache gc failed" in err_buf.getvalue()
 
 
-def test_gc_context_probes_stream_live(
+def test_gc_context_probes_stay_hidden(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """A login probe reads through the live runner with clean machine stdout."""
-    out_buf, err_buf = _buffers(monkeypatch)
+    """A login probe reads through the hidden runner with clean machine stdout."""
+    out_buf, _err_buf = _buffers(monkeypatch)
     captured: list[dict[str, Any]] = []
 
     def run(argv: tuple[str, ...], **options: Any) -> process.Completed:
@@ -253,10 +253,11 @@ def test_gc_context_probes_stream_live(
     monkeypatch.setattr(stream, "run", run)
     monkeypatch.delenv("USER", raising=False)
     assert context.login_name() == "configured-user"
-    assert captured[0]["display"] is stream.Display.LIVE
+    assert captured[0]["display"] is stream.Display.HIDDEN
+    assert captured[0]["reason"] is stream.HiddenReason.PROTOCOL
     assert captured[0]["label"] == "gc"
-    assert captured[0]["out"] is err_buf
-    assert captured[0]["err"] is err_buf
+    assert "out" not in captured[0]
+    assert "err" not in captured[0]
     assert out_buf.getvalue() == ""
 
 

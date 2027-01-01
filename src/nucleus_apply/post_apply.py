@@ -8,12 +8,14 @@ records the name without a second line.
 
 import os
 import shutil
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from nucleus.core import stream
+from nucleus.core import output, stream
 from nucleus.core.command import command_argv
-from nucleus_apply import console, jellyfin
+from nucleus.core.progress import Progress
+from nucleus_apply import console, jellyfin, stages
 
 """Public API of this module."""
 __all__ = ("PostApply", "run")
@@ -40,12 +42,18 @@ class _Steps:
 
     root: Path
     report: stream.Report | None = None
+    progress: Progress | None = None
     failed: list[str] = field(default_factory=list)
 
     def jellyfin(self) -> None:
         """Sync the Jellyfin mirror from every user's declarations."""
         try:
-            jellyfin.sync(self.root, report=self.report, stage="post-apply")
+            jellyfin.sync(
+                self.root,
+                report=self.report,
+                stage=stages.POST_APPLY.id,
+                progress=self.progress,
+            )
         except console.ApplyError as error:
             if not error.reported:
                 # WHY re-raised: this arm only owns the failure that already wrote
@@ -53,79 +61,85 @@ class _Steps:
                 raise
             # WHY no line here: the sync reported the cause as an error, so the
             # recorded name is all the run summary still owes the reader.
-            self.failed.append("jellyfin-sync")
+            self.failed.append(f"{stages.JELLYFIN.id}-sync")
 
     def models(self, *, enabled: bool) -> None:
         """Sync the local model catalog, when the operator asked and the tools exist."""
         if not enabled:
-            console.say("--no-ai-sync set, skipping post-apply model sync", label="ai")
+            console.say(
+                "--no-ai-sync set, skipping post-apply model sync", label=stages.AI.name
+            )
             return
         if shutil.which("ollama") is None:
             console.say(
-                "ollama not found in PATH, skipping post-apply model sync", label="ai"
+                "ollama not found in PATH, skipping post-apply model sync",
+                label=stages.AI.name,
             )
             return
-        console.say("post-apply AI model sync", label="ai")
+        console.say("post-apply AI model sync", label=stages.AI.name)
         if not self._logged(self._command("ai", "sync"), report=self.report):
             console.warn(
-                "ai-sync failed: nucleus ai sync exited with an error", label="ai"
+                "ai-sync failed: nucleus ai sync exited with an error",
+                label=stages.AI.name,
             )
-            self.failed.append("ai-sync")
+            self.failed.append(f"{stages.AI.id}-sync")
 
     def replica(self, *, enabled: bool) -> None:
         """Create any missing replica trees, which needs ``--replica-sync``."""
         if not enabled:
             console.say(
                 "skipping post-apply replica sync, pass --replica-sync to run now",
-                label="replica-sync",
+                label=stages.REPLICA_SYNC.name,
             )
             return
         if shutil.which("rclone") is None:
             console.say(
                 "rclone not found in PATH, skipping post-apply replica sync",
-                label="replica-sync",
+                label=stages.REPLICA_SYNC.name,
             )
             return
-        console.say("post-apply replica sync", label="replica-sync")
+        console.say("post-apply replica sync", label=stages.REPLICA_SYNC.name)
         if not self._logged(self._command("cloud", "sync"), report=self.report):
             console.warn(
                 "replica-sync failed: nucleus cloud sync exited with an error",
-                label="replica-sync",
+                label=stages.REPLICA_SYNC.name,
             )
-            self.failed.append("replica-sync")
+            self.failed.append(stages.REPLICA_SYNC.id)
 
     def vm(self, *, setup: bool, sync: bool) -> None:
         """Provision the VMs, or refresh their shared config after a successful rebuild."""
         if setup:
-            console.say("post-apply VM provisioning: setup", label="nucleus vm")
+            console.say("post-apply VM provisioning: setup", label=stages.VM.name)
             if not self._logged(
                 self._command("vm", "setup", "--accept-gsi-license"), report=self.report
             ):
                 console.warn(
                     "vm failed: nucleus vm setup exited with an error",
-                    label="nucleus vm",
+                    label=stages.VM.name,
                 )
-                self.failed.append("vm")
+                self.failed.append(stages.VM.id)
             return
         if not sync:
             console.say(
                 "--no-vm-sync set, skipping post-apply VM config refresh",
-                label="nucleus vm",
+                label=stages.VM.name,
             )
             return
-        console.say("post-apply VM config refresh: sync", label="nucleus vm")
+        console.say("post-apply VM config refresh: sync", label=stages.VM.name)
         if not self._logged(self._command("vm", "sync"), report=self.report):
             console.warn(
-                "vm failed: nucleus vm sync exited with an error", label="nucleus vm"
+                "vm failed: nucleus vm sync exited with an error", label=stages.VM.name
             )
-            self.failed.append("vm")
+            self.failed.append(stages.VM.id)
 
     def gc(self) -> None:
         """Collect caches and generations so a rebuild does not leave them to pile up."""
-        console.say("post-apply garbage collection", label="gc")
+        console.say("post-apply garbage collection", label=stages.GC.name)
         if not self._logged(self._command("gc"), report=self.report):
-            console.warn("gc failed: nucleus gc exited with an error", label="gc")
-            self.failed.append("gc")
+            console.warn(
+                "gc failed: nucleus gc exited with an error", label=stages.GC.name
+            )
+            self.failed.append(stages.GC.id)
 
     def manual(self, manual_host: str) -> None:
         """Print the target host's manual instructions block after a cross-host apply."""
@@ -135,14 +149,16 @@ class _Steps:
         manual = self.root / relative
         if not manual.is_file():
             return
-        console.say(
-            "steps apply cannot run, everything else is converged", label="manual"
-        )
         text = manual.read_text(encoding="utf-8")
-        print(text, end="")
+        if not text:
+            return
+        out = sys.stdout
+        paint = output.palette_for(out, sys.stderr)
+        output.write_rule(out, stages.MANUAL, "steps apply cannot run", paint=paint)
+        output.write_text(out, text)
         if not text.endswith("\n"):
-            print()
-        console.say("end of manual steps", label="manual")
+            output.write_text(out, "\n")
+        output.write_rule(out, stages.MANUAL, "", paint=paint)
 
     def _command(self, command: str, *arguments: str) -> tuple[str, ...]:
         """Return the child argv that runs one nucleus command from this checkout."""
@@ -158,7 +174,8 @@ class _Steps:
             merge=True,
             check=False,
             report=report,
-            stage="post-apply",
+            stage=stages.POST_APPLY.id,
+            progress=self.progress,
         ).ok
 
     def _environment(self) -> dict[str, str]:
@@ -177,11 +194,12 @@ def run(
     vm_setup: bool = False,
     manual_host: str = "",
     report: stream.Report | None = None,
-    stage: str = "post-apply",
+    stage: str = stages.POST_APPLY.id,
+    progress: Progress | None = None,
 ) -> PostApply:
     """Run every post-apply step in its fixed order and record the failures."""
     del stage
-    steps = _Steps(root, report)
+    steps = _Steps(root, report, progress)
     steps.jellyfin()
     steps.models(enabled=ai_sync)
     steps.replica(enabled=replica_sync)

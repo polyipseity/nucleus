@@ -474,20 +474,20 @@ def test_the_registry_steps_run_only_when_the_whole_tree_is_in_scope(
     assert scoped == 0
     assert scoped_output.out.count("not applicable (mode: full)") == 2
     assert (
-        "check[08 Service registry validation]: not applicable (mode: full)"
+        "check[08 service registry validation]: not applicable (mode: full)"
         in scoped_output.out
     )
     assert scoped_output.err == ""
     assert whole == 1
     assert (
-        "check[08 Service registry validation]: error: services.json not found at "
+        "check[08 service registry validation]: error: services.json not found at "
         f"{Path('src/nucleus_svc/services.json')}" in whole_output.err
     )
-    assert "check[15 App auto-start registry validation]: error: " in whole_output.err
+    assert "check[15 app auto-start registry validation]: error: " in whole_output.err
     assert "apps.schema.json" in whole_output.err
     assert (
-        "some checks failed: steps 08 Service registry validation, "
-        "15 App auto-start registry validation"
+        "some checks failed: steps 08 service registry validation, "
+        "15 app auto-start registry validation"
     ) in whole_output.err
 
 

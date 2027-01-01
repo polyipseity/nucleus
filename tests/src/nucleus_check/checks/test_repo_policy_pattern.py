@@ -29,6 +29,7 @@ _EXPECTED = (
     ("activation naming policy", "activation naming policy passed."),
     ("config method compliance", "config method compliance passed."),
     ("logging format policy", "logging format policy passed."),
+    ("label literal policy", "label literal policy passed."),
     ("message wording policy", "message wording policy passed."),
     ("removed skip mechanism", "no removed skip mechanism found."),
     ("nix file structure", "nix file structure passed."),
@@ -112,12 +113,12 @@ def _expected_output(failed: frozenset[str] = frozenset()) -> str:
     """Return the stdout the step writes for a run where ``failed`` rules fire."""
     lines: list[str] = []
     for title, passed in _EXPECTED:
-        lines.append(f"check[12 Repository policy (pattern-based)]: --- {title} ---")
+        lines.append(f"check[12 repository policy pattern rules]: --- {title} ---")
         if title not in failed:
-            lines.append(f"check[12 Repository policy (pattern-based)]: {passed}")
+            lines.append(f"check[12 repository policy pattern rules]: {passed}")
     if not failed:
         lines.append(
-            "check[12 Repository policy (pattern-based)]: repository policy (pattern-based) passed."
+            "check[12 repository policy pattern rules]: repository policy (pattern-based) passed."
         )
     return "".join(f"{line}\n" for line in lines)
 
@@ -159,12 +160,12 @@ def test_step_12_pins_the_release_ages_reference_as_a_fixture(
     assert code == 1
     assert captured.out == _expected_output(frozenset({"config method compliance"}))
     assert captured.err == (
-        "check[12 Repository policy (pattern-based)]: error: release-ages.json : referenced but no "
+        "check[12 repository policy pattern rules]: error: release-ages.json : referenced but no "
         "'# check-suppress:config-method' comment found on or before reference "
         "lines\n"
-        "check[12 Repository policy (pattern-based)]: error: config method compliance check failed, "
+        "check[12 repository policy pattern rules]: error: config method compliance check failed, "
         "error count 1\n"
-        "check[12 Repository policy (pattern-based)]: error: repository policy (pattern-based) check failed\n"
+        "check[12 repository policy pattern rules]: error: repository policy (pattern-based) check failed\n"
     )
 
 
@@ -215,7 +216,7 @@ def test_step_12_registers_under_its_step_number_and_mode() -> None:
     """Step 12 keeps the number, display name, and ``any`` mode it declares."""
     step = next(step for step in registered() if step.number == 12)
 
-    assert step.name == "Repository policy (pattern-based)"
+    assert step.name == "repository policy pattern rules"
     assert step.mode is Mode.ANY
 
 
@@ -401,6 +402,149 @@ def test_logging_format_a_mention_in_prose_is_not_the_guard(tmp_path: Path) -> N
             "(logging-format self-check)"
         )
     ]
+
+
+def test_logging_format_reports_a_python_escape_literal(tmp_path: Path) -> None:
+    """A Python module outside the renderer carrying a raw escape is reported."""
+    _write(tmp_path, "src/nucleus_x/y.py", 'write("\\x1b[1mhi\\x1b[0m")\n')
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/nucleus_x/y.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/nucleus_x/y.py:1: raw escape literal (use the shared renderer)"
+    ]
+
+
+def test_logging_format_reports_a_non_sgr_python_csi_literal(tmp_path: Path) -> None:
+    """A Python CSI literal that is neither SGR nor erase is reported too."""
+    _write(tmp_path, "src/nucleus_x/y.py", 'write("\\x1b[2J")\n')
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/nucleus_x/y.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/nucleus_x/y.py:1: raw escape literal (use the shared renderer)"
+    ]
+
+
+def test_logging_format_allows_the_renderer_and_the_stream_erase(
+    tmp_path: Path,
+) -> None:
+    """The renderer carries SGR while the stream may carry only the erase sequence."""
+    _write(
+        tmp_path,
+        "src/nucleus/core/output.py",
+        'NO_COLOR = environ.get("NO_COLOR")\n_ESC = "\\x1b[1m"\n',
+    )
+    _write(tmp_path, "src/nucleus/core/stream.py", '_ERASE = "\\x1b[K"\n')
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path),
+        True,
+        ("src/nucleus/core/output.py", "src/nucleus/core/stream.py"),
+    )
+
+    assert scanned.report.findings == ()
+
+
+def test_logging_format_reports_sgr_in_the_stream_outside_the_erase(
+    tmp_path: Path,
+) -> None:
+    """The stream module is not allowed a raw SGR literal."""
+    _write(tmp_path, "src/nucleus/core/stream.py", '_SGR = "\\x1b[1m"\n')
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/nucleus/core/stream.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/nucleus/core/stream.py:1: raw escape literal (use the shared renderer)"
+    ]
+
+
+def test_logging_format_reports_an_unlisted_escape_in_an_allowance_file(
+    tmp_path: Path,
+) -> None:
+    """An allowance grants only its named literals, never any escape in the file."""
+    _write(
+        tmp_path,
+        "src/nucleus/core/terminal_state.py",
+        '_AUTOWRAP_ON = "\\x1b[?7h"\n_CLEAR = "\\x1b[2J"\n',
+    )
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/nucleus/core/terminal_state.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        (
+            "src/nucleus/core/terminal_state.py:2: raw escape literal "
+            "(use the shared renderer)"
+        )
+    ]
+
+
+def test_label_literal_reports_an_fstring_and_a_title_case_literal(
+    tmp_path: Path,
+) -> None:
+    """Raw label f-strings and off-policy literals are findings; display names pass."""
+    _write(
+        tmp_path,
+        "src/nucleus_x/y.py",
+        'console.say("one", label=f"{stage}: still running")\n'
+        'console.say("two", label="Caddy Trust")\n'
+        'console.say("three", label="autostart")\n'
+        'console.say("four", label="")\n',
+    )
+
+    scanned = repo_policy_pattern._label_literal(
+        _tree(tmp_path), True, ("src/nucleus_x/y.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/nucleus_x/y.py:1: raw label f-string (use an Identity display name)",
+        "src/nucleus_x/y.py:2: label literal 'Caddy Trust' is not a display name",
+    ]
+
+
+def test_label_literal_reports_a_nucleus_prefixed_literal(tmp_path: Path) -> None:
+    """A label literal starting with the nucleus prefix is reported."""
+    _write(
+        tmp_path,
+        "src/nucleus_x/y.py",
+        'console.say("one", label="nucleus: svc")\n',
+    )
+
+    scanned = repo_policy_pattern._label_literal(
+        _tree(tmp_path), True, ("src/nucleus_x/y.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        (
+            "src/nucleus_x/y.py:1: label literal 'nucleus: svc' starts with "
+            "nucleus: (use the display name)"
+        )
+    ]
+
+
+def test_label_literal_ignores_a_path_outside_the_nucleus_packages(
+    tmp_path: Path,
+) -> None:
+    """A Python file outside the nucleus packages is not a label literal target."""
+    _write(
+        tmp_path,
+        "tests/src/nucleus_x/y.py",
+        'console.say("one", label=f"{stage}: still running")\n',
+    )
+
+    scanned = repo_policy_pattern._label_literal(
+        _tree(tmp_path), True, ("tests/src/nucleus_x/y.py",)
+    )
+
+    assert scanned.report.findings == ()
 
 
 def test_message_wording_reports_a_semicolon_and_a_parenthesis(

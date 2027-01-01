@@ -20,7 +20,7 @@ from nucleus.core.jsonio import JSON
 __all__ = ("DecryptError", "Runner", "decrypted_blob", "secret")
 
 """The command label every chain line carries."""
-_COMMAND = "Get-Secret"
+_COMMAND = "secret decryption"
 
 """The age variable that points sops at an SSH private key."""
 _SSH_KEY_ENV = "SOPS_AGE_SSH_PRIVATE_KEY_FILE"

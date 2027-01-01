@@ -4,8 +4,8 @@ A command owns one registry, so two commands whose step numbers overlap never
 see each other's steps: ``nucleus check`` registers its thirteen and
 ``nucleus test`` its four, and each reads only its own table. The record carries
 every field a command may declare, and a command reads only the fields it
-declares, which is why ``check`` leaves ``id`` empty while ``test`` names every
-step by one.
+declares. Every step carries a kebab-case id for code and a display name for
+the console and log.
 """
 
 from collections.abc import Callable, Mapping
@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from nucleus.core.identity import Identity
 from nucleus.core.platform_ import Host
 
 """Public API of this module."""
@@ -61,8 +62,8 @@ class Step[ContextT]:
     """One step: its identity, applicability, deadline, tools, and body.
 
     ``run`` receives the run's context and the caller's positional paths. ``id``
-    is the stable name a command may select and stream by; ``nucleus check``
-    selects by number, so its steps leave it empty. ``requires`` names the
+    is the kebab-case handle a command selects and streams by, and ``name`` is
+    the display name every console and log line prints. ``requires`` names the
     prerequisite tokens the run must satisfy, each of which skips the step when
     the command's predicate reports it unmet, ``multiplier`` scales the run's
     base deadline within ``scope`` on ``platform``, and ``tools`` are the
@@ -108,10 +109,11 @@ class Registry[ContextT]:
     def register(self, step: Step[ContextT]) -> None:
         """Record ``step``, or raise ``ValueError`` before recording anything.
 
-        The number must fit the two-digit form every step uses, the name must
-        not be empty, an id must be non-empty when given and carry no digit, the
-        multiplier must be positive, every prerequisite must be a known token,
-        and neither a number nor an id another step claims may be reused.
+        The number must fit the two-digit form every step uses, the id must be a
+        required kebab-case handle without a digit, the name must be a display
+        name outside Title Case, the multiplier must be positive, every
+        prerequisite must be a known token, and neither a number nor an id
+        another step claims may be reused.
         """
         _validate(step, self._steps)
         self._steps[step.number] = step
@@ -127,10 +129,11 @@ def _validate[ContextT](
     """Raise ``ValueError`` when ``step`` cannot join ``existing``."""
     if not 1 <= step.number <= 99:
         raise ValueError(f"step number must be 1-99, got {step.number}")
-    if not step.name:
-        raise ValueError("step name must not be empty")
-    if step.id and any(character.isdigit() for character in step.id):
+    if not step.id:
+        raise ValueError(f"step {step.number:02d} must carry a kebab-case id")
+    if any(character.isdigit() for character in step.id):
         raise ValueError(f"step id '{step.id}' contains a forbidden digit")
+    Identity(step.id, step.name)
     if not step.multiplier > 0:
         raise ValueError(
             f"timeout multiplier must be greater than 0, got {step.multiplier!r}"
@@ -144,5 +147,5 @@ def _validate[ContextT](
         raise ValueError(
             f"step number {step.number:02d} is already registered by {owner.name!r}"
         )
-    if step.id and any(other.id == step.id for other in existing.values()):
+    if any(other.id == step.id for other in existing.values()):
         raise ValueError(f"step id '{step.id}' is already registered")

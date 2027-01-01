@@ -53,7 +53,7 @@ __all__ = (
 )
 
 """The command label every reported line carries."""
-_COMMAND = "Invoke-PowerShellModuleSetup"
+_COMMAND = "PowerShell module setup"
 
 """The lockfile holding the ``psgallery`` pins, relative to the repository root."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"

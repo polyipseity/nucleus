@@ -22,6 +22,7 @@ from typing import NoReturn
 
 from nucleus.core import output, stream, terminal_state
 from nucleus.core.output import Level
+from nucleus.core.progress import Progress
 
 """Public API of this module."""
 __all__ = ("Job", "PostActivationError", "run")
@@ -70,6 +71,7 @@ def run(
     package: str,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> None:
     """Run every job of ``package`` in declared order and collect the failures.
 
@@ -99,7 +101,12 @@ def run(
     # too, so one guard spans every job instead of one guard per job.
     with terminal_state.guard():
         failures = _run_jobs(
-            jobs, package=package, source=source, report=report, stage=stage
+            jobs,
+            package=package,
+            source=source,
+            report=report,
+            stage=stage,
+            progress=progress,
         )
     # WHY after the guard: the terminal is repaired before the failure propagates.
     if failures:
@@ -113,12 +120,18 @@ def _run_jobs(
     source: Path,
     report: stream.Report | None,
     stage: str,
+    progress: Progress | None,
 ) -> dict[str, int]:
     """Run every job in declared order and return the failed names with their statuses."""
     failures: dict[str, int] = {}
     for job in jobs:
         status = _run_job(
-            job, package=package, source=source, report=report, stage=stage
+            job,
+            package=package,
+            source=source,
+            report=report,
+            stage=stage,
+            progress=progress,
         )
         if status != 0:
             failures[job.name] = status
@@ -162,7 +175,13 @@ def _source_root(package: str) -> Path:
 
 
 def _run_job(
-    job: Job, *, package: str, source: Path, report: stream.Report | None, stage: str
+    job: Job,
+    *,
+    package: str,
+    source: Path,
+    report: stream.Report | None,
+    stage: str,
+    progress: Progress | None,
 ) -> int:
     """Run one job under this interpreter with a closed stdin and answer its status."""
     return stream.run(
@@ -176,6 +195,7 @@ def _run_job(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     ).returncode
 
 

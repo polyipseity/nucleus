@@ -16,7 +16,7 @@ __all__ = ()
 
 """The missing-rustup line, spelled with the step label and an error level."""
 _MISSING_RUSTUP = (
-    "Invoke-RustupSetup: error: rustup not found on PATH, ensure "
+    "rustup setup: error: rustup not found on PATH, ensure "
     "Rustlang.Rustup was installed by WinGet DSC before calling this function\n"
 )
 

@@ -71,7 +71,7 @@ def test_store_audit_streams_gc_and_restart_operations(
             "launchctl",
             "kickstart",
             "-k",
-            f"system/{store._BUILDER_LABEL}",
+            f"system/{store._BUILDER_DOMAIN}",
         )
     ]
 

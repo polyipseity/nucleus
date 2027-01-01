@@ -164,7 +164,7 @@ def test_enable_module_tree_removal_reports_a_failed_take_ownership(
         pwsh_module_removal.enable_module_tree_removal(_TREE)
     assert str(raised.value) == f"could not take ownership of {_TREE} : denied\n"
     assert capsys.readouterr().err == (
-        f"Invoke-PowerShellModuleSetup: error: could not take ownership of "
+        f"PowerShell module setup: error: could not take ownership of "
         f"{_TREE} : denied\n\n"
     )
 
@@ -179,7 +179,7 @@ def test_enable_module_tree_removal_reports_a_failed_grant(
         pwsh_module_removal.enable_module_tree_removal(_TREE)
     assert str(raised.value) == f"could not grant delete access to {_TREE} : refused"
     assert capsys.readouterr().err == (
-        f"Invoke-PowerShellModuleSetup: error: could not grant delete access to "
+        f"PowerShell module setup: error: could not grant delete access to "
         f"{_TREE} : refused\n"
     )
 
@@ -201,7 +201,7 @@ def test_clear_module_tree_read_only_attribute_warns_without_raising(
     _windows(monkeypatch, [_completed(1, "in use")])
     pwsh_module_removal.clear_module_tree_read_only_attribute(_TREE)
     assert capsys.readouterr().err == (
-        f"Invoke-PowerShellModuleSetup: warning: could not clear the read-only "
+        f"PowerShell module setup: warning: could not clear the read-only "
         f"attribute on {_TREE} : in use\n"
     )
 
@@ -421,7 +421,7 @@ def test_invoke_powershell_module_setup_warns_when_the_lockfile_is_missing(
     pwsh_module_removal.invoke_powershell_module_setup(repo_root=tmp_path)
     assert scripts == []
     assert capsys.readouterr().err == (
-        f"Invoke-PowerShellModuleSetup: warning: lockfile.json not found at "
+        f"PowerShell module setup: warning: lockfile.json not found at "
         f"{tmp_path / 'src' / 'lockfiles' / 'lockfile.json'}\n"
     )
 
@@ -467,8 +467,7 @@ def test_invoke_powershell_module_setup_reports_a_pin_without_a_version(
     )
     assert scripts == []
     assert capsys.readouterr().err == (
-        "Invoke-PowerShellModuleSetup: warning: Pester has no pinned version, "
-        "skipping\n"
+        "PowerShell module setup: warning: Pester has no pinned version, skipping\n"
     )
 
 
@@ -487,8 +486,8 @@ def test_invoke_powershell_module_setup_installs_a_pin_when_nothing_is_present(
     assert "-RequiredVersion '6.2.0'" in scripts[1]
     assert scripts[2].startswith("\nGet-Module -ListAvailable -Name 'Pester'")
     assert capsys.readouterr().out == (
-        "Invoke-PowerShellModuleSetup: installing Pester version 6.2.0...\n"
-        "Invoke-PowerShellModuleSetup: Pester 6.2.0 is installed at CurrentUser "
+        "PowerShell module setup: installing Pester version 6.2.0...\n"
+        "PowerShell module setup: Pester 6.2.0 is installed at CurrentUser "
         "scope\n"
     )
 
@@ -609,7 +608,7 @@ def test_invoke_powershell_module_setup_skips_the_install_when_the_pin_is_conver
     assert len(scripts) == 1
     assert Path(pin).is_dir()
     assert capsys.readouterr().out == (
-        "Invoke-PowerShellModuleSetup: Pester 6.2.0 already converged at "
+        "PowerShell module setup: Pester 6.2.0 already converged at "
         "CurrentUser scope - skipping install\n"
     )
 
@@ -678,12 +677,12 @@ def test_invoke_powershell_module_setup_records_a_failed_removal(
             repo_root=_lockfile(tmp_path, _pins()), module_path=per_user
         )
     assert str(raised.value) == (
-        "Invoke-PowerShellModuleSetup: module convergence failures: 1, so this "
+        "PowerShell module setup: module convergence failures: 1, so this "
         "host is not fully converged. Every sweepable copy was still removed and "
         f"every reachable pin still installed. Failures:\r\n{failure}"
     )
     assert capsys.readouterr().err == (
-        "Invoke-PowerShellModuleSetup: error: could not remove the Pester 6.5.0 "
+        "PowerShell module setup: error: could not remove the Pester 6.5.0 "
         f"copy at {Path(stubborn)}: Access is denied. Evidence: no cause could be "
         "established on this host\n"
     )
@@ -789,7 +788,7 @@ def test_invoke_powershell_module_setup_records_a_pin_that_did_not_land(
             repo_root=_lockfile(tmp_path, _pins()), module_path=per_user
         )
     assert str(raised.value) == (
-        "Invoke-PowerShellModuleSetup: module convergence failures: 1, so this "
+        "PowerShell module setup: module convergence failures: 1, so this "
         "host is not fully converged. Every sweepable copy was still removed and "
         f"every reachable pin still installed. Failures:\r\n{failure}"
     )

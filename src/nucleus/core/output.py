@@ -10,6 +10,8 @@ import os
 import re
 import shutil
 import sys
+import threading
+import weakref
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -17,10 +19,14 @@ from types import MappingProxyType
 from typing import NoReturn, Protocol, TextIO, cast, runtime_checkable
 
 from nucleus.core import jsonio
+from nucleus.core.identity import Identity
 from nucleus.core.jsonio import JSON
 
 """Public API of this module."""
 __all__ = (
+    "ASCII_GLYPHS",
+    "UTF8_GLYPHS",
+    "Glyphs",
     "Level",
     "Palette",
     "Printer",
@@ -31,12 +37,20 @@ __all__ = (
     "emit",
     "format_done",
     "format_message",
+    "format_progress",
+    "format_rule",
+    "format_stage_result",
     "format_stream_line",
     "format_usage",
+    "glyphs_for",
+    "has_transient",
     "palette",
     "palette_for",
+    "terminal_columns",
     "transient",
     "write_json",
+    "write_line",
+    "write_rule",
     "write_text",
 )
 
@@ -133,6 +147,51 @@ _LABEL_FLAG = "-l"
 """The marker the closing ``done`` line paints after the label."""
 _DONE_MARKER = "done"
 
+"""The column count a sink that is not a terminal reports."""
+_DEFAULT_COLUMNS = 80
+
+"""The narrowest terminal column count a rendered row fits."""
+_MIN_COLUMNS = 40
+
+"""The widest terminal column count a rendered row uses."""
+_MAX_COLUMNS = 160
+
+"""The streams that currently show a transient row."""
+_ROWS: weakref.WeakSet[TextIO] = weakref.WeakSet()
+
+"""The lock that keeps the transient-row set safe across reader threads."""
+_ROWS_LOCK = threading.Lock()
+
+
+@dataclass(frozen=True, slots=True)
+class Glyphs:
+    """The glyphs one sink can carry for rules, results, and the progress spinner."""
+
+    rule: str
+    tick: str
+    cross: str
+    spinner: tuple[str, ...]
+    dim_frame: bool
+
+
+"""The rich glyph set for a sink that can encode the box-drawing and tick marks."""
+UTF8_GLYPHS = Glyphs(
+    rule="━",
+    tick="✓",
+    cross="✗",
+    spinner=("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"),
+    dim_frame=True,
+)
+
+"""The ASCII glyph set for a sink whose encoding cannot carry the rich glyphs."""
+ASCII_GLYPHS = Glyphs(
+    rule="-",
+    tick="+",
+    cross="x",
+    spinner=("|", "/", "-", "\\"),
+    dim_frame=False,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class Palette:
@@ -204,9 +263,27 @@ def _is_terminal(stream: object) -> bool:
     return bool(isatty())
 
 
-def _terminal_width() -> int:
-    """Return this process's terminal width in columns, or 80 when unknown."""
-    return shutil.get_terminal_size((80, 24)).columns
+def terminal_columns(stream: TextIO) -> int:
+    """Return the usable column count of ``stream``, clamped to 40 through 160."""
+    if not _is_terminal(stream):
+        return _DEFAULT_COLUMNS
+    width = shutil.get_terminal_size((_DEFAULT_COLUMNS, 24)).columns
+    return max(_MIN_COLUMNS, min(_MAX_COLUMNS, width))
+
+
+def glyphs_for(stream: TextIO) -> Glyphs:
+    """Return the glyph set ``stream`` can encode, falling back to ASCII."""
+    encoding = getattr(stream, "encoding", None)
+    if not isinstance(encoding, str):
+        return UTF8_GLYPHS
+    probe = (
+        UTF8_GLYPHS.rule + UTF8_GLYPHS.tick + UTF8_GLYPHS.cross + UTF8_GLYPHS.spinner[0]
+    )
+    try:
+        probe.encode(encoding)
+    except UnicodeEncodeError:
+        return ASCII_GLYPHS
+    return UTF8_GLYPHS
 
 
 def duration(seconds: float) -> str:
@@ -219,20 +296,93 @@ def duration(seconds: float) -> str:
     return f"{total // 3600}h{total % 3600 // 60:02d}m"
 
 
-def transient(text: str, *, stream: TextIO) -> None:
-    """Rewrite the one transient console line, or write nothing when redirected."""
+def transient(
+    stream: TextIO,
+    identity: Identity,
+    text: str,
+    *,
+    paint: Palette,
+    columns: int,
+    glyphs: Glyphs,
+    elapsed: float,
+    age: float | None,
+    frame: int,
+) -> None:
+    """Rewrite the one transient console row for ``identity`` when ``stream`` is a terminal."""
     if not _is_terminal(stream):
         return
-    width = _terminal_width()
-    clipped = text if len(text) <= width - 1 else text[: width - 4] + "..."
-    write_text(stream, f"\r{_ERASE_LINE}{clipped}")
+    row = format_progress(
+        identity,
+        elapsed=elapsed,
+        age=age,
+        newest=text,
+        frame=frame,
+        paint=paint,
+        glyphs=glyphs,
+        columns=columns,
+    )
+    write_text(stream, f"\r{_ERASE_LINE}{row}")
+    _track_row(stream)
 
 
-def clear_transient(*, stream: TextIO) -> None:
-    """Erase the transient console line, or write nothing when redirected."""
+def clear_transient(stream: TextIO) -> None:
+    """Erase the transient console line and forget it, or write nothing when redirected."""
+    _forget_row(stream)
     if not _is_terminal(stream):
         return
     write_text(stream, f"\r{_ERASE_LINE}")
+
+
+def has_transient(stream: TextIO) -> bool:
+    """Return whether ``stream`` currently shows a transient row."""
+    with _ROWS_LOCK:
+        return stream in _ROWS
+
+
+def write_line(stream: TextIO, text: str) -> None:
+    """Erase ``stream``'s transient row when one is shown, then write ``text``."""
+    if has_transient(stream):
+        clear_transient(stream)
+    write_text(stream, text)
+
+
+def write_rule(
+    stream: TextIO,
+    identity: Identity,
+    text: str,
+    *,
+    paint: Palette,
+) -> None:
+    """Write one full-width rule on ``stream`` framing ``identity``.
+
+    A non-empty ``text`` reads as ``<identity.name>: <text>``, the rule that opens
+    a block; an empty ``text`` writes the closing ``end of <identity.name>`` rule.
+    A non-terminal stream keeps the 80-column width so a captured log carries the
+    same frame.
+    """
+    heading = f"{identity.name}: {text}" if text else f"end of {identity.name}"
+    write_line(
+        stream,
+        format_rule(
+            heading,
+            paint=paint,
+            columns=terminal_columns(stream),
+            glyphs=glyphs_for(stream),
+        )
+        + "\n",
+    )
+
+
+def _track_row(stream: TextIO) -> None:
+    """Record that ``stream`` now shows a transient row."""
+    with _ROWS_LOCK:
+        _ROWS.add(stream)
+
+
+def _forget_row(stream: TextIO) -> None:
+    """Forget that ``stream`` shows a transient row."""
+    with _ROWS_LOCK:
+        _ROWS.discard(stream)
 
 
 def write_text(stream: TextIO, text: str) -> None:
@@ -299,13 +449,13 @@ def emit(
 ) -> None:
     """Write one F1 line to stderr for errors and warnings, and to stdout otherwise."""
     stream = stderr if level in _STDERR_LEVELS else stdout
-    write_text(
+    write_line(
         stream, format_message(command, message, level=level, paint=palette) + "\n"
     )
 
 
 def format_stream_line(label: str, text: str, palette: Palette) -> str:
-    """Return one streamed child line: a bold label and the child's text.
+    """Return one streamed child line: a bold coloured label and dim child text.
 
     A line whose text opens with ``error: `` or ``warning: `` takes that level's
     marker style while keeping the exact plain wording, and every other line
@@ -313,9 +463,83 @@ def format_stream_line(label: str, text: str, palette: Palette) -> str:
     with the label and its colon only.
     """
     if not text:
-        return f"{_paint(palette.stdout_enabled, Style.BOLD, label)}:"
+        return f"{_label(label, palette)}:"
     level, message = _stream_level(text)
-    return format_message(label, message, level=level, paint=palette)
+    enabled = palette.stdout_enabled
+    body = _dim(enabled, _highlight(enabled, message))
+    if level is not None:
+        marker = _paint_emphatic(enabled, _LEVEL_STYLE[level], _LEVEL_MARKER[level])
+        return f"{_label(label, palette)}: {marker}: {body}"
+    return f"{_label(label, palette)}: {body}"
+
+
+def format_stage_result(
+    identity: Identity,
+    *,
+    ok: bool,
+    elapsed: float,
+    detail: str = "",
+    paint: Palette,
+    glyphs: Glyphs,
+) -> str:
+    """Return one stage or step result line with its tick or cross and name."""
+    enabled = paint.stdout_enabled
+    marker = glyphs.tick if ok else glyphs.cross
+    colour = Style.GREEN if ok else Style.RED
+    painted = (
+        f"{_paint(enabled, colour, marker)} {_label(identity.name, paint, colour)}"
+    )
+    if ok:
+        return f"{painted} done in {duration(elapsed)}"
+    if detail:
+        return f"{painted} {detail}"
+    return f"{painted} failed after {duration(elapsed)}"
+
+
+def format_rule(text: str, *, paint: Palette, columns: int, glyphs: Glyphs) -> str:
+    """Return one full-width rule line with ``text`` centred between glyph fills."""
+    return _paint_emphatic(
+        paint.stdout_enabled,
+        Style.CYAN,
+        _rule_line(text, columns=columns, glyphs=glyphs),
+    )
+
+
+def format_progress(
+    identity: Identity,
+    *,
+    elapsed: float,
+    age: float | None,
+    newest: str,
+    frame: int,
+    paint: Palette,
+    glyphs: Glyphs,
+    columns: int,
+) -> str:
+    """Return one progress row: spinner, name, elapsed, age, and newest line."""
+    enabled = paint.stdout_enabled
+    spinner = glyphs.spinner[frame % len(glyphs.spinner)] if glyphs.spinner else ""
+    age_text = "no output yet" if age is None else f"last output {duration(age)} ago"
+    stats = f"  {duration(elapsed)}  {age_text}"
+    tail = f"  {newest}" if newest else ""
+    prefix = f"{spinner} " if spinner else ""
+    plain = f"{prefix}{identity.name}{stats}{tail}"
+    if len(plain) > columns:
+        plain = plain[: max(0, columns - 3)] + "..."
+    name_start = len(prefix)
+    name_end = min(name_start + len(identity.name), len(plain))
+    painted_name = plain[name_start:name_end]
+    rest = plain[name_end:]
+    parts: list[str] = []
+    if spinner:
+        style = Style.DIM if glyphs.dim_frame else Style.CYAN
+        parts.append(_paint(enabled, style, spinner))
+        parts.append(plain[len(spinner) : name_start])
+    if painted_name:
+        parts.append(_label(painted_name, paint))
+    if rest:
+        parts.append(_paint(enabled, Style.DIM, rest))
+    return "".join(parts)
 
 
 def format_done(command: str, *, paint: Palette | None = None) -> str:
@@ -403,8 +627,9 @@ class Printer:
         so the words resolve the label and are then dropped.
         """
         resolved, _message = _parse_call(words, label)
-        self.stdout.write(format_done(self._label(resolved), paint=self.palette) + "\n")
-        self.stdout.flush()
+        write_line(
+            self.stdout, format_done(self._label(resolved), paint=self.palette) + "\n"
+        )
 
     def die(self, *words: str, label: str | None = None) -> NoReturn:
         """Write one ``error`` line to stderr and exit with status 1.
@@ -493,6 +718,32 @@ def _highlight(enabled: bool, text: str) -> str:
         return text
     quoted = _QUOTED.sub(lambda match: _paint(True, Style.BLUE, match.group()), text)
     return _URL.sub(lambda match: _paint(True, Style.ULCYAN, match.group()), quoted)
+
+
+def _label(text: str, paint: Palette, style: Style = Style.CYAN) -> str:
+    """Return ``text`` as a label: bold and coloured in ``style``."""
+    return _paint_emphatic(paint.stdout_enabled, style, text)
+
+
+def _rule_line(text: str, *, columns: int, glyphs: Glyphs) -> str:
+    """Return one rule line with ``text`` centred and glyph fill around it."""
+    fill = max(0, columns - len(text) - 2)
+    if fill < 2:
+        return text[:columns]
+    left = fill // 2
+    right = fill - left
+    return f"{glyphs.rule * left} {text} {glyphs.rule * right}"
+
+
+def _dim(enabled: bool, rendered: str) -> str:
+    """Dim an already-styled span, re-applying dim after each inner reset."""
+    if not enabled:
+        return rendered
+    open_code = f"{_ESC}[{_SGR[Style.DIM]}m"
+    reset = f"{_ESC}[{_SGR[Style.RESET]}m"
+    body = rendered.replace(reset, f"{reset}{open_code}")
+    body = body.removesuffix(open_code)
+    return f"{open_code}{body}{reset}"
 
 
 def _paint_emphatic(enabled: bool, style: Style, text: str) -> str:

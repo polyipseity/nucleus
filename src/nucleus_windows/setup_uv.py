@@ -40,7 +40,7 @@ __all__ = ("setup_uv",)
 _COMMAND = "uv"
 
 """The command label the guard lines carry."""
-_PROBE_COMMAND = "Invoke-UvSetup"
+_PROBE_COMMAND = "uv setup"
 
 """The program name ``uv``, from which the spawnable file is derived."""
 _UV = "uv"

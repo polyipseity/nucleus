@@ -376,6 +376,8 @@ def test_an_account_that_cannot_sign_in_is_an_error(
     server = _Jellyfin()
     server.authenticates = 401
     _patched(monkeypatch, server)
-    with pytest.raises(console.ApplyError, match="cannot sign in to Jellyfin as poly"):
+    with pytest.raises(
+        console.ApplyError, match="Jellyfin rejected the credentials for poly"
+    ):
         jellyfin.sync(_checkout(tmp_path), wait=lambda _s: None)
     assert not [call for call in server.calls if call[1].startswith("/Library")]

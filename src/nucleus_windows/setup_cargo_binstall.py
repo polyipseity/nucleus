@@ -36,7 +36,7 @@ __all__ = ("setup_cargo_binstall",)
 _COMMAND = "cargo-binstall-setup"
 
 """The command label the guard lines carry."""
-_PROBE_COMMAND = "Invoke-CargoBinstallSetup"
+_PROBE_COMMAND = "cargo-binstall setup"
 
 """The consolidated lockfile, relative to the repository root."""
 _LOCKFILE = Path("src") / "lockfiles" / "lockfile.json"

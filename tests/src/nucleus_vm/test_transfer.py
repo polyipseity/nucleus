@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_vm import manifest, transfer
 from nucleus_vm.options import Options
 
@@ -30,6 +30,13 @@ _MANIFEST = '{"VMs": []}\n'
 
 """The canonical NVRAM file name UTM generates on a first import."""
 _NVRAM = "efi_vars.fd"
+
+"""A realistic ``utmctl list`` table with a separator row and a spaced name."""
+_UTM_LIST = """UUID                                    Status    Name
+--------------------------------------  --------  ---------------
+E6F0D7E0-0000-0000-0000-000000000000  stopped   Android
+4A0C1D2E-1111-1111-1111-111111111111  started   NixOS VM
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +146,27 @@ def _darwin(monkeypatch: pytest.MonkeyPatch) -> None:
     """Select the macOS host the UTM branch runs on."""
     monkeypatch.setattr(transfer.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(transfer, "_open_bundle", _record([], True))
+
+
+def test_registered_names_reads_the_name_column(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The registered set holds guest names, not the UUID column."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and return the fixed table."""
+        calls.append(dict(options))
+        return process.Completed(
+            argv=tuple(argv), returncode=0, stdout=_UTM_LIST, stderr=""
+        )
+
+    monkeypatch.setattr(transfer.stream, "run", run)
+    assert transfer._registered_names() == ("Android", "NixOS VM")
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
 
 
 def test_no_descriptors_is_a_notice(

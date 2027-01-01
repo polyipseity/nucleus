@@ -56,7 +56,7 @@ _WALLPAPER_COMMAND = "wallpapers"
 _SYNC_COMMAND = "wallpaper-inventory"
 
 """The label the delete-protection error carries."""
-_SYNC_CONTEXT = "Sync-WallpaperInventory"
+_SYNC_CONTEXT = "wallpaper inventory"
 
 
 class WallpaperError(Exception):

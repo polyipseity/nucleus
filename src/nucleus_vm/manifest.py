@@ -7,8 +7,8 @@ validated where it is used.
 
 import json
 import os
+import re
 import shutil
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +23,7 @@ __all__ = (
     "Vm",
     "find",
     "host_enabled",
+    "parse_utm_list",
     "read",
     "require",
     "running_ids",
@@ -39,6 +40,12 @@ _UTMCTL_ENV = "UTMCTL"
 
 """Where UTM installs ``utmctl`` when the environment names no other path."""
 _UTMCTL_DEFAULT = "/Applications/UTM.app/Contents/MacOS/utmctl"
+
+"""The columns ``utmctl list`` must carry."""
+_UTM_COLUMNS = ("UUID", "Status", "Name")
+
+"""The rule row ``utmctl list`` prints below its header."""
+_UTM_SEPARATOR = re.compile(r"^[-\s]+$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,11 +246,10 @@ def _darwin_running_ids() -> tuple[str, ...]:
     if shutil.which("tart") is not None:
         completed = stream.run(
             ("tart", "list", "--format", "json"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
             label=_LABEL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
         )
         if not completed.ok:
             console.error(
@@ -255,11 +261,10 @@ def _darwin_running_ids() -> tuple[str, ...]:
     if Path(utmctl).is_file() and os.access(utmctl, os.X_OK):
         completed = stream.run(
             (utmctl, "list"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
             label=_LABEL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
         )
         names.extend(_utm_running_names(completed.stdout))
     return tuple(names)
@@ -271,11 +276,10 @@ def _linux_running_ids() -> tuple[str, ...]:
         return ()
     completed = stream.run(
         ("virsh", "list", "--name"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     return tuple(line for line in completed.stdout.splitlines() if line)
 
@@ -299,16 +303,48 @@ def _tart_running_names(text: str) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _utm_running_names(text: str) -> tuple[str, ...]:
-    """Return the third column of every ``utmctl list`` row not marked stopped."""
-    names: list[str] = []
-    for line in text.splitlines()[1:]:
-        columns = line.split()
-        if len(columns) < 3:
+def parse_utm_list(output: str) -> tuple[tuple[str, str, str], ...]:
+    """Parse ``utmctl list`` into ``(uuid, name, status)`` rows by its header.
+
+    Raises:
+        VmError: When the header lacks one of the columns the parser returns, or
+            a data row has a different cell count from the header.
+    """
+    lines = [line for line in output.splitlines() if line.strip()]
+    if not lines:
+        return ()
+    header = _utm_cells(lines[0])
+    missing = [column for column in _UTM_COLUMNS if column not in header]
+    if missing:
+        raise console.VmError(
+            f"utmctl list: header lacks the columns: {', '.join(missing)}"
+        )
+    cells_by_index = tuple(header.index(column) for column in _UTM_COLUMNS)
+    uuid_index, status_index, name_index = cells_by_index
+    rows: list[tuple[str, str, str]] = []
+    for line in lines[1:]:
+        if _UTM_SEPARATOR.fullmatch(line.strip()):
             continue
-        if columns[1] != "stopped":
-            names.append(columns[2])
-    return tuple(names)
+        cells = _utm_cells(line)
+        if len(cells) != len(header):
+            raise console.VmError(
+                f"utmctl list: expected {len(header)} columns, got {len(cells)} "
+                f"in row: {line!r}"
+            )
+        rows.append((cells[uuid_index], cells[name_index], cells[status_index]))
+    return tuple(rows)
+
+
+def _utm_cells(line: str) -> list[str]:
+    """Split one ``utmctl list`` row into cells on runs of two or more spaces."""
+    return [cell for cell in re.split(r"\s{2,}", line.strip()) if cell]
+
+
+def _utm_running_names(text: str) -> tuple[str, ...]:
+    """Return the name of every ``utmctl list`` row not marked stopped."""
+    return tuple(
+        name for _uuid, name, status in parse_utm_list(text) if status != "stopped"
+    )
 
 
 def _text(value: jsonio.JSON | None, field: str) -> str:

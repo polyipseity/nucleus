@@ -20,6 +20,7 @@ __all__ = (
     "Registry",
     "Row",
     "configured_mounts",
+    "firing_kind",
     "gate_targets",
     "live_targets",
     "scope_of",
@@ -39,6 +40,9 @@ _ACCEPTED_TYPES = frozenset(
     }
 )
 
+"""The firing models the services schema enum declares."""
+_FIRING_KINDS = frozenset({"daemon", "timer"})
+
 
 @dataclass(frozen=True, slots=True)
 class Row:
@@ -49,6 +53,8 @@ class Row:
     entry: Mapping[str, jsonio.JSON]
     instance: str
     row_class: str
+    firing_kind: str
+    """The service firing model: ``daemon`` or ``timer``; empty on an error row."""
 
     @property
     def is_error(self) -> bool:
@@ -125,20 +131,22 @@ class Registry:
         """Return every row one registry entry stands for."""
         display = _display(value)
         platform = _host_entry(value)
+        kind = firing_kind(value)
         if platform.get("prefixMatch") is not True:
-            return (Row(key, display, platform, key, "live"),)
+            return (Row(key, display, platform, key, "live", firing_kind=kind),)
         live = supervisor.live_instances(platform, self.sudo_prefix)
         configured = entries.configured_instance_ids(platform, self.mounts)
         rows: list[Row] = [
-            _instance_row(key, display, platform, instance, "live") for instance in live
+            _instance_row(key, display, platform, instance, "live", kind)
+            for instance in live
         ]
         rows.extend(
-            _instance_row(key, display, platform, instance, "configured")
+            _instance_row(key, display, platform, instance, "configured", kind)
             for instance in configured
             if instance not in live
         )
         if not live and not configured:
-            rows.append(Row(key, display, platform, key, "pseudo"))
+            rows.append(Row(key, display, platform, key, "pseudo", kind))
         return tuple(rows)
 
     def _resolve_instance(self, name: str) -> Row:
@@ -155,11 +163,14 @@ class Registry:
         if found is None:
             return _error_row(name, "service not found in registry")
         key, value, platform = found
+        kind = firing_kind(value)
         if name in supervisor.live_instances(platform, self.sudo_prefix):
-            return _instance_row(key, _display(value), platform, name, "live")
+            return _instance_row(key, _display(value), platform, name, "live", kind)
         for expected in entries.configured_instance_ids(platform, self.mounts):
             if expected == name:
-                return _instance_row(key, _display(value), platform, name, "configured")
+                return _instance_row(
+                    key, _display(value), platform, name, "configured", kind
+                )
         prefix = entries.text(platform, "service")
         return _error_row(
             name, f"no such instance with prefix '{prefix}', run 'nucleus svc list'"
@@ -354,6 +365,7 @@ def _for_host(
             "displayName": service.get("displayName"),
             "description": service.get("description"),
             "network": service.get("network"),
+            "firing": service.get("firing"),
             "hostEntry": declared,
         }
     return filtered
@@ -404,6 +416,7 @@ def _instance_row(
     platform: Mapping[str, jsonio.JSON],
     instance: str,
     row_class: str,
+    firing_kind: str,
 ) -> Row:
     """Return one expanded prefix-match row."""
     suffix = services.instance_suffix(platform, instance)
@@ -413,6 +426,7 @@ def _instance_row(
         entry=entries.instance_entry(platform, instance),
         instance=instance,
         row_class=row_class,
+        firing_kind=firing_kind,
     )
 
 
@@ -424,6 +438,31 @@ def _error_row(name: str, message: str) -> Row:
         entry={"error": message},
         instance=name,
         row_class="error",
+        firing_kind="",
+    )
+
+
+def firing_kind(value: jsonio.JSON) -> str:
+    """Return one filtered service row's firing model, ``daemon`` when it declares none.
+
+    Only the schema enum values are accepted; a declared value outside the enum is
+    an error rather than a silent default. WHY a ``None`` firing is ``daemon``: the
+    host filter carries ``firing: None`` for a service that declares the optional
+    field not at all, and services.schema.json gives it the default ``daemon``.
+
+    Raises:
+        SvcError: When the row declares a firing value outside the schema enum.
+    """
+    service = context.object_of(value)
+    if service is None:
+        return "daemon"
+    firing = service.get("firing")
+    if firing is None:
+        return "daemon"
+    if isinstance(firing, str) and firing in _FIRING_KINDS:
+        return firing
+    raise console.SvcError(
+        f"service row declares firing {firing!r}, expected 'daemon' or 'timer'"
     )
 
 

@@ -68,6 +68,17 @@ class Clearer:
             path.unlink()
         return True
 
+    def remove_entries(self, paths: Sequence[Path]) -> int:
+        """Remove every entry in bulk and return how many left."""
+        entries = tuple(paths)
+        for path in entries:
+            self.calls.append(path)
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        return len(entries)
+
 
 def _run(*arguments: str) -> int:
     """Run the command with ``arguments`` and return its status."""
@@ -114,7 +125,7 @@ def test_a_real_run_clears_the_seeded_tool_caches(
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
     clearer = Clearer()
-    monkeypatch.setattr(caches.deletion, "remove", clearer)
+    monkeypatch.setattr(caches.deletion, "remove_entries", clearer.remove_entries)
     roots = _seed_tool_caches(home)
     arguments = tuple(token for token in DISABLE if token != "--no-tool-cache-gc")
     assert _run(*arguments) == 0
@@ -168,6 +179,7 @@ def test_dry_run_names_every_step_in_order(
         return 0
 
     monkeypatch.setattr(artifacts, "vm_artifacts", vm_step)
+    monkeypatch.setattr(caches, "journald_available", lambda: True)
     # WHY the scoop flag: the step exists only on Windows, so leaving it on
     # would add a line this order does not list on that host and nothing else.
     assert _run("--dry-run", "--no-system-gc", "--no-hm-gc", "--no-scoop-gc") == 0
@@ -421,6 +433,7 @@ def test_journald_runs_after_the_user_pass(
 ) -> None:
     """The journal is vacuumed by whichever pass reaches it, never twice."""
     seen: list[str] = []
+    monkeypatch.setattr(caches, "journald_available", lambda: True)
     monkeypatch.setattr(caches, "journald", lambda expiry: seen.append(expiry))
     arguments = tuple(token for token in DISABLE if token != "--no-journald-gc")
     assert _run(*arguments) == 0

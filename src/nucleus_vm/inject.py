@@ -47,10 +47,25 @@ def run(options: Options) -> int:
 
 
 def _execute(argv: Sequence[str]) -> process.Completed:
-    """Run one external command and return its captured result."""
+    """Run one external command and return its captured result.
+
+    Output stays live because these actions mutate a guest and print their own
+    progress.
+    """
     return stream.run(
         argv,
         display=stream.Display.LIVE,
+        label=_LABEL,
+        check=False,
+    )
+
+
+def _probe(argv: Sequence[str]) -> process.Completed:
+    """Run one machine-read command with its output hidden."""
+    return stream.run(
+        argv,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
     )
@@ -169,7 +184,7 @@ def _running_ids(resolved: context.Context) -> tuple[str, ...]:
     found: set[str] = set()
     for argv in commands:
         try:
-            completed = _execute(argv)
+            completed = _probe(argv)
         except OSError:
             continue
         for word in completed.stdout.split():
@@ -390,7 +405,7 @@ def _inject_macos(resolved: context.Context, options: Options, vm: manifest.Vm) 
 def _tart_names() -> tuple[str, ...]:
     """Return the names Tart lists, or an empty tuple when it cannot answer."""
     try:
-        completed = _execute(["tart", "list"])
+        completed = _probe(["tart", "list"])
     except OSError:
         return ()
     lines = completed.stdout.splitlines()[1:]

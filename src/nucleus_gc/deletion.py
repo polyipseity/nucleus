@@ -5,7 +5,9 @@ mistaken deletion stays recoverable. A host with neither is a provisioning
 defect and refuses to delete rather than reaching for ``rm``.
 """
 
+import os
 import shutil
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from nucleus.core import stream
@@ -13,7 +15,10 @@ from nucleus.core.deletion import DELETION_TRANSPORTS
 from nucleus_gc import console
 
 """Public API of this module."""
-__all__ = ("remove",)
+__all__ = ("remove", "remove_entries")
+
+"""The argv byte budget for one removal call, safely under every host's limit."""
+_ARG_BUDGET = 16 * 1024
 
 
 def remove(path: Path, *, recursive: bool = False) -> bool:
@@ -31,6 +36,51 @@ def remove(path: Path, *, recursive: bool = False) -> bool:
         check=False,
     )
     return completed.ok
+
+
+def remove_entries(paths: Sequence[Path]) -> int:
+    """Remove top-level entries in bounded transport calls, returning how many left.
+
+    Transport output streams live under the ``gc`` label, so a failure keeps the
+    transport's own reason before the caller's warning.
+    """
+    entries = tuple(paths)
+    if not entries:
+        return 0
+    executable, name = _transport()
+    flags = _flags(name, recursive=True)
+    for chunk in _chunks(executable, flags, entries):
+        stream.run(
+            (executable, *flags, "--", *(str(path) for path in chunk)),
+            display=stream.Display.LIVE,
+            label="gc",
+            check=False,
+        )
+    return len(entries) - sum(1 for path in entries if path.exists())
+
+
+def _chunks(
+    executable: str, flags: tuple[str, ...], entries: Sequence[Path]
+) -> Iterator[tuple[Path, ...]]:
+    """Yield bounded groups of entries whose argument vector fits the budget."""
+    base = _argv_bytes((executable, *flags, "--"))
+    used = base
+    chunk: list[Path] = []
+    for entry in entries:
+        size = _argv_bytes((str(entry),))
+        if chunk and used + size > _ARG_BUDGET:
+            yield tuple(chunk)
+            chunk = []
+            used = base
+        chunk.append(entry)
+        used += size
+    if chunk:
+        yield tuple(chunk)
+
+
+def _argv_bytes(arguments: Sequence[str]) -> int:
+    """Return the bytes the arguments take in a child's argument vector."""
+    return sum(len(os.fsencode(argument)) + 1 for argument in arguments)
 
 
 def _transport() -> tuple[str, str]:

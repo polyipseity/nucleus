@@ -18,9 +18,11 @@ import stat
 from pathlib import Path
 
 from nucleus.core import stream, users
+from nucleus.core.identity import Identity
 from nucleus.core.platform_ import Host, current_host, host_name_for
 from nucleus.core.process import Completed
 from nucleus.core.steps import child
+from nucleus.core.steps import label as step_label
 from nucleus_test import report
 from nucleus_test.registration import RunContext, machine_key_path, register_step
 from nucleus_test.runner import RunnerError
@@ -67,7 +69,7 @@ _HOST_PACKAGES = {
 }
 
 """The step label the prepare hook uses before a run context exists."""
-_PREPARE_LABEL = f"test[{_NUMBER:02d} {_ID}]"
+_PREPARE_LABEL = step_label("test", _NUMBER, Identity(_ID, _NAME))
 
 
 def run(context: RunContext, paths: tuple[str, ...]) -> int:

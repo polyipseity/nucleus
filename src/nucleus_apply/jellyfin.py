@@ -20,6 +20,7 @@ from typing import cast
 
 from nucleus.core import jsonio, sops, stream, users
 from nucleus.core.jsonio import JSON
+from nucleus.core.progress import Progress
 from nucleus_apply import console, env, jellyfin_accounts, jellyfin_libraries
 
 """Public API of this module."""
@@ -44,6 +45,7 @@ def sync(
     wait: Callable[[float], None] = time.sleep,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> None:
     """Converge the accounts and libraries ``root``'s registry declares.
 
@@ -62,7 +64,7 @@ def sync(
         console.say("sops is not available, skipping sync", label=_COMMAND)
         return
     records = _records(_registry(root))
-    decrypt = _decryption(root, sops, report=report, stage=stage)
+    decrypt = _decryption(root, sops, report=report, stage=stage, progress=progress)
     server = jellyfin_accounts.Server(
         base_url=_base_url(root), authorization=_AUTHORIZATION
     )
@@ -120,6 +122,7 @@ def _decryption(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> Callable[[Path], Mapping[str, JSON]]:
     """Return the decryptor both passes share, reading each secret file once."""
     cached: dict[Path, Mapping[str, JSON]] = {}
@@ -128,7 +131,7 @@ def _decryption(
         """Return ``secret_file``'s plaintext, decrypting it at most once."""
         if secret_file not in cached:
             cached[secret_file] = _secret(
-                root, secret_file, sops, report=report, stage=stage
+                root, secret_file, sops, report=report, stage=stage, progress=progress
             )
         return cached[secret_file]
 
@@ -142,6 +145,7 @@ def _secret(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> Mapping[str, JSON]:
     """Return the plaintext secret document the shared decryptor produces.
 
@@ -156,6 +160,7 @@ def _secret(
             sops=sops_exe,
             report=report,
             stage=stage,
+            progress=progress,
         )
     except sops.SopsError as cause:
         raise OSError(str(cause)) from cause

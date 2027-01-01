@@ -92,7 +92,7 @@ def test_step_15_passes_an_app_with_a_launcher_and_an_omitted_host(
     assert code == 0
     assert (
         captured.out
-        == "check[15 App auto-start registry validation]: app registry validation passed.\n"
+        == "check[15 app auto-start registry validation]: app registry validation passed.\n"
     )
     assert captured.err == ""
 
@@ -120,9 +120,9 @@ def test_step_15_rejects_a_kind_on_the_wrong_platform(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "check[15 App auto-start registry validation]: error: apps.json: 'Raycast' host 'Windows' kind "
+        "check[15 app auto-start registry validation]: error: apps.json: 'Raycast' host 'Windows' kind "
         "'nixos-xdg-desktop' is NixOS-only but the host platform is 'Windows'\n"
-        "check[15 App auto-start registry validation]: error: app registry validation failed, error count 1\n"
+        "check[15 app auto-start registry validation]: error: app registry validation failed, error count 1\n"
     )
 
 
@@ -149,9 +149,9 @@ def test_step_15_rejects_a_kind_the_schema_does_not_declare(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "check[15 App auto-start registry validation]: error: apps.json: 'Raycast' host 'MacBook' has invalid "
+        "check[15 app auto-start registry validation]: error: apps.json: 'Raycast' host 'MacBook' has invalid "
         "kind 'nonsense'\n"
-        "check[15 App auto-start registry validation]: error: app registry validation failed, error count 1\n"
+        "check[15 app auto-start registry validation]: error: app registry validation failed, error count 1\n"
     )
 
 
@@ -179,9 +179,9 @@ def test_step_15_rejects_a_toggle_under_the_manual_kind(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "check[15 App auto-start registry validation]: error: apps.json: 'Raycast' host 'MacBook' kind 'manual' "
+        "check[15 app auto-start registry validation]: error: apps.json: 'Raycast' host 'MacBook' kind 'manual' "
         "must not set autostartEnabled\n"
-        "check[15 App auto-start registry validation]: error: app registry validation failed, error count 1\n"
+        "check[15 app auto-start registry validation]: error: app registry validation failed, error count 1\n"
     )
 
 
@@ -207,9 +207,9 @@ def test_step_15_requires_approval_text_where_no_script_can_converge(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "check[15 App auto-start registry validation]: error: apps.json: 'Raycast' host 'MacBook' kind 'manual' "
+        "check[15 app auto-start registry validation]: error: apps.json: 'Raycast' host 'MacBook' kind 'manual' "
         "requires approvalInstructions\n"
-        "check[15 App auto-start registry validation]: error: app registry validation failed, error count 1\n"
+        "check[15 app auto-start registry validation]: error: app registry validation failed, error count 1\n"
     )
 
 
@@ -228,9 +228,9 @@ def test_step_15_requires_a_justification_for_an_omitted_host(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "check[15 App auto-start registry validation]: error: apps.json: 'Raycast' host 'NixOS' is omitted but "
+        "check[15 app auto-start registry validation]: error: apps.json: 'Raycast' host 'NixOS' is omitted but "
         "missing justification\n"
-        "check[15 App auto-start registry validation]: error: app registry validation failed, error count 1\n"
+        "check[15 app auto-start registry validation]: error: app registry validation failed, error count 1\n"
     )
 
 
@@ -258,9 +258,9 @@ def test_step_15_checks_a_status_icon_kind_like_an_autostart_kind(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "check[15 App auto-start registry validation]: error: apps.json: 'Raycast' host 'MacBook' has invalid "
+        "check[15 app auto-start registry validation]: error: apps.json: 'Raycast' host 'MacBook' has invalid "
         "statusIcon kind 'nixos-xdg-desktop'\n"
-        "check[15 App auto-start registry validation]: error: apps.json: 'Raycast' host 'MacBook' statusIcon kind "
+        "check[15 app auto-start registry validation]: error: apps.json: 'Raycast' host 'MacBook' statusIcon kind "
         "'nixos-xdg-desktop' is NixOS-only but the host platform is 'macOS'\n"
-        "check[15 App auto-start registry validation]: error: app registry validation failed, error count 2\n"
+        "check[15 app auto-start registry validation]: error: app registry validation failed, error count 2\n"
     )

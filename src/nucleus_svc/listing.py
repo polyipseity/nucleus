@@ -22,6 +22,7 @@ from nucleus_svc import (
 
 """Public API of this module."""
 __all__ = (
+    "is_idle_oneshot",
     "placeholder",
     "render_list",
     "render_status",
@@ -57,6 +58,11 @@ _PLACEHOLDERS: Mapping[str, tuple[tuple[str, jsonio.JSON], ...]] = {
 def placeholder(row_class: str) -> dict[str, jsonio.JSON]:
     """Return the typed row a non-live instance reports."""
     return dict(_PLACEHOLDERS[row_class])
+
+
+def is_idle_oneshot(row: registry_module.Row) -> bool:
+    """Return whether ``row`` fires on a schedule and so idles between runs."""
+    return row.firing_kind == "timer"
 
 
 def status_json(
@@ -226,16 +232,20 @@ def render_verify(
             changed += 1
             continue
         status = supervisor.status(row.instance, row.entry, sudo_prefix)
-        if status.get("running") is not True:
-            any_inactive = True
-            changed += 1
-            console.warn(
-                f"{row.instance} — inactive, "
-                f"{supervisor.diagnostic(row.entry, sudo_prefix)}, "
-                f"check 'nucleus svc logs {row.instance}'"
-            )
-        else:
+        exit_code = status.get("exitCode")
+        # WHY: a timer between runs reports no exit yet or exit 0 after a clean
+        # run, and both are its steady state, never a verify failure.
+        idle = exit_code is None or exit_code == 0
+        if status.get("running") is True or (is_idle_oneshot(row) and idle):
             unchanged += 1
+            continue
+        any_inactive = True
+        changed += 1
+        console.warn(
+            f"{row.instance} — inactive, "
+            f"{supervisor.diagnostic(row.entry, sudo_prefix)}, "
+            f"check 'nucleus svc logs {row.instance}'"
+        )
     console.say(f"verify summary: {changed} changed, {unchanged} unchanged")
     if any_inactive:
         return 1

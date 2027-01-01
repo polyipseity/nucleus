@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_gc import gitcache
 from tests.src.nucleus_gc.stub import Recorder
 
@@ -48,6 +48,26 @@ def git_children(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
     return calls
 
 
+def test_the_original_refs_probe_is_hidden(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ref listing feeds the drop decision, so it stays out of the console."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with no original refs."""
+        calls.append(dict(options))
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(gitcache.stream, "run", run)
+    (checkout / ".git" / "refs" / "original").mkdir(parents=True)
+    gitcache._drop_original_refs(checkout, dry_run=False)
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
+
+
 def test_sweep_removes_stale_files_and_keeps_index_lock(
     home: Path, checkout: Path, removal: Recorder, git_children: list[tuple[str, ...]]
 ) -> None:
@@ -56,10 +76,39 @@ def test_sweep_removes_stale_files_and_keeps_index_lock(
     removed = {path.name for path in removal.paths}
     assert removed == {"gitk.cache", "gc.log", "other.lock", "ORIG_HEAD", "branches"}
     assert (checkout / ".git" / "index.lock").exists()
-    assert git_children == [
-        ("git", "for-each-ref", "--format=%(refname)", "refs/original/"),
-        ("git", "gc", "--auto"),
-    ]
+    assert git_children == [("git", "gc", "--auto")]
+
+
+def test_gitcache_skips_for_each_ref_when_the_cache_is_empty(
+    home: Path, checkout: Path, removal: Recorder, git_children: list[tuple[str, ...]]
+) -> None:
+    """A checkout without refs/original runs no ref listing."""
+    gitcache.sweep(home, dry_run=False)
+    assert not any("for-each-ref" in call for call in git_children)
+    assert git_children == [("git", "gc", "--auto")]
+
+
+def test_gitcache_walks_skip_objects_and_modules(
+    home: Path, checkout: Path, removal: Recorder, git_children: list[tuple[str, ...]]
+) -> None:
+    """Stale files inside Git's object and submodule stores are never visited."""
+    object_lock = checkout / ".git" / "objects" / "pack" / "tmp.lock"
+    object_state = checkout / ".git" / "objects" / "ORIG_HEAD"
+    module_lock = checkout / ".git" / "modules" / "sub" / "tmp.lock"
+    module_state = checkout / ".git" / "modules" / "sub" / "ORIG_HEAD"
+    for path in (object_lock, object_state, module_lock, module_state):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+    gitcache.sweep(home, dry_run=False)
+    removed = {path.name for path in removal.paths}
+    assert "tmp.lock" not in removed
+    assert "ORIG_HEAD" in removed
+    for path in (object_lock, object_state, module_lock, module_state):
+        assert path.exists()
+    visited = list(gitcache._git_entries(checkout / ".git"))
+    assert all(
+        part not in {"objects", "modules"} for path in visited for part in path.parts
+    )
 
 
 def test_active_operation_keeps_its_state_files(
@@ -96,9 +145,7 @@ def test_dry_run_removes_nothing(
         in out
     )
     assert f"gc: [dry-run] would run 'git gc --auto' in '{checkout}'" in out
-    assert git_children == [
-        ("git", "for-each-ref", "--format=%(refname)", "refs/original/")
-    ]
+    assert git_children == []
 
 
 def test_non_empty_deprecated_directory_is_kept(

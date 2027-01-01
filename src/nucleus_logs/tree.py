@@ -169,11 +169,10 @@ def _console_user() -> str | None:
     try:
         completed = stream.run(
             ("/usr/bin/stat", "-f%Su", _CONSOLE_DEVICE),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
             label=_LABEL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
         )
     except OSError:
         return None

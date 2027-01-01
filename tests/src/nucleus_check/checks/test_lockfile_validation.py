@@ -54,10 +54,10 @@ def test_step_05_passes_a_lockfile_whose_sections_share_no_package(
     captured = capsys.readouterr()
     assert code == 0
     assert captured.out == (
-        "check[05 Lockfile validation]: lockfile.json consistency: no overlapping packages "
+        "check[05 lockfile validation]: lockfile.json consistency: no overlapping packages "
         "across sections\n"
-        "check[05 Lockfile validation]: lifecycle-allowlist.json: valid, entry count 2\n"
-        "check[05 Lockfile validation]: lockfile.json validation passed\n"
+        "check[05 lockfile validation]: lifecycle-allowlist.json: valid, entry count 2\n"
+        "check[05 lockfile validation]: lockfile.json validation passed\n"
     )
     assert captured.err == ""
 
@@ -83,14 +83,14 @@ def test_step_05_names_both_sections_that_share_a_package(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        'check[05 Lockfile validation]: error: ERROR: package "shared" appears in both bun\n'
-        'check[05 Lockfile validation]: error: ERROR: package "shared" appears in both uv\n'
-        "check[05 Lockfile validation]: error: lockfile.json has overlapping packages "
+        'check[05 lockfile validation]: error: ERROR: package "shared" appears in both bun\n'
+        'check[05 lockfile validation]: error: ERROR: package "shared" appears in both uv\n'
+        "check[05 lockfile validation]: error: lockfile.json has overlapping packages "
         "across sections: 1\n"
     )
     assert (
         captured.out
-        == "check[05 Lockfile validation]: lifecycle-allowlist.json: valid, entry count 2\n"
+        == "check[05 lockfile validation]: lifecycle-allowlist.json: valid, entry count 2\n"
     )
 
 
@@ -132,11 +132,11 @@ def test_step_05_names_the_allowlist_field_without_a_justification(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        'check[05 Lockfile validation]: error: WARNING: lifecycle-allowlist.json: "empty" has '
+        'check[05 lockfile validation]: error: WARNING: lifecycle-allowlist.json: "empty" has '
         "empty or non-string justification\n"
-        'check[05 Lockfile validation]: error: WARNING: lifecycle-allowlist.json: "number" has '
+        'check[05 lockfile validation]: error: WARNING: lifecycle-allowlist.json: "number" has '
         "empty or non-string justification\n"
-        "check[05 Lockfile validation]: error: lifecycle-allowlist.json validation failed, "
+        "check[05 lockfile validation]: error: lifecycle-allowlist.json validation failed, "
         "error count 2\n"
     )
 
@@ -152,7 +152,7 @@ def test_step_05_skips_a_scope_that_names_no_lockfile(
     captured = capsys.readouterr()
     assert code == 0
     assert captured.out == (
-        "check[05 Lockfile validation]: 0 lockfile files in scope — nothing to validate.\n"
+        "check[05 lockfile validation]: 0 lockfile files in scope — nothing to validate.\n"
     )
     assert captured.err == ""
 
@@ -169,6 +169,6 @@ def test_step_05_reports_a_missing_lockfile(
     captured = capsys.readouterr()
     assert code == 1
     assert captured.err == (
-        "check[05 Lockfile validation]: error: lockfile.json not found at "
+        "check[05 lockfile validation]: error: lockfile.json not found at "
         f"{Path('src/lockfiles/lockfile.json')}\n"
     )

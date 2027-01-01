@@ -1,6 +1,7 @@
 """Cache cleanup: tool caches, the compiler cache, models, and journald."""
 
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -9,7 +10,14 @@ from nucleus.core.command import command_argv
 from nucleus_gc import console, context, deletion
 
 """Public API of this module."""
-__all__ = ("journald", "ollama", "sccache", "scoop", "tool_caches")
+__all__ = (
+    "journald",
+    "journald_available",
+    "ollama",
+    "sccache",
+    "scoop",
+    "tool_caches",
+)
 
 """The uv directory under the platform cache root."""
 _UV = "uv"
@@ -19,6 +27,12 @@ _CARGO_BINSTALL = "cargo-binstall"
 
 """The sccache cache directory name under the macOS cache root."""
 _SCCACHE_MACOS = Path("Mozilla.sccache")
+
+"""The header line that opens one cargo-cache summary block."""
+_CARGO_BLOCK = re.compile(r"^Cargo cache '.*':$", re.MULTILINE)
+
+"""The total line inside a cargo-cache summary block."""
+_CARGO_TOTAL = re.compile(r"^\s*Total:\s+(.+?)\s*$", re.MULTILINE)
 
 
 def tool_caches() -> None:
@@ -49,17 +63,34 @@ def tool_caches() -> None:
         console.say(
             f"cargo cache directory '{cargo_home}' is missing, skipping cargo cache gc"
         )
-    elif (
-        stream.run(
+    else:
+        completed = stream.run(
             ("cargo-cache", "-r", "all"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
             label="gc",
             check=False,
-        ).returncode
-        != 0
-    ):
-        console.warn("cargo-cache gc failed, continuing GC workflow")
+        )
+        if completed.returncode != 0:
+            console.warn("cargo-cache gc failed, continuing GC workflow")
+        else:
+            total = _cargo_total(completed.stdout)
+            if total is None:
+                console.warn(
+                    "cargo-cache reported no cache summary, continuing GC workflow"
+                )
+            else:
+                console.say(f"cargo cache: {total}")
     _clear(platform_root / _UV, "uv cache")
+
+
+def _cargo_total(output: str) -> str | None:
+    """Return the total line of the last cargo-cache summary block."""
+    starts = tuple(match.start() for match in _CARGO_BLOCK.finditer(output))
+    if not starts:
+        return None
+    total = _CARGO_TOTAL.search(output[starts[-1] :])
+    return " ".join(total.group(1).split()) if total is not None else None
 
 
 def ds_store() -> int:
@@ -97,11 +128,11 @@ def sccache() -> None:
     cache = _sccache_dir()
     if not cache.is_dir():
         return
-    for entry in cache.iterdir():
-        if entry.name.startswith("."):
-            continue
-        if not deletion.remove(entry, recursive=True):
-            console.error(f"failed to clear sccache cache entry '{entry}'")
+    entries = tuple(
+        entry for entry in cache.iterdir() if not entry.name.startswith(".")
+    )
+    if deletion.remove_entries(entries) != len(entries):
+        console.warn(f"failed to clear sccache cache at '{cache}'")
 
 
 def ollama(root: Path) -> int:
@@ -117,10 +148,14 @@ def ollama(root: Path) -> int:
     ).returncode
 
 
+def journald_available() -> bool:
+    """Return whether this host has a Linux journal for journalctl to vacuum."""
+    return _is_linux() and shutil.which("journalctl") is not None
+
+
 def journald(expiry: str) -> None:
     """Vacuum the journal to ``expiry``, best effort on hosts without a journal."""
-    if shutil.which("journalctl") is None:
-        console.say("journalctl unavailable, skipping journald vacuum")
+    if not journald_available():
         return
     # WHY best effort: a container or a non-systemd host has no journal to vacuum,
     # and that is a skip rather than a GC failure.
@@ -132,15 +167,19 @@ def journald(expiry: str) -> None:
     )
 
 
+def _is_linux() -> bool:
+    """Return whether this host is Linux rather than macOS or Windows."""
+    return not context.is_darwin() and not context.is_windows()
+
+
 def _clear(directory: Path, label: str) -> None:
     """Remove every entry of ``directory``, warning once when any stays."""
     if not directory.is_dir():
         return
-    failed = False
-    for entry in directory.iterdir():
-        if not deletion.remove(entry, recursive=True):
-            failed = True
-    if failed:
+    entries = tuple(directory.iterdir())
+    if not entries:
+        return
+    if deletion.remove_entries(entries) != len(entries):
         console.warn(f"failed to gc {label} at '{directory}'")
 
 
@@ -181,7 +220,6 @@ def scoop() -> int:
         raise console.GcError("USERPROFILE is unset, cannot locate the Scoop shims")
     shims = Path(profile) / "scoop" / "shims"
     if not (shims / "scoop.cmd").is_file():
-        console.say("scoop not installed, skipping scoop gc")
         return 0
     console.say("cleaning scoop cache...")
     completed = stream.run(

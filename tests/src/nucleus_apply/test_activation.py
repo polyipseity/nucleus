@@ -917,12 +917,12 @@ def test_ensure_camilladsp_log_dir_skips_a_root_console_user(
     assert not home.exists()
 
 
-def test_verify_services_warns_and_returns_zero_when_verify_fails(
+def test_verify_services_reports_no_second_line_when_verify_fails(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failed verify prints the Nix warning and never fails activation."""
+    """A failed verify already reported its rows and never fails activation."""
     seen: list[tuple[str, tuple[str, ...], frozenset[str], dict[str, str]]] = []
 
     def main(invocation: Invocation) -> int:
@@ -940,9 +940,9 @@ def test_verify_services_warns_and_returns_zero_when_verify_fails(
     monkeypatch.setattr(activation.svc_cli, "main", main)
     assert activation.verify_services(_paths(tmp_path)) == 0
     assert seen == [("svc", ("verify",), frozenset(), {})]
-    assert capsys.readouterr().err == (
-        "svc: some services are inactive, non-fatal, check journalctl for details\n"
-    )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
 
 
 def test_verify_services_prints_nothing_when_verify_succeeds(
@@ -1034,12 +1034,12 @@ def test_nixos_provision_log_tree_passes_the_nix_arguments(
     ]
 
 
-def test_nixos_verify_services_warns_and_returns_zero_when_verify_fails(
+def test_nixos_verify_services_reports_no_second_line_when_verify_fails(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failed verify prints the NixOS warning and never fails activation."""
+    """A failed verify already reported its rows and never fails activation."""
     seen: list[tuple[str, tuple[str, ...], frozenset[str], dict[str, str]]] = []
 
     def main(invocation: Invocation) -> int:
@@ -1057,10 +1057,9 @@ def test_nixos_verify_services_warns_and_returns_zero_when_verify_fails(
     monkeypatch.setattr(activation.svc_cli, "main", main)
     assert activation.verify_nixos_services(_nixos_paths(tmp_path)) == 0
     assert seen == [("svc", ("verify",), frozenset(), {})]
-    assert capsys.readouterr().err == (
-        "svc: warning: some services are inactive, "
-        "non-fatal, check journalctl for details\n"
-    )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
 
 
 def _nixos_activation_block(hook: str) -> re.Pattern[str]:

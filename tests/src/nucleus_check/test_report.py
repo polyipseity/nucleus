@@ -80,11 +80,11 @@ def test_step_body_line_carries_check_or_test_label(
     assert captured.err == ""
 
     test_report.print_step_message(
-        _test_context(tmp_path, "test[03 pytest]"), "body line"
+        _test_context(tmp_path, "test[03 Python tests with pytest]"), "body line"
     )
 
     captured = capsys.readouterr()
-    assert captured.out == "test[03 pytest]: body line\n"
+    assert captured.out == "test[03 Python tests with pytest]: body line\n"
     assert captured.err == ""
 
 
@@ -135,9 +135,9 @@ def test_the_table_aligns_the_verdicts_and_the_durations(
         "  sum of steps:  3.734 s\n"
         "  wall clock:    4.000 s\n"
         "\n"
-        "  Failed steps: 03 three\n"
+        "  Failed steps: 03 Three\n"
     )
-    assert captured.err == "check: error: some checks failed: steps 03 three\n"
+    assert captured.err == "check: error: some checks failed: steps 03 Three\n"
 
 
 def test_a_run_without_a_failure_closes_with_the_success_line(

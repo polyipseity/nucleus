@@ -117,7 +117,11 @@ def _install_runner(
     monkeypatch.setattr(
         windows_iso,
         "stream",
-        SimpleNamespace(run=fake_run, Display=stream.Display),
+        SimpleNamespace(
+            run=fake_run,
+            Display=stream.Display,
+            HiddenReason=stream.HiddenReason,
+        ),
     )
     return calls
 
@@ -130,6 +134,23 @@ def _platform(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
 def _output_argument(argv: tuple[str, ...]) -> Path:
     """Return the path after ``-o`` in a curl argv."""
     return Path(argv[argv.index("-o") + 1])
+
+
+def test_the_fido_probe_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Fido URL answer feeds parsing, so it stays out of the console."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> Completed:
+        """Record the probe options and answer with one installer URL."""
+        calls.append(dict(options))
+        return _completed(tuple(argv), stdout="https://example.invalid/installer.iso\n")
+
+    monkeypatch.setattr(windows_iso.stream, "run", run)
+    assert windows_iso._probe(["fido"]).stdout.startswith("https://")
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
 
 
 @pytest.mark.parametrize("dry_run", [False, True])

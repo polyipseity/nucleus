@@ -7,10 +7,11 @@ remote-desktop equivalent and Microsoft Remote Desktop clients can reach it.
 nix-darwin exposes no ``screensharing`` option here, so the plist macOS installs
 itself only needs its Disabled override cleared.
 
-WHY the load status is ignored: ``launchctl load -w`` prints "Service already
-loaded" to stderr and may exit non-zero once the daemon is loaded, which is
-steady state, not failure. The ``launchctl list`` check below still catches a
-genuine load failure such as a missing plist.
+WHY the load is conditional: ``launchctl load -w`` prints ``Load failed: 5`` for
+a daemon launchd already holds, which is steady state, not failure. The step
+probes the loaded state first, loads only a daemon launchd lacks, and runs
+every ``launchctl`` child hidden, so the ``launchctl list`` check below reports
+a genuine load failure in one nucleus line.
 
 WHY the Wi-Fi section only reports: no CLI configures per-network Private Wi-Fi
 Address. The SystemConfiguration plist is SIP-protected and the airport binary
@@ -42,21 +43,26 @@ LAUNCHD_PLIST = Path("/System/Library/LaunchDaemons/com.apple.screensharing.plis
 """The service label the load above registers."""
 SERVICE = "com.apple.screensharing"
 
+"""The launchd domain target the loaded-state probe asks about."""
+_DAEMON_TARGET = f"system/{SERVICE}"
+
 """The hardware-port lines whose following line names the device."""
 _HARDWARE_PORTS = re.compile(r"Wi-Fi|AirPort")
 
 
 def run(argv: Sequence[str]) -> int:
-    """Load the daemon, confirm it is registered, then report the Wi-Fi MAC.
+    """Load the daemon when launchd lacks it, confirm it, then report the Wi-Fi MAC.
 
     ``argv`` carries no flags; the activation script passes none.
     """
     if argv:
         _support.error(_LABEL, f"unexpected argument {argv[0]!r}")
         return 2
-    # WHY the failure is ignored: the daemon may already be loaded, which exits 1.
-    _support.run((_support.LAUNCHCTL, "load", "-w", str(LAUNCHD_PLIST)))
-    listed = _support.run((_support.LAUNCHCTL, "list", SERVICE))
+    if not _loaded():
+        _support.capture(
+            (_support.LAUNCHCTL, "load", "-w", str(LAUNCHD_PLIST)), label=_LABEL
+        )
+    listed = _support.capture((_support.LAUNCHCTL, "list", SERVICE), label=_LABEL)
     if listed.returncode != 0:
         # WHY a warning: the load above already succeeded, so this is a post-load
         # sanity note rather than the failure it reports on.
@@ -77,6 +83,14 @@ def run(argv: Sequence[str]) -> int:
             "[SSID] > Private Wi-Fi Address > Rotating",
         )
     return 0
+
+
+def _loaded() -> bool:
+    """Return whether launchd already holds the Screen Sharing daemon."""
+    completed = _support.capture(
+        (_support.LAUNCHCTL, "print", _DAEMON_TARGET), label=_LABEL
+    )
+    return completed.returncode == 0
 
 
 def _wi_fi_interface() -> str:

@@ -22,7 +22,7 @@ from nucleus_apply import jellyfin_accounts
 __all__ = ("Library", "provision_libraries")
 
 """The command name every line reports under."""
-_COMMAND = "jellyfin/library"
+_COMMAND = "jellyfin library"
 
 """The image kinds the options payload carries, in declaration order."""
 _IMAGE_KINDS = ("Backdrop", "Logo", "Primary")

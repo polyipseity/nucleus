@@ -162,7 +162,7 @@ def test_a_missing_desired_registry_reports_and_returns(
     missing = tmp_path / "repo" / "src" / "nucleus_packages" / "desired.json"
     setup_cargo_binstall.setup_cargo_binstall(repo_root=tmp_path / "repo")
     assert capsys.readouterr().err == (
-        "Invoke-CargoBinstallSetup: error: desired package registry not found at "
+        "cargo-binstall setup: error: desired package registry not found at "
         f"'{missing}'\n"
     )
 
@@ -177,7 +177,7 @@ def test_a_registry_without_this_host_reports_and_returns(
         repo_root=_repo(tmp_path, host_list=False)
     )
     assert capsys.readouterr().err == (
-        "Invoke-CargoBinstallSetup: error: desired package registry has no "
+        "cargo-binstall setup: error: desired package registry has no "
         f"cargo-binstall list for host '{_HOST}'\n"
     )
 
@@ -201,7 +201,7 @@ def test_a_malformed_desired_package_list_reports_and_returns(
         repo_root=_repo(tmp_path, host_value=malformed)
     )
     assert capsys.readouterr().err == (
-        "Invoke-CargoBinstallSetup: error: malformed desired package registry: "
+        "cargo-binstall setup: error: malformed desired package registry: "
         f"cargo-binstall list for host '{_HOST}' is not a list\n"
     )
     assert os.environ["PATH"] == "/usr/bin"
@@ -218,7 +218,7 @@ def test_a_missing_cargo_binstall_reports_and_returns(
     monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_cargo_binstall.setup_cargo_binstall(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "Invoke-CargoBinstallSetup: error: cargo-binstall not found on PATH, ensure "
+        "cargo-binstall setup: error: cargo-binstall not found on PATH, ensure "
         "Invoke-ScoopSetup has run and installed cargo-binstall from the Scoop main "
         "bucket\n"
     )

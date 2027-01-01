@@ -8,7 +8,6 @@ the answers live here once and only the hypervisor-specific tail differs.
 
 import platform
 import shutil
-import sys
 from pathlib import Path
 
 from nucleus.core import stream
@@ -242,11 +241,10 @@ def _tart_names() -> tuple[str, ...]:
         return ()
     completed = stream.run(
         ["tart", "list"],
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     if not completed.ok:
         return ()

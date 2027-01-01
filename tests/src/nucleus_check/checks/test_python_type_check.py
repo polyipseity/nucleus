@@ -45,7 +45,7 @@ def test_step_06_reports_a_missing_uv_without_starting_a_child(
     assert calls == []
     assert captured.out == ""
     assert captured.err == (
-        "check[06 Python type check (ty)]: error: uv is required but was not found in PATH\n"
+        "check[06 Python type check with ty]: error: uv is required but was not found in PATH\n"
     )
 
 
@@ -65,7 +65,7 @@ def test_step_06_skips_a_scoped_run_with_no_python_files(
     assert code == 0
     assert calls == []
     assert captured.out == (
-        "check[06 Python type check (ty)]: 0 Python files in scope — ty check not run.\n"
+        "check[06 Python type check with ty]: 0 Python files in scope — ty check not run.\n"
     )
     assert captured.err == ""
 
@@ -104,7 +104,7 @@ def test_step_06_passes_scoped_python_files_in_order(
     assert options[0]["timeout"] is None
     assert options[0]["check"] is False
     assert options[0]["display"] == stream.Display.LIVE
-    assert options[0]["label"] == "check[06 Python type check (ty)]"
+    assert options[0]["label"] == "check[06 Python type check with ty]"
     # WHY the cast: the recorder keeps every option value in one union, so name
     # the shape the step's own ``env`` argument carries and check it at runtime.
     environment = cast("Mapping[str, str]", options[0]["env"])
@@ -112,7 +112,7 @@ def test_step_06_passes_scoped_python_files_in_order(
     assert environment["NUCLEUS_KEEP"] == "kept"
     assert environment["NUCLEUS_REPO_ROOT"] == str(tmp_path)
     assert environment["NIX_CONFIG"] == "run-config"
-    assert captured.out == "check[06 Python type check (ty)]: ty check passed.\n"
+    assert captured.out == "check[06 Python type check with ty]: ty check passed.\n"
     assert captured.err == ""
 
 
@@ -131,7 +131,7 @@ def test_step_06_runs_ty_over_the_whole_tree_without_paths(
     captured = capsys.readouterr()
     assert code == 0
     assert calls == [("uv", "run", "--locked", "--no-sync", "ty", "check")]
-    assert captured.out == "check[06 Python type check (ty)]: ty check passed.\n"
+    assert captured.out == "check[06 Python type check with ty]: ty check passed.\n"
 
 
 def test_step_06_streams_a_failing_run_and_returns_its_code(
@@ -153,9 +153,10 @@ def test_step_06_streams_a_failing_run_and_returns_its_code(
     assert code == 1
     assert calls == [("uv", "run", "--locked", "--no-sync", "ty", "check")]
     assert (
-        captured.out == "check[06 Python type check (ty)]: error[invalid-assignment]\n"
+        captured.out
+        == "check[06 Python type check with ty]: error[invalid-assignment]\n"
     )
     assert captured.err == (
-        "check[06 Python type check (ty)]: ty: failed\n"
-        "check[06 Python type check (ty)]: error: ty check failed with exit code 1\n"
+        "check[06 Python type check with ty]: ty: failed\n"
+        "check[06 Python type check with ty]: error: ty check failed with exit code 1\n"
     )

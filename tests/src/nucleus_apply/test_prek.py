@@ -67,7 +67,7 @@ def test_a_missing_prek_warns_and_skips(
     captured = capsys.readouterr()
     message = f"prek binary not found; skipping hook installation for {tmp_path}"
     assert captured.out == ""
-    assert captured.err == f"nucleus: git-hook-installation: warning: {message}\n"
+    assert captured.err == f"git hook installation: warning: {message}\n"
     plain = _plain_records(tmp_path)
     assert [(record.level, record.message) for record in plain] == [
         ("warning", message)
@@ -91,7 +91,7 @@ def test_a_failing_prek_install_is_an_error(
     captured = capsys.readouterr()
     message = f"failed to install hooks in {tmp_path}"
     assert captured.out == ""
-    assert captured.err == f"nucleus: git-hook-installation: error: {message}\n"
+    assert captured.err == f"git hook installation: error: {message}\n"
     plain = _plain_records(tmp_path)
     assert [(record.level, record.message) for record in plain] == [("error", message)]
 
@@ -132,6 +132,6 @@ def test_prek_install_is_visible(
     monkeypatch.setattr(prek.stream, "run", fake)
     prek.install_hooks(tmp_path)
     assert calls[0]["display"] is stream.Display.LIVE
-    assert calls[0]["label"] == "nucleus: git-hook-installation"
+    assert calls[0]["label"] == "git hook installation"
     assert calls[0]["cwd"] == tmp_path
     assert calls[0]["check"] is False

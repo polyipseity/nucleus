@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process, sops, stream
+from nucleus.core.identity import Identity
+from nucleus.core.progress import Progress
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -535,8 +537,9 @@ def test_decrypt_threads_report_and_stage_to_the_default_runner(
     """The default runner keeps the caller's report and stage for every identity."""
     host_key = tmp_path / "host_key"
     host_key.write_text("host key", encoding="utf-8")
-    seen: list[tuple[stream.Report | None, str]] = []
+    seen: list[tuple[stream.Report | None, str, object]] = []
     report = stream.Report(frozenset({"post-apply"}), tmp_path / "apply.log")
+    progress = Progress(Identity("post-apply", "post-apply"))
 
     def run(
         argv: Sequence[str],
@@ -544,10 +547,11 @@ def test_decrypt_threads_report_and_stage_to_the_default_runner(
         *,
         report: stream.Report | None = None,
         stage: str = "preflight",
+        progress: object = None,
     ) -> process.Completed:
-        """Record the threaded report and stage, then answer the host key."""
+        """Record the threaded report, stage, and progress, then answer the host key."""
         del argv, env
-        seen.append((report, stage))
+        seen.append((report, stage, progress))
         return _completed(0, _PLAINTEXT)
 
     monkeypatch.setattr(sops, "_run", run)
@@ -560,7 +564,8 @@ def test_decrypt_threads_report_and_stage_to_the_default_runner(
             machine_age_key_path=tmp_path / "missing-age",
             report=report,
             stage="post-apply",
+            progress=progress,
         )
         == _PLAINTEXT
     )
-    assert seen == [(report, "post-apply")]
+    assert seen == [(report, "post-apply", progress)]

@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from nucleus.core import fs, output, platform_, process, roots, stream
+from nucleus.core.progress import Progress
 
 """Public API of this module."""
 __all__ = (
@@ -111,6 +112,7 @@ def decrypt(
     run: Runner | None = None,
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> str:
     """Return the plaintext ``secret_file`` decrypts to, or raise :class:`SopsError`.
 
@@ -122,7 +124,9 @@ def decrypt(
     supply the child runner.
     """
     if run is None:
-        runner: Runner = lambda argv, env: _run(argv, env, report=report, stage=stage)
+        runner: Runner = lambda argv, env: _run(
+            argv, env, report=report, stage=stage, progress=progress
+        )
     else:
         runner = run
     argv = (sops, "--decrypt", "--output-type", "json", str(secret_file))
@@ -139,7 +143,9 @@ def decrypt(
         plaintext = _attempt(argv, _environment(_AGE_KEY_ENV, age_key), runner)
         if plaintext is not None:
             return plaintext
-    for user_key in _user_ssh_key_paths(repo_root, report=report, stage=stage):
+    for user_key in _user_ssh_key_paths(
+        repo_root, report=report, stage=stage, progress=progress
+    ):
         if not user_key.is_file():
             continue
         plaintext = _attempt(argv, _environment(_SSH_KEY_ENV, user_key), runner)
@@ -162,6 +168,7 @@ def _run(
     *,
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> process.Completed:
     """Run one decryption child hidden, with the environment the chain resolved."""
     return stream.run(
@@ -174,6 +181,7 @@ def _run(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )
 
 
@@ -183,6 +191,7 @@ def _run_register(
     *,
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> process.Completed:
     """Run one visible registration child with the environment it passes."""
     return stream.run(
@@ -194,6 +203,7 @@ def _run_register(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )
 
 
@@ -255,6 +265,7 @@ def register_machine_age_key(
     run: Runner | None = None,
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Add this host's age recipient to ``.sops.yaml`` and rewrap every SOPS file.
 
@@ -274,7 +285,7 @@ def register_machine_age_key(
     """
     if run is None:
         runner: Runner = lambda argv, env: _run_register(
-            argv, env, report=report, stage=stage
+            argv, env, report=report, stage=stage, progress=progress
         )
     else:
         runner = run
@@ -382,6 +393,7 @@ def _user_ssh_key_paths(
     *,
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> tuple[Path, ...]:
     """Return every manifest entry of every secret user, users in sorted name order.
 
@@ -393,7 +405,7 @@ def _user_ssh_key_paths(
     root = default_user_root()
     paths: list[Path] = []
     for username in secret_users(repo_root):
-        home = _user_home(username, report=report, stage=stage)
+        home = _user_home(username, report=report, stage=stage, progress=progress)
         if home is None:
             continue
         manifest = Path(f"{home}/{root}/{_MANAGED_SSH_KEY_PATHS}")
@@ -417,6 +429,7 @@ def _user_home(
     *,
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> Path | None:
     """Return ``username``'s home directory, or ``None`` when none resolves.
 
@@ -438,6 +451,7 @@ def _user_home(
             err=sys.stderr,
             report=report,
             stage=stage,
+            progress=progress,
         )
         lines = completed.stdout.splitlines()
         if completed.ok and lines:
@@ -454,6 +468,7 @@ def _user_home(
             err=sys.stderr,
             report=report,
             stage=stage,
+            progress=progress,
         )
         words = completed.stdout.split()
         if completed.ok and len(words) > 1:
@@ -464,7 +479,7 @@ def _user_home(
         home = Path(f"/home/{username}")
     if home is not None and home.is_dir():
         return home
-    invoking = _current_login(report=report, stage=stage)
+    invoking = _current_login(report=report, stage=stage, progress=progress)
     ambient = os.environ.get("HOME")
     if username == invoking and bool(ambient) and Path(ambient).is_dir():
         return Path(ambient)
@@ -478,7 +493,10 @@ def _which(name: str) -> bool:
 
 
 def _current_login(
-    *, report: stream.Report | None = None, stage: str = "preflight"
+    *,
+    report: stream.Report | None = None,
+    stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> str:
     """Return the invoking user's login name, as ``id -un`` reports it."""
     try:
@@ -491,6 +509,7 @@ def _current_login(
             err=sys.stderr,
             report=report,
             stage=stage,
+            progress=progress,
         ).stdout.strip()
     except OSError:
         return ""

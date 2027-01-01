@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
+from nucleus.core import stream
 from nucleus.core.process import Completed
 from nucleus_vm import android, android_config, cli, console, context, identity
 from nucleus_vm.options import Options
@@ -119,6 +120,7 @@ def seams(monkeypatch: pytest.MonkeyPatch) -> Seams:
     """Patch every seam ``android_config`` reaches, with no sleep on the wall clock."""
     recorded = Seams()
     monkeypatch.setattr(android_config, "_execute", recorded.execute)
+    monkeypatch.setattr(android_config, "_host_probe", recorded.execute)
     monkeypatch.setattr(android, "shell", recorded.shell)
     monkeypatch.setattr(android, "getprop", recorded.getprop)
     for wait in (
@@ -219,6 +221,23 @@ def test_repeated_step_flags_collapse_once(
     )
     assert parsed.android_steps == ("magisk",)
     assert capsys.readouterr().err == ""
+
+
+def test_the_host_probes_are_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ADB state probes feed parsing, so their output stays hidden."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> Completed:
+        """Record the probe options and answer with no output."""
+        calls.append(dict(options))
+        return Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(android_config.stream, "run", run)
+    assert android_config._host_probe(("adb", "devices")).ok
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
 
 
 def test_a_missing_vm_name_is_an_error() -> None:

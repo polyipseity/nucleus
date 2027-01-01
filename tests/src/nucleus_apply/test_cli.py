@@ -7,15 +7,16 @@ import pathlib
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Self
+from typing import Self, TextIO
 
 import pytest
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import process, space, stream, sudo
+from nucleus.core import output, process, space, stream, sudo
 from nucleus.core.post_activation import Job
-from nucleus_apply import cli, history
+from nucleus.core.progress import Progress
+from nucleus_apply import cli, history, stages
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import build_ntfs3g
 from nucleus_macos import post_activation as macos_post_activation
@@ -702,7 +703,7 @@ def test_plain_linux_home_manager_starts_sudo_session(
     monkeypatch.setattr(
         cli,
         "_pre_rebuild",
-        lambda _run, _options, *, prefix, report, stage: (
+        lambda _run, _options, *, prefix, report, stage, progress: (
             order.append(f"pre:{stage}") or None
         ),
     )
@@ -724,9 +725,10 @@ def test_plain_linux_home_manager_starts_sudo_session(
         report: object,
         stage: str,
         state: object,
+        progress: object = None,
     ) -> None:
         """Record the post-rebuild arguments without touching the host."""
-        del _run, _options, report, state
+        del _run, _options, report, state, progress
         order.append(f"post:{trust}:{host}:{prefix}:{stage}")
 
     monkeypatch.setattr(cli, "_post_rebuild", fake_post)
@@ -738,7 +740,7 @@ def test_plain_linux_home_manager_starts_sudo_session(
     monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
     monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
     assert cli.main(_invocation("--user=admin")) == 0
-    assert "rebuild: done in " in capsys.readouterr().out
+    assert "✓ rebuild done in " in capsys.readouterr().out
     assert order == [
         "sudo-start",
         "pre:preflight",
@@ -1147,9 +1149,9 @@ def test_each_stage_reports_its_result(
     _stub_darwin(monkeypatch, root, empty_history)
     assert cli.main(_invocation()) == 0
     out = capsys.readouterr().out
-    assert "preflight: done in " in out
-    assert "rebuild: done in " in out
-    assert "post-apply: done in " in out
+    assert "✓ preflight done in " in out
+    assert "✓ rebuild done in " in out
+    assert "✓ post-apply done in " in out
     assert out.rstrip().endswith("apply: done")
 
 
@@ -1166,18 +1168,18 @@ def test_a_nixos_run_reports_each_stage_result(
     monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
     assert cli.main(_invocation()) == 0
     out = capsys.readouterr().out
-    assert "preflight: done in " in out
-    assert "rebuild: done in " in out
-    assert "post-apply: done in " in out
+    assert "✓ preflight done in " in out
+    assert "✓ rebuild done in " in out
+    assert "✓ post-apply done in " in out
     assert out.rstrip().endswith("apply: done")
 
 
-def test_a_failed_stage_reports_no_result_and_no_done(
+def test_a_failed_stage_reports_a_cross_result_and_no_done(
     empty_history: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failed stage prints neither its result line nor the closing done line."""
+    """A failed stage prints its cross result and no closing done line."""
     root = empty_history.parent / "repo"
     _stub_darwin(monkeypatch, root, empty_history)
 
@@ -1188,17 +1190,18 @@ def test_a_failed_stage_reports_no_result_and_no_done(
     monkeypatch.setattr(cli.rebuild, "rebuild", fail)
     assert cli.main(_invocation()) == 1
     out = capsys.readouterr().out
-    assert "preflight: done in " in out
-    assert "rebuild: done in" not in out
+    assert "✓ preflight done in " in out
+    assert "✗ rebuild failed after " in out
+    assert "✓ rebuild done in" not in out
     assert "apply: done" not in out
 
 
-def test_an_interrupted_stage_reports_no_result_and_no_done(
+def test_an_interrupted_stage_reports_a_cross_result_and_no_done(
     empty_history: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An interrupted stage prints neither its result line nor the closing done line."""
+    """An interrupted stage prints its cross result and no closing done line."""
     root = empty_history.parent / "repo"
     _stub_darwin(monkeypatch, root, empty_history)
 
@@ -1209,8 +1212,9 @@ def test_an_interrupted_stage_reports_no_result_and_no_done(
     monkeypatch.setattr(cli.rebuild, "rebuild", interrupt)
     assert cli.main(_invocation()) == 130
     out = capsys.readouterr().out
-    assert "preflight: done in " in out
-    assert "rebuild: done in" not in out
+    assert "✓ preflight done in " in out
+    assert "✗ rebuild failed after " in out
+    assert "✓ rebuild done in" not in out
     assert "apply: done" not in out
 
 
@@ -1228,12 +1232,12 @@ def test_apply_announces_phases_and_rebuild_argv(
         root_arg: Path, arguments: tuple[str, ...], **options: object
     ) -> process.Completed:
         """Record the argv and run one live child through the real runner."""
-        del root_arg, options
+        del root_arg
         argv_seen.append(arguments)
         return stream.run(
             (sys.executable, "-c", "print('rebuild-child')"),
             display=stream.Display.LIVE,
-            label="apply",
+            label=str(options["label"]),
             check=False,
         )
 
@@ -1249,7 +1253,7 @@ def test_apply_announces_phases_and_rebuild_argv(
     assert cli.main(_invocation()) == 0
     written = sink.getvalue()
     assert written.index("rebuild: switching host configuration...") < written.index(
-        "apply: rebuild-child"
+        "rebuild: rebuild-child"
     )
     assert argv_seen[-1] == (
         "run",
@@ -1309,9 +1313,10 @@ def _stream_stub(
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
+        progress: object = None,
     ) -> None:
         """Run one short child through the shared report."""
-        del root_arg, enabled, store_audit, min_free_bytes, prefix
+        del root_arg, enabled, store_audit, min_free_bytes, prefix, progress
         reports.append(report)
         if unexpected:
             raise RuntimeError("surprise")
@@ -1455,9 +1460,10 @@ def test_pre_command_options_reach_the_real_apply_handler(
         prefix: tuple[str, ...],
         report: stream.Report,
         stage: str,
+        progress: object = None,
     ) -> None:
         """Record the resolved options instead of running the pre-rebuild steps."""
-        del run, prefix, report, stage
+        del run, prefix, report, stage, progress
         seen.append(options)
 
     monkeypatch.setattr(cli, "_pre_rebuild", capture)
@@ -1626,9 +1632,43 @@ def test_the_summary_names_the_failed_post_apply_step_once(
     )
     assert cli.main(_invocation()) == 1
     err = capsys.readouterr().err.splitlines()
-    assert err[-1].startswith("apply: error: post-apply: jellyfin-sync failed, log: ")
-    assert err[-1].count("jellyfin-sync") == 1
+    assert err[-1].startswith("apply: error: post-apply: failed at jellyfin, log: ")
+    assert err[-1].count("jellyfin") == 1
     assert ";" not in err[-1]
+
+
+def test_an_unmapped_post_apply_failure_id_is_reported_verbatim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failure id outside the display table names itself instead of raising."""
+    _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_args, **_options: cli.post_apply.PostApply(False, ("new-step",)),
+    )
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert "failed at new-step" in err[-1]
+
+
+def test_the_verbose_traceback_goes_through_the_shared_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The verbose traceback reaches the console through the encoding-safe writer."""
+    _stream_stub(monkeypatch, tmp_path, unexpected=True)
+    written: list[str] = []
+    original = output.write_text
+
+    def record(stream_sink: TextIO, text: str) -> None:
+        """Record the text and write it through the real shared writer."""
+        written.append(text)
+        original(stream_sink, text)
+
+    monkeypatch.setattr(cli.output, "write_text", record)
+    assert cli.main(_invocation("--verbose=preflight")) == 1
+    assert any("Traceback" in text for text in written)
+    assert "Traceback" in capsys.readouterr().err
 
 
 def test_rebuild_failure_reports_command_status_tail_and_log_without_empty_detail(
@@ -1691,9 +1731,10 @@ def test_hidden_failure_tail_keeps_last_twenty_lines(
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
+        progress: object = None,
     ) -> None:
         """Run a hidden child that prints 25 lines and exits non-zero."""
-        del enabled, store_audit, min_free_bytes, prefix
+        del enabled, store_audit, min_free_bytes, prefix, progress
         reports.append(report)
         lines = [f"line-{index:02d}" for index in range(25)]
         script = (
@@ -1744,9 +1785,10 @@ def test_hidden_failure_tail_respects_the_4096_byte_bound(
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
+        progress: object = None,
     ) -> None:
         """Run a hidden child that prints one 5000-character line."""
-        del enabled, store_audit, min_free_bytes, prefix
+        del enabled, store_audit, min_free_bytes, prefix, progress
         reports.append(report)
         script = "import sys; sys.stdout.write('x' * 5000 + '\\n'); sys.exit(4)"
         stream.run(
@@ -2139,6 +2181,17 @@ _TEST_DYNAMIC_ALLOWLIST = {
 }
 
 
+def _test_stage_identity_id(expr: ast.expr) -> bool:
+    """Return whether ``expr`` reads the id of an apply stage identity constant."""
+    return (
+        isinstance(expr, ast.Attribute)
+        and expr.attr == "id"
+        and isinstance(expr.value, ast.Attribute)
+        and isinstance(expr.value.value, ast.Name)
+        and expr.value.value.id == "stages"
+    )
+
+
 def _test_stage_valid(
     call: ast.Call, function: ast.FunctionDef | ast.AsyncFunctionDef
 ) -> bool:
@@ -2150,6 +2203,8 @@ def _test_stage_valid(
         return False
     if isinstance(value, ast.Name):
         return value.id == "stage" and _test_has_binding(function, "stage")
+    if _test_stage_identity_id(value):
+        return True
     return (
         isinstance(value, ast.Constant)
         and isinstance(value.value, str)
@@ -2397,9 +2452,10 @@ def test_hidden_failure_emits_one_summary_and_console_only_tail(
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
+        progress: object = None,
     ) -> None:
         """Run a hidden child failure with check true or false."""
-        del enabled, store_audit, min_free_bytes, prefix
+        del enabled, store_audit, min_free_bytes, prefix, progress
         reports.append(report)
         code = "import sys; print('line-one'); print('line-two', file=sys.stderr); sys.exit(3)"
         completed = stream.run(
@@ -2452,3 +2508,132 @@ def test_internal_macos_missing_configure_is_one_f1_error_without_traceback(
     assert "BuildError: no configure script found in source" in err
     assert "Traceback" not in err
     assert err.count("apply: error:") == 1
+
+
+def test_health_check_prints_no_closing_line(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A standalone health check ends without the apply closing line."""
+    monkeypatch.setattr(cli.health, "run", lambda _root, **_options: None)
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
+    assert cli.main(_invocation("health-check")) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_audit_store_prints_no_closing_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The store audit subcommand ends without the apply closing line."""
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.store, "audit", lambda *_args, **_kwargs: None)
+    assert cli._audit_store() == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_the_stage_frame_prints_the_stage_name_and_elapsed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The stage frame prints its display name on the start and result lines."""
+    monkeypatch.setattr(cli.time, "monotonic", lambda: 10.0)
+    with cli._Stage(stages.PREFLIGHT, "checking pre-flight prerequisites..."):
+        pass
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == f"{'━' * 34} preflight {'━' * 35}"
+    assert lines[1] == "preflight: checking pre-flight prerequisites..."
+    assert lines[2] == "✓ preflight done in 0s"
+
+
+def test_a_failed_stage_prints_a_cross_result(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A stage that raises prints the cross result with its elapsed time."""
+    monkeypatch.setattr(cli.time, "monotonic", lambda: 10.0)
+    with (
+        pytest.raises(RuntimeError, match="boom"),
+        cli._Stage(stages.REBUILD, "rebuilding..."),
+    ):
+        raise RuntimeError("boom")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == "✗ rebuild failed after 0s"
+
+
+def _draw_row(progress: Progress) -> None:
+    """Draw one transient progress row on stderr through the shared renderer."""
+    output.transient(
+        sys.stderr,
+        progress.identity,
+        "building",
+        elapsed=0.0,
+        age=None,
+        frame=0,
+        paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
+        columns=80,
+        glyphs=output.UTF8_GLYPHS,
+    )
+
+
+def test_the_stage_clears_its_row_on_normal_return(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A stage that returns erases its transient row before the result line."""
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    with cli._Stage(stages.REBUILD, "rebuilding...") as progress:
+        _draw_row(progress)
+    captured = capsys.readouterr()
+    assert captured.err.endswith("\r\x1b[K")
+    assert "⠋ rebuild" in captured.err
+    assert "⠋" not in captured.out
+    assert captured.out.splitlines()[2] == "✓ rebuild done in 0s"
+
+
+def test_the_stage_clears_its_row_when_the_body_raises(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An exception inside the stage still erases the transient row."""
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    with (
+        pytest.raises(RuntimeError, match="boom"),
+        cli._Stage(stages.REBUILD, "rebuilding...") as progress,
+    ):
+        _draw_row(progress)
+        raise RuntimeError("boom")
+    captured = capsys.readouterr()
+    assert captured.err.endswith("\r\x1b[K")
+    assert "⠋" not in captured.out
+    assert len(captured.out.splitlines()) == 3
+    assert captured.out.splitlines()[-1] == "✗ rebuild failed after 0s"
+
+
+def test_the_stage_clears_its_row_on_operator_interrupt(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An interrupt inside the stage erases the transient row and propagates."""
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    with (
+        pytest.raises(KeyboardInterrupt),
+        cli._Stage(stages.REBUILD, "rebuilding...") as progress,
+    ):
+        _draw_row(progress)
+        raise KeyboardInterrupt
+    captured = capsys.readouterr()
+    assert captured.err.endswith("\r\x1b[K")
+    assert "⠋" not in captured.out
+    assert len(captured.out.splitlines()) == 3
+    assert captured.out.splitlines()[-1] == "✗ rebuild failed after 0s"
+
+
+def test_the_verbose_error_lists_stage_display_names(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A bad stage selection names the valid stages by display name."""
+    with pytest.raises(cli.ApplyError):
+        cli._report((stages.FLAKE_INPUTS,), ("bogus",), None, ())
+    err = capsys.readouterr().err
+    assert "valid stages: flake inputs" in err

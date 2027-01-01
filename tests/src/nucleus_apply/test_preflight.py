@@ -217,7 +217,7 @@ def test_a_failed_generation_ends_the_run(
         preflight.install_host_keys(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert raised.value.code == 1
     assert registered == []
-    assert "SSH: error: ssh-keygen -A failed" in capsys.readouterr().err
+    assert "ssh: error: ssh-keygen -A failed" in capsys.readouterr().err
 
 
 def test_a_generation_that_leaves_no_key_ends_the_run(
@@ -229,7 +229,7 @@ def test_a_generation_that_leaves_no_key_ends_the_run(
     with pytest.raises(ApplyError) as raised:
         preflight.install_host_keys(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert raised.value.code == 1
-    assert "SSH: error: ssh-keygen -A completed but" in capsys.readouterr().err
+    assert "ssh: error: ssh-keygen -A completed but" in capsys.readouterr().err
 
 
 def test_linux_builder_is_started_only_when_idle(
@@ -288,10 +288,10 @@ def test_preflight_host_key_generation_streams_and_fails_loudly(
         "-A",
     )
     assert options["display"] is stream.Display.LIVE
-    assert options["label"] == "SSH"
+    assert options["label"] == "ssh"
     assert options["check"] is False
     _assert_strict_env(options)
-    assert "SSH: error: ssh-keygen -A failed" in capsys.readouterr().err
+    assert "ssh: error: ssh-keygen -A failed" in capsys.readouterr().err
 
 
 def test_preflight_linux_builder_streams_start_and_stop(

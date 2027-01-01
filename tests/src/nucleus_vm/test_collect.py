@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus_vm import cli
+from nucleus.core import process, stream
+from nucleus_vm import cli, collect, context
 
 from .conftest import Tree, posix_double, running_probe
 
@@ -45,6 +46,43 @@ def _seed(tree: Tree) -> dict[str, Path]:
         "type_marker": orphan_marker,
         "descriptor": descriptor,
     }
+
+
+def test_the_gc_listing_probes_are_hidden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both hypervisor listings feed a keep-set, so neither prints."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with one orphan name."""
+        calls.append(dict(options))
+        return process.Completed(
+            argv=tuple(argv), returncode=0, stdout="Ghost\n", stderr=""
+        )
+
+    monkeypatch.setattr(collect.stream, "run", run)
+    monkeypatch.setattr(collect.tools, "which", lambda name: True)
+    resolved = context.Context(
+        repo_root=Path(),
+        host="MacBook",
+        home=Path(),
+        vm_dir=Path(),
+        src_dir=Path(),
+        manifest=Path(),
+        vms_dir=Path(),
+        templates_dir=Path(),
+        accelerator="",
+        vms=(),
+    )
+    collect._tart_vms(resolved, ("Android",), dry_run=True)
+    collect._libvirt_vms(("Android",), dry_run=True)
+    assert len(calls) == 2
+    for options in calls:
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["reason"] is stream.HiddenReason.PROTOCOL
+        assert "out" not in options
+        assert "err" not in options
 
 
 def test_gc_dry_run_reports_every_orphan_and_removes_nothing(

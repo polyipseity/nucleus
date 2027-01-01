@@ -9,7 +9,8 @@ import platform
 from pathlib import Path
 
 from nucleus.core import process, stream, sudo
-from nucleus_apply import console, env, nix
+from nucleus.core.progress import Progress
+from nucleus_apply import console, env, nix, stages
 from nucleus_apply.nix import expired
 
 """Public API of this module."""
@@ -38,9 +39,6 @@ _DEFAULT_STORE_LOCK_DEADLINE = 600
 """The default progress heartbeat interval, in seconds."""
 _DEFAULT_PROGRESS_INTERVAL = 30
 
-"""The heartbeat interval reported while a build stage hides its output, in seconds."""
-_HEARTBEAT_SECONDS = 60.0
-
 """The system root whose ``repo-root`` file activation reads."""
 _SYSTEM_ROOT = {
     "MacBook": Path("/Library/Application Support/nucleus"),
@@ -57,6 +55,7 @@ def run_health_check(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Run the pre-build health check through the app this command provides."""
     if not enabled:
@@ -75,6 +74,7 @@ def run_health_check(
             label="",
             report=report,
             stage=stage,
+            progress=progress,
         )
     )
 
@@ -87,6 +87,7 @@ def pre_build(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Build the closure the activation will build, and stop when it cannot.
 
@@ -95,7 +96,9 @@ def pre_build(
     """
     match host:
         case "MacBook":
-            console.say("pre-building system derivation closure...", label="pre-build")
+            console.say(
+                "pre-building system derivation closure...", label=stages.PRE_BUILD.name
+            )
             completed = nix.run(
                 root,
                 (
@@ -105,20 +108,24 @@ def pre_build(
                 ),
                 as_root=False,
                 prefix=prefix,
+                label=stages.PRE_BUILD.name,
                 report=report,
                 stage=stage,
-                progress_seconds=_HEARTBEAT_SECONDS,
+                progress=progress,
             )
         case "NixOS":
-            console.say("pre-building system derivation closure...", label="pre-build")
+            console.say(
+                "pre-building system derivation closure...", label=stages.PRE_BUILD.name
+            )
             completed = nix.run(
                 root,
                 ("build", "--no-link", f"{root}/src#nixosConfigurations.NixOS.system"),
                 as_root=True,
                 prefix=prefix,
+                label=stages.PRE_BUILD.name,
                 report=report,
                 stage=stage,
-                progress_seconds=_HEARTBEAT_SECONDS,
+                progress=progress,
             )
         case _:
             user = (
@@ -128,7 +135,7 @@ def pre_build(
             )
             console.say(
                 f"pre-building home-manager derivation closure for {user}...",
-                label="pre-build",
+                label=stages.PRE_BUILD.name,
             )
             completed = nix.run(
                 root,
@@ -139,9 +146,10 @@ def pre_build(
                 ),
                 as_root=False,
                 prefix=prefix,
+                label=stages.PRE_BUILD.name,
                 report=report,
                 stage=stage,
-                progress_seconds=_HEARTBEAT_SECONDS,
+                progress=progress,
             )
     _require(completed)
 
@@ -152,25 +160,29 @@ def pin_flake_inputs(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Pin the flake-input sources into a profile so daily GC keeps them alive."""
     console.say(
-        f"pinning flake inputs to {_FLAKE_INPUTS_PROFILE}...", label="flake-inputs"
+        f"pinning flake inputs to {_FLAKE_INPUTS_PROFILE}...",
+        label=stages.FLAKE_INPUTS.name,
     )
     completed = nix.run(
         root,
         ("build", "--profile", str(_FLAKE_INPUTS_PROFILE), f"{root}/src#flakeInputs"),
         as_root=True,
         prefix=prefix,
+        label=stages.FLAKE_INPUTS.name,
         report=report,
         stage=stage,
+        progress=progress,
     )
     if completed.returncode != 0:
         # WHY a warning: the inputs re-fetch next apply, so the pin really is a
         # GC optimisation rather than something activation needs.
         console.warn(
             "flakeInputs build failed, inputs may re-fetch next apply",
-            label="flake-inputs",
+            label=stages.FLAKE_INPUTS.name,
         )
         return
     locked = _FLAKE_INPUTS_PROFILE / "nixpkgs"
@@ -184,6 +196,7 @@ def pin_devshell(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Pin the devShell closure into a profile so daily GC keeps the toolchain alive."""
     name = f"{platform.system()}-{platform.machine()}"
@@ -195,10 +208,13 @@ def pin_devshell(
         case _:
             console.warn(
                 f"unsupported host '{name}', skipping devShell pin",
-                label="devshell",
+                label=stages.DEVSHELL.name,
             )
             return
-    console.say(f"pinning devShell closure to {_DEVSHELL_PROFILE}...", label="devshell")
+    console.say(
+        f"pinning devShell closure to {_DEVSHELL_PROFILE}...",
+        label=stages.DEVSHELL.name,
+    )
     _require(
         nix.run(
             root,
@@ -210,8 +226,10 @@ def pin_devshell(
             ),
             as_root=True,
             prefix=prefix,
+            label=stages.DEVSHELL.name,
             report=report,
             stage=stage,
+            progress=progress,
         )
     )
 
@@ -223,6 +241,7 @@ def install_repo_root(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Record the live checkout where activation's ``derive_repo_root`` finds it.
 
@@ -236,23 +255,25 @@ def install_repo_root(
         stream.run(
             (*prefix, "-H", "install", "-d", "-m", "0755", str(directory)),
             display=stream.Display.LIVE,
-            label="apply",
+            label=stages.identity_for(stage).name,
             env=sudo.with_noninteractive_env({}),
             check=False,
             report=report,
             stage=stage,
+            progress=progress,
         )
     )
     _require(
         stream.run(
             (*prefix, "-H", "tee", str(directory / "repo-root")),
             display=stream.Display.LIVE,
-            label="apply",
+            label=stages.identity_for(stage).name,
             env=sudo.with_noninteractive_env({}),
             input=f"{root}\n",
             check=False,
             report=report,
             stage=stage,
+            progress=progress,
         )
     )
 
@@ -266,6 +287,7 @@ def switch(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "rebuild",
+    progress: Progress | None = None,
 ) -> None:
     """Switch the host to ``flake`` through ``app``, without the store-lock bound."""
     _require(
@@ -281,8 +303,10 @@ def switch(
             ),
             as_root=as_root,
             prefix=prefix,
+            label=stages.REBUILD.name,
             report=report,
             stage=stage,
+            progress=progress,
         )
     )
 
@@ -296,6 +320,7 @@ def rebuild(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "rebuild",
+    progress: Progress | None = None,
 ) -> None:
     """Switch the host to ``flake`` through ``app`` under the marker-watched store lock wait.
 
@@ -341,10 +366,11 @@ def rebuild(
         ),
         as_root=as_root,
         prefix=prefix,
+        label=stages.REBUILD.name,
         watch=watch,
         report=report,
         stage=stage,
-        progress_seconds=_HEARTBEAT_SECONDS,
+        progress=progress,
     )
     _require(completed)
 

@@ -699,7 +699,7 @@ def test_litellm_main_uses_program_data_from_the_environment(
 def _f1_error(capsys: pytest.CaptureFixture[str]) -> str:
     """Return the captured stderr after asserting one F1 error line."""
     err = capsys.readouterr().err
-    assert err.startswith("system/services: error: ")
+    assert err.startswith("system services: error: ")
     return err
 
 
@@ -1514,7 +1514,7 @@ def test_misc_hub_entry_reports_a_junction_failure_without_a_traceback(
     monkeypatch.setattr(stream, "run", run)
     assert service_entries.misc_main(("--name", "hub", "--user-home", str(home))) == 1
     captured = capsys.readouterr()
-    assert "New-NucleusHub: failed to create junction" in captured.err
+    assert "nucleus hub: failed to create junction" in captured.err
     assert "Traceback" not in captured.err
 
 

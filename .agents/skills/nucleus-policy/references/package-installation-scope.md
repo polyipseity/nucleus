@@ -34,7 +34,7 @@ Not for interactive dev use:
 
 ## Shell-level enforcement
 
-Blocked tools are overridden as shell wrappers and routed through the shared policy in `src/nucleus_utils/shell_startup.py`: managed tools resolve to stable paths or an allowed bundle, Rust tools use the active devShell, and Python runs only with an active `VIRTUAL_ENV` or `CONDA_PREFIX`. Un-scoped `python`/`python3` and `pip`/`pip3`, plus `npm`/`npx`/`node`/`corepack`, fail with an actionable `nucleus: shell:` diagnostic. The pip diagnostic states only the `VIRTUAL_ENV`/`CONDA_PREFIX` allowance and makes no devShell claim.
+Blocked tools are overridden as shell wrappers and routed through the shared policy in `src/nucleus_utils/shell_startup.py`: managed tools resolve to stable paths or an allowed bundle, Rust tools use the active devShell, and Python runs only with an active `VIRTUAL_ENV` or `CONDA_PREFIX`. Un-scoped `python`/`python3` and `pip`/`pip3`, plus `npm`/`npx`/`node`/`corepack`, fail with an actionable `shell integration:` diagnostic. The pip diagnostic states only the `VIRTUAL_ENV`/`CONDA_PREFIX` allowance and makes no devShell claim.
 
 - POSIX zsh: one-line wrappers in `src/nucleus_utils/shell/init.zsh` delegate to `nucleus utils shell zsh-run-command` in `src/nucleus_utils/shell_startup.py`.
 - PowerShell: `src/nucleus_utils/shell/profile.ps1.in` (shared, consumed by `pwsh.nix` on POSIX and `src/nucleus_windows/shell_profile.py` on Windows).

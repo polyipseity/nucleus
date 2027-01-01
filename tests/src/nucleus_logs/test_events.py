@@ -157,7 +157,7 @@ def test_write_event_refuses_a_malformed_record(logs_dir: Path) -> None:
 def test_concurrent_appends_keep_every_line(logs_dir: Path) -> None:
     """Fifty concurrent appends add fifty intact lines and leave the neighbour alone."""
     neighbour = logs_dir / "shell-shell.log"
-    neighbour.write_bytes(b"2024-01-01T00:00:00Z nucleus: shell: kept\n")
+    neighbour.write_bytes(b"2024-01-01T00:00:00Z shell integration: kept\n")
     before = neighbour.read_bytes()
 
     def emit(index: int) -> None:

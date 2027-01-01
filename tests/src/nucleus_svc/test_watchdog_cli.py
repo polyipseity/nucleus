@@ -85,7 +85,7 @@ def test_a_watchdog_failure_reports_one_error_and_exits_one(
 
     monkeypatch.setattr(watchdog_cli.watchdog, "run", run)
     assert watchdog_cli.main(()) == 1
-    assert capsys.readouterr().err == ("system/services: error: iteration failed\n")
+    assert capsys.readouterr().err == ("system services: error: iteration failed\n")
 
 
 def test_a_sequence_of_flags_is_accepted(

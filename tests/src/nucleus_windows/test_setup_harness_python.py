@@ -177,7 +177,7 @@ def test_an_absent_lockfile_reports_and_raises(
             lockfile_path=path, user_root=_root(tmp_path)
         )
     assert capsys.readouterr().err == (
-        f"Invoke-HarnessPythonSetup: error: lockfile not found at '{path}'\n"
+        f"harness Python setup: error: lockfile not found at '{path}'\n"
     )
 
 
@@ -197,8 +197,7 @@ def test_a_missing_pyyaml_pin_reports_and_raises(
             lockfile_path=path, user_root=_root(tmp_path)
         )
     assert capsys.readouterr().err == (
-        f"Invoke-HarnessPythonSetup: error: lockfile uv.pyyaml pin is missing at "
-        f"'{path}'\n"
+        f"harness Python setup: error: lockfile uv.pyyaml pin is missing at '{path}'\n"
     )
 
 
@@ -231,7 +230,7 @@ def test_an_explicit_uv_path_that_is_absent_reports_and_raises(
             lockfile_path=path, user_root=_root(tmp_path), uv_path=str(uv)
         )
     assert capsys.readouterr().err == (
-        f"Invoke-HarnessPythonSetup: error: uv executable not found at '{uv}'\n"
+        f"harness Python setup: error: uv executable not found at '{uv}'\n"
     )
 
 
@@ -250,7 +249,7 @@ def test_a_missing_uv_on_path_reports_and_raises(
             lockfile_path=_lockfile(tmp_path), user_root=_root(tmp_path)
         )
     assert capsys.readouterr().err == (
-        "Invoke-HarnessPythonSetup: error: uv not found on PATH, install uv before "
+        "harness Python setup: error: uv not found on PATH, install uv before "
         "setting up the harness Python venv\n"
     )
 
@@ -305,7 +304,7 @@ def test_a_venv_that_creates_no_interpreter_reports_and_raises(
         )
     python = _venv_python(tmp_path)
     assert capsys.readouterr().err == (
-        f"Invoke-HarnessPythonSetup: error: uv venv did not create '{python}'\n"
+        f"harness Python setup: error: uv venv did not create '{python}'\n"
     )
 
 

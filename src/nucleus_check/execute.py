@@ -222,7 +222,7 @@ def _context(
     """
     return StepContext(
         number=step.number,
-        label=step_label("check", step.number, step.name),
+        label=step_label("check", step.number, step),
         repo_root=repo_root,
         wave=files.wave,
         nix_config=files.nix_config,

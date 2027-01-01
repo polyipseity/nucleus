@@ -63,7 +63,7 @@ def test_step_16_reports_a_missing_checker_without_starting_a_child(
     assert calls == []
     assert captured.out == ""
     assert captured.err == (
-        "check[16 Log event schema validation]: error: check-jsonschema is required "
+        "check[16 log event schema validation]: error: check-jsonschema is required "
         "but was not found in PATH\n"
     )
 

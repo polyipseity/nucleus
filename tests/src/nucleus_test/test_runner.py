@@ -102,7 +102,7 @@ def test_effective_timeout_scales_the_base(
 ) -> None:
     """The multiplier scales the base and never lowers a positive bound past 1 s."""
     step = Step(
-        number=1, name="One", run=lambda _c, _p: 0, id="one", multiplier=multiplier
+        number=1, name="one", run=lambda _c, _p: 0, id="one", multiplier=multiplier
     )
     assert effective_timeout(base, step) == expected
 
@@ -189,13 +189,13 @@ def test_a_skipped_step_is_reported_and_does_not_fail_the_run(
             started.append(number)
             return code
 
-        return Step(number=number, name=f"S{number}", run=body, id=f"s{number}")
+        return Step(number=number, name=f"step {number}", run=body, id=f"s{number}")
 
     steps = (
         record(1, 0),
         Step(
             number=2,
-            name="Gated",
+            name="gated",
             run=lambda _context, _paths: 0,
             id="gated",
             requires=("sops-machine-key",),
@@ -289,10 +289,10 @@ def test_execute_streams_a_body_without_capture(
         sys.stderr.write("err\n")
         return 0
 
-    step = Step(number=7, name="Seven", run=body, id="seven")
+    step = Step(number=7, name="seven", run=body, id="seven")
     context = RunContext(
         number=7,
-        label="test[07 Seven]",
+        label="test[07 seven]",
         repo_root=tmp_path,
         wave=tmp_path,
         nix_config="",
@@ -318,10 +318,10 @@ def test_execute_reports_a_timeout_as_a_failure(
         """Raise what a bounded child raises."""
         raise TimeoutError
 
-    step = Step(number=4, name="Four", run=body, id="four")
+    step = Step(number=4, name="four", run=body, id="four")
     context = RunContext(
         number=4,
-        label="test[04 Four]",
+        label="test[04 four]",
         repo_root=tmp_path,
         wave=tmp_path,
         nix_config="",
@@ -343,7 +343,7 @@ def test_run_prints_the_table_and_passes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Two passing steps report their rows and the closing verdict."""
-    steps = (_step(1, "one", name="One"), _step(2, "two", name="Two"))
+    steps = (_step(1, "one", name="one"), _step(2, "two", name="two"))
 
     assert runner.dispatch(steps, steps, _options(), tmp_path, _files(tmp_path)) == 0
 
@@ -360,7 +360,7 @@ def test_run_fails_and_lists_the_failed_step(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A failing step is named in the verdict and exits the run with 1."""
-    steps = (_step(1, "one", name="One"), _step(2, "two", 3, name="Two"))
+    steps = (_step(1, "one", name="one"), _step(2, "two", 3, name="two"))
 
     assert runner.dispatch(steps, steps, _options(), tmp_path, _files(tmp_path)) == 1
 
@@ -383,21 +383,21 @@ def test_fail_fast_stops_at_the_first_failure(
             started.append(number)
             return code
 
-        return Step(number=number, name=f"S{number}", run=body, id=f"s{number}")
+        return Step(number=number, name=f"step {number}", run=body, id=f"s{number}")
 
     steps = (record(1, 1), record(2, 0))
 
     assert runner.dispatch(steps, steps, _options(), tmp_path, _files(tmp_path)) == 1
     captured = capsys.readouterr()
     assert started == [1]
-    assert "test: error: some checks failed: steps 01 s1" in captured.err
+    assert "test: error: some checks failed: steps 01 step 1" in captured.err
 
 
 def test_no_fail_fast_runs_every_step(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``--no-fail-fast`` reaches the summary with every failure listed."""
-    steps = (_step(1, "one", 2, name="One"), _step(2, "two", 3, name="Two"))
+    steps = (_step(1, "one", 2, name="one"), _step(2, "two", 3, name="two"))
 
     assert (
         runner.dispatch(

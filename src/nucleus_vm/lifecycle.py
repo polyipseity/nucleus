@@ -196,11 +196,10 @@ def _windows_qemu_pids(vm_id: str) -> tuple[str, ...]:
     """
     completed = stream.run(
         (process.executable("pwsh"), "-NoProfile", "-Command", _WINDOWS_SCAN),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     pids: list[str] = []
     for line in completed.stdout.splitlines():

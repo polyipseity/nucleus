@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_logs import console, tree
 
 """Public API of this test module (empty)."""
@@ -217,6 +217,25 @@ def test_macos_uses_the_console_user_and_staff_group(
     )
     assert (root / "svc").is_dir()
     assert calls[0] == (root, "admin", "staff", True)
+
+
+def test_the_console_user_probe_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ``stat`` answer names the owner, so its output stays out of the console."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with a console user."""
+        calls.append(dict(options))
+        return process.Completed(
+            argv=tuple(argv), returncode=0, stdout="admin\n", stderr=""
+        )
+
+    monkeypatch.setattr(tree.stream, "run", run)
+    assert tree._console_user() == "admin"
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
 
 
 @pytest.mark.parametrize("reported", (None, "root", ""))

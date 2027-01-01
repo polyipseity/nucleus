@@ -9,7 +9,6 @@ fingerprints its config alone.
 import platform
 import re
 import shutil
-import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -417,11 +416,10 @@ def _lineage_url(vm: manifest.Vm) -> str:
             "-fsSL",
             f"{_JQSSUN}/releases/expanded_assets/{tag}",
         ],
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     if not page.ok:
         raise console.VmError(f"failed to fetch jqssun release asset list for {tag}")
@@ -441,11 +439,10 @@ def _release_tag(asset: str) -> str:
     """Read the release tag from the redirect of one known asset name."""
     resolved = stream.run(
         ["curl", "-fsI", f"{_JQSSUN}/releases/latest/download/{asset}"],
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     if not resolved.ok:
         raise console.VmError(f"failed to resolve jqssun release redirect for {asset}")
@@ -616,11 +613,10 @@ def _tart_names() -> tuple[str, ...]:
         return ()
     completed = stream.run(
         ["tart", "list"],
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     if not completed.ok:
         return ()

@@ -98,7 +98,7 @@ def _overrun[ContextT](
     message = f"step {step.number:02d} exceeded its {timeout}s timeout"
     reporter.error(
         message,
-        label=step_label(reporter.command, step.number, step.id or step.name),
+        label=step_label(reporter.command, step.number, step),
     )
     return Outcome(step=step, status=Status.FAIL, detail=message, seconds=seconds)
 

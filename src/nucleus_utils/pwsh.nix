@@ -29,6 +29,9 @@ let
 
   agentEnv = import ./shell/agent-env-vars.nix;
 
+  # label.nix mirrors SHELL.name in src/nucleus/core/identity.py.
+  shellLabel = import ./shell/label.nix;
+
   # A single-host key resolves to null on other hosts, so the consumer guards on
   # the empty string and stays inert there.
   optionalEnv = value: if value == null then "" else value;
@@ -74,6 +77,7 @@ let
         "__NUCLEUS_PREPEND_PATH__"
         "__NUCLEUS_APPEND_PATH__"
         "__NUCLEUS_LLVM_BIN_DIR__"
+        "__NUCLEUS_SHELL_LABEL__"
       ]
       [
         managedPaths.toPowerShellPrependSnippet
@@ -91,6 +95,7 @@ let
         ""
         ""
         ""
+        shellLabel.name
       ]
       (builtins.readFile ../nucleus_utils/shell/profile.ps1.in)
   # A reference copy for Invoke-ScriptAnalyzer -Settings. PSSA does not
