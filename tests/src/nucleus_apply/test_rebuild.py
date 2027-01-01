@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process, stream, sudo
-from nucleus_apply import env, nix, rebuild
+from nucleus_apply import env, nix, rebuild, stages
 from nucleus_apply.console import ApplyError
 
 """Public API of this test module (empty)."""
@@ -190,6 +190,7 @@ def test_pre_build_uses_the_host_system_derivation(
     assert arguments == ("build", "--no-link", f"{tmp_path}/src#{attribute}")
     assert options["as_root"] is as_root
     assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
+    assert options["label"] == stages.PRE_BUILD.name
     assert "pre-building system derivation closure" in capsys.readouterr().out
 
 
@@ -238,7 +239,7 @@ def test_flake_inputs_failure_warns_and_keeps_going(
     monkeypatch.setattr(rebuild, "_FLAKE_INPUTS_PROFILE", tmp_path / "p")
     monkeypatch.setattr(rebuild.nix, "run", _Calls([1]))
     rebuild.pin_flake_inputs(tmp_path, prefix=sudo.SUDO_PREFIX)
-    assert "flake-inputs: warning: flakeInputs build failed" in capsys.readouterr().err
+    assert "flake inputs: warning: flakeInputs build failed" in capsys.readouterr().err
 
 
 def test_devshell_pin_refuses_an_unknown_platform(
@@ -287,6 +288,37 @@ def test_rebuild_passes_the_store_lock_bound(
     assert watch.on_expire is nix.expired
     assert watch.on_end is not None
     assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
+    assert options["label"] == stages.REBUILD.name
+
+
+def test_the_rebuild_child_wears_the_stage_display_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rebuild child carries the stage display name and its id."""
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    rebuild.rebuild(
+        tmp_path,
+        as_root=True,
+        app="darwin-rebuild",
+        flake="MacBook",
+        prefix=sudo.SUDO_PREFIX,
+    )
+    _, options = calls.entries[0]
+    assert options["label"] == stages.REBUILD.name
+    assert options["stage"] == stages.REBUILD.id
+
+
+def test_the_flake_inputs_pin_child_wears_the_display_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The flake inputs pin child carries the spaced display name."""
+    monkeypatch.setattr(rebuild, "_FLAKE_INPUTS_PROFILE", tmp_path / "p")
+    calls = _Calls()
+    monkeypatch.setattr(rebuild.nix, "run", calls)
+    rebuild.pin_flake_inputs(tmp_path, prefix=sudo.SUDO_PREFIX)
+    _, options = calls.entries[0]
+    assert options["label"] == stages.FLAKE_INPUTS.name == "flake inputs"
 
 
 def test_no_marker_never_triggers_the_lock_watch(
@@ -449,6 +481,7 @@ def test_repo_root_is_recorded_at_the_system_root(
         env = options["env"]
         assert isinstance(env, Mapping)
         assert env[sudo.NONINTERACTIVE_ENV] == "1"
+        assert options["label"] == stages.PREFLIGHT.name
 
 
 def test_install_repo_root_passes_only_repo_path_to_tee(
@@ -477,7 +510,7 @@ def test_install_repo_root_passes_only_repo_path_to_tee(
         str(system_root),
     )
     assert install_options["display"] is stream.Display.LIVE
-    assert install_options["label"] == "apply"
+    assert install_options["label"] == stages.PREFLIGHT.name
     assert install_options["check"] is False
     assert tee_argv == (
         *sudo.SUDO_PREFIX,
@@ -486,7 +519,7 @@ def test_install_repo_root_passes_only_repo_path_to_tee(
         str(system_root / "repo-root"),
     )
     assert tee_options["display"] is stream.Display.LIVE
-    assert tee_options["label"] == "apply"
+    assert tee_options["label"] == stages.PREFLIGHT.name
     assert tee_options["check"] is False
     assert tee_options["input"] == f"{tmp_path}\n"
     assert "shown_input" not in tee_options

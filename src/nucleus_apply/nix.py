@@ -40,7 +40,7 @@ def run(
     as_root: bool,
     prefix: tuple[str, ...],
     watch: stream.LockWatch | None = None,
-    label: str = "apply",
+    label: str,
     report: stream.Report | None = None,
     stage: str = "",
     progress_seconds: float | None = None,
@@ -52,7 +52,7 @@ def run(
     child's console label, empty for a nucleus child that labels its own lines.
     ``progress_seconds`` is the hidden stage's heartbeat interval.
     """
-    pinned = _nixpkgs(root, report=report, stage=stage)
+    pinned = _nixpkgs(root, label=label, report=report, stage=stage)
 
     def attempt(repair: bool) -> process.Completed:
         """Run one attempt with the configuration that attempt needs."""
@@ -81,6 +81,7 @@ def argv(
     prefix: tuple[str, ...],
     config: str | None = None,
     nixpkgs: str | None = None,
+    label: str = "",
     report: stream.Report | None = None,
     stage: str = "",
 ) -> tuple[str, ...]:
@@ -92,7 +93,9 @@ def argv(
     never inherits the user's.
     """
     resolved = (
-        nixpkgs if nixpkgs is not None else _nixpkgs(root, report=report, stage=stage)
+        nixpkgs
+        if nixpkgs is not None
+        else _nixpkgs(root, label=label, report=report, stage=stage)
     )
     if not as_root:
         return ("nix", "--option", "warn-dirty", "false", *arguments)
@@ -118,6 +121,7 @@ def argv(
 def _nixpkgs(
     root: Path,
     *,
+    label: str,
     report: stream.Report | None = None,
     stage: str = "",
 ) -> str:
@@ -131,7 +135,7 @@ def _nixpkgs(
             ("nix", "eval", "--raw", "--impure", installable),
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.PROTOCOL,
-            label="apply",
+            label=label,
             env=sudo.with_noninteractive_env({}),
             check=True,
             report=report,
@@ -158,7 +162,7 @@ def _attempt(
     prefix: tuple[str, ...],
     watch: stream.LockWatch | None = None,
     nixpkgs: str | None = None,
-    label: str = "apply",
+    label: str,
     report: stream.Report | None = None,
     stage: str = "",
     progress_seconds: float | None = None,
@@ -172,7 +176,9 @@ def _attempt(
     environment = sudo.with_noninteractive_env(dict(os.environ))
     environment["NIX_CONFIG"] = config
     resolved = (
-        nixpkgs if nixpkgs is not None else _nixpkgs(root, report=report, stage=stage)
+        nixpkgs
+        if nixpkgs is not None
+        else _nixpkgs(root, label=label, report=report, stage=stage)
     )
     if not as_root:
         environment["NIX_PATH"] = f"nixpkgs={resolved}"
@@ -184,6 +190,7 @@ def _attempt(
             prefix=prefix,
             config=config,
             nixpkgs=resolved,
+            label=label,
             report=report,
             stage=stage,
         ),

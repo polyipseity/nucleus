@@ -9,7 +9,7 @@ import platform
 from pathlib import Path
 
 from nucleus.core import process, stream, sudo
-from nucleus_apply import console, env, nix
+from nucleus_apply import console, env, nix, stages
 from nucleus_apply.nix import expired
 
 """Public API of this module."""
@@ -95,7 +95,9 @@ def pre_build(
     """
     match host:
         case "MacBook":
-            console.say("pre-building system derivation closure...", label="pre-build")
+            console.say(
+                "pre-building system derivation closure...", label=stages.PRE_BUILD.name
+            )
             completed = nix.run(
                 root,
                 (
@@ -105,17 +107,21 @@ def pre_build(
                 ),
                 as_root=False,
                 prefix=prefix,
+                label=stages.PRE_BUILD.name,
                 report=report,
                 stage=stage,
                 progress_seconds=_HEARTBEAT_SECONDS,
             )
         case "NixOS":
-            console.say("pre-building system derivation closure...", label="pre-build")
+            console.say(
+                "pre-building system derivation closure...", label=stages.PRE_BUILD.name
+            )
             completed = nix.run(
                 root,
                 ("build", "--no-link", f"{root}/src#nixosConfigurations.NixOS.system"),
                 as_root=True,
                 prefix=prefix,
+                label=stages.PRE_BUILD.name,
                 report=report,
                 stage=stage,
                 progress_seconds=_HEARTBEAT_SECONDS,
@@ -128,7 +134,7 @@ def pre_build(
             )
             console.say(
                 f"pre-building home-manager derivation closure for {user}...",
-                label="pre-build",
+                label=stages.PRE_BUILD.name,
             )
             completed = nix.run(
                 root,
@@ -139,6 +145,7 @@ def pre_build(
                 ),
                 as_root=False,
                 prefix=prefix,
+                label=stages.PRE_BUILD.name,
                 report=report,
                 stage=stage,
                 progress_seconds=_HEARTBEAT_SECONDS,
@@ -155,13 +162,15 @@ def pin_flake_inputs(
 ) -> None:
     """Pin the flake-input sources into a profile so daily GC keeps them alive."""
     console.say(
-        f"pinning flake inputs to {_FLAKE_INPUTS_PROFILE}...", label="flake-inputs"
+        f"pinning flake inputs to {_FLAKE_INPUTS_PROFILE}...",
+        label=stages.FLAKE_INPUTS.name,
     )
     completed = nix.run(
         root,
         ("build", "--profile", str(_FLAKE_INPUTS_PROFILE), f"{root}/src#flakeInputs"),
         as_root=True,
         prefix=prefix,
+        label=stages.FLAKE_INPUTS.name,
         report=report,
         stage=stage,
     )
@@ -170,7 +179,7 @@ def pin_flake_inputs(
         # GC optimisation rather than something activation needs.
         console.warn(
             "flakeInputs build failed, inputs may re-fetch next apply",
-            label="flake-inputs",
+            label=stages.FLAKE_INPUTS.name,
         )
         return
     locked = _FLAKE_INPUTS_PROFILE / "nixpkgs"
@@ -195,10 +204,13 @@ def pin_devshell(
         case _:
             console.warn(
                 f"unsupported host '{name}', skipping devShell pin",
-                label="devshell",
+                label=stages.DEVSHELL.name,
             )
             return
-    console.say(f"pinning devShell closure to {_DEVSHELL_PROFILE}...", label="devshell")
+    console.say(
+        f"pinning devShell closure to {_DEVSHELL_PROFILE}...",
+        label=stages.DEVSHELL.name,
+    )
     _require(
         nix.run(
             root,
@@ -210,6 +222,7 @@ def pin_devshell(
             ),
             as_root=True,
             prefix=prefix,
+            label=stages.DEVSHELL.name,
             report=report,
             stage=stage,
         )
@@ -236,7 +249,7 @@ def install_repo_root(
         stream.run(
             (*prefix, "-H", "install", "-d", "-m", "0755", str(directory)),
             display=stream.Display.LIVE,
-            label="apply",
+            label=stages.identity_for(stage).name,
             env=sudo.with_noninteractive_env({}),
             check=False,
             report=report,
@@ -247,7 +260,7 @@ def install_repo_root(
         stream.run(
             (*prefix, "-H", "tee", str(directory / "repo-root")),
             display=stream.Display.LIVE,
-            label="apply",
+            label=stages.identity_for(stage).name,
             env=sudo.with_noninteractive_env({}),
             input=f"{root}\n",
             check=False,
@@ -281,6 +294,7 @@ def switch(
             ),
             as_root=as_root,
             prefix=prefix,
+            label=stages.REBUILD.name,
             report=report,
             stage=stage,
         )
@@ -341,6 +355,7 @@ def rebuild(
         ),
         as_root=as_root,
         prefix=prefix,
+        label=stages.REBUILD.name,
         watch=watch,
         report=report,
         stage=stage,

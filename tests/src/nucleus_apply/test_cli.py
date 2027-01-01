@@ -15,7 +15,7 @@ from nucleus import Invocation
 from nucleus.core import cli as core_cli
 from nucleus.core import process, space, stream, sudo
 from nucleus.core.post_activation import Job
-from nucleus_apply import cli, history
+from nucleus_apply import cli, history, stages
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import build_ntfs3g
 from nucleus_macos import post_activation as macos_post_activation
@@ -1228,12 +1228,12 @@ def test_apply_announces_phases_and_rebuild_argv(
         root_arg: Path, arguments: tuple[str, ...], **options: object
     ) -> process.Completed:
         """Record the argv and run one live child through the real runner."""
-        del root_arg, options
+        del root_arg
         argv_seen.append(arguments)
         return stream.run(
             (sys.executable, "-c", "print('rebuild-child')"),
             display=stream.Display.LIVE,
-            label="apply",
+            label=str(options["label"]),
             check=False,
         )
 
@@ -1249,7 +1249,7 @@ def test_apply_announces_phases_and_rebuild_argv(
     assert cli.main(_invocation()) == 0
     written = sink.getvalue()
     assert written.index("rebuild: switching host configuration...") < written.index(
-        "apply: rebuild-child"
+        "rebuild: rebuild-child"
     )
     assert argv_seen[-1] == (
         "run",
@@ -1626,8 +1626,8 @@ def test_the_summary_names_the_failed_post_apply_step_once(
     )
     assert cli.main(_invocation()) == 1
     err = capsys.readouterr().err.splitlines()
-    assert err[-1].startswith("apply: error: post-apply: jellyfin-sync failed, log: ")
-    assert err[-1].count("jellyfin-sync") == 1
+    assert err[-1].startswith("apply: error: post-apply: failed at jellyfin, log: ")
+    assert err[-1].count("jellyfin") == 1
     assert ";" not in err[-1]
 
 
@@ -2139,6 +2139,17 @@ _TEST_DYNAMIC_ALLOWLIST = {
 }
 
 
+def _test_stage_identity_id(expr: ast.expr) -> bool:
+    """Return whether ``expr`` reads the id of an apply stage identity constant."""
+    return (
+        isinstance(expr, ast.Attribute)
+        and expr.attr == "id"
+        and isinstance(expr.value, ast.Attribute)
+        and isinstance(expr.value.value, ast.Name)
+        and expr.value.value.id == "stages"
+    )
+
+
 def _test_stage_valid(
     call: ast.Call, function: ast.FunctionDef | ast.AsyncFunctionDef
 ) -> bool:
@@ -2150,6 +2161,8 @@ def _test_stage_valid(
         return False
     if isinstance(value, ast.Name):
         return value.id == "stage" and _test_has_binding(function, "stage")
+    if _test_stage_identity_id(value):
+        return True
     return (
         isinstance(value, ast.Constant)
         and isinstance(value.value, str)
@@ -2452,3 +2465,49 @@ def test_internal_macos_missing_configure_is_one_f1_error_without_traceback(
     assert "BuildError: no configure script found in source" in err
     assert "Traceback" not in err
     assert err.count("apply: error:") == 1
+
+
+def test_health_check_prints_no_closing_line(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A standalone health check ends without the apply closing line."""
+    monkeypatch.setattr(cli.health, "run", lambda _root, **_options: None)
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.env, "log_dir", lambda _root: empty_history / "logs")
+    assert cli.main(_invocation("health-check")) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_audit_store_prints_no_closing_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The store audit subcommand ends without the apply closing line."""
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(cli.env, "repository_root", lambda: Path("/repo"))
+    monkeypatch.setattr(cli.store, "audit", lambda *_args, **_kwargs: None)
+    assert cli._audit_store() == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_the_stage_frame_prints_the_stage_name_and_elapsed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The stage frame prints its display name on the start and result lines."""
+    monkeypatch.setattr(cli.time, "monotonic", lambda: 10.0)
+    with cli._Stage(stages.PREFLIGHT, "checking pre-flight prerequisites..."):
+        pass
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].endswith("preflight: checking pre-flight prerequisites...")
+    assert lines[1].endswith("preflight: done in 0s")
+
+
+def test_the_verbose_error_lists_stage_display_names(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A bad stage selection names the valid stages by display name."""
+    with pytest.raises(cli.ApplyError):
+        cli._report((stages.FLAKE_INPUTS,), ("bogus",), None, ())
+    err = capsys.readouterr().err
+    assert "valid stages: flake inputs" in err

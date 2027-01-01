@@ -51,9 +51,9 @@ def test_absent_scripts_do_not_skip_a_step(
     out = capsys.readouterr().out
     assert "not found at" not in out
     assert "ai: post-apply AI model sync" in out
-    assert "nucleus vm: post-apply VM config refresh: sync" in out
+    assert "vm: post-apply VM config refresh: sync" in out
     assert "gc: post-apply garbage collection" in out
-    assert "replica-sync: skipping post-apply replica sync" in out
+    assert "replica sync: skipping post-apply replica sync" in out
     assert "running" not in out
 
 
@@ -68,7 +68,7 @@ def test_a_failed_step_warns_once_naming_itself(
     assert outcome.failed == ("ai-sync", "vm", "gc")
     err = capsys.readouterr().err
     assert "ai: warning: ai-sync failed: nucleus ai sync exited with an error" in err
-    assert "nucleus vm: warning: vm failed: nucleus vm sync exited with an error" in err
+    assert "vm: warning: vm failed: nucleus vm sync exited with an error" in err
     assert "gc: warning: gc failed: nucleus gc exited with an error" in err
 
 
@@ -97,8 +97,8 @@ def test_steps_run_in_order(
     ]
     out = capsys.readouterr().out
     assert "ai: post-apply AI model sync" in out
-    assert "replica-sync: post-apply replica sync" in out
-    assert "nucleus vm: post-apply VM config refresh: sync" in out
+    assert "replica sync: post-apply replica sync" in out
+    assert "vm: post-apply VM config refresh: sync" in out
     assert "gc: post-apply garbage collection" in out
     assert "running" not in out
 
@@ -119,7 +119,7 @@ def test_vm_setup_replaces_the_sync_step(
         command_argv(tmp_path / "src", "gc"),
     ]
     out = capsys.readouterr().out
-    assert "nucleus vm: post-apply VM provisioning: setup" in out
+    assert "vm: post-apply VM provisioning: setup" in out
     assert "running" not in out
 
 
@@ -131,7 +131,7 @@ def test_disabled_syncs_report_their_flags(
     post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     out = capsys.readouterr().out
     assert "ai: --no-ai-sync set, skipping post-apply model sync" in out
-    assert "nucleus vm: --no-vm-sync set, skipping post-apply VM config refresh" in out
+    assert "vm: --no-vm-sync set, skipping post-apply VM config refresh" in out
 
 
 def test_missing_tools_skip_the_sync(
@@ -225,9 +225,9 @@ def test_the_manual_is_bracketed_by_its_own_lines(
     out = capsys.readouterr().out
     assert out == (
         "ai: --no-ai-sync set, skipping post-apply model sync\n"
-        "replica-sync: skipping post-apply replica sync, "
+        "replica sync: skipping post-apply replica sync, "
         "pass --replica-sync to run now\n"
-        "nucleus vm: --no-vm-sync set, skipping post-apply VM config refresh\n"
+        "vm: --no-vm-sync set, skipping post-apply VM config refresh\n"
         "gc: post-apply garbage collection\n"
         "manual: steps apply cannot run, everything else is converged\n"
         "manual body\n"
