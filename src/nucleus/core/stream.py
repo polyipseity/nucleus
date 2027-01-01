@@ -468,7 +468,7 @@ def _supervise(
                     text,
                     elapsed=progress.elapsed(),
                     age=progress.age(),
-                    frame=int(now * 8),
+                    frame=int(progress.elapsed() * 8),
                     paint=err_paint,
                     columns=output.terminal_columns(err_sink),
                     glyphs=output.glyphs_for(err_sink),
