@@ -38,25 +38,33 @@ def remove(path: Path, *, recursive: bool = False) -> bool:
     return completed.ok
 
 
-def remove_entries(paths: Sequence[Path]) -> int:
-    """Remove top-level entries in bounded transport calls, returning how many left.
+def remove_entries(paths: Sequence[Path]) -> tuple[int, tuple[Path, ...]]:
+    """Remove top-level entries in bounded transport calls.
 
-    Transport output streams live under the ``gc`` label, so a failure keeps the
-    transport's own reason before the caller's warning.
+    Returns how many entries were confirmed removed and the entries that still
+    exist. A transport child that exits nonzero confirms no removal for its
+    chunk, so its entries stay unconfirmed even when they no longer exist, and a
+    caller fails its step when the confirmed count falls short or any entry
+    remains. Transport output streams live under the ``gc`` label.
     """
     entries = tuple(paths)
     if not entries:
-        return 0
+        return (0, ())
     executable, name = _transport()
     flags = _flags(name, recursive=True)
+    removed = 0
     for chunk in _chunks(executable, flags, entries):
-        context.child(
+        completed = context.child(
             (executable, *flags, "--", *(str(path) for path in chunk)),
             display=stream.Display.LIVE,
             label="gc",
             check=False,
         )
-    return len(entries) - sum(1 for path in entries if path.exists())
+        if completed.returncode != 0:
+            continue
+        removed += sum(1 for path in chunk if not path.exists())
+    remaining = tuple(path for path in entries if path.exists())
+    return (removed, remaining)
 
 
 def _chunks(

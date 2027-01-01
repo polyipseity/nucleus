@@ -192,12 +192,20 @@ def _dispatch_user(
     ).returncode
 
 
+def _counted(count: int, noun: str) -> str:
+    """Return ``count`` with ``noun`` pluralised for anything but one."""
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
 def _system_generations(ctx: StepContext) -> int:
     """Expire system profile generations."""
     status = 0
     with frames.Step(_SYSTEM_GENERATIONS, ctx.progress, suppress=True) as step:
-        status = _expire_system(
-            ctx.schedule, dry_run=ctx.options.dry_run, sudo_prefix=ctx.sudo_prefix
+        status = (
+            _expire_system(
+                ctx.schedule, dry_run=ctx.options.dry_run, sudo_prefix=ctx.sudo_prefix
+            )
+            or 0
         )
         if status:
             step.fail(f"nix-env exited {status}")
@@ -207,26 +215,41 @@ def _system_generations(ctx: StepContext) -> int:
 def _home_generations(ctx: StepContext) -> int:
     """Expire Home Manager generations."""
     status = 0
+    detail = "nix-env exited"
     with frames.Step(_HOME_GENERATIONS, ctx.progress, suppress=True) as step:
-        status = _expire_home_manager(
-            ctx.schedule,
-            dry_run=ctx.options.dry_run,
-            root_scheduler=ctx.root_scheduler,
-            sudo_prefix=ctx.sudo_prefix,
-        )
+        try:
+            status = (
+                _expire_home_manager(
+                    ctx.schedule,
+                    dry_run=ctx.options.dry_run,
+                    root_scheduler=ctx.root_scheduler,
+                    sudo_prefix=ctx.sudo_prefix,
+                )
+                or 0
+            )
+        except console.GcError as error:
+            if not error.reported:
+                console.error_line(str(error))
+            status = error.code or 1
+            detail = "generation expiry failed"
         if status:
-            step.fail(f"nix-env exited {status}")
+            step.fail(f"{detail} {status}")
     return status
 
 
 def _nix_artifacts(ctx: StepContext) -> int:
     """Remove stale Nix build result symlinks."""
-    with frames.Step(_NIX_ARTIFACTS, ctx.progress, suppress=True):
+    status = 0
+    with frames.Step(_NIX_ARTIFACTS, ctx.progress, suppress=True) as step:
         if ctx.options.dry_run:
             console.dry_run("would remove stale Nix build result symlinks")
         else:
-            artifacts.nix_build_symlinks(ctx.root, dry_run=False)
-    return 0
+            status = artifacts.nix_build_symlinks(ctx.root, dry_run=False) or 0
+            if status:
+                step.fail(
+                    f"failed to remove {_counted(status, 'stale Nix build symlink')}"
+                )
+    return status
 
 
 def _store_gc(ctx: StepContext) -> int:
@@ -239,7 +262,7 @@ def _store_gc(ctx: StepContext) -> int:
                 f"{ctx.schedule.nix_expiry}"
             )
         else:
-            status = nixgc.collect_garbage(ctx.schedule.nix_expiry)
+            status = nixgc.collect_garbage(ctx.schedule.nix_expiry) or 0
             if status:
                 step.fail(
                     f"nix-collect-garbage exited {status}, "
@@ -252,7 +275,7 @@ def _store_dedupe(ctx: StepContext) -> int:
     """Deduplicate the store when the host can."""
     status = 0
     with frames.Step(_STORE_DEDUPE, ctx.progress, suppress=True) as step:
-        status = nixgc.duperemove(dry_run=ctx.options.dry_run)
+        status = nixgc.duperemove(dry_run=ctx.options.dry_run) or 0
         if status:
             step.fail(f"duperemove exited {status}")
     return status
@@ -262,7 +285,7 @@ def _user_pass(ctx: StepContext) -> int:
     """Dispatch the user-scope pass from the root scheduler."""
     status = 0
     with frames.Step(_USER_PASS, ctx.progress, suppress=True) as step:
-        status = _dispatch_user(ctx.root, ctx.arguments, ctx.sudo_prefix)
+        status = _dispatch_user(ctx.root, ctx.arguments, ctx.sudo_prefix) or 0
         if status:
             step.fail(f"user pass exited {status}")
     return status
@@ -270,32 +293,41 @@ def _user_pass(ctx: StepContext) -> int:
 
 def _wallpapers(ctx: StepContext) -> int:
     """Remove stale decrypted wallpapers."""
-    with frames.Step(_WALLPAPERS, ctx.progress, suppress=True):
+    status = 0
+    with frames.Step(_WALLPAPERS, ctx.progress, suppress=True) as step:
         if ctx.options.dry_run:
             console.dry_run("would remove stale wallpapers")
         else:
-            wallpapers.stale(ctx.root)
-    return 0
+            status = wallpapers.stale(ctx.root) or 0
+            if status:
+                step.fail(f"failed to remove {_counted(status, 'stale wallpaper')}")
+    return status
 
 
 def _tool_caches(ctx: StepContext) -> int:
     """Clear the tool caches."""
-    with frames.Step(_TOOL_CACHES, ctx.progress, suppress=True):
+    status = 0
+    with frames.Step(_TOOL_CACHES, ctx.progress, suppress=True) as step:
         if ctx.options.dry_run:
             console.dry_run("would clear tool caches")
         else:
-            caches.tool_caches()
-    return 0
+            status = caches.tool_caches() or 0
+            if status:
+                step.fail(f"cache cleanup recorded {_counted(status, 'failure')}")
+    return status
 
 
 def _git_cache(ctx: StepContext) -> int:
     """Remove stale Git cache and state files under ``~/dev``."""
-    with frames.Step(_GIT_CACHE, ctx.progress, suppress=True):
+    status = 0
+    with frames.Step(_GIT_CACHE, ctx.progress, suppress=True) as step:
         if ctx.options.dry_run:
             console.dry_run("would remove stale .git cache/state files in ~/dev")
         else:
-            gitcache.sweep(Path.home(), dry_run=False)
-    return 0
+            status = gitcache.sweep(Path.home(), dry_run=False) or 0
+            if status:
+                step.fail(f"failed to remove {_counted(status, 'stale Git file')}")
+    return status
 
 
 def _ai_models(ctx: StepContext) -> int:
@@ -305,7 +337,7 @@ def _ai_models(ctx: StepContext) -> int:
         if ctx.options.dry_run:
             console.dry_run("would gc stale Ollama models")
         else:
-            status = caches.ollama(ctx.root)
+            status = caches.ollama(ctx.root) or 0
             if status:
                 step.fail(f"ai sync exited {status}")
     return status
@@ -313,20 +345,26 @@ def _ai_models(ctx: StepContext) -> int:
 
 def _sccache(ctx: StepContext) -> int:
     """Clear the sccache cache."""
-    with frames.Step(_SCCACHE, ctx.progress, suppress=True):
+    status = 0
+    with frames.Step(_SCCACHE, ctx.progress, suppress=True) as step:
         if ctx.options.dry_run:
             console.dry_run("would clear sccache cache")
         else:
-            caches.sccache()
-    return 0
+            status = caches.sccache() or 0
+            if status:
+                step.fail(f"sccache gc exited {status}")
+    return status
 
 
 def _vm_artifacts(ctx: StepContext) -> int:
     """Remove stale VM build artifacts."""
     status = 0
     with frames.Step(_VM_ARTIFACTS, ctx.progress, suppress=True) as step:
-        status = artifacts.vm_artifacts(
-            ctx.root, dry_run=ctx.options.dry_run, data=ctx.options.vm_data_gc
+        status = (
+            artifacts.vm_artifacts(
+                ctx.root, dry_run=ctx.options.dry_run, data=ctx.options.vm_data_gc
+            )
+            or 0
         )
         if status:
             step.fail(f"vm-artifacts exited {status}")
@@ -340,8 +378,11 @@ def _logs(ctx: StepContext) -> int:
         if ctx.options.dry_run:
             console.dry_run("would rotate managed logs")
         else:
-            status = logs.rotate_and_expire(
-                ctx.root, ctx.options, sudo_prefix=ctx.sudo_prefix
+            status = (
+                logs.rotate_and_expire(
+                    ctx.root, ctx.options, sudo_prefix=ctx.sudo_prefix
+                )
+                or 0
             )
             if status:
                 step.fail(f"logs exited {status}")
@@ -350,7 +391,8 @@ def _logs(ctx: StepContext) -> int:
 
 def _journald(ctx: StepContext) -> int:
     """Vacuum the Linux journal."""
-    with frames.Step(_JOURNALD, ctx.progress, suppress=True):
+    status = 0
+    with frames.Step(_JOURNALD, ctx.progress, suppress=True) as step:
         if caches.journald_available():
             if ctx.options.dry_run:
                 console.dry_run(
@@ -358,8 +400,10 @@ def _journald(ctx: StepContext) -> int:
                     f"{ctx.schedule.system_expiry}"
                 )
             else:
-                caches.journald(ctx.schedule.system_expiry)
-    return 0
+                status = caches.journald(ctx.schedule.system_expiry) or 0
+                if status:
+                    step.fail(f"journalctl exited {status}")
+    return status
 
 
 def _scoop(ctx: StepContext) -> int:
@@ -370,7 +414,7 @@ def _scoop(ctx: StepContext) -> int:
             if ctx.options.dry_run:
                 console.dry_run("would run 'scoop cleanup *'")
             else:
-                status = caches.scoop()
+                status = caches.scoop() or 0
                 if status:
                     step.fail(f"scoop cleanup exited with code {status}")
     return status

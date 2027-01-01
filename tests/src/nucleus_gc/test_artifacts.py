@@ -6,8 +6,8 @@ import pytest
 
 from nucleus.core import process
 from nucleus.core.command import command_argv
-from nucleus_gc import artifacts, console
-from tests.src.nucleus_gc.stub import Recorder
+from nucleus_gc import artifacts, context, nixgc, steps
+from tests.src.nucleus_gc.stub import Recorder, only
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -72,11 +72,35 @@ def test_empty_scan_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
 def test_failed_removal_is_an_error(
     tree: Path, removal: Recorder, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A symlink that survives is an error, not a silent skip."""
+    """A symlink that survives reports an error and a failed count."""
     removal.result = False
-    with pytest.raises(console.GcError):
-        artifacts.nix_build_symlinks(tree, dry_run=False)
-    assert "failed to remove stale Nix build symlink" in capsys.readouterr().err
+    assert artifacts.nix_build_symlinks(tree, dry_run=False) == 3
+    captured = capsys.readouterr()
+    assert "gc: error: failed to remove stale Nix build symlink" in captured.err
+    assert "removed stale Nix build symlink" not in captured.out
+
+
+def test_failed_symlink_removal_fails_its_step_and_later_steps_run(
+    tree: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed symlink removal records its step without aborting later steps."""
+    removal.result = False
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    later: list[str] = []
+    monkeypatch.setattr(
+        nixgc, "collect_garbage", lambda expiry: later.append(expiry) or 0
+    )
+    assert steps.run_steps(tree, only(nix_artifacts_gc=True, nix_gc=True)) == 1
+    assert later == ["7d"]
+    captured = capsys.readouterr()
+    assert (
+        "✗ nix artifacts failed to remove 3 stale Nix build symlinks"
+        in captured.out.splitlines()
+    )
+    assert captured.err.splitlines()[-1] == ("gc: error: failed steps: nix artifacts")
 
 
 @pytest.fixture
@@ -131,11 +155,35 @@ def test_vm_step_refuses_an_empty_keep_set(
 def test_vm_step_refuses_a_manifest_without_vms(
     vm_home: Path, vm_repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A manifest with no ``VMs`` array is a hard error, never an empty keep-set."""
+    """A manifest with no ``VMs`` array fails the step, never an empty keep-set."""
     (vm_repo / "src" / "nucleus_vm" / "manifests" / "VMs.json").write_text("{}")
-    with pytest.raises(console.GcError):
-        artifacts.vm_artifacts(vm_repo, dry_run=False, data=False)
-    assert "no 'VMs' array" in capsys.readouterr().err
+    assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=False) == 1
+    captured = capsys.readouterr()
+    assert "gc: error: " in captured.err
+    assert "no 'VMs' array" in captured.err
+
+
+def test_vm_step_failed_packer_removal_returns_failure(
+    vm_home: Path,
+    vm_repo: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A surviving Packer leftover fails the step after the VM child runs."""
+    removal.result = False
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(
+        artifacts.stream,
+        "run",
+        lambda argv, **_options: process.Completed(
+            argv=tuple(argv), returncode=0, stdout="", stderr=""
+        ),
+    )
+    assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=False) == 1
+    assert "gc: error: failed to remove temporary VM Packer directory" in (
+        capsys.readouterr().err
+    )
 
 
 def test_vm_step_removes_leftovers_and_delegates(

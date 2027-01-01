@@ -5,7 +5,7 @@ import re
 import shutil
 from pathlib import Path
 
-from nucleus.core import stream
+from nucleus.core import process, stream
 from nucleus.core.command import command_argv
 from nucleus_gc import console, context, deletion
 
@@ -34,29 +34,45 @@ _CARGO_BLOCK = re.compile(r"^Cargo cache '.*':$", re.MULTILINE)
 """The total line inside a cargo-cache summary block."""
 _CARGO_TOTAL = re.compile(r"^\s*Total:\s+(.+?)\s*$", re.MULTILINE)
 
+"""The status and stderr sccache 0.18.0 reports when no server is listening."""
+_NO_SERVER_STATUS = 2
 
-def tool_caches() -> None:
-    """Clear the bun, cargo-binstall, rustup, cargo, and uv caches."""
+"""The stderr text sccache 0.18.0 prints when it cannot reach a server."""
+_NO_SERVER_STDERR = "couldn't connect to server"
+
+
+def tool_caches() -> int:
+    """Clear the bun, cargo-binstall, rustup, cargo, and uv caches.
+
+    Returns how many cache entries and commands failed, zero when every cache
+    cleared.
+    """
     home = Path.home()
     cargo_home = Path(os.environ.get("CARGO_HOME") or home / ".cargo")
     rustup_home = Path(os.environ.get("RUSTUP_HOME") or home / ".rustup")
+    failures = 0
+    platform_root: Path | None
     if context.is_darwin():
         platform_root = home / "Library" / "Caches"
     elif context.is_windows():
         local = os.environ.get("LOCALAPPDATA")
-        if not bool(local):
-            raise console.GcError(
+        if bool(local):
+            platform_root = Path(local)
+        else:
+            console.error_line(
                 "LOCALAPPDATA is unset, cannot locate the platform cache root"
             )
-        platform_root = Path(local)
+            platform_root = None
+            failures += 1
     else:
         platform_root = _xdg_cache()
     bun = Path(
         os.environ.get("BUN_INSTALL_CACHE_DIR") or home / ".bun" / "install" / "cache"
     )
-    _clear(bun, "bun install cache")
-    _clear(platform_root / _CARGO_BINSTALL, "cargo-binstall cache")
-    _clear(rustup_home / "tmp", "rustup temporary cache")
+    failures += _clear(bun, "bun install cache")
+    if platform_root is not None:
+        failures += _clear(platform_root / _CARGO_BINSTALL, "cargo-binstall cache")
+    failures += _clear(rustup_home / "tmp", "rustup temporary cache")
     if shutil.which("cargo-cache") is None:
         console.say("cargo-cache unavailable, skipping cargo cache gc")
     elif not cargo_home.is_dir():
@@ -72,16 +88,20 @@ def tool_caches() -> None:
             check=False,
         )
         if completed.returncode != 0:
-            console.warn("cargo-cache gc failed, continuing GC workflow")
+            console.error_line(f"cargo-cache gc exited {completed.returncode}")
+            failures += 1
         else:
             total = _cargo_total(completed.stdout)
             if total is None:
-                console.warn(
-                    "cargo-cache reported no cache summary, continuing GC workflow"
+                console.error_line(
+                    "cargo-cache reported no cache summary, cache state unknown"
                 )
+                failures += 1
             else:
-                console.say(f"cargo cache: {total}")
-    _clear(platform_root / _UV, "uv cache")
+                console.say(f"cargo cache cleared, {total} remains")
+    if platform_root is not None:
+        failures += _clear(platform_root / _UV, "uv cache")
+    return failures
 
 
 def _cargo_total(output: str) -> str | None:
@@ -112,27 +132,65 @@ def ds_store() -> int:
     return removed
 
 
-def sccache() -> None:
-    """Stop the compiler cache server and clear its directory."""
+def sccache() -> int:
+    """Stop the compiler cache server and clear its directory.
+
+    Returns the stop or clear failure status, zero when the cache cleared. The
+    stop runs captured and hidden because sccache has no --clear flag and its
+    no-server answer is machine-read.
+    """
     if shutil.which("sccache") is None:
         console.warn("sccache unavailable, skipping sccache cache gc")
-        return
+        return 0
     console.say("sccache: clearing cache")
-    # WHY best effort: sccache has no --clear flag and its server may not run.
-    context.child(
+    stopped = context.child(
         ("sccache", "--stop-server"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label="gc",
         check=False,
     )
-    cache = _sccache_dir()
+    if stopped.returncode != 0 and not _server_absent(stopped):
+        message = f"sccache --stop-server exited {stopped.returncode}"
+        detail = _last_line(stopped.stderr)
+        if detail:
+            message += f", {detail}"
+        console.error_line(message)
+        return stopped.returncode
+    try:
+        cache = _sccache_dir()
+    except console.GcError as error:
+        if not error.reported:
+            console.error_line(str(error))
+        return error.code
     if not cache.is_dir():
-        return
-    entries = tuple(
-        entry for entry in cache.iterdir() if not entry.name.startswith(".")
+        return 0
+    entries = tuple(cache.iterdir())
+    if not entries:
+        return 0
+    return 1 if _clear_entries(cache, entries, "sccache cache") else 0
+
+
+def _server_absent(completed: process.Completed) -> bool:
+    """Return whether ``sccache --stop-server`` found no running server.
+
+    WHY: sccache 0.18.0, run with an isolated SCCACHE_DIR, SCCACHE_SERVER_UDS,
+    and SCCACHE_SERVER_PORT=1 and no server listening, exits 2 with
+    "sccache: error: couldn't connect to server" on stderr and
+    "No such file or directory (os error 2)" as its cause. A server already
+    stopped is the outcome this stop wants, so that combined status and message
+    is success; every other nonzero status stays a failure.
+    """
+    return (
+        completed.returncode == _NO_SERVER_STATUS
+        and _NO_SERVER_STDERR in completed.stderr
     )
-    if deletion.remove_entries(entries) != len(entries):
-        console.warn(f"failed to clear sccache cache at '{cache}'")
+
+
+def _last_line(text: str) -> str:
+    """Return the last non-empty line of ``text``, or an empty string."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else ""
 
 
 def ollama(root: Path) -> int:
@@ -140,12 +198,15 @@ def ollama(root: Path) -> int:
     if shutil.which("ollama") is None:
         console.say("ollama unavailable, skipping ollama model gc")
         return 0
-    return context.child(
+    completed = context.child(
         command_argv(root / "src", "ai", "sync", "--gc-only"),
         display=stream.Display.LIVE,
         label="",
         check=False,
-    ).returncode
+    )
+    if completed.returncode != 0:
+        return completed.returncode
+    return 0
 
 
 def journald_available() -> bool:
@@ -153,18 +214,23 @@ def journald_available() -> bool:
     return _is_linux() and shutil.which("journalctl") is not None
 
 
-def journald(expiry: str) -> None:
-    """Vacuum the journal to ``expiry``, best effort on hosts without a journal."""
+def journald(expiry: str) -> int:
+    """Vacuum the journal to ``expiry``, returning journalctl's status.
+
+    A container or a non-systemd host has no journal to vacuum, so a host
+    without journalctl skips instead of failing.
+    """
     if not journald_available():
-        return
-    # WHY best effort: a container or a non-systemd host has no journal to vacuum,
-    # and that is a skip rather than a GC failure.
-    context.child(
+        return 0
+    completed = context.child(
         ("journalctl", f"--vacuum-time={expiry}"),
         display=stream.Display.LIVE,
         label="gc",
         check=False,
     )
+    if completed.returncode != 0:
+        return completed.returncode
+    return 0
 
 
 def _is_linux() -> bool:
@@ -172,15 +238,32 @@ def _is_linux() -> bool:
     return not context.is_darwin() and not context.is_windows()
 
 
-def _clear(directory: Path, label: str) -> None:
-    """Remove every entry of ``directory``, warning once when any stays."""
+def _clear(directory: Path, label: str) -> int:
+    """Remove every entry of ``directory``, including dotfiles, and return failures.
+
+    WHY one rule: every cache directory holds only regenerable entries, so the
+    same bulk removal clears every entry, dot-prefixed ones included.
+    """
     if not directory.is_dir():
-        return
+        return 0
     entries = tuple(directory.iterdir())
     if not entries:
-        return
-    if deletion.remove_entries(entries) != len(entries):
-        console.warn(f"failed to gc {label} at '{directory}'")
+        return 0
+    return _clear_entries(directory, entries, label)
+
+
+def _clear_entries(directory: Path, entries: tuple[Path, ...], label: str) -> int:
+    """Clear ``entries`` in one bulk call and report the failed count."""
+    removed, remaining = deletion.remove_entries(entries)
+    failed = len(entries) - removed
+    if not failed and not remaining:
+        return 0
+    names = ", ".join(sorted(path.name for path in remaining))
+    detail = f"{failed} of {len(entries)} entries not confirmed removed"
+    if names:
+        detail += f", remaining: {names}"
+    console.error_line(f"failed to clear {label} at '{directory}', {detail}")
+    return failed or 1
 
 
 def _xdg_cache() -> Path:
@@ -217,7 +300,8 @@ def scoop() -> int:
         return 0
     profile = os.environ.get("USERPROFILE")
     if not bool(profile):
-        raise console.GcError("USERPROFILE is unset, cannot locate the Scoop shims")
+        console.error_line("USERPROFILE is unset, cannot locate the Scoop shims")
+        return 1
     shims = Path(profile) / "scoop" / "shims"
     if not (shims / "scoop.cmd").is_file():
         return 0

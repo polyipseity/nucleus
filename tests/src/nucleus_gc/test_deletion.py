@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process
-from nucleus_gc import deletion
+from nucleus_gc import console, context, deletion, gitcache, steps
+from tests.src.nucleus_gc.stub import only
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -49,7 +50,9 @@ def test_remove_entries_removes_many_entries_with_one_tool_call(
 
     _safe_rm(monkeypatch)
     monkeypatch.setattr(deletion.stream, "run", run)
-    assert deletion.remove_entries(entries) == 5
+    removed, remaining = deletion.remove_entries(entries)
+    assert removed == 5
+    assert remaining == ()
     assert len(calls) == 1
     assert calls[0][:4] == ("/bin/safe-rm", "-r", "-f", "--")
     assert calls[0][4:] == tuple(str(entry) for entry in entries)
@@ -72,7 +75,9 @@ def test_remove_entries_chunks_the_argument_list(
 
     _safe_rm(monkeypatch)
     monkeypatch.setattr(deletion.stream, "run", run)
-    assert deletion.remove_entries(entries) == 0
+    removed, remaining = deletion.remove_entries(entries)
+    assert removed == 0
+    assert remaining == entries
     assert len(calls) > 1
     for argv in calls:
         size = sum(len(os.fsencode(word)) + 1 for word in argv)
@@ -83,10 +88,10 @@ def test_remove_entries_chunks_the_argument_list(
     ] == list(entries)
 
 
-def test_remove_entries_counts_only_entries_that_left(
+def test_nonzero_transport_returns_the_remaining_paths(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A surviving entry is not counted as removed even when the child fails."""
+    """A failed child that moved one path still names the path that remains."""
     kept = _file(tmp_path / "kept")
     gone = _file(tmp_path / "gone")
 
@@ -97,9 +102,30 @@ def test_remove_entries_counts_only_entries_that_left(
 
     _safe_rm(monkeypatch)
     monkeypatch.setattr(deletion.stream, "run", run)
-    assert deletion.remove_entries((kept, gone)) == 1
+    removed, remaining = deletion.remove_entries((kept, gone))
+    assert remaining == (kept,)
+    assert removed == 0
+    assert removed != 2
     assert kept.exists()
     assert not gone.exists()
+
+
+def test_nonzero_transport_confirms_no_removal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A nonzero child reports failure even when the entry disappeared."""
+    gone = _file(tmp_path / "gone")
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Delete the path and still report a failed child."""
+        gone.unlink()
+        return _completed(tuple(argv), status=2)
+
+    _safe_rm(monkeypatch)
+    monkeypatch.setattr(deletion.stream, "run", run)
+    removed, remaining = deletion.remove_entries((gone,))
+    assert removed == 0
+    assert remaining == ()
 
 
 def test_remove_entries_with_no_paths_skips_the_transport(
@@ -111,7 +137,39 @@ def test_remove_entries_with_no_paths_skips_the_transport(
         "run",
         lambda *_a, **_k: pytest.fail("no transport call is expected"),
     )
-    assert deletion.remove_entries(()) == 0
+    assert deletion.remove_entries(()) == (0, ())
+
+
+def test_a_missing_transport_is_a_run_level_abort(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A host with no deletion transport refuses the whole deletion."""
+    monkeypatch.setattr(deletion.shutil, "which", lambda _name: None)
+    with pytest.raises(console.GcError, match="no recoverable deletion tool"):
+        deletion.remove_entries((tmp_path / "entry",))
+
+
+def test_a_missing_transport_aborts_the_whole_gc_run(
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The missing deletion transport is the one aborting step failure path."""
+    monkeypatch.setattr(context, "is_darwin", lambda: True)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(deletion.shutil, "which", lambda _name: None)
+    cache = home / "Library" / "Caches" / "uv"
+    cache.mkdir(parents=True)
+    _file(cache / "entry")
+    later: list[bool] = []
+    monkeypatch.setattr(
+        gitcache,
+        "sweep",
+        lambda _home, *, dry_run: later.append(dry_run) or 0,
+    )
+    with pytest.raises(console.GcError, match="no recoverable deletion tool"):
+        steps.run_steps(tmp_path, only(tool_cache_gc=True, git_cache_gc=True))
+    assert later == []
 
 
 def _directory(root: Path, index: int) -> Path:

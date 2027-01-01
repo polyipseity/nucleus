@@ -46,7 +46,7 @@ def test_tool_caches_clear_every_present_directory(
     monkeypatch.setattr(
         caches.stream, "run", lambda argv, **_options: _completed(tuple(argv))
     )
-    caches.tool_caches()
+    assert caches.tool_caches() == 0
     assert removal.paths == list(seeded)
 
 
@@ -56,7 +56,7 @@ def test_missing_directories_are_skipped(
     """A cache directory that never existed produces no work."""
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
-    caches.tool_caches()
+    assert caches.tool_caches() == 0
     assert removal.calls == []
 
 
@@ -65,7 +65,7 @@ def test_cargo_cache_unavailable_is_reported(
 ) -> None:
     """A missing ``cargo-cache`` is a skip with a line."""
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
-    caches.tool_caches()
+    assert caches.tool_caches() == 0
     assert "cargo-cache unavailable, skipping cargo cache gc" in capsys.readouterr().out
 
 
@@ -74,24 +74,26 @@ def test_cargo_cache_directory_missing_is_reported(
 ) -> None:
     """A cargo home that is not a directory is a skip with the path."""
     monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/cargo-cache")
-    caches.tool_caches()
+    assert caches.tool_caches() == 0
     assert (
         f"cargo cache directory '{home / '.cargo'}' is missing"
         in capsys.readouterr().out
     )
 
 
-def test_cargo_cache_failure_warns_and_continues(
+def test_cargo_cache_failure_returns_failure(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A failing ``cargo-cache`` warns without failing the run."""
+    """A failing ``cargo-cache`` reports an error and returns failure."""
     (home / ".cargo").mkdir()
     monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/cargo-cache")
     monkeypatch.setattr(
         caches.stream, "run", lambda argv, **_options: _completed(tuple(argv), 2)
     )
-    caches.tool_caches()
-    assert "cargo-cache gc failed, continuing GC workflow" in capsys.readouterr().err
+    assert caches.tool_caches() == 1
+    captured = capsys.readouterr()
+    assert "gc: error: cargo-cache gc exited 2" in captured.err
+    assert "warning:" not in captured.err
 
 
 def test_clear_removes_many_entries_with_one_tool_call(
@@ -121,9 +123,38 @@ def test_clear_removes_many_entries_with_one_tool_call(
         lambda name: "/bin/safe-rm" if name == "safe-rm" else None,
     )
     monkeypatch.setattr(deletion.stream, "run", run)
-    caches._clear(root, "bun install cache")
+    assert caches._clear(root, "bun install cache") == 0
     assert len(calls) == 1
     assert not any(root.iterdir())
+
+
+def test_clear_removes_dotfiles_like_siblings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One rule clears a dot-prefixed cache entry with its siblings."""
+    root = tmp_path / "cache"
+    root.mkdir()
+    hidden = _touch(root / ".keep")
+    visible = _touch(root / "entry")
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Record the call and remove every named file."""
+        calls.append(tuple(argv))
+        for word in argv[argv.index("--") + 1 :]:
+            Path(word).unlink()
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(
+        deletion.shutil,
+        "which",
+        lambda name: "/bin/safe-rm" if name == "safe-rm" else None,
+    )
+    monkeypatch.setattr(deletion.stream, "run", run)
+    assert caches._clear(root, "bun install cache") == 0
+    assert set(calls[0][calls[0].index("--") + 1 :]) == {str(hidden), str(visible)}
+    assert not hidden.exists()
+    assert not visible.exists()
 
 
 def test_failed_removal_warns_with_the_label(
@@ -132,15 +163,18 @@ def test_failed_removal_warns_with_the_label(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A surviving entry names its cache and directory."""
+    """A surviving entry reports the count, the cache directory, and the names."""
     removal.result = False
-    _touch(home / ".bun" / "install" / "cache" / "bun-entry")
+    cache = home / ".bun" / "install" / "cache"
+    _touch(cache / "bun-entry")
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
-    caches.tool_caches()
+    assert caches.tool_caches() == 1
+    captured = capsys.readouterr()
     assert (
-        f"gc: warning: failed to gc bun install cache at '{home / '.bun' / 'install' / 'cache'}'"
-        in capsys.readouterr().err
+        f"gc: error: failed to clear bun install cache at '{cache}', "
+        "1 of 1 entries not confirmed removed, remaining: bun-entry" in captured.err
     )
+    assert "warning:" not in captured.err
 
 
 def test_sccache_missing_warns(
@@ -148,17 +182,17 @@ def test_sccache_missing_warns(
 ) -> None:
     """A host without sccache skips with a warning."""
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
-    caches.sccache()
+    assert caches.sccache() == 0
     assert "sccache unavailable, skipping sccache cache gc" in capsys.readouterr().err
 
 
-def test_a_failed_sccache_clear_warns_like_its_sibling(
+def test_a_failed_sccache_clear_reports_an_error(
     home: Path,
     removal: Recorder,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A surviving sccache entry is a warning, the same level as the other clears."""
+    """A surviving sccache entry reports the count, cache directory, and name."""
     removal.result = False
     cache = home / "Library" / "Caches" / "Mozilla.sccache"
     _touch(cache / "entry")
@@ -167,36 +201,98 @@ def test_a_failed_sccache_clear_warns_like_its_sibling(
     monkeypatch.setattr(
         caches.stream, "run", lambda argv, **_options: _completed(tuple(argv))
     )
-    caches.sccache()
+    assert caches.sccache() == 1
+    captured = capsys.readouterr()
     assert (
-        f"gc: warning: failed to clear sccache cache at '{cache}'"
-        in capsys.readouterr().err
+        f"gc: error: failed to clear sccache cache at '{cache}', "
+        "1 of 1 entries not confirmed removed, remaining: entry" in captured.err
     )
+    assert "warning:" not in captured.err
 
 
-def test_sccache_clears_visible_entries_only(
+def test_sccache_clears_every_entry_including_dotfiles(
     home: Path,
     removal: Recorder,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Only visible sccache entries are cleared; dot-prefixed entries stay in place."""
+    """Dot-prefixed sccache entries clear with their siblings under a hidden stop."""
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     cache = home / "Library" / "Caches" / "Mozilla.sccache"
     visible = _touch(cache / "entry")
     hidden = _touch(cache / ".keep")
-    stopped: list[tuple[str, ...]] = []
+    stopped: list[tuple[tuple[str, ...], Mapping[str, object]]] = []
     monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
-    monkeypatch.setattr(
-        caches.stream,
-        "run",
-        lambda argv, **_options: stopped.append(tuple(argv)) or _completed(tuple(argv)),
-    )
-    caches.sccache()
-    assert stopped == [("sccache", "--stop-server")]
-    assert removal.paths == [visible]
-    assert hidden.exists()
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the hidden stop and answer success."""
+        stopped.append((tuple(argv), options))
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(caches.stream, "run", run)
+    assert caches.sccache() == 0
+    assert stopped[0][0] == ("sccache", "--stop-server")
+    assert stopped[0][1]["display"] is stream.Display.HIDDEN
+    assert stopped[0][1]["reason"] is stream.HiddenReason.PROTOCOL
+    assert set(removal.paths) == {visible, hidden}
     assert capsys.readouterr().out == "gc: sccache: clearing cache\n"
+
+
+def test_sccache_stop_server_without_a_server_is_success(
+    home: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """sccache 0.18.0 exit 2 with the no-server stderr is the expected stopped case."""
+    cache = home / "cache"
+    entry = _touch(cache / "entry")
+    monkeypatch.setenv("SCCACHE_DIR", str(cache))
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
+    stopped = process.Completed(
+        ("sccache", "--stop-server"),
+        2,
+        "Stopping sccache server...\n",
+        "sccache: error: couldn't connect to server\n"
+        "sccache: caused by: No such file or directory (os error 2)\n",
+    )
+    seen: list[tuple[tuple[str, ...], Mapping[str, object]]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Answer the stop with the measured no-server result."""
+        seen.append((tuple(argv), options))
+        return stopped
+
+    monkeypatch.setattr(caches.stream, "run", run)
+    assert caches.sccache() == 0
+    captured = capsys.readouterr()
+    assert "sccache: error:" not in captured.out + captured.err
+    assert seen[0][1]["display"] is stream.Display.HIDDEN
+    assert seen[0][1]["reason"] is stream.HiddenReason.PROTOCOL
+    assert removal.paths == [entry]
+
+
+def test_sccache_stop_server_unexpected_status_fails(
+    home: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Any other nonzero stop status fails before the cache is touched."""
+    cache = home / "cache"
+    _touch(cache / "entry")
+    monkeypatch.setenv("SCCACHE_DIR", str(cache))
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
+    stopped = process.Completed(
+        ("sccache", "--stop-server"), 1, "", "permission denied\n"
+    )
+    monkeypatch.setattr(caches.stream, "run", lambda _argv, **_options: stopped)
+    assert caches.sccache() == 1
+    captured = capsys.readouterr()
+    assert (
+        "gc: error: sccache --stop-server exited 1, permission denied" in captured.err
+    )
+    assert removal.calls == []
 
 
 def test_journald_vacuums_only_on_linux_with_journalctl(
@@ -215,7 +311,7 @@ def test_journald_vacuums_only_on_linux_with_journalctl(
             calls.append(tuple(argv)) or _completed(tuple(argv), 1)
         ),
     )
-    caches.journald("7d")
+    assert caches.journald("7d") == 1
     assert calls == [("journalctl", "--vacuum-time=7d")]
     assert capsys.readouterr() == ("", "")
 
@@ -235,7 +331,7 @@ def test_macos_runs_no_linux_cleaners(
         lambda argv, **_options: calls.append(tuple(argv)) or _completed(tuple(argv)),
     )
     assert caches.journald_available() is False
-    caches.journald("7d")
+    assert caches.journald("7d") == 0
     assert calls == []
     assert capsys.readouterr() == ("", "")
 
@@ -254,7 +350,7 @@ def test_journald_missing_on_linux_skips_silently(
         lambda *_a, **_k: pytest.fail("no journalctl call is expected"),
     )
     assert caches.journald_available() is False
-    caches.journald("7d")
+    assert caches.journald("7d") == 0
     assert capsys.readouterr() == ("", "")
 
 
@@ -313,6 +409,41 @@ def test_an_unset_local_app_data_is_an_error(
         caches._sccache_dir()
 
 
+def test_unset_local_app_data_fails_sccache_without_aborting(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The sccache step reports the missing root and returns failure."""
+    monkeypatch.delenv("SCCACHE_DIR", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(caches.context, "is_darwin", lambda: False)
+    monkeypatch.setattr(caches.context, "is_windows", lambda: True)
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
+    monkeypatch.setattr(
+        caches.stream, "run", lambda argv, **_options: _completed(tuple(argv))
+    )
+    assert caches.sccache() == 1
+    assert (
+        "gc: error: LOCALAPPDATA is unset, cannot locate the sccache cache"
+        in capsys.readouterr().err
+    )
+
+
+def test_windows_unset_local_app_data_fails_tool_caches(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The tool cache step reports the missing platform root instead of aborting."""
+    del home
+    monkeypatch.setattr(caches.context, "is_darwin", lambda: False)
+    monkeypatch.setattr(caches.context, "is_windows", lambda: True)
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    assert caches.tool_caches() == 1
+    assert (
+        "gc: error: LOCALAPPDATA is unset, cannot locate the platform cache root"
+        in capsys.readouterr().err
+    )
+
+
 def test_scoop_reports_an_absent_install_without_running_anything(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -369,10 +500,38 @@ def test_scoop_runs_the_shim_cleanup_and_returns_its_status(
     assert recorded[0][1]["PATH"].startswith(str(shims))
 
 
+def test_scoop_cleanup_nonzero_returns_its_status(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A failing scoop cleanup returns its child status."""
+    shims = tmp_path / "scoop" / "shims"
+    shims.mkdir(parents=True)
+    (shims / "scoop.cmd").write_text("", encoding="utf-8")
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(caches.context, "is_windows", lambda: True)
+    monkeypatch.setattr(
+        caches.stream, "run", lambda argv, **_options: _completed(tuple(argv), 9)
+    )
+    assert caches.scoop() == 9
+
+
+def test_scoop_unset_userprofile_returns_failure(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A Windows host without USERPROFILE fails the step instead of aborting."""
+    monkeypatch.setattr(caches.context, "is_windows", lambda: True)
+    monkeypatch.delenv("USERPROFILE", raising=False)
+    assert caches.scoop() == 1
+    assert (
+        "gc: error: USERPROFILE is unset, cannot locate the Scoop shims"
+        in capsys.readouterr().err
+    )
+
+
 def test_cargo_cache_prints_only_the_last_summary_block(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The tool prints its summary twice; GC reports the last block once."""
+    """The tool prints its summary twice; GC reports the last block once with a verb."""
     (home / ".cargo").mkdir()
     report = (
         "Cargo cache '/tmp/cargo':\n\n"
@@ -395,20 +554,21 @@ def test_cargo_cache_prints_only_the_last_summary_block(
         return _completed(tuple(argv), 0, report)
 
     monkeypatch.setattr(caches.stream, "run", run)
-    caches.tool_caches()
+    assert caches.tool_caches() == 0
     out = capsys.readouterr().out
-    assert out.count("cargo cache:") == 1
-    assert "gc: cargo cache: 0 B" in out
+    assert out.count("cargo cache") == 1
+    assert "gc: cargo cache cleared, 0 B remains" in out
+    assert "cargo cache:" not in out
     argv, options = seen[0]
     assert argv == ("cargo-cache", "-r", "all")
     assert options["display"] is stream.Display.HIDDEN
     assert options["reason"] is stream.HiddenReason.PROTOCOL
 
 
-def test_cargo_cache_missing_summary_warns(
+def test_cargo_cache_missing_summary_is_a_failure(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A successful tool run without a cache total is reported, not invented."""
+    """A successful tool run without a cache total is reported as a failure."""
     (home / ".cargo").mkdir()
     monkeypatch.setattr(
         caches.shutil,
@@ -420,7 +580,7 @@ def test_cargo_cache_missing_summary_warns(
         "run",
         lambda argv, **_options: _completed(tuple(argv), 0, "unexpected\n"),
     )
-    caches.tool_caches()
+    assert caches.tool_caches() == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "cargo-cache reported no cache summary" in captured.err
+    assert "gc: error: cargo-cache reported no cache summary" in captured.err

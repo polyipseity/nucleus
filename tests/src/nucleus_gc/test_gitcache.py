@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process, stream
-from nucleus_gc import gitcache
-from tests.src.nucleus_gc.stub import Recorder
+from nucleus_gc import caches, context, gitcache, steps
+from tests.src.nucleus_gc.stub import Recorder, only
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -218,17 +218,44 @@ def test_missing_development_root_is_a_no_op(
     assert calls == []
 
 
-def test_failed_removals_warn(
+def test_failed_removals_report_errors_and_count(
     home: Path,
     checkout: Path,
     removal: Recorder,
     git_children: list[tuple[str, ...]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A file that survives names itself in one warning."""
+    """A file that survives reports an error and a failed count."""
+    del git_children
     removal.result = False
-    gitcache.sweep(home, dry_run=False)
+    assert gitcache.sweep(home, dry_run=False) == 5
+    captured = capsys.readouterr()
     assert (
-        f"gc: warning: failed to remove '.git/gitk.cache' in '{checkout}'"
-        in capsys.readouterr().err
+        f"gc: error: failed to remove '.git/gitk.cache' in '{checkout}'" in captured.err
     )
+    assert "warning:" not in captured.err
+
+
+def test_failed_git_cache_removal_fails_its_step_and_later_steps_run(
+    home: Path,
+    checkout: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed Git cache removal records its step without aborting later steps."""
+    del checkout
+    removal.result = False
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(
+        gitcache.stream,
+        "run",
+        lambda argv, **_options: _completed(tuple(argv)),
+    )
+    later: list[str] = []
+    monkeypatch.setattr(caches, "ollama", lambda _root: later.append("ai") or 0)
+    assert steps.run_steps(home, only(git_cache_gc=True, ollama_gc=True)) == 1
+    assert later == ["ai"]
+    captured = capsys.readouterr()
+    assert "✗ git cache failed to remove 5 stale Git files" in captured.out.splitlines()
+    assert captured.err.splitlines()[-1] == ("gc: error: failed steps: git cache")

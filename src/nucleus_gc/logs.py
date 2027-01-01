@@ -32,8 +32,14 @@ def rotate_and_expire(
         console.say("services.json not found, skipping log rotation")
         return 0
     max_size = options.log_max_size or _default(root, "maxSize")
+    if max_size is None:
+        return 1
     max_files = options.log_max_files or _default(root, "maxFiles")
+    if max_files is None:
+        return 1
     compress = options.log_compress or _default(root, "compress")
+    if compress is None:
+        return 1
     user_dir = context.log_dir(root)
     system_dir = context.system_log_dir(root)
     expiry = os.environ.get("NUCLEUS_LOG_EXPIRY") or "7d"
@@ -66,17 +72,15 @@ def rotate_and_expire(
             f"system log dir '{system_dir}' is not writable and no sudo session is active"
         )
     console.say(f"system log dir '{system_dir}' is not writable, retrying with sudo")
-    return (
-        _escalate(
-            root,
-            max_size=max_size,
-            max_files=max_files,
-            compress=compress,
-            expiry=expiry,
-            sudo_prefix=sudo_prefix,
-        )
-        or status
+    escalated = _escalate(
+        root,
+        max_size=max_size,
+        max_files=max_files,
+        compress=compress,
+        expiry=expiry,
+        sudo_prefix=sudo_prefix,
     )
+    return escalated or status
 
 
 def _rotate(
@@ -152,17 +156,18 @@ def _escalate(
     ).returncode
 
 
-def _default(root: Path, field: str) -> str:
-    """Return the logging default for ``field``, abandoning the run when the schema cannot supply one.
+def _default(root: Path, field: str) -> str | None:
+    """Return the logging default for ``field``, or ``None`` when the schema cannot supply one.
 
     WHY the strict read: this step hands the value to the rotation children as the
     only threshold they get, so a built-in guess would rotate the operator's logs
-    at a size no schema declares. The shared reader raises instead, and the error
-    line abandons the step.
+    at a size no schema declares. The shared reader raises, and this step reports
+    the error line and fails without abandoning the later steps.
     """
     try:
         return logs_settings.logging_default(
             root, field, _FALLBACKS[field], "gc", strict=True
         )
     except logs_settings.LoggingDefaultError as error:
-        console.error(str(error))
+        console.error_line(str(error))
+        return None

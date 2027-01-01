@@ -28,13 +28,14 @@ _ORIGIN = (
 )
 
 
-def nix_build_symlinks(root: Path, *, dry_run: bool) -> None:
+def nix_build_symlinks(root: Path, *, dry_run: bool) -> int:
     """Remove every ``result``/``result-*`` symlink under ``root``.
 
     Real files and directories keep their names: they cannot be build artifacts,
-    so each one is reported and left alone.
+    so each one is reported and left alone. Returns how many removals failed.
     """
     found = False
+    failures = 0
     for candidate in _result_candidates(root):
         if not candidate.is_symlink():
             console.warn(
@@ -50,10 +51,13 @@ def nix_build_symlinks(root: Path, *, dry_run: bool) -> None:
             console.dry_run(_ORIGIN.format(path=candidate))
             continue
         if not deletion.remove(candidate):
-            console.error(f"failed to remove stale Nix build symlink: {candidate}")
+            console.error_line(f"failed to remove stale Nix build symlink: {candidate}")
+            failures += 1
+            continue
         console.say(f"removed stale Nix build symlink: {candidate} -> {target}")
     if dry_run and not found:
         console.say("no stale Nix build artifacts found.")
+    return failures
 
 
 def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
@@ -72,8 +76,12 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
     if not manifest.is_file():
         console.error_line(f"manifest '{manifest}' not found, skipping VM artifact gc")
         return 1
-    if _vm_count(manifest) == 0:
+    count = _vm_count(manifest)
+    if count is None:
+        return 1
+    if count == 0:
         return 0
+    failures = 0
     types = tuple(entry for entry in src_dir.iterdir() if entry.is_dir())
     for type_dir in types:
         packer = type_dir / "Packer"
@@ -85,7 +93,10 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
         elif deletion.remove(packer, recursive=True):
             console.say(f"removed temporary VM Packer directory '{label}'")
         else:
-            console.warn(f"failed to remove temporary VM Packer directory '{packer}'")
+            console.error_line(
+                f"failed to remove temporary VM Packer directory '{packer}'"
+            )
+            failures += 1
     for type_dir in types:
         for stale in type_dir.iterdir():
             if not stale.is_dir() or not _packer_temp_name(stale.name):
@@ -98,20 +109,22 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
                 continue
             console.warn(f"removing stale Packer temporary build directory: {label}")
             if not deletion.remove(stale, recursive=True):
-                console.error(
+                console.error_line(
                     f"failed to remove stale Packer temporary build directory: {label}"
                 )
+                failures += 1
     arguments = ["gc"]
     if dry_run:
         arguments.append("--dry-run")
     if data:
         arguments.append("--gc-data")
-    return context.child(
+    status = context.child(
         command_argv(root / "src", "vm", *arguments),
         display=stream.Display.LIVE,
         label="",
         check=False,
     ).returncode
+    return status or (1 if failures else 0)
 
 
 def _result_candidates(root: Path) -> Iterator[Path]:
@@ -134,19 +147,21 @@ def _result_candidates(root: Path) -> Iterator[Path]:
                 yield Path(directory) / name
 
 
-def _vm_count(manifest: Path) -> int:
-    """Return how many entries the VM manifest declares.
+def _vm_count(manifest: Path) -> int | None:
+    """Return how many entries the VM manifest declares, or ``None`` when unreadable.
 
     Returns zero only for an empty ``VMs`` array; a document without one is
     refused rather than read as an empty keep-set that would delete every VM.
     """
     document = jsonio.read(manifest)
     if not isinstance(document, Mapping):
-        console.error(f"{manifest}: the VM manifest is not a JSON object")
+        console.error_line(f"{manifest}: the VM manifest is not a JSON object")
+        return None
     # WHY the cast: the recursive `JSON` alias loses its type arguments here.
     entries = cast("Mapping[str, jsonio.JSON]", document).get("VMs")
     if not isinstance(entries, list):
-        console.error(f"{manifest}: the VM manifest has no 'VMs' array")
+        console.error_line(f"{manifest}: the VM manifest has no 'VMs' array")
+        return None
     return len(entries)
 
 

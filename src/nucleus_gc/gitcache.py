@@ -47,17 +47,23 @@ _ORIGINAL_REFS = "refs/original/"
 _SKIPPED_DIRS = frozenset({"objects", "modules"})
 
 
-def sweep(home: Path, *, dry_run: bool) -> None:
-    """Clean every ``.git`` directory under ``home``/``dev``."""
+def sweep(home: Path, *, dry_run: bool) -> int:
+    """Clean every ``.git`` directory under ``home``/``dev``.
+
+    Returns how many removals failed, zero when every stale file went.
+    """
     dev_root = home / _DEV
     if not dev_root.is_dir():
-        return
+        return 0
+    failures = 0
     for git_dir in _git_dirs(dev_root):
-        _clean_repository(git_dir.parent, dry_run=dry_run)
+        failures += _clean_repository(git_dir.parent, dry_run=dry_run)
+    return failures
 
 
-def _clean_repository(repo: Path, *, dry_run: bool) -> None:
-    """Clean one checkout."""
+def _clean_repository(repo: Path, *, dry_run: bool) -> int:
+    """Clean one checkout, returning how many removals failed."""
+    failures = 0
     for relative in _CACHE_FILES:
         path = repo / relative
         if not path.is_file():
@@ -65,7 +71,8 @@ def _clean_repository(repo: Path, *, dry_run: bool) -> None:
         if dry_run:
             console.dry_run(f"would remove '{relative}' in '{repo}'")
         elif not deletion.remove(path):
-            console.warn(f"failed to remove '{relative}' in '{repo}'")
+            console.error_line(f"failed to remove '{relative}' in '{repo}'")
+            failures += 1
     for lock in sorted(
         path
         for path in _git_entries(repo / ".git")
@@ -76,7 +83,8 @@ def _clean_repository(repo: Path, *, dry_run: bool) -> None:
         if dry_run:
             console.dry_run(f"would remove lock file '{relative}' in '{repo}'")
         elif not deletion.remove(lock):
-            console.warn(f"failed to remove lock file '{relative}' in '{repo}'")
+            console.error_line(f"failed to remove lock file '{relative}' in '{repo}'")
+            failures += 1
     if not any((repo / marker).exists() for marker in _ACTIVE_MARKERS):
         for state in _state_files(repo):
             relative = state.relative_to(repo).as_posix()
@@ -85,9 +93,10 @@ def _clean_repository(repo: Path, *, dry_run: bool) -> None:
                     f"would remove stale state file '{relative}' in '{repo}'"
                 )
             elif not deletion.remove(state):
-                console.warn(
+                console.error_line(
                     f"failed to remove stale state file '{relative}' in '{repo}'"
                 )
+                failures += 1
     for relative in _DEPRECATED:
         directory = repo / relative
         if not directory.is_dir() or any(directory.iterdir()):
@@ -97,10 +106,11 @@ def _clean_repository(repo: Path, *, dry_run: bool) -> None:
                 f"would remove empty deprecated directory '{relative}' in '{repo}'"
             )
         elif not deletion.remove(directory, recursive=True):
-            console.warn(
+            console.error_line(
                 f"failed to remove empty deprecated directory '{relative}' in '{repo}'"
             )
-    _drop_original_refs(repo, dry_run=dry_run)
+            failures += 1
+    failures += _drop_original_refs(repo, dry_run=dry_run)
     if dry_run:
         console.dry_run(f"would run 'git gc --auto' in '{repo}'")
     else:
@@ -113,12 +123,13 @@ def _clean_repository(repo: Path, *, dry_run: bool) -> None:
             cwd=repo,
             check=False,
         )
+    return failures
 
 
-def _drop_original_refs(repo: Path, *, dry_run: bool) -> None:
+def _drop_original_refs(repo: Path, *, dry_run: bool) -> int:
     """Drop ``refs/original/`` and its now-empty directory when it has refs."""
     if not _original_refs_possible(repo):
-        return
+        return 0
     listed = context.child(
         ("git", "for-each-ref", "--format=%(refname)", _ORIGINAL_REFS),
         display=stream.Display.HIDDEN,
@@ -129,10 +140,10 @@ def _drop_original_refs(repo: Path, *, dry_run: bool) -> None:
     )
     refs = tuple(line for line in listed.stdout.splitlines() if line)
     if not any(ref.startswith(_ORIGINAL_REFS) for ref in refs):
-        return
+        return 0
     if dry_run:
         console.dry_run(f"would remove {_ORIGINAL_REFS} in '{repo}'")
-        return
+        return 0
     for ref in refs:
         if ref.startswith(_ORIGINAL_REFS):
             # WHY best effort: a concurrent collector may have dropped the same ref.
@@ -145,9 +156,11 @@ def _drop_original_refs(repo: Path, *, dry_run: bool) -> None:
             )
     directory = repo / ".git" / "refs" / "original"
     if not directory.is_dir() or any(directory.iterdir()):
-        return
+        return 0
     if not deletion.remove(directory, recursive=True):
-        console.warn(f"failed to remove empty '{_ORIGINAL_REFS}' in '{repo}'")
+        console.error_line(f"failed to remove empty '{_ORIGINAL_REFS}' in '{repo}'")
+        return 1
+    return 0
 
 
 def _original_refs_possible(repo: Path) -> bool:

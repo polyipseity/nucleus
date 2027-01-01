@@ -159,7 +159,9 @@ def _dispatch(
             )
             return _preferences(domains)
         case ("sccache",):
-            caches.sccache()
+            status = caches.sccache()
+            if status:
+                return status
             console.done()
             return 0
         case _:
@@ -199,7 +201,11 @@ def _nix_store(sudo_prefix: Sequence[str]) -> int:
 def _cleanup_nix(parsed: Parsed) -> int:
     """Remove stale Nix build result symlinks, honouring ``--dry-run``."""
     root = context.repository_root()
-    artifacts.nix_build_symlinks(root, dry_run=core_cli.flag(parsed, "dry_run"))
+    status = artifacts.nix_build_symlinks(
+        root, dry_run=core_cli.flag(parsed, "dry_run")
+    )
+    if status:
+        return status
     console.done()
     return 0
 

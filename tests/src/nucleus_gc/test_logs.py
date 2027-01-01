@@ -258,15 +258,39 @@ def test_last_failure_is_returned(
     assert logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=()) == 3
 
 
-def test_missing_schema_default_is_an_error(
+def test_missing_schema_default_returns_failure(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A registry without a readable default is a hard error, not an empty value."""
+    """A registry without a readable default fails the step, not an empty value."""
     (checkout / "src" / "nucleus_svc" / "services.schema.json").write_text("{}")
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
-    with pytest.raises(console.GcError):
-        logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=())
+    assert logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=()) == 1
     captured = capsys.readouterr()
     assert "gc: error: maxSize default unreadable" in captured.err
-    # WHY no fallback line: the step abandons instead of rotating at a guessed size.
+    # WHY no fallback line: the step fails instead of rotating at a guessed size.
     assert "using the built-in" not in captured.err
+
+
+def test_escalated_pass_failure_is_reported(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A nonzero escalated system pass status is returned by the logs step."""
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "user-logs"))
+    monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "system-logs"))
+    monkeypatch.setattr(logs.os, "access", lambda _path, _mode: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    statuses = iter((0, 0, 4))
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Answer the user passes with zero and the escalated pass with 4."""
+        return process.Completed(
+            argv=tuple(argv), returncode=next(statuses), stdout="", stderr=""
+        )
+
+    monkeypatch.setattr(logs.stream, "run", run)
+    assert (
+        logs.rotate_and_expire(
+            checkout, options.Options(), sudo_prefix=sudo.SUDO_PREFIX
+        )
+        == 4
+    )

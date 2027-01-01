@@ -22,12 +22,16 @@ _DECRYPTED = "wallpapers"
 _ENCRYPTED = "encrypted"
 
 
-def stale(root: Path) -> None:
-    """Remove every decrypted wallpaper whose managed source no longer exists."""
+def stale(root: Path) -> int:
+    """Remove every decrypted wallpaper whose managed source no longer exists.
+
+    Returns how many removals failed, zero when every stale wallpaper went.
+    """
     output_dir = Path.home() / "Pictures" / "wallpapers"
     if not output_dir.is_dir():
-        return
+        return 0
     user = context.login_name()
+    failures = 0
     for candidate in output_dir.iterdir():
         if candidate.name.startswith(".") or candidate.suffix == ".xml":
             continue
@@ -35,14 +39,19 @@ def stale(root: Path) -> None:
             if not _resolves(root, user, _DECRYPTED, candidate.name) and not (
                 deletion.remove(candidate)
             ):
-                console.warn(f"failed to remove stale wallpaper symlink '{candidate}'")
+                console.error_line(
+                    f"failed to remove stale wallpaper symlink '{candidate}'"
+                )
+                failures += 1
             continue
         if not candidate.is_file():
             continue
         if _resolves(root, user, _ENCRYPTED, f"{candidate.name}.sops"):
             continue
         if not deletion.remove(candidate):
-            console.warn(f"failed to remove stale wallpaper '{candidate}'")
+            console.error_line(f"failed to remove stale wallpaper '{candidate}'")
+            failures += 1
+    return failures
 
 
 def _resolves(root: Path, user: str, directory: str, name: str) -> bool:

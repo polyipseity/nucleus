@@ -236,7 +236,7 @@ def test_gc_cache_and_generation_commands_stream(
         _run_gated(
             lambda: caches.journald("7d"), gate, "journal-marker", out_buf, err_buf
         )
-        is None
+        == 0
     )
     assert seen[0][0] == ("journalctl", "--vacuum-time=7d")
     assert seen[0][1]["display"] is stream.Display.LIVE
@@ -255,10 +255,10 @@ def test_gc_cache_and_generation_commands_stream(
     root = tmp_path / "home"
     (root / ".cargo").mkdir(parents=True)
     monkeypatch.setattr(caches.Path, "home", lambda: root)
-    assert caches.tool_caches() is None
+    assert caches.tool_caches()
     assert seen[1][0] == ("cargo-cache", "-r", "all")
     assert seen[1][1]["label"] == "gc"
-    assert "cargo-cache gc failed" in err_buf.getvalue()
+    assert "cargo-cache gc exited 6" in err_buf.getvalue()
 
 
 def test_gc_context_probes_stay_hidden(

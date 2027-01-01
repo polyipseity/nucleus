@@ -7,7 +7,8 @@ import pytest
 
 from nucleus.core import process, stream
 from nucleus.core.platform_ import Host
-from nucleus_gc import console, nixgc
+from nucleus_gc import caches, console, context, nixgc, steps
+from tests.src.nucleus_gc.stub import only
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -413,6 +414,103 @@ def test_expire_generations_stops_at_the_first_failure(
     monkeypatch.setattr(nixgc.stream, "run", run)
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 4
     assert len(calls) == 1
+
+
+def test_expire_generations_prints_its_introduction_line_and_one_label(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The introduction and both children carry the one generations label."""
+    profile = tmp_path / "home-manager"
+    profile.write_text("")
+    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
+    labels: list[object] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the label of each nix-env child and answer success."""
+        labels.append(options["label"])
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(nixgc.stream, "run", run)
+    assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
+    out = capsys.readouterr().out
+    assert out == (
+        f"generations: expiring generations on '{profile}', "
+        "keep newest 7 and newer than 7d\n"
+    )
+    assert labels == ["generations", "generations"]
+
+
+def test_generation_expiry_failure_fails_its_step_and_later_steps_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed generation expiry records its step and lets later steps run."""
+    profile = tmp_path / "system"
+    profile.write_text("")
+    monkeypatch.setattr(context, "SYSTEM_PROFILES", (profile,))
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
+    labels: list[object] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the child label and answer with a failed expiry status."""
+        labels.append(options["label"])
+        return _completed(tuple(argv), 4)
+
+    monkeypatch.setattr(nixgc.stream, "run", run)
+    later: list[str] = []
+    monkeypatch.setattr(
+        nixgc, "collect_garbage", lambda expiry: later.append(expiry) or 0
+    )
+    assert steps.run_steps(tmp_path, only(system_gc=True, nix_gc=True)) == 1
+    assert later == ["7d"]
+    assert labels == ["system generations"]
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert (
+        f"system generations: expiring generations on '{profile}', "
+        "keep newest 7 and newer than 7d" in lines
+    )
+    assert "✗ system generations nix-env exited 4" in lines
+    assert captured.err.splitlines()[-1] == (
+        "gc: error: failed steps: system generations"
+    )
+
+
+def test_home_generation_target_resolution_failure_fails_its_step(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A Home Manager target that cannot resolve fails its step, not the run."""
+    monkeypatch.setattr(context, "is_root", lambda: True)
+    monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
+
+    def fail(_username: str) -> Path:
+        """Refuse the target home lookup like an unresolvable account."""
+        raise console.GcError("cannot resolve the home directory of 'admin'")
+
+    monkeypatch.setattr(context, "target_home", fail)
+    monkeypatch.setattr(steps, "_dispatch_user", lambda *_args: 0)
+    monkeypatch.setattr(caches, "journald_available", lambda: True)
+    later: list[str] = []
+    monkeypatch.setattr(caches, "journald", lambda expiry: later.append(expiry) or 0)
+    assert steps.run_steps(tmp_path, only(hm_gc=True, journald_gc=True)) == 1
+    assert later == ["7d"]
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert (
+        "home generations: error: cannot resolve the home directory of 'admin'"
+        in captured.err.splitlines()
+    )
+    assert "✗ home generations generation expiry failed 1" in lines
+    assert any(line.startswith("✓ journald done in ") for line in lines)
+    assert captured.err.splitlines()[-1] == (
+        "gc: error: failed steps: home generations"
+    )
 
 
 def _btrfs_host(

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus.core.command import command_argv
 from nucleus_gc import (
     artifacts,
@@ -69,8 +69,8 @@ class Clearer:
             path.unlink()
         return True
 
-    def remove_entries(self, paths: Sequence[Path]) -> int:
-        """Remove every entry in bulk and return how many left."""
+    def remove_entries(self, paths: Sequence[Path]) -> tuple[int, tuple[Path, ...]]:
+        """Remove every entry in bulk and report every removal as confirmed."""
         entries = tuple(paths)
         for path in entries:
             self.calls.append(path)
@@ -78,7 +78,7 @@ class Clearer:
                 shutil.rmtree(path)
             else:
                 path.unlink()
-        return len(entries)
+        return (len(entries), ())
 
 
 def _run(*arguments: str) -> int:
@@ -536,3 +536,320 @@ def test_duperemove_failure_is_summarised(
     assert capsys.readouterr().err.splitlines()[-1] == (
         "gc: error: failed steps: store dedupe"
     )
+
+
+def test_cargo_cache_failure_fails_its_step_and_later_steps_run(
+    repo: Path,
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing cargo-cache fails only the tool caches step."""
+    del repo
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(context, "is_darwin", lambda: True)
+    (home / ".cargo").mkdir()
+    monkeypatch.setattr(
+        caches.shutil,
+        "which",
+        lambda name: "/bin/cargo-cache" if name == "cargo-cache" else None,
+    )
+    monkeypatch.setattr(
+        caches.stream,
+        "run",
+        lambda argv, **_options: process.Completed(
+            argv=tuple(argv), returncode=2, stdout="", stderr=""
+        ),
+    )
+    later: list[str] = []
+    monkeypatch.setattr(
+        gitcache, "sweep", lambda _home, *, dry_run: later.append("git") or 0
+    )
+    arguments = tuple(
+        token
+        for token in DISABLE
+        if token not in ("--no-tool-cache-gc", "--no-git-cache-gc")
+    )
+    assert _run(*arguments) == 1
+    assert later == ["git"]
+    captured = capsys.readouterr()
+    assert "tool caches: error: cargo-cache gc exited 2" in captured.err.splitlines()
+    assert any(line.startswith("✗ tool caches ") for line in captured.out.splitlines())
+    assert captured.err.splitlines()[-1] == "gc: error: failed steps: tool caches"
+
+
+def test_bun_cache_survivors_fail_its_step_with_count_and_directory(
+    repo: Path,
+    home: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A surviving bun cache entry fails the tool caches step with its details."""
+    del repo
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(context, "is_darwin", lambda: True)
+    removal.result = False
+    cache = home / ".bun" / "install" / "cache"
+    cache.mkdir(parents=True)
+    (cache / "entry").write_text("")
+    later: list[str] = []
+    monkeypatch.setattr(
+        gitcache, "sweep", lambda _home, *, dry_run: later.append("git") or 0
+    )
+    arguments = tuple(
+        token
+        for token in DISABLE
+        if token not in ("--no-tool-cache-gc", "--no-git-cache-gc")
+    )
+    assert _run(*arguments) == 1
+    assert later == ["git"]
+    captured = capsys.readouterr()
+    assert (
+        f"tool caches: error: failed to clear bun install cache at '{cache}', "
+        "1 of 1 entries not confirmed removed, remaining: entry"
+        in captured.err.splitlines()
+    )
+    assert "✗ tool caches cache cleanup recorded 1 failure" in captured.out.splitlines()
+    assert captured.err.splitlines()[-1] == "gc: error: failed steps: tool caches"
+
+
+def test_journald_failure_fails_its_step_and_later_steps_run(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing journalctl vacuum fails only the journald step."""
+    del repo
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(context, "is_windows", lambda: True)
+    monkeypatch.setattr(caches, "journald_available", lambda: True)
+    monkeypatch.setattr(
+        caches.stream,
+        "run",
+        lambda argv, **_options: process.Completed(
+            argv=tuple(argv), returncode=5, stdout="", stderr=""
+        ),
+    )
+    later: list[str] = []
+    monkeypatch.setattr(caches, "scoop", lambda: later.append("scoop") or 0)
+    arguments = tuple(
+        token for token in DISABLE if token not in ("--no-journald-gc", "--no-scoop-gc")
+    )
+    assert _run(*arguments) == 1
+    assert later == ["scoop"]
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert "✗ journald journalctl exited 5" in lines
+    assert any(line.startswith("✓ scoop done in ") for line in lines)
+    assert captured.err.splitlines()[-1] == "gc: error: failed steps: journald"
+
+
+def test_ai_sync_failure_fails_its_step_and_later_steps_run(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failing ai sync fails only the ai models step."""
+    del repo
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(caches, "ollama", lambda _root: 7)
+    later: list[str] = []
+    monkeypatch.setattr(caches, "sccache", lambda: later.append("sccache") or 0)
+    arguments = tuple(
+        token for token in DISABLE if token not in ("--no-ollama-gc", "--no-sccache-gc")
+    )
+    assert _run(*arguments) == 1
+    assert later == ["sccache"]
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert "✗ ai models ai sync exited 7" in lines
+    assert any(line.startswith("✓ sccache done in ") for line in lines)
+    assert captured.err.splitlines()[-1] == "gc: error: failed steps: ai models"
+
+
+def test_scoop_cleanup_failure_fails_its_step(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failing scoop cleanup fails its step and exits 1."""
+    del repo
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(context, "is_windows", lambda: True)
+    monkeypatch.setattr(caches, "scoop", lambda: 9)
+    arguments = tuple(token for token in DISABLE if token != "--no-scoop-gc")
+    assert _run(*arguments) == 1
+    captured = capsys.readouterr()
+    assert "✗ scoop scoop cleanup exited with code 9" in captured.out.splitlines()
+    assert captured.err.splitlines()[-1] == "gc: error: failed steps: scoop"
+
+
+def test_expected_stopped_sccache_server_prints_no_error(
+    repo: Path,
+    home: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The no-server sccache stop is success and never logs sccache's error."""
+    del repo, removal
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(context, "is_darwin", lambda: False)
+    monkeypatch.setattr(context, "is_windows", lambda: False)
+    cache = home / "sccache"
+    cache.mkdir()
+    (cache / "entry").write_text("")
+    monkeypatch.setenv("SCCACHE_DIR", str(cache))
+    monkeypatch.setattr(
+        caches.shutil,
+        "which",
+        lambda name: "/bin/sccache" if name == "sccache" else None,
+    )
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Answer the stop with the measured sccache 0.18.0 no-server result."""
+        seen.append((tuple(argv), options))
+        return process.Completed(
+            argv=tuple(argv),
+            returncode=2,
+            stdout="Stopping sccache server...\n",
+            stderr="sccache: error: couldn't connect to server\n"
+            "sccache: caused by: No such file or directory (os error 2)\n",
+        )
+
+    monkeypatch.setattr(caches.stream, "run", run)
+    arguments = tuple(token for token in DISABLE if token != "--no-sccache-gc")
+    assert _run(*arguments) == 0
+    captured = capsys.readouterr()
+    assert "sccache: error:" not in captured.out + captured.err
+    assert "✓ sccache done in " in captured.out
+    assert seen[0][1]["display"] is stream.Display.HIDDEN
+    assert seen[0][1]["reason"] is stream.HiddenReason.PROTOCOL
+
+
+def test_sccache_stop_server_unexpected_status_fails_its_step(
+    repo: Path,
+    home: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unexpected sccache stop status fails only the sccache step."""
+    del repo, removal
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(context, "is_darwin", lambda: False)
+    monkeypatch.setattr(context, "is_windows", lambda: False)
+    cache = home / "sccache"
+    cache.mkdir()
+    (cache / "entry").write_text("")
+    monkeypatch.setenv("SCCACHE_DIR", str(cache))
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
+    monkeypatch.setattr(
+        caches.stream,
+        "run",
+        lambda argv, **_options: process.Completed(
+            argv=tuple(argv), returncode=1, stdout="", stderr="permission denied\n"
+        ),
+    )
+    arguments = tuple(token for token in DISABLE if token != "--no-sccache-gc")
+    assert _run(*arguments) == 1
+    captured = capsys.readouterr()
+    assert (
+        "sccache: error: sccache --stop-server exited 1, permission denied"
+        in captured.err.splitlines()
+    )
+    assert "✗ sccache sccache gc exited 1" in captured.out.splitlines()
+    assert captured.err.splitlines()[-1] == "gc: error: failed steps: sccache"
+
+
+def test_log_schema_read_failure_fails_its_step_and_later_steps_run(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed log schema read fails only the logs step."""
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(context, "is_darwin", lambda: False)
+    log_dir = repo / "logs"
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(log_dir))
+    monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(log_dir))
+    monkeypatch.setattr(caches, "journald_available", lambda: True)
+    later: list[str] = []
+    monkeypatch.setattr(caches, "journald", lambda expiry: later.append(expiry) or 0)
+    arguments = tuple(
+        token for token in DISABLE if token not in ("--no-log-gc", "--no-journald-gc")
+    )
+    assert _run(*arguments) == 1
+    assert later == ["7d"]
+    captured = capsys.readouterr()
+    assert any(
+        line.startswith("logs: error: maxSize default unreadable")
+        for line in captured.err.splitlines()
+    )
+    assert captured.err.splitlines()[-1] == "gc: error: failed steps: logs"
+
+
+def test_failed_user_pass_fails_its_step_and_later_steps_run(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed user pass records its step and the later journald step runs."""
+    del repo
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: True)
+    monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
+    monkeypatch.setattr(steps, "_dispatch_user", lambda _root, _arguments, _prefix: 5)
+    monkeypatch.setattr(caches, "journald_available", lambda: True)
+    later: list[str] = []
+    monkeypatch.setattr(caches, "journald", lambda expiry: later.append(expiry) or 0)
+    arguments = tuple(token for token in DISABLE if token != "--no-journald-gc")
+    assert _run(*arguments) == 1
+    assert later == ["7d"]
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert "✗ user pass user pass exited 5" in lines
+    assert any(line.startswith("✓ journald done in ") for line in lines)
+    assert captured.err.splitlines()[-1] == "gc: error: failed steps: user pass"
+
+
+def test_failed_wallpaper_removal_fails_its_step_and_later_steps_run(
+    repo: Path,
+    home: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed wallpaper removal fails only the wallpapers step."""
+    del repo
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    removal.result = False
+    output = home / "Pictures" / "wallpapers"
+    output.mkdir(parents=True)
+    stale = output / "gone.png"
+    stale.write_text("")
+    later: list[str] = []
+    monkeypatch.setattr(caches, "tool_caches", lambda: later.append("tools") or 0)
+    arguments = tuple(
+        token
+        for token in DISABLE
+        if token not in ("--no-wallpaper-gc", "--no-tool-cache-gc")
+    )
+    assert _run(*arguments) == 1
+    assert later == ["tools"]
+    captured = capsys.readouterr()
+    assert (
+        f"wallpapers: error: failed to remove stale wallpaper '{stale}'"
+        in captured.err.splitlines()
+    )
+    assert (
+        "✗ wallpapers failed to remove 1 stale wallpaper" in captured.out.splitlines()
+    )
+    assert captured.err.splitlines()[-1] == "gc: error: failed steps: wallpapers"

@@ -127,15 +127,17 @@ def test_missing_output_directory_is_a_no_op(
     assert removal.calls == []
 
 
-def test_failed_removal_warns(
+def test_failed_removal_reports_an_error_and_count(
     output_dir: Path,
     tmp_path: Path,
     removal: Recorder,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A leftover that survives is reported with its path."""
+    """A leftover that survives reports an error and a failed count."""
     removal.result = False
     stale = output_dir / "gone.png"
     stale.write_text("")
-    wallpapers.stale(tmp_path)
-    assert f"failed to remove stale wallpaper '{stale}'" in capsys.readouterr().err
+    assert wallpapers.stale(tmp_path) == 1
+    captured = capsys.readouterr()
+    assert f"gc: error: failed to remove stale wallpaper '{stale}'" in captured.err
+    assert "warning:" not in captured.err

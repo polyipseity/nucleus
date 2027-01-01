@@ -127,6 +127,10 @@ def expire_generations(
             f"newer than {age}{hint}"
         )
         return 0
+    console.say(
+        f"expiring generations on '{profile}', keep newest {keep} and newer than {age}",
+        label=_GENERATIONS_LABEL,
+    )
     for selector in (age, f"+{keep}"):
         status = context.child(
             _nix_env_argv(
