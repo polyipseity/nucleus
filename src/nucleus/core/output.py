@@ -51,6 +51,7 @@ __all__ = (
     "transient",
     "write_json",
     "write_line",
+    "write_rule",
     "write_text",
 )
 
@@ -344,6 +345,33 @@ def write_line(stream: TextIO, text: str) -> None:
     if has_transient(stream):
         clear_transient(stream)
     write_text(stream, text)
+
+
+def write_rule(
+    stream: TextIO,
+    identity: Identity,
+    text: str,
+    *,
+    paint: Palette,
+) -> None:
+    """Write one full-width rule on ``stream`` framing ``identity``.
+
+    A non-empty ``text`` reads as ``<identity.name>: <text>``, the rule that opens
+    a block; an empty ``text`` writes the closing ``end of <identity.name>`` rule.
+    A non-terminal stream keeps the 80-column width so a captured log carries the
+    same frame.
+    """
+    heading = f"{identity.name}: {text}" if text else f"end of {identity.name}"
+    write_line(
+        stream,
+        format_rule(
+            heading,
+            paint=paint,
+            columns=terminal_columns(stream),
+            glyphs=glyphs_for(stream),
+        )
+        + "\n",
+    )
 
 
 def _track_row(stream: TextIO) -> None:

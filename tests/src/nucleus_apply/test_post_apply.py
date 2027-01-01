@@ -14,6 +14,16 @@ from nucleus_apply import console, post_apply
 """Public API of this test module (empty)."""
 __all__ = ()
 
+"""The 80-column rule that opens the manual block."""
+_MANUAL_OPEN_RULE = (
+    "━━━━━━━━━━━━━━━━━━━━━━━━ manual: steps apply cannot run ━━━━━━━━━━━━━━━━━━━━━━━━"
+)
+
+"""The 80-column rule that closes the manual block."""
+_MANUAL_CLOSE_RULE = (
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ end of manual ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+)
+
 
 def _result(status: int = 0) -> process.Completed:
     """Return a completed result with the given exit status."""
@@ -211,13 +221,13 @@ def test_the_jellyfin_sync_runs_first(
 
 
 @pytest.mark.parametrize("body", ["manual body\n", "manual body"])
-def test_the_manual_is_bracketed_by_its_own_lines(
+def test_the_manual_is_framed_by_two_full_width_rules(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
     body: str,
 ) -> None:
-    """The dispatched manual is bracketed by its own lines so it cannot read as apply output."""
+    """The dispatched manual is framed by two full-width rules."""
     manual = tmp_path / "src" / "nucleus_macos" / "host" / "MANUAL.md"
     manual.parent.mkdir(parents=True)
     manual.write_text(body, encoding="utf-8")
@@ -231,10 +241,27 @@ def test_the_manual_is_bracketed_by_its_own_lines(
         "pass --replica-sync to run now\n"
         "vm: --no-vm-sync set, skipping post-apply VM config refresh\n"
         "gc: post-apply garbage collection\n"
-        "manual: steps apply cannot run, everything else is converged\n"
+        f"{_MANUAL_OPEN_RULE}\n"
         "manual body\n"
-        "manual: end of manual steps\n"
+        f"{_MANUAL_CLOSE_RULE}\n"
     )
+
+
+def test_an_empty_manual_prints_no_rules(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty manual prints neither rule nor body."""
+    manual = tmp_path / "src" / "nucleus_macos" / "host" / "MANUAL.md"
+    manual.parent.mkdir(parents=True)
+    manual.write_text("", encoding="utf-8")
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    post_apply.run(tmp_path, ai_sync=False, vm_sync=False, manual_host="MacBook")
+    out = capsys.readouterr().out
+    assert _MANUAL_OPEN_RULE not in out
+    assert _MANUAL_CLOSE_RULE not in out
 
 
 def test_a_post_apply_step_gets_the_stage_progress(

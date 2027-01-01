@@ -8,10 +8,11 @@ records the name without a second line.
 
 import os
 import shutil
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from nucleus.core import stream
+from nucleus.core import output, stream
 from nucleus.core.command import command_argv
 from nucleus.core.progress import Progress
 from nucleus_apply import console, jellyfin, stages
@@ -148,15 +149,16 @@ class _Steps:
         manual = self.root / relative
         if not manual.is_file():
             return
-        console.say(
-            "steps apply cannot run, everything else is converged",
-            label=stages.MANUAL.name,
-        )
         text = manual.read_text(encoding="utf-8")
-        print(text, end="")
+        if not text:
+            return
+        out = sys.stdout
+        paint = output.palette_for(out, sys.stderr)
+        output.write_rule(out, stages.MANUAL, "steps apply cannot run", paint=paint)
+        output.write_text(out, text)
         if not text.endswith("\n"):
-            print()
-        console.say("end of manual steps", label=stages.MANUAL.name)
+            output.write_text(out, "\n")
+        output.write_rule(out, stages.MANUAL, "", paint=paint)
 
     def _command(self, command: str, *arguments: str) -> tuple[str, ...]:
         """Return the child argv that runs one nucleus command from this checkout."""
