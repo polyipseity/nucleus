@@ -20,7 +20,7 @@ Logs are flat files in the USER log root. Each plain log pairs with its optional
 | `shell-shell.log` | none | `shell integration:` |
 | none | `harness.events.log` | none |
 
-Labels are semantic: there is no umbrella `shell integration:` label for iCloud, completions, or a git hook. `prek` remains the tool name in executable names, `prek.toml`, `prek install`, and its srt allowlist; only the log and diagnostic identity is `git-hook-installation`. A terminal line claims the `nucleus:` owner token ahead of its label because it prints outside a nucleus command context; the plain log line never does.
+Labels are semantic: there is no umbrella `shell integration:` label for iCloud, completions, or a git hook. `prek` remains the tool name in executable names, `prek.toml`, `prek install`, and its srt allowlist; only the log and diagnostic identity is `git-hook-installation`. A terminal line claims the `nucleus:` owner token ahead of its label because it prints outside a nucleus command context, while a line inside a nucleus command context keeps that command's label; the plain log line never claims the token.
 
 ## Plain lines
 
@@ -32,7 +32,7 @@ A plain log line is `<UTC timestamp> <label>: [warning: |error: ]<message>`. The
 2026-12-29T00:16:25Z shell integration: error: system-wide Python is banned.
 ```
 
-Terminal lines omit the timestamp and claim the `nucleus:` owner token, reading `nucleus: <label>: [warning: |error: ]<message>`. Python emitters build and bold their terminal lines through `nucleus.core.output.format_integration_line`, so the owner token cannot be forgotten and the whole `nucleus: <label>` span is the bold label; the PowerShell profile and `.zshenv` literals carry `nucleus:` literally and keep their existing styling with no bold span, and the plain log line stays the exception and keeps `<label>:` with no owner token. Notices go to stdout; warnings and errors go to stderr. Newlines in a message normalize to one space, and each append writes one complete line with one trailing newline.
+Terminal lines omit the timestamp and claim the `nucleus:` owner token, reading `nucleus: <label>: [warning: |error: ]<message>`. Python emitters build and bold their terminal lines through `nucleus.core.output.format_integration_line`, so the owner token cannot be forgotten and the whole `nucleus: <label>` span is the bold label; the PowerShell profile and `.zshenv` literals carry `nucleus:` literally and keep their existing styling with no bold span, and the plain activity log line stays the exception with no owner token, keeping `<timestamp> <label>: [warning: |error: ]<message>` as `decode_plain` requires it. Notices go to stdout; warnings and errors go to stderr. Newlines in a message normalize to one space, and each append writes one complete line with one trailing newline.
 
 ## JSONL event records
 
@@ -68,7 +68,7 @@ Recursive scans record only scan start and end counts in their structured log; p
 
 ## Live output
 
-"Live output" means immediately shown, unbuffered child output. It never means printing every child command line or internal detail. `nucleus.core.stream.run` with `Display.LIVE` forwards actual child output lines under the caller's label and flushes immediately; it never announces argv, stdin, a `running ...` command line, or a `stdin ...` line. `Display.HIDDEN` stays silent and requires a `HiddenReason` (`SECRET`, `PROTOCOL`, or `BACKGROUND`). Check and test steps stream child output live under per-step labels, and `--verbose` stages select child output, never announcements. A `Stdio.INHERIT` child owns its streams, so its output cannot carry prefixes.
+"Live output" means immediately shown, unbuffered child output. It never means printing every child command line or internal detail. `nucleus.core.stream.run` with `Display.LIVE` forwards actual child output lines under the caller's label and flushes immediately; it never announces argv, stdin, a `running ...` command line, or a `stdin ...` line. `Display.HIDDEN` stays silent and requires a `HiddenReason` (`SECRET`, `PROTOCOL`, or `BACKGROUND`). Check and test steps stream child output live under per-step labels, and `--verbose` phases select child output, never announcements. A `Stdio.INHERIT` child owns its streams, so its output cannot carry prefixes.
 
 ## Completion deployment
 

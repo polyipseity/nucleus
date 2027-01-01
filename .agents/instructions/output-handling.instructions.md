@@ -15,11 +15,11 @@ WARNING is best-effort work safe to skip and needs `# check-suppress:suppression
 
 F1 is `[<ts> ]<cmd>: [<level>: ]<msg>` with optional dim timestamp, command label, and `notice`/`error`/`warning`/`[dry-run]` levels; errors and warnings go to stderr and others to stdout. Source labels follow `step-runner.instructions.md`, with child text verbatim and a partial line flushed as `label: <partial>`. Python writes through `nucleus.core.output`; PowerShell entry points write F1 directly.
 
-Formatting is rich on a terminal. Stage rules carry the display name, and results carry a tick or cross, the elapsed time, and a bold green or red name. Child lines dim under a bold label, and the live row shows the spinner with elapsed time and output age. Non-terminal sinks stay plain; other encodings get ASCII glyphs.
+Terminal output is rich. Phase rules carry the name; results a tick or cross, elapsed time, and bold green or red name. Child lines dim under a bold label. The terminal-only live row shows a spinner, bold name, dim elapsed and age, and unpainted newest line, erased before another line. Non-terminal sinks stay plain; others get ASCII glyphs.
 
-`nucleus apply` shows warnings, errors, and one failure summary by default; POSIX apply adds a stage rule and tick or cross result per stage and Windows adds none. Hidden stages share one transient row and heartbeat through `Progress`. The row is terminal-only and erased before another line. The heartbeat keeps a hidden stage silent no longer than its interval. `--verbose` streams every stage or `--verbose=<id>`.
+`nucleus apply` shows warnings, errors, and one failure summary; POSIX frames phases and steps, Windows none. Phases are `pre-apply`, `apply`, `post-apply`, and `manual`. A transient row and 15-second heartbeat name the running step. Log path prints at open, close, failure. `--verbose` streams every phase or `--verbose=<id>`. `nucleus gc` records failed steps and runs on.
 
-Every step and stage has a kebab-case id for selection and a lower-case display name printed in the log, from `nucleus.core.identity` or the command's stage table. The run log holds plain complete lines; transient rows and ANSI stay on the terminal. The manual is framed by two full-width rules with a verbatim body.
+Every phase and step has a kebab-case id for selection and a lower-case display name printed in the log, from `nucleus.core.identity` or the command's phase table. The run log holds plain complete lines; transient rows and ANSI stay on the terminal. The manual is framed by two full-width rules with a verbatim body.
 
 Every nucleus-owned message says what happened and what to do about it; verbatim child text is not a nucleus message. No semicolons or parentheses. One fact per line. Never restate the closing line or the failure summary. A probe's text is an answer, never a message. Suppress a justified exception with `# check-suppress:message_wording: <reason>`.
 
@@ -27,6 +27,6 @@ Every nucleus-owned message says what happened and what to do about it; verbatim
 
 Logs use `services.json` roots (`<root>/logs`); `stdout.log`/`stderr.log` stay paired. `NO_COLOR` disables colour and `FORCE_COLOR`/`CLICOLOR_FORCE` enables it; redirected output stays plain and raw ANSI stays banned.
 
-`nucleus.core.stream.run` is the child runner: `Display.LIVE` forwards unbuffered child output under the caller's label; `Display.HIDDEN` stays silent and needs a `HiddenReason` (`SECRET`, `PROTOCOL`, or `BACKGROUND`). `SudoSession` prompts only via a controlling terminal; strict callers fail without a cached ticket and never prompt. Shell integration uses `nucleus:` as its owner token.
+`nucleus.core.stream.run` is the child runner: `Display.LIVE` forwards unbuffered child output under the caller's label; `Display.HIDDEN` stays silent and needs a `HiddenReason` (`SECRET`, `PROTOCOL`, or `BACKGROUND`). `SudoSession` prompts only via a controlling terminal; strict callers fail without a cached ticket and never prompt. Integration lines use `nucleus:` outside commands; plain logs keep none.
 
 Details: `.agents/skills/nucleus-policy/references/output-handling.md`.
