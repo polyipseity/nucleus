@@ -32,7 +32,7 @@ A plain log line is `<UTC timestamp> <label>: [warning: |error: ]<message>`. The
 2026-12-29T00:16:25Z shell integration: error: system-wide Python is banned.
 ```
 
-Terminal lines omit the timestamp and claim the `nucleus:` owner token, reading `nucleus: <label>: [warning: |error: ]<message>`. `nucleus.core.output.format_integration_line` builds every terminal line from its label and level, so the owner token is always present and the whole `nucleus: <label>` span is the bold label; the plain log line stays the exception and keeps `<label>:` with no owner token. Notices go to stdout; warnings and errors go to stderr. Newlines in a message normalize to one space, and each append writes one complete line with one trailing newline.
+Terminal lines omit the timestamp and claim the `nucleus:` owner token, reading `nucleus: <label>: [warning: |error: ]<message>`. Python emitters build and bold their terminal lines through `nucleus.core.output.format_integration_line`, so the owner token cannot be forgotten and the whole `nucleus: <label>` span is the bold label; the PowerShell profile and `.zshenv` literals carry `nucleus:` literally and keep their existing styling with no bold span, and the plain log line stays the exception and keeps `<label>:` with no owner token. Notices go to stdout; warnings and errors go to stderr. Newlines in a message normalize to one space, and each append writes one complete line with one trailing newline.
 
 ## JSONL event records
 
