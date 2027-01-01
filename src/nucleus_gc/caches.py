@@ -34,10 +34,15 @@ _CARGO_BLOCK = re.compile(r"^Cargo cache '.*':$", re.MULTILINE)
 """The total line inside a cargo-cache summary block."""
 _CARGO_TOTAL = re.compile(r"^\s*Total:\s+(.+?)\s*$", re.MULTILINE)
 
-"""The status and stderr sccache 0.18.0 reports when no server is listening."""
-_NO_SERVER_STATUS = 2
+"""The stderr text sccache prints when --stop-server cannot reach a server.
 
-"""The stderr text sccache 0.18.0 prints when it cannot reach a server."""
+WHY upstream source: sccache v0.18.0 and v0.19.0 ``src/commands.rs``
+``Command::StopServer`` calls
+``connect_to_server(&get_addr()).context("couldn't connect to server")?``,
+and ``src/lib.rs`` prints ``sccache: error: {e}`` plus each cause on stderr and
+exits 2 for any ``run_command`` error. That status is not unique to an absent
+server, so the message identifies the no-server case, not the status.
+"""
 _NO_SERVER_STDERR = "couldn't connect to server"
 
 
@@ -174,17 +179,16 @@ def sccache() -> int:
 def _server_absent(completed: process.Completed) -> bool:
     """Return whether ``sccache --stop-server`` found no running server.
 
-    WHY: sccache 0.18.0, run with an isolated SCCACHE_DIR, SCCACHE_SERVER_UDS,
-    and SCCACHE_SERVER_PORT=1 and no server listening, exits 2 with
-    "sccache: error: couldn't connect to server" on stderr and
-    "No such file or directory (os error 2)" as its cause. A server already
-    stopped is the outcome this stop wants, so that combined status and message
-    is success; every other nonzero status stays a failure.
+    WHY the message and any nonzero status: sccache v0.18.0 and v0.19.0
+    ``src/commands.rs`` ``Command::StopServer`` runs
+    ``connect_to_server(&get_addr()).context("couldn't connect to server")?``,
+    and ``src/lib.rs`` reports any ``run_command`` error on stderr as
+    ``sccache: error: <message>`` and exits 2. Because that status covers every
+    command error, the upstream text is the no-server signal and any nonzero
+    status carrying it is the already-stopped outcome; a nonzero status without
+    that text stays a failure.
     """
-    return (
-        completed.returncode == _NO_SERVER_STATUS
-        and _NO_SERVER_STDERR in completed.stderr
-    )
+    return completed.returncode != 0 and _NO_SERVER_STDERR in completed.stderr
 
 
 def _last_line(text: str) -> str:

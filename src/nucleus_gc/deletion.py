@@ -62,9 +62,18 @@ def remove_entries(paths: Sequence[Path]) -> tuple[int, tuple[Path, ...]]:
         )
         if completed.returncode != 0:
             continue
-        removed += sum(1 for path in chunk if not path.exists())
-    remaining = tuple(path for path in entries if path.exists())
+        removed += sum(1 for path in chunk if not _present(path))
+    remaining = tuple(path for path in entries if _present(path))
     return (removed, remaining)
+
+
+def _present(path: Path) -> bool:
+    """Return whether ``path`` still exists, counting dangling symlinks.
+
+    WHY: ``Path.exists()`` follows symlinks, so a dangling symlink on its own
+    reports absent even though the entry is still there.
+    """
+    return path.exists() or path.is_symlink()
 
 
 def _chunks(

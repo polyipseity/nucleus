@@ -162,6 +162,42 @@ def test_cleanup_nix_dry_run(
     assert capsys.readouterr().out == "gc: done\n"
 
 
+def test_cleanup_nix_returns_the_failed_symlink_count(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed-symlink count reaches the caller without a done line."""
+
+    def scan(root: Path, *, dry_run: bool) -> int:
+        """Report three build symlinks that could not be removed."""
+        assert root == repo
+        assert dry_run is False
+        return 3
+
+    monkeypatch.setattr(artifacts, "nix_build_symlinks", scan)
+    assert cli.main(_invocation("cleanup-nix")) == 3
+    assert capsys.readouterr().out == ""
+
+
+def test_sccache_subcommand_returns_the_unexpected_stop_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unexpected stop status reaches the caller without a done line."""
+    monkeypatch.setenv("SCCACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
+    stopped = process.Completed(
+        ("sccache", "--stop-server"), 7, "", "permission denied\n"
+    )
+    monkeypatch.setattr(caches.stream, "run", lambda _argv, **_options: stopped)
+    assert cli.main(_invocation("sccache")) == 7
+    captured = capsys.readouterr()
+    assert (
+        "gc: error: sccache --stop-server exited 7, permission denied" in captured.err
+    )
+    assert "gc: done" not in captured.out
+
+
 def test_cleanup_nix_rejects_an_unknown_argument(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

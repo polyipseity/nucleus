@@ -128,6 +128,26 @@ def test_nonzero_transport_confirms_no_removal(
     assert remaining == ()
 
 
+def test_a_surviving_dangling_symlink_is_reported_as_remaining(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A dangling symlink that survives stays unremoved despite Path.exists()."""
+    link = tmp_path / "dangling"
+    link.symlink_to(tmp_path / "missing")
+    assert not link.exists()
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Succeed without moving the link."""
+        return _completed(tuple(argv))
+
+    _safe_rm(monkeypatch)
+    monkeypatch.setattr(deletion.stream, "run", run)
+    removed, remaining = deletion.remove_entries((link,))
+    assert removed == 0
+    assert remaining == (link,)
+    assert link.is_symlink()
+
+
 def test_remove_entries_with_no_paths_skips_the_transport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

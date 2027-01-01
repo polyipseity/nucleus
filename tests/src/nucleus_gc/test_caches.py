@@ -238,20 +238,22 @@ def test_sccache_clears_every_entry_including_dotfiles(
     assert capsys.readouterr().out == "gc: sccache: clearing cache\n"
 
 
+@pytest.mark.parametrize("status", (1, 2))
 def test_sccache_stop_server_without_a_server_is_success(
     home: Path,
     removal: Recorder,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    status: int,
 ) -> None:
-    """sccache 0.18.0 exit 2 with the no-server stderr is the expected stopped case."""
+    """Any nonzero stop status with the upstream no-server stderr means stopped."""
     cache = home / "cache"
     entry = _touch(cache / "entry")
     monkeypatch.setenv("SCCACHE_DIR", str(cache))
     monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
     stopped = process.Completed(
         ("sccache", "--stop-server"),
-        2,
+        status,
         "Stopping sccache server...\n",
         "sccache: error: couldn't connect to server\n"
         "sccache: caused by: No such file or directory (os error 2)\n",
