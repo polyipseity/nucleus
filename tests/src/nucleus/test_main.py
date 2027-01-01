@@ -306,6 +306,24 @@ def test_undeclared_flag_exits_two(
     assert "unknown option" in captured.err
 
 
+def test_top_level_usage_errors_keep_the_nucleus_owner_token(
+    recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Top-level usage errors keep nucleus: as the owner-token rule exception.
+
+    The integration owner-token rule governs lines emitted outside a nucleus
+    command context; top-level dispatcher output is inside a nucleus invocation.
+    """
+    assert main(["--force", "ai"]) == 2
+    assert capsys.readouterr().err.startswith("nucleus: error: ")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert main(["--force", "ai"]) == 2
+    assert capsys.readouterr().err.startswith("\x1b[1mnucleus\x1b[0m: ")
+
+
 def test_unknown_flag_exits_two(
     recorder: _Recorder, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import output, process
 from nucleus_utils import configs
 from tests.src.nucleus_utils.support import invoke_utils, point_home
 
@@ -512,6 +512,42 @@ def test_a_link_the_generation_stopped_declaring_is_removed(
 
     assert not (links / "stale").is_symlink()
     assert "removed stale symlink stale" in capsys.readouterr().out
+
+
+def test_toolchain_lines_use_the_formatted_toolchains_label(
+    tmp_path: Path,
+    flags: list[tuple[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The link and removal lines carry the toolchains label from format_message."""
+    target = tmp_path / "store/bin"
+    target.mkdir(parents=True)
+    links = tmp_path / "toolchains"
+    links.mkdir()
+    (links / "stale").symlink_to("/nix/store/gone")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+
+    outcome = invoke_utils(
+        configs,
+        ("converge-toolchain-links", str(links), _document({"clang": str(target)})),
+    )
+
+    assert outcome == 0
+    expected = [
+        output.format_message(
+            "toolchains",
+            f"linked {links / 'clang'} -> {target}",
+            paint=output.palette(),
+        ),
+        output.format_message(
+            "toolchains",
+            "removed stale symlink stale, no longer declared",
+            paint=output.palette(),
+        ),
+    ]
+    assert all(line.startswith("\x1b[1mtoolchains\x1b[0m: ") for line in expected)
+    assert capsys.readouterr().out.splitlines() == expected
 
 
 def test_a_real_file_in_the_farm_is_not_swept(

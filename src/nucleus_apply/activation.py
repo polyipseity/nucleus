@@ -17,6 +17,7 @@ from typing import cast
 from nucleus import Invocation
 from nucleus.core import fs, jsonio, output, roots, stream, sudo
 from nucleus.core.cli import Parsed
+from nucleus.core.identity import Identity
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.platform_ import Host
@@ -105,6 +106,9 @@ __all__ = (
 """The label every hook error line carries."""
 _COMMAND = "apply"
 
+"""The identity the SSH access result lines carry."""
+SSH = Identity("ssh", "ssh")
+
 """The console device whose owner is the logged-in macOS user."""
 _CONSOLE_DEVICE = "/dev/console"
 
@@ -144,15 +148,11 @@ _DSEDITGROUP_ABSENT_DIAGNOSTIC = "Group not found."
 """The SSH access group whose absence lets every user connect."""
 _SSH_ACCESS_GROUP = "com.apple.access_ssh"
 
-"""The line configure_ssh_access prints after removing the SSH group."""
-_SSH_REMOVED = (
-    "ssh: removed com.apple.access_ssh group, all users can now connect via SSH."
-)
+"""The message configure_ssh_access prints after removing the SSH group."""
+_SSH_REMOVED = "removed com.apple.access_ssh group, all users can now connect via SSH."
 
-"""The stderr line configure_ssh_access prints when the SSH group is absent."""
-_SSH_ABSENT = (
-    "ssh: com.apple.access_ssh group does not exist, already allowing all users."
-)
+"""The stderr message configure_ssh_access prints when the SSH group is absent."""
+_SSH_ABSENT = "com.apple.access_ssh group does not exist, already allowing all users."
 
 """The macOS defaults binary the monitor color profile step invokes."""
 _DEFAULTS = "/usr/bin/defaults"
@@ -484,14 +484,26 @@ def configure_ssh_access(
         progress=progress,
     )
     if completed.returncode == 0:
-        print(_SSH_REMOVED, flush=True)
+        output.emit(
+            SSH.name,
+            _SSH_REMOVED,
+            palette=output.palette(),
+            stdout=sys.stdout,
+            stderr=sys.stderr,
+        )
         return 0
     if (
         completed.returncode == _DSEDITGROUP_ABSENT_STATUS
         and completed.stdout == ""
         and completed.stderr.rstrip() == _DSEDITGROUP_ABSENT_DIAGNOSTIC
     ):
-        print(_SSH_ABSENT, file=sys.stderr, flush=True)
+        # WHY not output.emit: the absent line is an unlevelled stderr line and
+        # emit sends every unlevelled line to stdout.
+        paint = output.palette_for(sys.stderr, sys.stderr)
+        output.write_line(
+            sys.stderr,
+            output.format_message(SSH.name, _SSH_ABSENT, paint=paint) + "\n",
+        )
         return 0
     return completed.returncode
 

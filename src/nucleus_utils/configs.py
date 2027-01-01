@@ -24,6 +24,7 @@ from nucleus.core import cli as core_cli
 from nucleus.core import config_merge, fs, jsonio, libreoffice, output, roots, stream
 from nucleus.core.cli import Parsed
 from nucleus.core.config_merge import ConfigMergeError
+from nucleus.core.identity import Identity
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Printer
 from nucleus.core.platform_ import current_host
@@ -41,6 +42,9 @@ class ConfigStepError(RuntimeError):
 
 """The label the QtPass defaults write carries."""
 _QTPASS_LABEL = "merge-qtpass"
+
+"""The identity the toolchain link lines carry."""
+TOOLCHAINS = Identity("toolchains", "toolchains")
 
 """The ``defaults`` tool the macOS QtPass store is written through."""
 _DEFAULTS = "/usr/bin/defaults"
@@ -127,7 +131,7 @@ def _converge_toolchain_links(parsed: Parsed, printer: Printer) -> int:
         link.unlink(missing_ok=True)
         link.symlink_to(target)
         protect_symlink(printer.command, link)
-        print(f"toolchains: linked {link} -> {target}")
+        printer.say(f"linked {link} -> {target}", label=TOOLCHAINS.name)
         declared.append(name)
     valid = frozenset(declared)
     for entry in sorted(directory.iterdir()):
@@ -135,7 +139,10 @@ def _converge_toolchain_links(parsed: Parsed, printer: Printer) -> int:
             continue
         unprotect_symlink(printer.command, entry)
         entry.unlink()
-        print(f"toolchains: removed stale symlink {entry.name}, no longer declared")
+        printer.say(
+            f"removed stale symlink {entry.name}, no longer declared",
+            label=TOOLCHAINS.name,
+        )
     return 0
 
 

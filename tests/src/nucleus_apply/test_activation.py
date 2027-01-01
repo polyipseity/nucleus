@@ -12,7 +12,7 @@ from types import MappingProxyType
 import pytest
 
 from nucleus import Invocation
-from nucleus.core import process, stream, sudo
+from nucleus.core import output, process, stream, sudo
 from nucleus.core.cli import Parsed
 from nucleus.core.platform_ import Host
 from nucleus_apply import activation, cli
@@ -776,6 +776,56 @@ def test_configure_ssh_access_reports_absence_on_group_not_found(
     assert len(observed) == 1
     assert observed[0][1]["display"] is stream.Display.LIVE
     assert observed[0][1]["label"] == "activation"
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "stderr", "message", "stream"),
+    (
+        pytest.param(
+            0,
+            "",
+            "removed com.apple.access_ssh group, all users can now connect via SSH.",
+            "out",
+            id="removed",
+        ),
+        pytest.param(
+            64,
+            "Group not found.\n",
+            "com.apple.access_ssh group does not exist, already allowing all users.",
+            "err",
+            id="absent",
+        ),
+    ),
+)
+def test_configure_ssh_access_lines_use_the_formatted_ssh_label(
+    exit_code: int,
+    stderr: str,
+    message: str,
+    stream: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every ssh access line reads ssh: in plain text and a bold label in colour."""
+    observed: list[tuple[tuple[str, ...], dict[str, object]]] = []
+    code = f"import sys; sys.stderr.write({stderr!r}); raise SystemExit({exit_code})"
+    _delegate_to_child(monkeypatch, observed, code)
+    assert activation.configure_ssh_access(_paths(tmp_path)) == 0
+    captured = capsys.readouterr()
+    text = captured.out if stream == "out" else captured.err
+    assert [line for line in text.splitlines() if "com.apple.access_ssh" in line] == [
+        f"ssh: {message}"
+    ]
+
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert activation.configure_ssh_access(_paths(tmp_path)) == 0
+    captured = capsys.readouterr()
+    text = captured.out if stream == "out" else captured.err
+    expected = output.format_message("ssh", message, paint=output.palette())
+    assert expected.startswith("\x1b[1mssh\x1b[0m: ")
+    assert [line for line in text.splitlines() if "com.apple.access_ssh" in line] == [
+        expected
+    ]
 
 
 @pytest.mark.parametrize(
