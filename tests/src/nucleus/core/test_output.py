@@ -378,18 +378,19 @@ def test_format_message_colours_a_message_by_the_stream_the_level_selects() -> N
 
 
 def test_format_stream_line_bolds_the_label_and_styles_warnings_and_errors() -> None:
-    """A streamed line bolds its label and keeps the level shapes of its text."""
+    """A streamed line bolds its label, dims its text, and keeps the level shapes."""
     coloured = Palette(stdout_enabled=True, stderr_enabled=True)
+    label = f"{ESC}[1m{ESC}[36mapply{ESC}[0m"
     assert format_stream_line("apply", "built", coloured) == (
-        f"{ESC}[1mapply{ESC}[0m: built"
+        f"{label}: {ESC}[2mbuilt{ESC}[0m"
     )
     assert format_stream_line("apply", "error: bad", coloured) == (
-        f"{ESC}[1mapply{ESC}[0m: {ESC}[1m{ESC}[31merror{ESC}[0m: bad"
+        f"{label}: {ESC}[1m{ESC}[31merror{ESC}[0m: {ESC}[2mbad{ESC}[0m"
     )
     assert format_stream_line("apply", "warning: careful", coloured) == (
-        f"{ESC}[1mapply{ESC}[0m: {ESC}[1m{ESC}[33mwarning{ESC}[0m: careful"
+        f"{label}: {ESC}[1m{ESC}[33mwarning{ESC}[0m: {ESC}[2mcareful{ESC}[0m"
     )
-    assert format_stream_line("apply", "", coloured) == (f"{ESC}[1mapply{ESC}[0m:")
+    assert format_stream_line("apply", "", coloured) == f"{label}:"
 
 
 def test_format_stream_line_keeps_plain_text_and_highlights_semantic_spans() -> None:
@@ -398,8 +399,8 @@ def test_format_stream_line_keeps_plain_text_and_highlights_semantic_spans() -> 
         "apply: see 'a' https://x.test"
     )
     assert format_stream_line("apply", "see 'a' https://x.test", COLOURED) == (
-        f"{ESC}[1mapply{ESC}[0m: see {ESC}[34m'a'{ESC}[0m "
-        f"{ESC}[4;36mhttps://x.test{ESC}[0m"
+        f"{ESC}[1m{ESC}[36mapply{ESC}[0m: {ESC}[2msee {ESC}[34m'a'{ESC}[0m{ESC}[2m "
+        f"{ESC}[4;36mhttps://x.test{ESC}[0m{ESC}[0m"
     )
 
 
