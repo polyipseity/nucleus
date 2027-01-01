@@ -80,7 +80,7 @@ _INFINITE = 0xFFFFFFFF
 COMMAND_SPEC = windows_apply.COMMAND_SPEC
 
 """The verbose stages an apply run selects between."""
-_STAGES = ("preflight", "rebuild", "post-apply")
+_STAGES = windows_apply._STAGES
 
 """The flags that take no value, in the order the usage text lists them."""
 _SWITCHES = (

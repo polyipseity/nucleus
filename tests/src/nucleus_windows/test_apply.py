@@ -458,7 +458,7 @@ def test_windows_apply_resets_user_then_system_health_explicitly(
     assert options is not None
     record_user = user_registry.UserRecord(name="admin", home=tmp_path)
     apply_module._services(
-        _paths_at(_ROOT), options, (record_user,), (), report=None, stage="rebuild"
+        _paths_at(_ROOT), options, (record_user,), (), report=None, stage="apply"
     )
     health = [call for call in calls if call[0] == "service-health"]
     assert health == [

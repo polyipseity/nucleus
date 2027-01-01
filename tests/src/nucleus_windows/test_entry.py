@@ -80,11 +80,11 @@ def test_a_removed_action_flag_is_an_unknown_option(capsys):
     (
         ((("user", "alice"),), "users", ("alice",)),
         ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
-        ((("verbose", True),), "verbose", ("preflight", "rebuild", "post-apply")),
+        ((("verbose", True),), "verbose", ("pre-apply", "apply", "post-apply")),
         (
-            (("verbose", "preflight"), ("verbose", "rebuild")),
+            (("verbose", "pre-apply"), ("verbose", "apply")),
             "verbose",
-            ("preflight", "rebuild"),
+            ("pre-apply", "apply"),
         ),
     ),
 )
@@ -159,13 +159,13 @@ def test_the_parameters_round_trip_through_the_document():
         config_files=("system/env.dsc.yml",),
         switches=frozenset({"--no-ai-sync", "--vm-setup"}),
         min_free_bytes="42",
-        verbose=("preflight", "rebuild"),
+        verbose=("pre-apply", "apply"),
     )
     document = entry._document(values)
     assert document["no_ai_sync"] is True
     assert document["replica_sync"] is False
     assert document["min_free_bytes"] == "42"
-    assert document["verbose"] == ["preflight", "rebuild"]
+    assert document["verbose"] == ["pre-apply", "apply"]
     assert entry._values(jsonio.loads(jsonio.dumps(document))) == values
 
 
@@ -194,7 +194,7 @@ def test_a_username_with_a_space_stays_one_argument():
             users=("guest user",),
             switches=frozenset({"--vm-setup"}),
             min_free_bytes="7",
-            verbose=("preflight", "rebuild"),
+            verbose=("pre-apply", "apply"),
         )
     )
     assert arguments == (
@@ -203,8 +203,8 @@ def test_a_username_with_a_space_stays_one_argument():
         "--vm-setup",
         "--min-free-bytes",
         "7",
-        "--verbose=preflight",
-        "--verbose=rebuild",
+        "--verbose=pre-apply",
+        "--verbose=apply",
     )
 
 
@@ -285,8 +285,21 @@ def test_an_unelevated_session_preserves_verbose_and_min_free(
     monkeypatch.setattr(entry.privilege, "is_interactive", lambda: True)
     seen: list[entry._Values] = []
     monkeypatch.setattr(entry, "_relaunch", lambda values: seen.append(values) or 0)
-    assert entry.main(_invocation("--verbose=rebuild", "--min-free-bytes", "007")) == 0
-    assert seen == [entry._Values(min_free_bytes="7", verbose=("rebuild",))]
+    assert entry.main(_invocation("--verbose=apply", "--min-free-bytes", "007")) == 0
+    assert seen == [entry._Values(min_free_bytes="7", verbose=("apply",))]
+
+
+def test_the_entry_stages_are_the_apply_stages() -> None:
+    """The entry's verbose stages are the convergence's own roster."""
+    assert entry._STAGES == entry.windows_apply._STAGES
+
+
+def test_every_entry_stage_validates_through_the_apply_options() -> None:
+    """Each stage the entry forwards reaches the convergence as a valid stage."""
+    for stage in entry._STAGES:
+        options = entry.windows_apply._options((f"--verbose={stage}",))
+        assert options is not None
+        assert options.verbose == (stage,)
 
 
 def test_an_already_elevated_session_is_refused(
