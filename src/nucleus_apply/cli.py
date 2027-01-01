@@ -153,7 +153,7 @@ _APPLY_OPTIONS = (
         short=None,
         dest="no_health_check",
         takes_value=False,
-        help="Skip pre-rebuild and pre-build health checks.",
+        help="Skip pre-apply and pre-build health checks.",
         platforms=("posix",),
     ),
     Option(

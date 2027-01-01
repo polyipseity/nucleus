@@ -282,7 +282,7 @@ def _options_from_parsed(parsed: Parsed) -> _Options:
         stream.Report.for_command(_STAGES, verbose, None)
     except ValueError as error:
         raise UsageError(
-            f"invalid --verbose value: {error}, valid stages: {', '.join(_STAGES)}",
+            f"invalid --verbose value: {error}, valid phases: {', '.join(_STAGES)}",
             core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         ) from error
     return _Options(

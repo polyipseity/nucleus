@@ -131,7 +131,7 @@
           "takesValue": false
         },
         {
-          "description": "Skip pre-rebuild and pre-build health checks.",
+          "description": "Skip pre-apply and pre-build health checks.",
           "long": "--no-health-check",
           "platforms": [
             "posix"
@@ -241,7 +241,7 @@
               "takesValue": false
             },
             {
-              "description": "Skip pre-rebuild and pre-build health checks.",
+              "description": "Skip pre-apply and pre-build health checks.",
               "long": "--no-health-check",
               "platforms": [
                 "posix"
