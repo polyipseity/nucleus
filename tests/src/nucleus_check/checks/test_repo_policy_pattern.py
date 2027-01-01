@@ -29,6 +29,7 @@ _EXPECTED = (
     ("activation naming policy", "activation naming policy passed."),
     ("config method compliance", "config method compliance passed."),
     ("logging format policy", "logging format policy passed."),
+    ("label literal policy", "label literal policy passed."),
     ("message wording policy", "message wording policy passed."),
     ("removed skip mechanism", "no removed skip mechanism found."),
     ("nix file structure", "nix file structure passed."),
@@ -401,6 +402,114 @@ def test_logging_format_a_mention_in_prose_is_not_the_guard(tmp_path: Path) -> N
             "(logging-format self-check)"
         )
     ]
+
+
+def test_logging_format_reports_a_python_sgr_literal(tmp_path: Path) -> None:
+    """A Python module outside the renderer carrying a raw SGR escape is reported."""
+    _write(tmp_path, "src/nucleus_x/y.py", 'write("\\x1b[1mhi\\x1b[0m")\n')
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/nucleus_x/y.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/nucleus_x/y.py:1: raw SGR escape literal (use the shared renderer)"
+    ]
+
+
+def test_logging_format_allows_the_renderer_and_the_stream_erase(
+    tmp_path: Path,
+) -> None:
+    """The renderer carries SGR while the stream may carry only the erase sequence."""
+    _write(
+        tmp_path,
+        "src/nucleus/core/output.py",
+        'NO_COLOR = environ.get("NO_COLOR")\n_ESC = "\\x1b[1m"\n',
+    )
+    _write(tmp_path, "src/nucleus/core/stream.py", '_ERASE = "\\x1b[K"\n')
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path),
+        True,
+        ("src/nucleus/core/output.py", "src/nucleus/core/stream.py"),
+    )
+
+    assert scanned.report.findings == ()
+
+
+def test_logging_format_reports_sgr_in_the_stream_outside_the_erase(
+    tmp_path: Path,
+) -> None:
+    """The stream module is not allowed a raw SGR literal."""
+    _write(tmp_path, "src/nucleus/core/stream.py", '_SGR = "\\x1b[1m"\n')
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/nucleus/core/stream.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/nucleus/core/stream.py:1: raw SGR escape literal (use the shared renderer)"
+    ]
+
+
+def test_label_literal_reports_an_fstring_and_a_title_case_literal(
+    tmp_path: Path,
+) -> None:
+    """Raw label f-strings and off-policy literals are findings; display names pass."""
+    _write(
+        tmp_path,
+        "src/nucleus_x/y.py",
+        'console.say("one", label=f"{stage}: still running")\n'
+        'console.say("two", label="Caddy Trust")\n'
+        'console.say("three", label="autostart")\n'
+        'console.say("four", label="")\n',
+    )
+
+    scanned = repo_policy_pattern._label_literal(
+        _tree(tmp_path), True, ("src/nucleus_x/y.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/nucleus_x/y.py:1: raw label f-string (use an Identity display name)",
+        "src/nucleus_x/y.py:2: label literal 'Caddy Trust' is not a display name",
+    ]
+
+
+def test_label_literal_reports_a_nucleus_prefixed_literal(tmp_path: Path) -> None:
+    """A label literal starting with the nucleus prefix is reported."""
+    _write(
+        tmp_path,
+        "src/nucleus_x/y.py",
+        'console.say("one", label="nucleus: svc")\n',
+    )
+
+    scanned = repo_policy_pattern._label_literal(
+        _tree(tmp_path), True, ("src/nucleus_x/y.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        (
+            "src/nucleus_x/y.py:1: label literal 'nucleus: svc' starts with "
+            "nucleus: (use the display name)"
+        )
+    ]
+
+
+def test_label_literal_ignores_a_path_outside_the_nucleus_packages(
+    tmp_path: Path,
+) -> None:
+    """A Python file outside the nucleus packages is not a label literal target."""
+    _write(
+        tmp_path,
+        "tests/src/nucleus_x/y.py",
+        'console.say("one", label=f"{stage}: still running")\n',
+    )
+
+    scanned = repo_policy_pattern._label_literal(
+        _tree(tmp_path), True, ("tests/src/nucleus_x/y.py",)
+    )
+
+    assert scanned.report.findings == ()
 
 
 def test_message_wording_reports_a_semicolon_and_a_parenthesis(

@@ -405,7 +405,12 @@ def test_reap_reports_a_survivor_without_a_label_prefix() -> None:
             raise subprocess.TimeoutExpired((), timeout)
 
     err = io.StringIO()
-    stream._reap(cast(subprocess.Popen[bytes], _Stuck()), label="", err_sink=err)
+    stream._reap(
+        cast(subprocess.Popen[bytes], _Stuck()),
+        label="",
+        err_sink=err,
+        paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
+    )
     assert err.getvalue() == "process 4242 survived SIGKILL and was left behind\n"
 
 
@@ -431,7 +436,12 @@ def test_reap_reports_a_survivor_after_a_wait_is_interrupted_once() -> None:
     stuck = _InterruptedStuck()
     err = io.StringIO()
     try:
-        stream._reap(cast(subprocess.Popen[bytes], stuck), label="apply", err_sink=err)
+        stream._reap(
+            cast(subprocess.Popen[bytes], stuck),
+            label="apply",
+            err_sink=err,
+            paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
+        )
     except KeyboardInterrupt:
         pytest.fail("_reap let an interrupted wait abort the reap")
     assert (
@@ -465,6 +475,7 @@ def test_reap_collects_a_child_after_a_wait_is_interrupted_once() -> None:
                 cast(subprocess.Popen[bytes], _InterruptedOnce()),
                 label="apply",
                 err_sink=err,
+                paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
             )
         except KeyboardInterrupt:
             pytest.fail("_reap let an interrupted wait abort the reap")
@@ -919,7 +930,9 @@ def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age(
         )
     assert raised.value.code == 124
     assert time.monotonic() - started < 10
-    assert "rebuild: LOCK" in snapshots[0]
+    assert "rebuild" in snapshots[0]
+    assert "LOCK" in snapshots[0]
+    assert "rebuild: LOCK" not in snapshots[0]
     assert snapshots[0].endswith("\r\x1b[K")
     assert waits[0] == 0
     assert len(expired) == 1
@@ -1531,6 +1544,7 @@ def test_a_hidden_stage_prints_a_heartbeat(
     monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
     monkeypatch.setattr(stream.time, "sleep", clock.sleep)
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
     sink = io.StringIO()
     result = stream.run(
         _python("import time; print('building', flush=True); time.sleep(0.6)"),
@@ -1546,10 +1560,41 @@ def test_a_hidden_stage_prints_a_heartbeat(
     assert result.ok
     assert result.stdout == "building\n"
     assert "apply: building\n" not in written
-    assert "\r\x1b[Krebuild: building" in written
+    assert "\r\x1b[K⠋ rebuild" in written
+    assert "  building" in written
     assert "rebuild: still running, " in written
     assert "last output " in written
     assert written.endswith(" ago\n")
+
+
+def test_the_heartbeat_line_uses_the_label_formatter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The heartbeat renders its label through the shared stream formatter."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setattr(output, "terminal_columns", lambda _stream: 80)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    sink = io.StringIO()
+    stream.run(
+        _python("import time; time.sleep(0.6)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=0.01,
+        out=sink,
+        err=sink,
+    )
+    heartbeats = [
+        line for line in sink.getvalue().splitlines() if "still running" in line
+    ]
+    assert heartbeats
+    assert heartbeats[0].startswith(
+        "\x1b[1m\x1b[36mrebuild\x1b[0m: \x1b[2mstill running, "
+    )
 
 
 def test_a_clock_jump_reports_one_heartbeat(
@@ -1560,6 +1605,7 @@ def test_a_clock_jump_reports_one_heartbeat(
     monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
     monkeypatch.setattr(stream.time, "sleep", clock.sleep)
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
     sink = io.StringIO()
     stream.run(
         _python("import time; print('building', flush=True); time.sleep(0.6)"),
@@ -1622,6 +1668,7 @@ def test_a_silent_hidden_stage_reports_no_output_yet(
     monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
     monkeypatch.setattr(stream.time, "sleep", clock.sleep)
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
     sink = io.StringIO()
     stream.run(
         _python("import time; time.sleep(0.6)"),
@@ -1703,6 +1750,7 @@ def test_the_transient_line_is_cleared_when_the_run_ends(
     monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
     monkeypatch.setattr(stream.time, "sleep", clock.sleep)
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
     sink = io.StringIO()
     stream.run(
         _python("import time; print('building', flush=True); time.sleep(0.2)"),
@@ -1714,7 +1762,9 @@ def test_the_transient_line_is_cleared_when_the_run_ends(
         out=sink,
         err=sink,
     )
-    assert sink.getvalue() == "\r\x1b[Krebuild: building\r\x1b[K"
+    assert sink.getvalue() == (
+        "\r\x1b[K⠋ rebuild  0s  last output 0s ago  building\r\x1b[K"
+    )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
@@ -1727,12 +1777,13 @@ def test_an_interrupt_clears_the_transient_line(
 
     def interrupt(seconds: float) -> None:
         """Raise the operator's interrupt once the transient line is drawn."""
-        if "rebuild: building" in sink.getvalue() or time.monotonic() - started > 10:
+        if "building" in sink.getvalue() or time.monotonic() - started > 10:
             raise KeyboardInterrupt
         _REAL_SLEEP(seconds)
 
     monkeypatch.setattr(stream.time, "sleep", interrupt)
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
     with pytest.raises(KeyboardInterrupt):
         stream.run(
             _python("import time; print('building', flush=True); time.sleep(60)"),
@@ -1744,7 +1795,9 @@ def test_an_interrupt_clears_the_transient_line(
             out=sink,
             err=sink,
         )
-    assert sink.getvalue() == "\r\x1b[Krebuild: building\r\x1b[K"
+    written = sink.getvalue()
+    assert written.startswith("\r\x1b[K")
+    assert " rebuild  0s  last output 0s ago  building\r\x1b[K" in written
 
 
 def test_a_failed_hidden_stage_erases_the_line_before_the_summary(
@@ -1768,7 +1821,8 @@ def test_a_failed_hidden_stage_erases_the_line_before_the_summary(
     )
     written = sink.getvalue()
     assert completed.returncode == 1
-    assert written.startswith("\r\x1b[Krebuild: boom")
+    assert written.startswith("\r\x1b[K")
+    assert " rebuild  0s  last output 0s ago  boom\r\x1b[K" in written
     assert "\r\x1b[Kapply: error: hidden child failed with status 1: " in written
     assert written.endswith("apply: boom\n")
 
@@ -2152,8 +2206,8 @@ def test_force_color_bolds_stream_label_and_preserves_plain_when_redirected(
         out=colour_out,
         err=colour_err,
     )
-    assert colour_out.getvalue() == "\x1b[1mtest\x1b[0m: token\n"
-    assert colour_err.getvalue() == "\x1b[1mtest\x1b[0m: warn\n"
+    assert colour_out.getvalue() == "\x1b[1m\x1b[36mtest\x1b[0m: \x1b[2mtoken\x1b[0m\n"
+    assert colour_err.getvalue() == "\x1b[1m\x1b[36mtest\x1b[0m: \x1b[2mwarn\x1b[0m\n"
 
 
 def test_no_color_strips_all_sgr_from_stream_and_activation_lines(
@@ -2243,7 +2297,7 @@ def test_redirected_stdout_stays_plain_when_stderr_is_a_terminal(
     assert out_text == "test: error: boom\ntest: ordinary\n"
     assert "\x1b[" not in out_text
     err_text = terminal.getvalue()
-    assert err_text.startswith("\x1b[1mtest\x1b[0m: ")
+    assert err_text.startswith("\x1b[1m\x1b[36mtest\x1b[0m: ")
     assert "warning" in err_text
     assert "\x1b[" in err_text
 

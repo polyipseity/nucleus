@@ -237,6 +237,33 @@ def test_progress_reports_no_output_yet_when_the_age_is_missing() -> None:
     assert row == "⠋ rebuild  2m00s  no output yet"
 
 
+def test_the_progress_row_keeps_the_bold_label() -> None:
+    """The transient row renders the identity through the shared progress formatter."""
+    fake_tty = _Tty()
+    output.transient(
+        fake_tty,
+        _REBUILD,
+        "copying path '…'",
+        elapsed=120.0,
+        age=13.0,
+        frame=0,
+        paint=_COLOUR,
+        columns=80,
+        glyphs=output.UTF8_GLYPHS,
+    )
+    written = fake_tty.getvalue()
+    assert written.startswith("\r\x1b[K")
+    assert "\x1b[1m\x1b[36mrebuild\x1b[0m" in written
+    assert "rebuild: copying path '…'" not in written
+
+
+def test_clear_transient_erases_the_line_positionally() -> None:
+    """The erase helper takes the sink positionally and erases the whole line."""
+    fake_tty = _Tty()
+    output.clear_transient(fake_tty)
+    assert fake_tty.getvalue() == "\r\x1b[K"
+
+
 def test_progress_advances_the_spinner_frame() -> None:
     """A later frame index advances through the glyph set's spinner."""
     row = output.format_progress(

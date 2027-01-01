@@ -253,11 +253,6 @@ def _is_terminal(stream: object) -> bool:
     return bool(isatty())
 
 
-def _terminal_width() -> int:
-    """Return this process's terminal width in columns, or 80 when unknown."""
-    return shutil.get_terminal_size((80, 24)).columns
-
-
 def terminal_columns(stream: TextIO) -> int:
     """Return the usable column count of ``stream``, clamped to 40 through 160."""
     if not _is_terminal(stream):
@@ -291,16 +286,35 @@ def duration(seconds: float) -> str:
     return f"{total // 3600}h{total % 3600 // 60:02d}m"
 
 
-def transient(text: str, *, stream: TextIO) -> None:
-    """Rewrite the one transient console line, or write nothing when redirected."""
+def transient(
+    stream: TextIO,
+    identity: Identity,
+    text: str,
+    *,
+    paint: Palette,
+    columns: int,
+    glyphs: Glyphs,
+    elapsed: float,
+    age: float | None,
+    frame: int,
+) -> None:
+    """Rewrite the one transient console row for ``identity`` when ``stream`` is a terminal."""
     if not _is_terminal(stream):
         return
-    width = _terminal_width()
-    clipped = text if len(text) <= width - 1 else text[: width - 4] + "..."
-    write_text(stream, f"\r{_ERASE_LINE}{clipped}")
+    row = format_progress(
+        identity,
+        elapsed=elapsed,
+        age=age,
+        newest=text,
+        frame=frame,
+        paint=paint,
+        glyphs=glyphs,
+        columns=columns,
+    )
+    write_text(stream, f"\r{_ERASE_LINE}{row}")
 
 
-def clear_transient(*, stream: TextIO) -> None:
+def clear_transient(stream: TextIO) -> None:
     """Erase the transient console line, or write nothing when redirected."""
     if not _is_terminal(stream):
         return

@@ -1,6 +1,6 @@
 """Step 12: the pattern-based repository policy rules.
 
-Fourteen sub-checks run in ``_RULES`` order and print one finding line per
+Fifteen sub-checks run in ``_RULES`` order and print one finding line per
 finding, a per-rule count, and a final verdict. Each rule keeps its own file selection and
 its own reading of the tree, because those differ: the config-method rule scans
 the whole repository in both modes, three rules walk the working tree, and the
@@ -19,6 +19,7 @@ accepting annotation reports nothing but still counts them, which is what keeps
 "nothing to report" and "nothing matched" apart.
 """
 
+import ast
 import io
 import re
 import tokenize
@@ -27,6 +28,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from types import MappingProxyType
 
+from nucleus.core.identity import IdentityError, validate_name
 from nucleus.core.pssa import POWERSHELL_PATHSPECS, POWERSHELL_SUFFIXES
 from nucleus_check import report
 from nucleus_check.checks.policy_paths import RELEASE_AGES, REMOVED_SKIP_PATHS
@@ -471,7 +473,16 @@ def _tier(index: Sequence[_IndexEntry], needle: str) -> list[_IndexEntry]:
 # --- logging format policy ----------------------------------------------------
 
 """The file extensions the logging scan reads."""
-_LOGGING_EXTENSION = re.compile(r"\.(sh|zsh|ps1|psm1|ps1\.in)$")
+_LOGGING_EXTENSION = re.compile(r"\.(sh|zsh|py|ps1|psm1|ps1\.in)$")
+
+"""The subtree whose Python sources the logging scan reads."""
+_LOGGING_PYTHON_PREFIX = "src/"
+
+"""A raw SGR or erase escape literal in a Python source line."""
+_LOGGING_PYTHON_SGR = re.compile(r"\\x1b\[[0-9;?]*m|\\x1b\[K")
+
+"""The Python helper that may carry only the erase sequence outside the renderer."""
+_LOGGING_STREAM_HELPER = "src/nucleus/core/stream.py"
 
 """A raw ANSI escape spelled out instead of going through the colour helpers."""
 _LOGGING_ANSI = re.compile(r"\\033\[|\\e\[|\\x1b\[")
@@ -489,15 +500,22 @@ _LOGGING_BACKTICK = re.compile(r"`e([^A-Za-z0-9_]|$)")
 _PYTHON_COLOR_HELPER = "src/nucleus/core/output.py"
 
 
+def _logging_target(path: str) -> bool:
+    """Return whether the logging scan reads ``path``."""
+    if not scan_target(path, _LOGGING_EXTENSION):
+        return False
+    if path.endswith(".py"):
+        return path.startswith(_LOGGING_PYTHON_PREFIX)
+    return True
+
+
 def _logging_format(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scanned:
-    """Report raw colour handling in shell and PowerShell sources."""
+    """Report raw colour handling in shell, PowerShell, and Python sources."""
     title = "logging format policy"
     if has_args:
-        files = tuple(path for path in paths if scan_target(path, _LOGGING_EXTENSION))
+        files = tuple(path for path in paths if _logging_target(path))
     else:
-        files = tuple(
-            path for path in tree.tracked() if scan_target(path, _LOGGING_EXTENSION)
-        )
+        files = tuple(path for path in tree.tracked() if _logging_target(path))
     findings: list[Finding] = []
     for path in files:
         if not _readable(tree, path):
@@ -520,6 +538,8 @@ def _logging_messages(path: str, line: str) -> list[str]:
     """Return the logging findings one line carries, in check order."""
     if path in _COLOR_HELPER_PATHS:
         return []
+    if path.endswith(".py"):
+        return _python_logging_messages(path, line)
     messages: list[str] = []
     if _LOGGING_ANSI.search(line):
         messages.append("raw ANSI escape literal (use shared color helpers)")
@@ -558,6 +578,14 @@ _COLOR_GUARDS = (
 _COLOR_HELPER_PATHS = frozenset(path for path, _ in _COLOR_GUARDS)
 
 
+def _python_logging_messages(path: str, line: str) -> list[str]:
+    """Return the raw escape findings one Python line carries."""
+    checked = line.replace("\\x1b[K", "") if path == _LOGGING_STREAM_HELPER else line
+    if _LOGGING_PYTHON_SGR.search(checked):
+        return ["raw SGR escape literal (use the shared renderer)"]
+    return []
+
+
 def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
     """Return the findings for colour helpers that lost their ``NO_COLOR`` guard."""
     findings: list[Finding] = []
@@ -574,6 +602,134 @@ def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
             )
         )
     return findings
+
+
+# --- label literal policy -----------------------------------------------------
+
+"""The roots whose Python label literals the label rule governs."""
+_LABEL_SCOPES = ("src/nucleus/", "src/nucleus_")
+
+"""The keyword argument that carries a console label."""
+_LABEL_KEYWORD = "label"
+
+"""The leading pair flag that carries a console label positionally."""
+_LABEL_FLAG = "-l"
+
+"""The printer methods whose ``-l`` argument pair carries a label."""
+_LABEL_PRINTER_METHODS = frozenset(
+    {"done", "dry_run", "error", "notice", "say", "warn"}
+)
+
+"""The command prefix a label literal must never carry."""
+_NUCLEUS_PREFIX = "nucleus:"
+
+"""The module that owns the display-name grammar the label rule reuses."""
+_LABEL_VALIDATOR = "src/nucleus/core/identity.py"
+
+"""The validator the label rule must keep calling for the display-name grammar."""
+_LABEL_VALIDATOR_DEF = "def validate_name("
+
+
+def _label_in_scope(path: str) -> bool:
+    """Return whether ``path`` is a Python source the label rule governs."""
+    if not path.endswith(".py"):
+        return False
+    return any(path.startswith(scope) for scope in _LABEL_SCOPES)
+
+
+def _label_literal(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scanned:
+    """Report raw label assembly and off-policy label literals in the nucleus packages."""
+    title = "label literal policy"
+    if has_args:
+        files = tuple(path for path in paths if _label_in_scope(path))
+    else:
+        files = tuple(path for path in tree.tracked() if _label_in_scope(path))
+    findings: list[Finding] = []
+    for path in files:
+        if not _readable(tree, path):
+            continue
+        findings.extend(_label_findings(tree, path, title))
+    findings.extend(_label_self_checks(tree, title))
+    return _Scanned(collect(title, findings), "label literal policy passed.")
+
+
+def _label_findings(tree: Tree, path: str, title: str) -> list[Finding]:
+    """Return the label findings in one Python file, in source order."""
+    try:
+        module = ast.parse(tree.text(path), filename=path)
+    except SyntaxError as error:
+        raise TreeError(f"{path}: cannot parse: {error}") from error
+    problems: list[tuple[int, str]] = []
+    for node in ast.walk(module):
+        if isinstance(node, ast.keyword) and node.arg == _LABEL_KEYWORD:
+            problem = _label_value_problem(node.value)
+            if problem is not None:
+                problems.append((node.lineno, problem))
+        elif isinstance(node, ast.Call):
+            problems.extend(_label_pair_problems(node))
+    problems.sort()
+    return [
+        Finding(
+            rule=title,
+            path=path,
+            line=line,
+            message=f"{path}:{line}: {problem}",
+        )
+        for line, problem in problems
+    ]
+
+
+def _label_value_problem(value: ast.expr) -> str | None:
+    """Return the policy problem one label value carries, or ``None``."""
+    if isinstance(value, ast.JoinedStr):
+        return "raw label f-string (use an Identity display name)"
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        literal = value.value
+        if literal == "":
+            return None
+        if literal.startswith(_NUCLEUS_PREFIX):
+            return (
+                f"label literal {literal!r} starts with {_NUCLEUS_PREFIX} "
+                "(use the display name)"
+            )
+        try:
+            validate_name(literal)
+        except IdentityError:
+            return f"label literal {literal!r} is not a display name"
+    return None
+
+
+def _label_pair_problems(call: ast.Call) -> list[tuple[int, str]]:
+    """Return the label findings for one ``-l <label>`` printer argument pair."""
+    if (
+        not isinstance(call.func, ast.Attribute)
+        or call.func.attr not in _LABEL_PRINTER_METHODS
+    ):
+        return []
+    problems: list[tuple[int, str]] = []
+    for index, argument in enumerate(call.args[:-1]):
+        if isinstance(argument, ast.Constant) and argument.value == _LABEL_FLAG:
+            problem = _label_value_problem(call.args[index + 1])
+            if problem is not None:
+                problems.append((argument.lineno, problem))
+    return problems
+
+
+def _label_self_checks(tree: Tree, title: str) -> list[Finding]:
+    """Return the findings for a missing shared display-name validator."""
+    target = tree.root / _LABEL_VALIDATOR
+    if not target.is_file() or _LABEL_VALIDATOR_DEF in tree.text(_LABEL_VALIDATOR):
+        return []
+    return [
+        Finding(
+            rule=title,
+            path=_LABEL_VALIDATOR,
+            message=(
+                f"{_LABEL_VALIDATOR} does not define validate_name "
+                "(label-literal self-check)"
+            ),
+        )
+    ]
 
 
 # --- message wording policy ---------------------------------------------------
@@ -1994,6 +2150,11 @@ _RULES = (
         "logging format policy",
         _logging_format,
         "logging format policy check failed, error count {count}",
+    ),
+    _Rule(
+        "label literal policy",
+        _label_literal,
+        "label literal policy check failed, error count {count}",
     ),
     _Rule(
         "message wording policy",

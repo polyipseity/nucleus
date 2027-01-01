@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import IO, NoReturn, Protocol, TextIO, cast
 
 from nucleus.core import logs_settings, output, process
+from nucleus.core.identity import Identity
 
 """Public API of this module."""
 __all__ = (
@@ -212,6 +213,7 @@ def run(
     out: TextIO | None = None,
     err: TextIO | None = None,
     stage: str = "",
+    identity: Identity | None = None,
     report: Report | None = None,
     progress_seconds: float | None = None,
 ) -> process.Completed:
@@ -219,7 +221,8 @@ def run(
 
     An empty ``label`` forwards each child line unmodified, for a child that
     writes its own label. ``progress_seconds`` draws a hidden stage's newest
-    line as one transient console line and reports a heartbeat on that interval.
+    line as one transient console row and reports a heartbeat on that interval;
+    ``identity`` names that row and defaults to the stage id as its own name.
     """
     if not argv:
         raise ValueError("argv must not be empty")
@@ -266,7 +269,10 @@ def run(
         else None
     )
     progress = (
-        _Progress(label=stage, interval=progress_seconds)
+        _Progress(
+            identity=identity if identity is not None else Identity(stage, stage),
+            interval=progress_seconds,
+        )
         if progress_seconds is not None and hidden_stage
         else None
     )
@@ -441,7 +447,7 @@ def _supervise(
         """Erase the transient line and forget it, before any other line is written."""
         if progress is None or not progress.shown:
             return
-        output.clear_transient(stream=err_sink)
+        output.clear_transient(err_sink)
         progress.shown = False
 
     def show_progress(now: float) -> None:
@@ -450,7 +456,17 @@ def _supervise(
             return
         text = activity.text()
         if text is not None and text != "" and text != progress.last_text:
-            output.transient(f"{progress.label}: {text}", stream=err_sink)
+            output.transient(
+                err_sink,
+                progress.identity,
+                text,
+                elapsed=now - progress.started_at,
+                age=activity.age(),
+                frame=int(now * 8),
+                paint=err_paint,
+                columns=output.terminal_columns(err_sink),
+                glyphs=output.glyphs_for(err_sink),
+            )
             progress.last_text = text
             progress.shown = True
         if now < progress.next_heartbeat:
@@ -461,10 +477,14 @@ def _supervise(
             if activity.seen()
             else "no output yet"
         )
-        forward_text(
+        _write_line(
             err_sink,
-            f"{progress.label}: still running, "
-            f"{output.duration(now - progress.started_at)}, {last}\n",
+            None,
+            None,
+            progress.identity.name,
+            f"still running, {output.duration(now - progress.started_at)}, {last}",
+            err_paint,
+            None,
         )
         # WHY from the current read: catching up from the missed deadline emits
         # one line per poll after a suspended host resumes.
@@ -565,7 +585,7 @@ def _supervise(
             for pump, _pump_thread, _reader in pumps:
                 pump.stop()
             process.end_tree(child, label=label, grace=_TERM_GRACE)
-            _reap(child, label=label, err_sink=err_sink)
+            _reap(child, label=label, err_sink=err_sink, paint=err_paint)
             _finish_pumps(pumps)
             pumps_finished = True
             clear_progress()
@@ -581,7 +601,7 @@ def _supervise(
         if timed_out:
             clear_progress()
             process.end_tree(child, label=label, grace=_TERM_GRACE)
-            _reap(child, label=label, err_sink=err_sink)
+            _reap(child, label=label, err_sink=err_sink, paint=err_paint)
             _finish_pumps(pumps)
             pumps_finished = True
             raise TimeoutError(f"timed out after {timeout}s: {command!r}")
@@ -619,7 +639,9 @@ def _supervise(
             # failure tail a hidden stage reports are part of this run's record,
             # and a pump stopped before the signal drops both from the console
             # and the run log.
-            _end_child(child, error=error, label=label, err_sink=err_sink)
+            _end_child(
+                child, error=error, label=label, err_sink=err_sink, paint=err_paint
+            )
         raise
     finally:
         if not pumps_finished:
@@ -667,11 +689,11 @@ class _Activity:
 
 
 class _Progress:
-    """The transient line and heartbeat state of one hidden stage."""
+    """The transient row and heartbeat state of one hidden stage."""
 
-    def __init__(self, *, label: str, interval: float) -> None:
-        """Start the heartbeat one ``interval`` from now with no line shown."""
-        self.label = label
+    def __init__(self, *, identity: Identity, interval: float) -> None:
+        """Start the heartbeat one ``interval`` from now with no row shown."""
+        self.identity = identity
         self.interval = interval
         self.started_at = time.monotonic()
         self.next_heartbeat = self.started_at + interval
@@ -906,7 +928,7 @@ def _write_line(
     label: str,
     line: str,
     paint: output.Palette,
-    stopped: threading.Event,
+    stopped: threading.Event | None,
 ) -> None:
     """Write one child line to every active sink atomically, prefixed only when labelled."""
     if label:
@@ -920,7 +942,7 @@ def _write_line(
         plain = f"{line}\n"
         console = f"{line}\n" if sink is not None else None
     with _LOCK:
-        if stopped.is_set():
+        if stopped is not None and stopped.is_set():
             return
         if sink is not None and console is not None:
             forward_text(sink, console)
@@ -1042,6 +1064,7 @@ def _end_child(
     error: BaseException,
     label: str,
     err_sink: TextIO,
+    paint: output.Palette,
 ) -> None:
     """End the child's tree after ``error``, forwarding an interrupt before the signals.
 
@@ -1067,7 +1090,7 @@ def _end_child(
             if _collected(child, _INTERRUPT_GRACE):
                 return
     process.end_tree(child, label=label, grace=_TERM_GRACE)
-    _reap(child, label=label, err_sink=err_sink)
+    _reap(child, label=label, err_sink=err_sink, paint=paint)
 
 
 def _collected(child: subprocess.Popen[bytes], timeout: float) -> bool:
@@ -1079,7 +1102,13 @@ def _collected(child: subprocess.Popen[bytes], timeout: float) -> bool:
     return True
 
 
-def _reap(child: subprocess.Popen[bytes], *, label: str, err_sink: TextIO) -> None:
+def _reap(
+    child: subprocess.Popen[bytes],
+    *,
+    label: str,
+    err_sink: TextIO,
+    paint: output.Palette,
+) -> None:
     """Collect an ended child within the reap grace and name one that outlives it.
 
     WHY the bound: the child may be stuck in the kernel with SIGKILL already
@@ -1103,4 +1132,4 @@ def _reap(child: subprocess.Popen[bytes], *, label: str, err_sink: TextIO) -> No
             continue
         return
     survivor = f"process {child.pid} survived SIGKILL and was left behind"
-    forward_text(err_sink, f"{label}: {survivor}\n" if label else f"{survivor}\n")
+    _write_line(err_sink, None, None, label, survivor, paint, None)
