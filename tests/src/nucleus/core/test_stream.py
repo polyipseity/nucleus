@@ -31,6 +31,8 @@ from nucleus.core import (
     symlinks,
     tree,
 )
+from nucleus.core.identity import Identity
+from nucleus.core.progress import Activity, Progress
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -179,6 +181,13 @@ class _FakeClock:
         else:
             self._now += _POLL_STEP
         _REAL_SLEEP(seconds)
+
+
+def _stage_progress(clock: _FakeClock, interval: float) -> Progress:
+    """Return a rebuild-stage progress driven by ``clock``."""
+    return Progress(
+        Identity("rebuild", "rebuild"), interval=interval, clock=clock.monotonic
+    )
 
 
 def _uses_removed_captured_runner(source: str, filename: str) -> bool:
@@ -923,7 +932,7 @@ def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age(
             label="test",
             stage="rebuild",
             report=stream.Report(frozenset(), None),
-            progress_seconds=10.0,
+            progress=Progress(Identity("rebuild", "rebuild"), interval=10.0),
             watch=watch,
             out=io.StringIO(),
             err=err,
@@ -1552,7 +1561,7 @@ def test_a_hidden_stage_prints_a_heartbeat(
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=0.2,
+        progress=_stage_progress(clock, 0.2),
         out=sink,
         err=sink,
     )
@@ -1584,7 +1593,7 @@ def test_the_heartbeat_line_uses_the_label_formatter(
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=0.01,
+        progress=_stage_progress(clock, 0.01),
         out=sink,
         err=sink,
     )
@@ -1613,11 +1622,49 @@ def test_a_clock_jump_reports_one_heartbeat(
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=10.0,
+        progress=_stage_progress(clock, 10.0),
         out=sink,
         err=sink,
     )
     assert sink.getvalue().count("still running") == 1
+
+
+def test_a_hidden_stage_uses_the_default_heartbeat_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hidden stage with a default Progress heartbeats every 60 seconds."""
+    now = 0.0
+
+    def monotonic() -> float:
+        """Return the fake clock reading."""
+        return now
+
+    def sleep(seconds: float) -> None:
+        """Advance the fake clock one minute per poll and pause briefly."""
+        nonlocal now
+        now += 60.0
+        _REAL_SLEEP(seconds)
+
+    monkeypatch.setattr(stream.time, "monotonic", monotonic)
+    monkeypatch.setattr(stream.time, "sleep", sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    sink = io.StringIO()
+    stream.run(
+        _python("import time; time.sleep(0.1)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress=Progress(Identity("rebuild", "rebuild"), clock=monotonic),
+        out=sink,
+        err=sink,
+    )
+    lines = sink.getvalue().splitlines()
+    assert lines[:2] == [
+        "rebuild: still running, 1m00s, no output yet",
+        "rebuild: still running, 2m00s, no output yet",
+    ]
 
 
 def test_a_shown_stage_gets_no_heartbeat() -> None:
@@ -1629,7 +1676,7 @@ def test_a_shown_stage_gets_no_heartbeat() -> None:
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset({"rebuild"}), None),
-        progress_seconds=0.01,
+        progress=Progress(Identity("rebuild", "rebuild"), interval=0.01),
         out=out,
         err=err,
     )
@@ -1638,26 +1685,26 @@ def test_a_shown_stage_gets_no_heartbeat() -> None:
     assert err.getvalue() == ""
 
 
-def test_progress_refuses_a_missing_stage_or_interval() -> None:
-    """A progress interval needs a positive span and the stage its line names."""
-    report = stream.Report(frozenset(), None)
-    with pytest.raises(ValueError, match="progress interval must be positive"):
-        stream.run(
-            _python("pass"),
-            display=stream.Display.LIVE,
-            label="test",
-            stage="rebuild",
-            report=report,
-            progress_seconds=0.0,
-        )
-    with pytest.raises(ValueError, match="progress needs a stage label"):
-        stream.run(
-            _python("pass"),
-            display=stream.Display.LIVE,
-            label="test",
-            report=report,
-            progress_seconds=1.0,
-        )
+def test_a_hidden_stage_without_progress_draws_no_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a caller Progress a hidden stage draws no row and no heartbeat."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    sink = io.StringIO()
+    stream.run(
+        _python("import time; print('building', flush=True); time.sleep(0.2)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        out=sink,
+        err=sink,
+    )
+    assert sink.getvalue() == ""
 
 
 def test_a_silent_hidden_stage_reports_no_output_yet(
@@ -1676,7 +1723,7 @@ def test_a_silent_hidden_stage_reports_no_output_yet(
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=0.2,
+        progress=_stage_progress(clock, 0.2),
         out=sink,
         err=sink,
     )
@@ -1697,14 +1744,14 @@ def test_a_partial_line_counts_as_output(
     sink = io.StringIO()
     release = tmp_path / "release"
     seen = threading.Event()
-    original_touch = stream._Activity.touch
+    original_raw = Progress.raw
 
-    def record_touch(activity: stream._Activity) -> None:
+    def record_raw(progress: Progress, text: str) -> None:
         """Record that a pump read the child's bytes."""
-        original_touch(activity)
+        original_raw(progress, text)
         seen.set()
 
-    monkeypatch.setattr(stream._Activity, "touch", record_touch)
+    monkeypatch.setattr(Progress, "raw", record_raw)
 
     def sleep(seconds: float) -> None:
         """Hold the fake clock until the pump sees the bytes, then release after the heartbeat."""
@@ -1733,7 +1780,7 @@ def test_a_partial_line_counts_as_output(
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=1.0,
+        progress=_stage_progress(clock, 1.0),
         out=sink,
         err=sink,
     )
@@ -1758,7 +1805,7 @@ def test_the_transient_line_is_cleared_when_the_run_ends(
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=3600.0,
+        progress=_stage_progress(clock, 3600.0),
         out=sink,
         err=sink,
     )
@@ -1791,7 +1838,7 @@ def test_an_interrupt_clears_the_transient_line(
             label="test",
             stage="rebuild",
             report=stream.Report(frozenset(), None),
-            progress_seconds=3600.0,
+            progress=Progress(Identity("rebuild", "rebuild"), interval=3600.0),
             out=sink,
             err=sink,
         )
@@ -1815,7 +1862,7 @@ def test_a_failed_hidden_stage_erases_the_line_before_the_summary(
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=3600.0,
+        progress=Progress(Identity("rebuild", "rebuild"), interval=3600.0),
         out=sink,
         err=sink,
     )
@@ -1858,7 +1905,7 @@ def test_a_lock_wait_erases_the_line_before_its_notice(
         label="apply",
         stage="rebuild",
         report=stream.Report(frozenset(), None),
-        progress_seconds=3600.0,
+        progress=_stage_progress(clock, 3600.0),
         watch=watch,
         out=sink,
         err=sink,
@@ -2003,7 +2050,7 @@ def test_late_bytes_after_finish_are_dropped_not_written_to_closed_log() -> None
         report_handle=None,
         label="test",
         watcher=None,
-        activity=stream._Activity(),
+        state=Activity(),
         raw=[],
         paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
         tail=None,
@@ -2041,7 +2088,7 @@ def test_finish_pumps_does_not_wait_for_blocking_raw_close() -> None:
         report_handle=None,
         label="test",
         watcher=None,
-        activity=stream._Activity(),
+        state=Activity(),
         raw=[],
         paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
         tail=None,
@@ -2382,7 +2429,7 @@ def test_stop_after_emit_check_drops_line_before_log_write() -> None:
         report_handle=None,
         label="test",
         watcher=None,
-        activity=stream._Activity(),
+        state=Activity(),
         raw=[],
         paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
         tail=cast(stream._Tail, blocking),

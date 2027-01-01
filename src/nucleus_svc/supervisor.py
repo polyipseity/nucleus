@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from nucleus.core import jsonio, process, stream
+from nucleus.core.progress import Progress
 from nucleus_svc import (
     console,
     context,
@@ -112,6 +113,7 @@ def job_loaded(
     *,
     report: stream.Report | None = None,
     stage: str = "rebuild",
+    progress: Progress | None = None,
 ) -> bool:
     """Return whether launchd holds ``service_target``, telling absence from a failed read."""
     completed = stream.run(
@@ -122,6 +124,7 @@ def job_loaded(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )
     return completed.ok
 
@@ -194,6 +197,7 @@ def bootout_wait(
     *,
     report: stream.Report | None = None,
     stage: str = "rebuild",
+    progress: Progress | None = None,
 ) -> bool:
     """Unload ``service_target`` and wait until launchd no longer knows it.
 
@@ -220,6 +224,7 @@ def bootout_wait(
             check=False,
             report=report,
             stage=stage,
+            progress=progress,
         )
     else:
         stream.run(
@@ -230,10 +235,13 @@ def bootout_wait(
             check=False,
             report=report,
             stage=stage,
+            progress=progress,
         )
     interval = _poll_interval(0.5)
     for _ in range(_attempts(5.0, interval)):
-        if not job_loaded(service_target, prefix, report=report, stage=stage):
+        if not job_loaded(
+            service_target, prefix, report=report, stage=stage, progress=progress
+        ):
             return True
         timing.sleep(interval)
     return False
@@ -247,13 +255,16 @@ def bootstrap_plist(
     *,
     report: stream.Report | None = None,
     stage: str = "rebuild",
+    progress: Progress | None = None,
 ) -> tuple[bool, str]:
     """Load ``plist`` into ``domain``, retrying the asynchronous-unload race.
 
     The bootstrap is hidden because launchd answers a job it already holds with
     "Bad request", which the ``job_loaded`` probe above already decides.
     """
-    if job_loaded(service_target, prefix, report=report, stage=stage):
+    if job_loaded(
+        service_target, prefix, report=report, stage=stage, progress=progress
+    ):
         return True, ""
     output = ""
     for _ in range(3):
@@ -265,12 +276,15 @@ def bootstrap_plist(
             check=False,
             report=report,
             stage=stage,
+            progress=progress,
         )
         if completed.ok:
             return True, ""
         output = (completed.stdout + completed.stderr).strip()
         if "Bootstrap failed: 5:" in output:
-            bootout_wait(service_target, prefix, report=report, stage=stage)
+            bootout_wait(
+                service_target, prefix, report=report, stage=stage, progress=progress
+            )
             continue
         break
     return False, output

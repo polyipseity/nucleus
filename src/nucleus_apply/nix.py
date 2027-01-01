@@ -19,6 +19,7 @@ from nucleus.core.nix import (
     repair_config,
     run_repairing_eval_cache,
 )
+from nucleus.core.progress import Progress
 from nucleus_apply import env
 from nucleus_apply.console import ApplyError, error, warn
 
@@ -43,14 +44,14 @@ def run(
     label: str,
     report: stream.Report | None = None,
     stage: str = "",
-    progress_seconds: float | None = None,
+    progress: Progress | None = None,
 ) -> process.Completed:
     """Run ``nix arguments`` and return its completed result, repairing the eval cache once.
 
     A non-zero status whose stderr carries the keep-derivations GC signature is
     retried once with ``eval-cache = false``, and only then. ``label`` is the
     child's console label, empty for a nucleus child that labels its own lines.
-    ``progress_seconds`` is the hidden stage's heartbeat interval.
+    ``progress`` is the stage progress a hidden stage shares with every child.
     """
     pinned = _nixpkgs(root, label=label, report=report, stage=stage)
 
@@ -67,7 +68,7 @@ def run(
             label=label,
             report=report,
             stage=stage,
-            progress_seconds=progress_seconds,
+            progress=progress,
         )
 
     return run_repairing_eval_cache(attempt, warn=warn)
@@ -165,7 +166,7 @@ def _attempt(
     label: str,
     report: stream.Report | None = None,
     stage: str = "",
-    progress_seconds: float | None = None,
+    progress: Progress | None = None,
 ) -> process.Completed:
     """Run one attempt with the configuration that attempt needs.
 
@@ -201,7 +202,7 @@ def _attempt(
         check=False,
         report=report,
         stage=stage,
-        progress_seconds=progress_seconds,
+        progress=progress,
     )
 
 

@@ -10,6 +10,8 @@ import os
 import re
 import shutil
 import sys
+import threading
+import weakref
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -42,11 +44,13 @@ __all__ = (
     "format_stream_line",
     "format_usage",
     "glyphs_for",
+    "has_transient",
     "palette",
     "palette_for",
     "terminal_columns",
     "transient",
     "write_json",
+    "write_line",
     "write_text",
 )
 
@@ -151,6 +155,12 @@ _MIN_COLUMNS = 40
 
 """The widest terminal column count a rendered row uses."""
 _MAX_COLUMNS = 160
+
+"""The streams that currently show a transient row."""
+_ROWS: weakref.WeakSet[TextIO] = weakref.WeakSet()
+
+"""The lock that keeps the transient-row set safe across reader threads."""
+_ROWS_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,13 +322,40 @@ def transient(
         columns=columns,
     )
     write_text(stream, f"\r{_ERASE_LINE}{row}")
+    _track_row(stream)
 
 
 def clear_transient(stream: TextIO) -> None:
-    """Erase the transient console line, or write nothing when redirected."""
+    """Erase the transient console line and forget it, or write nothing when redirected."""
+    _forget_row(stream)
     if not _is_terminal(stream):
         return
     write_text(stream, f"\r{_ERASE_LINE}")
+
+
+def has_transient(stream: TextIO) -> bool:
+    """Return whether ``stream`` currently shows a transient row."""
+    with _ROWS_LOCK:
+        return stream in _ROWS
+
+
+def write_line(stream: TextIO, text: str) -> None:
+    """Erase ``stream``'s transient row when one is shown, then write ``text``."""
+    if has_transient(stream):
+        clear_transient(stream)
+    write_text(stream, text)
+
+
+def _track_row(stream: TextIO) -> None:
+    """Record that ``stream`` now shows a transient row."""
+    with _ROWS_LOCK:
+        _ROWS.add(stream)
+
+
+def _forget_row(stream: TextIO) -> None:
+    """Forget that ``stream`` shows a transient row."""
+    with _ROWS_LOCK:
+        _ROWS.discard(stream)
 
 
 def write_text(stream: TextIO, text: str) -> None:
@@ -385,7 +422,7 @@ def emit(
 ) -> None:
     """Write one F1 line to stderr for errors and warnings, and to stdout otherwise."""
     stream = stderr if level in _STDERR_LEVELS else stdout
-    write_text(
+    write_line(
         stream, format_message(command, message, level=level, paint=palette) + "\n"
     )
 
@@ -594,8 +631,9 @@ class Printer:
         so the words resolve the label and are then dropped.
         """
         resolved, _message = _parse_call(words, label)
-        self.stdout.write(format_done(self._label(resolved), paint=self.palette) + "\n")
-        self.stdout.flush()
+        write_line(
+            self.stdout, format_done(self._label(resolved), paint=self.palette) + "\n"
+        )
 
     def die(self, *words: str, label: str | None = None) -> NoReturn:
         """Write one ``error`` line to stderr and exit with status 1.

@@ -20,6 +20,7 @@ from nucleus.core.cli import Parsed
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
 from nucleus.core.platform_ import Host
+from nucleus.core.progress import Progress
 from nucleus_apply import stages
 from nucleus_logs import console as logs_console
 from nucleus_logs import tree
@@ -345,6 +346,7 @@ def configure_xcode_select(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> int:
     """Select the enhanced apple-sdk as the active developer directory.
 
@@ -361,6 +363,7 @@ def configure_xcode_select(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )
     return completed.returncode
 
@@ -472,6 +475,7 @@ def configure_ssh_access(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> int:
     """Delete the SSH access group so sshd allows every user.
 
@@ -487,6 +491,7 @@ def configure_ssh_access(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )
     if completed.returncode == 0:
         print(_SSH_REMOVED, flush=True)
@@ -536,6 +541,7 @@ def configure_monitor_color_profile(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> int:
     """Delete the ColorSync device cache when its plist exists.
 
@@ -552,6 +558,7 @@ def configure_monitor_color_profile(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )
     return completed.returncode
 

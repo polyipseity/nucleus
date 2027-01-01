@@ -13,6 +13,7 @@ from pathlib import Path
 
 from nucleus.core import stream
 from nucleus.core.command import command_argv
+from nucleus.core.progress import Progress
 from nucleus_apply import console, jellyfin, stages
 
 """Public API of this module."""
@@ -40,12 +41,18 @@ class _Steps:
 
     root: Path
     report: stream.Report | None = None
+    progress: Progress | None = None
     failed: list[str] = field(default_factory=list)
 
     def jellyfin(self) -> None:
         """Sync the Jellyfin mirror from every user's declarations."""
         try:
-            jellyfin.sync(self.root, report=self.report, stage=stages.POST_APPLY.id)
+            jellyfin.sync(
+                self.root,
+                report=self.report,
+                stage=stages.POST_APPLY.id,
+                progress=self.progress,
+            )
         except console.ApplyError as error:
             if not error.reported:
                 # WHY re-raised: this arm only owns the failure that already wrote
@@ -166,6 +173,7 @@ class _Steps:
             check=False,
             report=report,
             stage=stages.POST_APPLY.id,
+            progress=self.progress,
         ).ok
 
     def _environment(self) -> dict[str, str]:
@@ -185,10 +193,11 @@ def run(
     manual_host: str = "",
     report: stream.Report | None = None,
     stage: str = stages.POST_APPLY.id,
+    progress: Progress | None = None,
 ) -> PostApply:
     """Run every post-apply step in its fixed order and record the failures."""
     del stage
-    steps = _Steps(root, report)
+    steps = _Steps(root, report, progress)
     steps.jellyfin()
     steps.models(enabled=ai_sync)
     steps.replica(enabled=replica_sync)

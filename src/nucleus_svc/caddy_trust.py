@@ -16,6 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from nucleus.core import jsonio, stream
+from nucleus.core.progress import Progress
 from nucleus_svc import console, context, supervisor
 
 """Public API of this module."""
@@ -46,6 +47,7 @@ def run(
     sudo_prefix: Sequence[str],
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> int:
     """Trust the CA for ``user`` or ``sudo``, reporting one line and a status."""
     if len(argv) != 1 or argv[0] in ("-h", "--help") or argv[0] not in ("sudo", "user"):
@@ -62,11 +64,13 @@ def run(
     if not _answering(address):
         if mode == "sudo":
             console.notice("admin endpoint is down, restarting the service", label=NAME)
-            if not _restart(sudo_prefix, report=report, stage=stage):
+            if not _restart(sudo_prefix, report=report, stage=stage, progress=progress):
                 return _failed(address)
         if not _settle(address):
             return _failed(address)
-    if not _attempt(mode, address, sudo_prefix, report=report, stage=stage):
+    if not _attempt(
+        mode, address, sudo_prefix, report=report, stage=stage, progress=progress
+    ):
         return _failed(address)
     console.say("local CA trusted successfully", label=NAME)
     return 0
@@ -132,6 +136,7 @@ def _attempt(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> bool:
     """Run one ``caddy trust``, elevating on the ``sudo`` path."""
     argv: tuple[str, ...] = ("caddy", "trust", "--address", address)
@@ -147,6 +152,7 @@ def _attempt(
             check=False,
             report=report,
             stage=stage,
+            progress=progress,
         )
     except OSError:
         return False
@@ -158,6 +164,7 @@ def _restart(
     *,
     report: stream.Report | None = None,
     stage: str = "post-apply",
+    progress: Progress | None = None,
 ) -> bool:
     """Boot the proxy job out and load it again from its plist.
 
@@ -166,10 +173,16 @@ def _restart(
     the hidden child.
     """
     if not supervisor.bootout_wait(
-        PROXY_TARGET, sudo_prefix, report=report, stage=stage
+        PROXY_TARGET, sudo_prefix, report=report, stage=stage, progress=progress
     ):
         return False
     loaded, _ = supervisor.bootstrap_plist(
-        "system", PROXY_PLIST, PROXY_TARGET, sudo_prefix, report=report, stage=stage
+        "system",
+        PROXY_PLIST,
+        PROXY_TARGET,
+        sudo_prefix,
+        report=report,
+        stage=stage,
+        progress=progress,
     )
     return loaded

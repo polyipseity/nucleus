@@ -7,6 +7,8 @@ import pytest
 
 from nucleus.core import process, stream
 from nucleus.core.command import command_argv
+from nucleus.core.identity import Identity
+from nucleus.core.progress import Progress
 from nucleus_apply import console, post_apply
 
 """Public API of this test module (empty)."""
@@ -233,6 +235,28 @@ def test_the_manual_is_bracketed_by_its_own_lines(
         "manual body\n"
         "manual: end of manual steps\n"
     )
+
+
+def test_a_post_apply_step_gets_the_stage_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every post-apply step forwards the stage progress to its children."""
+    seen: list[object] = []
+    monkeypatch.setattr(
+        post_apply.jellyfin,
+        "sync",
+        lambda root, **kwargs: seen.append(kwargs.get("progress")),
+    )
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(
+        post_apply.stream,
+        "run",
+        lambda argv, **options: seen.append(options.get("progress")) or _result(),
+    )
+    stage_progress = Progress(Identity("post-apply", "post-apply"), interval=60.0)
+    post_apply.run(tmp_path, report=None, progress=stage_progress)
+    assert seen
+    assert all(entry is stage_progress for entry in seen)
 
 
 def test_every_step_uses_the_shared_report_and_stage(

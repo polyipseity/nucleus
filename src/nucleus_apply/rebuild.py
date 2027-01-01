@@ -9,6 +9,7 @@ import platform
 from pathlib import Path
 
 from nucleus.core import process, stream, sudo
+from nucleus.core.progress import Progress
 from nucleus_apply import console, env, nix, stages
 from nucleus_apply.nix import expired
 
@@ -38,9 +39,6 @@ _DEFAULT_STORE_LOCK_DEADLINE = 600
 """The default progress heartbeat interval, in seconds."""
 _DEFAULT_PROGRESS_INTERVAL = 30
 
-"""The heartbeat interval reported while a build stage hides its output, in seconds."""
-_HEARTBEAT_SECONDS = 60.0
-
 """The system root whose ``repo-root`` file activation reads."""
 _SYSTEM_ROOT = {
     "MacBook": Path("/Library/Application Support/nucleus"),
@@ -57,6 +55,7 @@ def run_health_check(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Run the pre-build health check through the app this command provides."""
     if not enabled:
@@ -75,6 +74,7 @@ def run_health_check(
             label="",
             report=report,
             stage=stage,
+            progress=progress,
         )
     )
 
@@ -87,6 +87,7 @@ def pre_build(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Build the closure the activation will build, and stop when it cannot.
 
@@ -110,7 +111,7 @@ def pre_build(
                 label=stages.PRE_BUILD.name,
                 report=report,
                 stage=stage,
-                progress_seconds=_HEARTBEAT_SECONDS,
+                progress=progress,
             )
         case "NixOS":
             console.say(
@@ -124,7 +125,7 @@ def pre_build(
                 label=stages.PRE_BUILD.name,
                 report=report,
                 stage=stage,
-                progress_seconds=_HEARTBEAT_SECONDS,
+                progress=progress,
             )
         case _:
             user = (
@@ -148,7 +149,7 @@ def pre_build(
                 label=stages.PRE_BUILD.name,
                 report=report,
                 stage=stage,
-                progress_seconds=_HEARTBEAT_SECONDS,
+                progress=progress,
             )
     _require(completed)
 
@@ -159,6 +160,7 @@ def pin_flake_inputs(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Pin the flake-input sources into a profile so daily GC keeps them alive."""
     console.say(
@@ -173,6 +175,7 @@ def pin_flake_inputs(
         label=stages.FLAKE_INPUTS.name,
         report=report,
         stage=stage,
+        progress=progress,
     )
     if completed.returncode != 0:
         # WHY a warning: the inputs re-fetch next apply, so the pin really is a
@@ -193,6 +196,7 @@ def pin_devshell(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Pin the devShell closure into a profile so daily GC keeps the toolchain alive."""
     name = f"{platform.system()}-{platform.machine()}"
@@ -225,6 +229,7 @@ def pin_devshell(
             label=stages.DEVSHELL.name,
             report=report,
             stage=stage,
+            progress=progress,
         )
     )
 
@@ -236,6 +241,7 @@ def install_repo_root(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Record the live checkout where activation's ``derive_repo_root`` finds it.
 
@@ -254,6 +260,7 @@ def install_repo_root(
             check=False,
             report=report,
             stage=stage,
+            progress=progress,
         )
     )
     _require(
@@ -266,6 +273,7 @@ def install_repo_root(
             check=False,
             report=report,
             stage=stage,
+            progress=progress,
         )
     )
 
@@ -279,6 +287,7 @@ def switch(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "rebuild",
+    progress: Progress | None = None,
 ) -> None:
     """Switch the host to ``flake`` through ``app``, without the store-lock bound."""
     _require(
@@ -297,6 +306,7 @@ def switch(
             label=stages.REBUILD.name,
             report=report,
             stage=stage,
+            progress=progress,
         )
     )
 
@@ -310,6 +320,7 @@ def rebuild(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "rebuild",
+    progress: Progress | None = None,
 ) -> None:
     """Switch the host to ``flake`` through ``app`` under the marker-watched store lock wait.
 
@@ -359,7 +370,7 @@ def rebuild(
         watch=watch,
         report=report,
         stage=stage,
-        progress_seconds=_HEARTBEAT_SECONDS,
+        progress=progress,
     )
     _require(completed)
 

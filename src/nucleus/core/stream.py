@@ -7,8 +7,9 @@ atomically, and still returns the raw captured streams as
 :class:`nucleus.core.process.Completed`.
 ``Display.LIVE`` forwards child output immediately and unbuffered while
 ``Display.HIDDEN`` stays silent and requires a :class:`HiddenReason`. A stage a
-report hides runs silent, so ``progress_seconds`` draws the child's newest line
-as one transient line and reports a heartbeat on its interval; without the
+report hides runs silent, so it adopts the caller's
+:class:`nucleus.core.progress.Progress` and draws the child's newest line as one
+transient line and reports a heartbeat on its interval; without the
 heartbeat a stage that runs for minutes looks hung. A
 :class:`Report` gates console visibility by stage and owns the run log, which
 never keeps text from a ``SECRET`` or ``PROTOCOL`` child and still archives a
@@ -40,7 +41,7 @@ from pathlib import Path
 from typing import IO, NoReturn, Protocol, TextIO, cast
 
 from nucleus.core import logs_settings, output, process
-from nucleus.core.identity import Identity
+from nucleus.core.progress import POLL_SECONDS, Activity, Progress
 
 """Public API of this module."""
 __all__ = (
@@ -65,9 +66,6 @@ _REAP_GRACE = 5.0
 
 """How long an interrupted child gets to act on the forwarded interrupt, in seconds."""
 _INTERRUPT_GRACE = 2.0
-
-"""How often the caller thread polls the child and the watch, in seconds."""
-_POLL_SECONDS = 0.02
 
 """How long a stopped reader gets to finish an in-flight line, in seconds."""
 _STOP_GRACE = 0.5
@@ -213,16 +211,16 @@ def run(
     out: TextIO | None = None,
     err: TextIO | None = None,
     stage: str = "",
-    identity: Identity | None = None,
     report: Report | None = None,
-    progress_seconds: float | None = None,
+    progress: Progress | None = None,
 ) -> process.Completed:
     """Run one child, forwarding LIVE child output immediately and unbuffered.
 
     An empty ``label`` forwards each child line unmodified, for a child that
-    writes its own label. ``progress_seconds`` draws a hidden stage's newest
-    line as one transient console row and reports a heartbeat on that interval;
-    ``identity`` names that row and defaults to the stage id as its own name.
+    writes its own label. A live child in a hidden stage adopts the caller's
+    ``progress``, draws its newest line as one transient console row, and reports
+    the heartbeat on that progress's interval; without a ``Progress`` there is
+    no row and no heartbeat.
     """
     if not argv:
         raise ValueError("argv must not be empty")
@@ -240,11 +238,6 @@ def run(
             raise ValueError("lock watch deadline must not be negative")
         if watch.interval <= 0:
             raise ValueError("lock watch interval must be positive")
-    if progress_seconds is not None:
-        if progress_seconds <= 0:
-            raise ValueError("progress interval must be positive")
-        if not stage:
-            raise ValueError("progress needs a stage label")
 
     encoded_input = None if input is None else input.encode("utf-8")
     out_sink = out if out is not None else sys.stdout
@@ -268,12 +261,9 @@ def run(
         and not protocol
         else None
     )
-    progress = (
-        _Progress(
-            identity=identity if identity is not None else Identity(stage, stage),
-            interval=progress_seconds,
-        )
-        if progress_seconds is not None and hidden_stage
+    active_progress = (
+        progress
+        if progress is not None and hidden_stage and not progress.closed
         else None
     )
 
@@ -388,7 +378,7 @@ def run(
             failure_hint=report.failure_hint if report is not None else None,
             out_paint=out_paint,
             err_paint=err_paint,
-            progress=progress,
+            progress=active_progress,
             encoded_input=encoded_input,
             timeout=timeout,
             watch=watch,
@@ -424,7 +414,7 @@ def _supervise(
     failure_hint: str | None,
     out_paint: output.Palette,
     err_paint: output.Palette,
-    progress: _Progress | None,
+    progress: Progress | None,
     encoded_input: bytes | None,
     timeout: float | None,
     watch: LockWatch | None,
@@ -432,7 +422,7 @@ def _supervise(
     check: bool,
 ) -> process.Completed:
     """Pump the child's pipes, apply timeout and watch, and return its captured result."""
-    activity = _Activity()
+    state: Activity | Progress = progress if progress is not None else Activity()
     watcher = _Watcher(watch) if watch is not None else None
     writer: threading.Thread | None = None
 
@@ -442,53 +432,52 @@ def _supervise(
     started_at = time.monotonic()
     waiting_since: float | None = None
     next_report = 0.0
+    drawn: str | None = None
 
     def clear_progress() -> None:
-        """Erase the transient line and forget it, before any other line is written."""
-        if progress is None or not progress.shown:
+        """Erase the stage's transient row when one is on screen."""
+        if progress is None or not output.has_transient(err_sink):
             return
         output.clear_transient(err_sink)
-        progress.shown = False
+
+    def last_output_age() -> float:
+        """Return how many seconds passed since the latest child output."""
+        if isinstance(state, Activity):
+            return state.age()
+        age = state.age()
+        return state.elapsed() if age is None else age
 
     def show_progress(now: float) -> None:
         """Draw the newest child line and report the heartbeat on its interval."""
-        if progress is None:
+        nonlocal drawn
+        if progress is None or progress.closed:
             return
-        text = activity.text()
-        if text is not None and text != "" and text != progress.last_text:
+        text = progress.newest()
+        if text != "" and text != drawn:
             output.transient(
                 err_sink,
                 progress.identity,
                 text,
-                elapsed=now - progress.started_at,
-                age=activity.age(),
+                elapsed=progress.elapsed(),
+                age=progress.age(),
                 frame=int(now * 8),
                 paint=err_paint,
                 columns=output.terminal_columns(err_sink),
                 glyphs=output.glyphs_for(err_sink),
             )
-            progress.last_text = text
-            progress.shown = True
-        if now < progress.next_heartbeat:
+            drawn = text
+        heartbeat = progress.due_heartbeat()
+        if heartbeat is None:
             return
-        clear_progress()
-        last = (
-            f"last output {output.duration(activity.age())} ago"
-            if activity.seen()
-            else "no output yet"
-        )
         _write_line(
             err_sink,
             None,
             None,
             progress.identity.name,
-            f"still running, {output.duration(now - progress.started_at)}, {last}",
+            heartbeat,
             err_paint,
             None,
         )
-        # WHY from the current read: catching up from the missed deadline emits
-        # one line per poll after a suspended host resumes.
-        progress.next_heartbeat = now + progress.interval
 
     def drain() -> None:
         """Run the watch callbacks queued since the last drain."""
@@ -544,7 +533,7 @@ def _supervise(
                     report_handle=report_handle,
                     label=label,
                     watcher=watcher,
-                    activity=activity,
+                    state=state,
                     raw=raw,
                     paint=paint,
                     tail=tail,
@@ -575,7 +564,7 @@ def _supervise(
             if timeout is not None and now - started_at >= timeout:
                 timed_out = True
                 break
-            time.sleep(_POLL_SECONDS)
+            time.sleep(POLL_SECONDS)
 
         if expired_wait is not None and watch is not None:
             # WHY stop before terminating: output a signal handler emits while
@@ -594,7 +583,7 @@ def _supervise(
                     argv=command,
                     waited=int(expired_wait),
                     deadline=watch.deadline,
-                    last_output_age=activity.age(),
+                    last_output_age=last_output_age(),
                 )
             )
             raise RuntimeError("lock watch expiry callback returned")
@@ -617,7 +606,6 @@ def _supervise(
             stderr="".join(stderr_raw),
         )
         if tail is not None and not completed.ok:
-            clear_progress()
             _emit_failure_tail(
                 label=label,
                 command=command,
@@ -647,58 +635,6 @@ def _supervise(
         if not pumps_finished:
             _finish_pumps(pumps)
         clear_progress()
-
-
-class _Activity:
-    """The most recent child output: when it arrived and its newest line."""
-
-    def __init__(self) -> None:
-        """Record the start time until the first output arrives."""
-        self._lock = threading.Lock()
-        self._at = time.monotonic()
-        self._text: str | None = None
-        self._seen = False
-
-    def touch(self) -> None:
-        """Record the current time as the latest child output."""
-        with self._lock:
-            self._at = time.monotonic()
-            self._seen = True
-
-    def note(self, line: str) -> None:
-        """Record ``line`` as the newest child output at the current time."""
-        with self._lock:
-            self._at = time.monotonic()
-            self._text = line
-            self._seen = True
-
-    def age(self) -> float:
-        """Return how many seconds have passed since the latest child output."""
-        with self._lock:
-            return time.monotonic() - self._at
-
-    def text(self) -> str | None:
-        """Return the newest child line, or ``None`` before the child writes one."""
-        with self._lock:
-            return self._text
-
-    def seen(self) -> bool:
-        """Return whether the child produced any output, complete line or not."""
-        with self._lock:
-            return self._seen
-
-
-class _Progress:
-    """The transient row and heartbeat state of one hidden stage."""
-
-    def __init__(self, *, identity: Identity, interval: float) -> None:
-        """Start the heartbeat one ``interval`` from now with no row shown."""
-        self.identity = identity
-        self.interval = interval
-        self.started_at = time.monotonic()
-        self.next_heartbeat = self.started_at + interval
-        self.last_text: str | None = None
-        self.shown = False
 
 
 class _Watcher:
@@ -771,7 +707,7 @@ class _Pump:
         report_handle: _LogSink | None,
         label: str,
         watcher: _Watcher | None,
-        activity: _Activity,
+        state: Activity | Progress,
         raw: list[str],
         paint: output.Palette,
         tail: _Tail | None,
@@ -783,7 +719,7 @@ class _Pump:
         self._report_handle = report_handle
         self._label = label
         self._watcher = watcher
-        self._activity = activity
+        self._state = state
         self._raw = raw
         self._paint = paint
         self._tail = tail
@@ -832,12 +768,12 @@ class _Pump:
                 text = decoder.decode(chunk)
                 if text:
                     self._raw.append(text)
-                    self._activity.touch()
+                    self._state.raw(text)
                     partial = self._feed(partial + text)
             tail = decoder.decode(b"", final=True)
             if tail:
                 self._raw.append(tail)
-                self._activity.touch()
+                self._state.raw(tail)
                 partial = self._feed(partial + tail)
         except OSError, ValueError:
             # WHY: the caller closes the read end after the drain grace when a
@@ -862,7 +798,7 @@ class _Pump:
             self._watcher.observe(line)
         if self._tail is not None:
             self._tail.add(line)
-        self._activity.note(line)
+        self._state.note(line)
         if (
             self._sink is None
             and self._log_handle is None
@@ -945,7 +881,7 @@ def _write_line(
         if stopped is not None and stopped.is_set():
             return
         if sink is not None and console is not None:
-            forward_text(sink, console)
+            output.write_line(sink, console)
         if log_handle is not None:
             log_handle.write(plain)
             log_handle.flush()

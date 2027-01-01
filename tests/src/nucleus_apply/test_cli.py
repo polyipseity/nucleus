@@ -13,8 +13,9 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import process, space, stream, sudo
+from nucleus.core import output, process, space, stream, sudo
 from nucleus.core.post_activation import Job
+from nucleus.core.progress import Progress
 from nucleus_apply import cli, history, stages
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import build_ntfs3g
@@ -702,7 +703,7 @@ def test_plain_linux_home_manager_starts_sudo_session(
     monkeypatch.setattr(
         cli,
         "_pre_rebuild",
-        lambda _run, _options, *, prefix, report, stage: (
+        lambda _run, _options, *, prefix, report, stage, progress: (
             order.append(f"pre:{stage}") or None
         ),
     )
@@ -724,9 +725,10 @@ def test_plain_linux_home_manager_starts_sudo_session(
         report: object,
         stage: str,
         state: object,
+        progress: object = None,
     ) -> None:
         """Record the post-rebuild arguments without touching the host."""
-        del _run, _options, report, state
+        del _run, _options, report, state, progress
         order.append(f"post:{trust}:{host}:{prefix}:{stage}")
 
     monkeypatch.setattr(cli, "_post_rebuild", fake_post)
@@ -1309,9 +1311,10 @@ def _stream_stub(
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
+        progress: object = None,
     ) -> None:
         """Run one short child through the shared report."""
-        del root_arg, enabled, store_audit, min_free_bytes, prefix
+        del root_arg, enabled, store_audit, min_free_bytes, prefix, progress
         reports.append(report)
         if unexpected:
             raise RuntimeError("surprise")
@@ -1455,9 +1458,10 @@ def test_pre_command_options_reach_the_real_apply_handler(
         prefix: tuple[str, ...],
         report: stream.Report,
         stage: str,
+        progress: object = None,
     ) -> None:
         """Record the resolved options instead of running the pre-rebuild steps."""
-        del run, prefix, report, stage
+        del run, prefix, report, stage, progress
         seen.append(options)
 
     monkeypatch.setattr(cli, "_pre_rebuild", capture)
@@ -1691,9 +1695,10 @@ def test_hidden_failure_tail_keeps_last_twenty_lines(
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
+        progress: object = None,
     ) -> None:
         """Run a hidden child that prints 25 lines and exits non-zero."""
-        del enabled, store_audit, min_free_bytes, prefix
+        del enabled, store_audit, min_free_bytes, prefix, progress
         reports.append(report)
         lines = [f"line-{index:02d}" for index in range(25)]
         script = (
@@ -1744,9 +1749,10 @@ def test_hidden_failure_tail_respects_the_4096_byte_bound(
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
+        progress: object = None,
     ) -> None:
         """Run a hidden child that prints one 5000-character line."""
-        del enabled, store_audit, min_free_bytes, prefix
+        del enabled, store_audit, min_free_bytes, prefix, progress
         reports.append(report)
         script = "import sys; sys.stdout.write('x' * 5000 + '\\n'); sys.exit(4)"
         stream.run(
@@ -2410,9 +2416,10 @@ def test_hidden_failure_emits_one_summary_and_console_only_tail(
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
         stage: str = "preflight",
+        progress: object = None,
     ) -> None:
         """Run a hidden child failure with check true or false."""
-        del enabled, store_audit, min_free_bytes, prefix
+        del enabled, store_audit, min_free_bytes, prefix, progress
         reports.append(report)
         code = "import sys; print('line-one'); print('line-two', file=sys.stderr); sys.exit(3)"
         completed = stream.run(
@@ -2501,6 +2508,72 @@ def test_the_stage_frame_prints_the_stage_name_and_elapsed(
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].endswith("preflight: checking pre-flight prerequisites...")
     assert lines[1].endswith("preflight: done in 0s")
+
+
+def _draw_row(progress: Progress) -> None:
+    """Draw one transient progress row on stderr through the shared renderer."""
+    output.transient(
+        sys.stderr,
+        progress.identity,
+        "building",
+        elapsed=0.0,
+        age=None,
+        frame=0,
+        paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
+        columns=80,
+        glyphs=output.UTF8_GLYPHS,
+    )
+
+
+def test_the_stage_clears_its_row_on_normal_return(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A stage that returns erases its transient row before the result line."""
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    with cli._Stage(stages.REBUILD, "rebuilding...") as progress:
+        _draw_row(progress)
+    captured = capsys.readouterr()
+    assert captured.err.endswith("\r\x1b[K")
+    assert "⠋ rebuild" in captured.err
+    assert "⠋" not in captured.out
+    assert captured.out.splitlines()[1].endswith("rebuild: done in 0s")
+
+
+def test_the_stage_clears_its_row_when_the_body_raises(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An exception inside the stage still erases the transient row."""
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    with (
+        pytest.raises(RuntimeError, match="boom"),
+        cli._Stage(stages.REBUILD, "rebuilding...") as progress,
+    ):
+        _draw_row(progress)
+        raise RuntimeError("boom")
+    captured = capsys.readouterr()
+    assert captured.err.endswith("\r\x1b[K")
+    assert "⠋" not in captured.out
+    assert len(captured.out.splitlines()) == 1
+
+
+def test_the_stage_clears_its_row_on_operator_interrupt(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An interrupt inside the stage erases the transient row and propagates."""
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    with (
+        pytest.raises(KeyboardInterrupt),
+        cli._Stage(stages.REBUILD, "rebuilding...") as progress,
+    ):
+        _draw_row(progress)
+        raise KeyboardInterrupt
+    captured = capsys.readouterr()
+    assert captured.err.endswith("\r\x1b[K")
+    assert "⠋" not in captured.out
+    assert len(captured.out.splitlines()) == 1
 
 
 def test_the_verbose_error_lists_stage_display_names(

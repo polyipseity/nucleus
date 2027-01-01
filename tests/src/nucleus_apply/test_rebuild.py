@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process, stream, sudo
+from nucleus.core.identity import Identity
+from nucleus.core.progress import Progress
 from nucleus_apply import env, nix, rebuild, stages
 from nucleus_apply.console import ApplyError
 
@@ -185,11 +187,14 @@ def test_pre_build_uses_the_host_system_derivation(
     """Each system host pre-builds the closure activation will build."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
-    rebuild.pre_build(tmp_path, host, "", prefix=sudo.SUDO_PREFIX)
+    stage_progress = Progress(Identity("preflight", "preflight"), interval=60.0)
+    rebuild.pre_build(
+        tmp_path, host, "", prefix=sudo.SUDO_PREFIX, progress=stage_progress
+    )
     arguments, options = calls.entries[0]
     assert arguments == ("build", "--no-link", f"{tmp_path}/src#{attribute}")
     assert options["as_root"] is as_root
-    assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
+    assert options["progress"] is stage_progress
     assert options["label"] == stages.PRE_BUILD.name
     assert "pre-building system derivation closure" in capsys.readouterr().out
 
@@ -200,10 +205,13 @@ def test_pre_build_uses_the_target_user_for_home_manager(
     """A non-system host pre-builds the target user's activation package."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
-    rebuild.pre_build(tmp_path, "Unknown", "guest", prefix=sudo.SUDO_PREFIX)
+    stage_progress = Progress(Identity("preflight", "preflight"), interval=60.0)
+    rebuild.pre_build(
+        tmp_path, "Unknown", "guest", prefix=sudo.SUDO_PREFIX, progress=stage_progress
+    )
     arguments, options = calls.entries[0]
     assert arguments[-1] == f"{tmp_path}/src#homeConfigurations.guest.activationPackage"
-    assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
+    assert options["progress"] is stage_progress
     assert "for guest" in capsys.readouterr().out
 
 
@@ -263,12 +271,14 @@ def test_rebuild_passes_the_store_lock_bound(
     monkeypatch.setattr(rebuild.nix, "run", calls)
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_DEADLINE", "900")
     monkeypatch.setenv("NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL", "45")
+    stage_progress = Progress(Identity("rebuild", "rebuild"), interval=60.0)
     rebuild.rebuild(
         tmp_path,
         as_root=True,
         app="darwin-rebuild",
         flake="MacBook",
         prefix=sudo.SUDO_PREFIX,
+        progress=stage_progress,
     )
     arguments, options = calls.entries[0]
     assert arguments == (
@@ -287,7 +297,7 @@ def test_rebuild_passes_the_store_lock_bound(
     assert watch.interval == 45
     assert watch.on_expire is nix.expired
     assert watch.on_end is not None
-    assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
+    assert options["progress"] is stage_progress
     assert options["label"] == stages.REBUILD.name
 
 

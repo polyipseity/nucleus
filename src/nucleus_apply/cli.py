@@ -45,6 +45,7 @@ from nucleus.core.cli import (
 )
 from nucleus.core.identity import Identity
 from nucleus.core.output import Level
+from nucleus.core.progress import Progress
 from nucleus_apply import (
     activation,
     console,
@@ -861,18 +862,21 @@ def _set_stage(run: _HistoryState, state: _RunState | None, stage: str) -> None:
 
 
 class _Stage:
-    """Print one stage's start line and, on success, its result line."""
+    """Print one stage's start line, own its progress, and print its result line."""
 
     def __init__(self, identity: Identity, message: str) -> None:
         """Keep the stage identity and its start message."""
         self._identity = identity
         self._message = message
         self._started = 0.0
+        self._progress: Progress | None = None
 
-    def __enter__(self) -> None:
-        """Print the start line and mark the monotonic start."""
+    def __enter__(self) -> Progress:
+        """Print the start line, mark the start, and open the stage's one progress."""
         console.say(self._message, label=self._identity.name)
         self._started = time.monotonic()
+        self._progress = Progress(self._identity)
+        return self._progress
 
     def __exit__(
         self,
@@ -880,7 +884,11 @@ class _Stage:
         _exc: BaseException | None,
         _tb: TracebackType | None,
     ) -> None:
-        """Print the result line only when the stage raised nothing."""
+        """Clear the progress row and print the result line only when nothing raised."""
+        if self._progress is not None:
+            if output.has_transient(sys.stderr):
+                output.clear_transient(sys.stderr)
+            self._progress.close()
         if exc_type is None:
             elapsed = output.duration(time.monotonic() - self._started)
             console.say(f"done in {elapsed}", label=self._identity.name)
@@ -902,14 +910,17 @@ def _darwin(
         )
     session = _sudo_session(report=report, stage=stages.PREFLIGHT.id)
     started = False
+    preflight_progress: Progress | None = None
     try:
         _set_stage(run, state, stages.PREFLIGHT.id)
-        with _Stage(stages.PREFLIGHT, _PREFLIGHT_MESSAGE):
+        with _Stage(stages.PREFLIGHT, _PREFLIGHT_MESSAGE) as progress:
+            preflight_progress = progress
             preflight.install_host_keys(
                 run.root,
                 prefix=session.prefix,
                 report=report,
                 stage=stages.PREFLIGHT.id,
+                progress=progress,
             )
             _pre_rebuild(
                 run,
@@ -917,9 +928,13 @@ def _darwin(
                 prefix=session.prefix,
                 report=report,
                 stage=stages.PREFLIGHT.id,
+                progress=progress,
             )
             started = preflight.linux_builder(
-                run.root, report=report, stage=stages.PREFLIGHT.id
+                run.root,
+                report=report,
+                stage=stages.PREFLIGHT.id,
+                progress=progress,
             )
             rebuild.install_repo_root(
                 run.root,
@@ -927,12 +942,17 @@ def _darwin(
                 prefix=session.prefix,
                 report=report,
                 stage=stages.PREFLIGHT.id,
+                progress=progress,
             )
             cleared = gates.clear(
-                run.root, run.host, report=report, stage=stages.PREFLIGHT.id
+                run.root,
+                run.host,
+                report=report,
+                stage=stages.PREFLIGHT.id,
+                progress=progress,
             )
         _set_stage(run, state, stages.REBUILD.id)
-        with _Stage(stages.REBUILD, _REBUILD_MESSAGE):
+        with _Stage(stages.REBUILD, _REBUILD_MESSAGE) as progress:
             session.verify(stage=stages.REBUILD.id)
             rebuild.rebuild(
                 run.root,
@@ -942,6 +962,7 @@ def _darwin(
                 prefix=session.prefix,
                 report=report,
                 stage=stages.REBUILD.id,
+                progress=progress,
             )
             gates.repair(
                 run.root,
@@ -950,9 +971,10 @@ def _darwin(
                 prefix=session.prefix,
                 report=report,
                 stage=stages.REBUILD.id,
+                progress=progress,
             )
         _set_stage(run, state, stages.POST_APPLY.id)
-        with _Stage(stages.POST_APPLY, _POST_APPLY_MESSAGE):
+        with _Stage(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
             session.verify(stage=stages.POST_APPLY.id)
             _post_rebuild(
                 run,
@@ -963,11 +985,15 @@ def _darwin(
                 report=report,
                 stage=stages.POST_APPLY.id,
                 state=state,
+                progress=progress,
             )
     finally:
         if started:
             preflight.stop_linux_builder(
-                run.root, report=report, stage=stages.PREFLIGHT.id
+                run.root,
+                report=report,
+                stage=stages.PREFLIGHT.id,
+                progress=preflight_progress,
             )
         session.stop()
 
@@ -990,12 +1016,13 @@ def _linux(
         session = _sudo_session(report=report, stage=stages.PREFLIGHT.id)
         try:
             _set_stage(run, state, stages.PREFLIGHT.id)
-            with _Stage(stages.PREFLIGHT, _PREFLIGHT_MESSAGE):
+            with _Stage(stages.PREFLIGHT, _PREFLIGHT_MESSAGE) as progress:
                 preflight.install_host_keys(
                     run.root,
                     prefix=session.prefix,
                     report=report,
                     stage=stages.PREFLIGHT.id,
+                    progress=progress,
                 )
                 _pre_rebuild(
                     run,
@@ -1003,6 +1030,7 @@ def _linux(
                     prefix=session.prefix,
                     report=report,
                     stage=stages.PREFLIGHT.id,
+                    progress=progress,
                 )
                 rebuild.install_repo_root(
                     run.root,
@@ -1010,12 +1038,17 @@ def _linux(
                     prefix=session.prefix,
                     report=report,
                     stage=stages.PREFLIGHT.id,
+                    progress=progress,
                 )
                 cleared = gates.clear(
-                    run.root, run.host, report=report, stage=stages.PREFLIGHT.id
+                    run.root,
+                    run.host,
+                    report=report,
+                    stage=stages.PREFLIGHT.id,
+                    progress=progress,
                 )
             _set_stage(run, state, stages.REBUILD.id)
-            with _Stage(stages.REBUILD, _REBUILD_MESSAGE):
+            with _Stage(stages.REBUILD, _REBUILD_MESSAGE) as progress:
                 session.verify(stage=stages.REBUILD.id)
                 rebuild.rebuild(
                     run.root,
@@ -1025,6 +1058,7 @@ def _linux(
                     prefix=session.prefix,
                     report=report,
                     stage=stages.REBUILD.id,
+                    progress=progress,
                 )
                 gates.repair(
                     run.root,
@@ -1033,9 +1067,10 @@ def _linux(
                     prefix=session.prefix,
                     report=report,
                     stage=stages.REBUILD.id,
+                    progress=progress,
                 )
             _set_stage(run, state, stages.POST_APPLY.id)
-            with _Stage(stages.POST_APPLY, _POST_APPLY_MESSAGE):
+            with _Stage(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
                 session.verify(stage=stages.POST_APPLY.id)
                 _post_rebuild(
                     run,
@@ -1046,6 +1081,7 @@ def _linux(
                     report=report,
                     stage=stages.POST_APPLY.id,
                     state=state,
+                    progress=progress,
                 )
         finally:
             session.stop()
@@ -1054,19 +1090,24 @@ def _linux(
     session = _sudo_session(report=report, stage=stages.PREFLIGHT.id)
     try:
         _set_stage(run, state, stages.PREFLIGHT.id)
-        with _Stage(stages.PREFLIGHT, _PREFLIGHT_MESSAGE):
+        with _Stage(stages.PREFLIGHT, _PREFLIGHT_MESSAGE) as progress:
             _pre_rebuild(
                 run,
                 options,
                 prefix=session.prefix,
                 report=report,
                 stage=stages.PREFLIGHT.id,
+                progress=progress,
             )
             cleared = gates.clear(
-                run.root, run.host, report=report, stage=stages.PREFLIGHT.id
+                run.root,
+                run.host,
+                report=report,
+                stage=stages.PREFLIGHT.id,
+                progress=progress,
             )
         _set_stage(run, state, stages.REBUILD.id)
-        with _Stage(stages.REBUILD, _REBUILD_MESSAGE):
+        with _Stage(stages.REBUILD, _REBUILD_MESSAGE) as progress:
             rebuild.switch(
                 run.root,
                 as_root=False,
@@ -1075,6 +1116,7 @@ def _linux(
                 prefix=session.prefix,
                 report=report,
                 stage=stages.REBUILD.id,
+                progress=progress,
             )
             gates.repair(
                 run.root,
@@ -1083,9 +1125,10 @@ def _linux(
                 prefix=session.prefix,
                 report=report,
                 stage=stages.REBUILD.id,
+                progress=progress,
             )
         _set_stage(run, state, stages.POST_APPLY.id)
-        with _Stage(stages.POST_APPLY, _POST_APPLY_MESSAGE):
+        with _Stage(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
             session.verify(stage=stages.POST_APPLY.id)
             _post_rebuild(
                 run,
@@ -1096,6 +1139,7 @@ def _linux(
                 report=report,
                 stage=stages.POST_APPLY.id,
                 state=state,
+                progress=progress,
             )
     finally:
         session.stop()
@@ -1108,6 +1152,7 @@ def _pre_rebuild(
     prefix: tuple[str, ...],
     report: stream.Report,
     stage: str,
+    progress: Progress | None = None,
 ) -> None:
     """Run the phases that precede the rebuild, in order."""
     rebuild.run_health_check(
@@ -1118,6 +1163,7 @@ def _pre_rebuild(
         prefix=prefix,
         report=report,
         stage=stage,
+        progress=progress,
     )
     rebuild.pre_build(
         run.root,
@@ -1126,9 +1172,14 @@ def _pre_rebuild(
         prefix=prefix,
         report=report,
         stage=stage,
+        progress=progress,
     )
-    rebuild.pin_flake_inputs(run.root, prefix=prefix, report=report, stage=stage)
-    rebuild.pin_devshell(run.root, prefix=prefix, report=report, stage=stage)
+    rebuild.pin_flake_inputs(
+        run.root, prefix=prefix, report=report, stage=stage, progress=progress
+    )
+    rebuild.pin_devshell(
+        run.root, prefix=prefix, report=report, stage=stage, progress=progress
+    )
 
 
 def _post_rebuild(
@@ -1141,10 +1192,16 @@ def _post_rebuild(
     report: stream.Report,
     stage: str,
     state: _RunState | None,
+    progress: Progress | None = None,
 ) -> None:
     """Run the phases that follow the rebuild, ending with the success record."""
     rebuild.install_repo_root(
-        run.root, run.host, prefix=prefix, report=report, stage=stage
+        run.root,
+        run.host,
+        prefix=prefix,
+        report=report,
+        stage=stage,
+        progress=progress,
     )
     failed_post_rebuild: (
         post_activation.PostActivationError | OSError | ApplyError | None
@@ -1156,6 +1213,7 @@ def _post_rebuild(
             package=package,
             report=report,
             stage=stage,
+            progress=progress,
         )
     except (ApplyError, post_activation.PostActivationError, OSError) as error:
         # WHY caught and continued: one failed job, or a job list the registry
@@ -1166,10 +1224,16 @@ def _post_rebuild(
         # the same.
         failed_post_rebuild = error
         run.record_failure()
-    _prek_hooks(run.root, report=report, stage=stage)
+    _prek_hooks(run.root, report=report, stage=stage, progress=progress)
     # WHY no status check: the step writes its own failure line, and apply
     # succeeds without local CA trust.
-    caddy_trust.run((trust,), sudo_prefix=prefix, report=report, stage=stage)
+    caddy_trust.run(
+        (trust,),
+        sudo_prefix=prefix,
+        report=report,
+        stage=stage,
+        progress=progress,
+    )
     outcome = post_apply.run(
         run.root,
         ai_sync=options.ai_sync,
@@ -1179,6 +1243,7 @@ def _post_rebuild(
         manual_host=manual_host,
         report=report,
         stage=stage,
+        progress=progress,
     )
     if not outcome.ok:
         # WHY the phase stays ``post-apply``: the record and the summary below
@@ -1213,9 +1278,15 @@ def _jobs_for(root: Path, host: str) -> tuple[str, tuple[post_activation.Job, ..
     return selection
 
 
-def _prek_hooks(root: Path, *, report: stream.Report, stage: str) -> None:
+def _prek_hooks(
+    root: Path,
+    *,
+    report: stream.Report,
+    stage: str,
+    progress: Progress | None = None,
+) -> None:
     """Install the prek hooks the rebuild's activation expects."""
-    prek.install_hooks(root, report=report, stage=stage)
+    prek.install_hooks(root, report=report, stage=stage, progress=progress)
 
 
 def _sudo_session(

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from nucleus.core import sops, stream, sudo
 from nucleus.core.command import command_argv
+from nucleus.core.progress import Progress
 from nucleus_apply import console, env, stages
 
 """Public API of this module."""
@@ -80,6 +81,7 @@ def install_host_keys(
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Generate the host SSH key when missing, then register its age recipient.
 
@@ -108,6 +110,7 @@ def install_host_keys(
             check=False,
             report=report,
             stage=stage,
+            progress=progress,
         )
         if not completed.ok:
             console.die(
@@ -120,7 +123,9 @@ def install_host_keys(
             )
         console.say("SSH host keys generated successfully.", label=_SSH_LABEL)
     try:
-        sops.register_machine_age_key(root, report=report, stage=stage)
+        sops.register_machine_age_key(
+            root, report=report, stage=stage, progress=progress
+        )
     except sops.RecipientError as cause:
         console.error(str(cause), label=stages.SOPS.name)
 
@@ -130,6 +135,7 @@ def linux_builder(
     *,
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> bool:
     """Start the linux-builder when ``svc`` knows it, returning whether this call did."""
     if stream.run(
@@ -140,6 +146,7 @@ def linux_builder(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     ).ok:
         return False
     console.notice("starting linux-builder, takes ~30-60s...", label="linux-builder")
@@ -151,6 +158,7 @@ def linux_builder(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     ).ok:
         return True
     console.warn(
@@ -164,6 +172,7 @@ def stop_linux_builder(
     *,
     report: stream.Report | None = None,
     stage: str = "preflight",
+    progress: Progress | None = None,
 ) -> None:
     """Stop the linux-builder after the apply that started it."""
     stream.run(
@@ -174,4 +183,5 @@ def stop_linux_builder(
         check=False,
         report=report,
         stage=stage,
+        progress=progress,
     )

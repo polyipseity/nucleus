@@ -7,6 +7,8 @@ from typing import NoReturn
 import pytest
 
 from nucleus.core import process, stream, sudo
+from nucleus.core.identity import Identity
+from nucleus.core.progress import Progress
 from nucleus_apply import env, nix, rebuild, stages
 
 """Public API of this test module (empty)."""
@@ -58,13 +60,13 @@ def test_a_clean_run_is_one_attempt(
     assert options["env"][sudo.NONINTERACTIVE_ENV] == "1"
     assert options["watch"] is None
     assert options["check"] is False
-    assert options["progress_seconds"] is None
+    assert options["progress"] is None
 
 
-def test_the_progress_interval_reaches_the_child(
+def test_the_stage_progress_reaches_the_child(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A stage heartbeat interval is forwarded to the one supervised child."""
+    """The stage progress object is forwarded to the one supervised child."""
     attempts: list[dict[str, object]] = []
 
     def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
@@ -72,6 +74,7 @@ def test_the_progress_interval_reaches_the_child(
         attempts.append(options)
         return _completed(0)
 
+    stage_progress = Progress(Identity("rebuild", "rebuild"), interval=60.0)
     monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
     monkeypatch.setattr(nix.stream, "run", fake)
     nix.run(
@@ -80,9 +83,9 @@ def test_the_progress_interval_reaches_the_child(
         as_root=False,
         prefix=sudo.SUDO_PREFIX,
         label=stages.REBUILD.name,
-        progress_seconds=60.0,
+        progress=stage_progress,
     )
-    assert attempts[0]["progress_seconds"] == 60.0
+    assert attempts[0]["progress"] is stage_progress
 
 
 def test_an_unrelated_failure_is_not_retried(
