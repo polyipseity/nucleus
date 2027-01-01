@@ -1651,7 +1651,9 @@ def test_a_hidden_stage_prints_a_heartbeat(
     assert result.ok
     assert result.stdout == "building\n"
     assert "apply: building\n" not in written
-    assert "\r\x1b[K⠋ rebuild" in written
+    assert any(
+        f"\r\x1b[K{frame} rebuild" in written for frame in output.UTF8_GLYPHS.spinner
+    )
     assert "  building" in written
     assert "rebuild: still running, " in written
     assert "last output " in written
@@ -1891,9 +1893,10 @@ def test_the_transient_line_is_cleared_when_the_run_ends(
         out=sink,
         err=sink,
     )
-    assert sink.getvalue() == (
-        "\r\x1b[K⠋ rebuild  0s  last output 0s ago  building\r\x1b[K"
-    )
+    value = sink.getvalue()
+    assert value.startswith("\r\x1b[K")
+    assert value[4] in output.UTF8_GLYPHS.spinner
+    assert value[5:] == " rebuild  0s  last output 0s ago  building\r\x1b[K"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
@@ -1952,7 +1955,9 @@ def test_timeout_erases_the_progress_row_before_raising(
             err=sink,
         )
     written = sink.getvalue()
-    assert "\r\x1b[K⠋ rebuild" in written
+    assert any(
+        f"\r\x1b[K{frame} rebuild" in written for frame in output.UTF8_GLYPHS.spinner
+    )
     assert written.endswith("\r\x1b[K")
 
 
