@@ -4,21 +4,41 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from email.message import Message
 from pathlib import Path
 from typing import Self, cast
 
 import pytest
 
+from nucleus.core import process, stream
+from nucleus.core.identity import Identity
 from nucleus.core.jsonio import JSON
-from nucleus_apply import console, jellyfin
+from nucleus.core.progress import Progress
+from nucleus_apply import console, jellyfin, jellyfin_accounts
 
 """Public API of this module (empty)."""
 __all__: tuple[str, ...] = ()
 
 """The identity every request this host makes carries."""
 _CLIENT = 'MediaBrowser Client="nucleus apply", DeviceId="posix-apply"'
+
+"""The repository root, from this file's location."""
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+"""One valid Jellyfin password reset pin document."""
+_PIN: dict[str, object] = {
+    "Pin": "A1-B2-C3-D4",
+    "UserName": "poly",
+    "ExpirationDate": "2099-01-01T00:00:00Z",
+}
+
+"""Each host manual and the Jellyfin data root it names."""
+_MANUALS = {
+    "MacBook": ("src/nucleus_macos/host/MANUAL.md", "/Users/Shared/Jellyfin"),
+    "NixOS": ("src/nucleus_nixos/host/MANUAL.md", "/var/lib/jellyfin"),
+    "Windows": ("src/nucleus_windows/host/MANUAL.md", "%ProgramData%\\Jellyfin"),
+}
 
 
 class _Jellyfin:
@@ -365,19 +385,186 @@ def test_the_secret_comes_from_the_shared_decryptor(
     assert created["Password"] == "secret"
 
 
-def test_an_account_that_cannot_sign_in_is_an_error(
+def test_an_account_that_cannot_sign_in_reports_the_reset_failure(
     tmp_path: Path, secrets: list[Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A completed server rejects the declared password, which the operator must fix.
+    """A completed server resets a declared admin and reports a failed reset.
 
-    The server reports a finished startup wizard, so no bootstrap account can be
-    created and the step stops before libraries.
+    The server reports a finished startup wizard, so the declared administrator
+    is reset through the PIN flow and the refused request names the user.
     """
     server = _Jellyfin()
     server.authenticates = 401
     _patched(monkeypatch, server)
     with pytest.raises(
-        console.ApplyError, match="Jellyfin rejected the credentials for poly"
-    ):
+        console.ApplyError, match="cannot reset the Jellyfin password for poly"
+    ) as raised:
         jellyfin.sync(_checkout(tmp_path), wait=lambda _s: None)
+    assert "secret" not in str(raised.value)
     assert not [call for call in server.calls if call[1].startswith("/Library")]
+
+
+def test_the_host_data_roots_are_pinned() -> None:
+    """The POSIX hosts read Jellyfin pins from their own state roots."""
+    assert jellyfin.data_root("MacBook") == Path("/Users/Shared/Jellyfin")
+    assert jellyfin.data_root("NixOS") == Path("/var/lib/jellyfin")
+    with pytest.raises(jellyfin_accounts.JellyfinError, match="no Jellyfin data"):
+        jellyfin.data_root("Windows")
+
+
+def test_the_password_reset_roots_come_from_the_host() -> None:
+    """Each host reset carries its own data root."""
+    assert jellyfin.password_reset("MacBook").roots == (Path("/Users/Shared/Jellyfin"),)
+    assert jellyfin.password_reset("NixOS").roots == (Path("/var/lib/jellyfin"),)
+
+
+def test_the_posix_reader_rejects_a_path_outside_the_root(
+    tmp_path: Path,
+) -> None:
+    """A pin path outside the data root never reaches the filesystem."""
+    root = tmp_path / "Jellyfin"
+    reader = jellyfin.pin_reader(root)
+    with pytest.raises(ValueError, match="outside the Jellyfin data directory"):
+        reader(tmp_path / "other.json")
+
+
+@pytest.mark.parametrize(
+    ("host", "outside"),
+    [
+        ("MacBook", Path("/etc/passwd")),
+        ("NixOS", Path("/tmp/passwordreset.POLY.json")),
+    ],
+)
+def test_each_posix_host_reset_reader_rejects_a_path_outside_its_root(
+    host: str, outside: Path
+) -> None:
+    """Each host reset refuses a pin path outside its own data root."""
+    reset = jellyfin.password_reset(host)
+    with pytest.raises(ValueError, match="outside the Jellyfin data directory"):
+        reset.reader(outside)
+
+
+def test_the_posix_reader_reads_a_pin_file_directly_without_sudo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A readable pin file needs no elevated call."""
+    root = tmp_path / "Jellyfin"
+    pin_file = root / "data" / "passwordreset.POLY.json"
+    pin_file.parent.mkdir(parents=True)
+    pin_file.write_text(json.dumps(_PIN), encoding="utf-8")
+    called: list[object] = []
+
+    def fake_run(argv: object, **options: object) -> process.Completed:
+        """Record any elevated call the reader should not make."""
+        called.append((argv, options))
+        return process.Completed(argv=(), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(jellyfin.stream, "run", fake_run)
+    reader = jellyfin.pin_reader(root, ("sudo", "-n"))
+    assert reader(pin_file) == _PIN
+    assert called == []
+
+
+def test_the_posix_reader_uses_sudo_only_after_a_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A denied direct read falls back to the hidden elevated read."""
+    root = tmp_path / "Jellyfin"
+    pin_file = root / "data" / "passwordreset.POLY.json"
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def denied(_path: Path) -> str:
+        """Fail the direct read the way host permissions do."""
+        raise PermissionError(str(_path))
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Answer the elevated read with the pin document."""
+        seen.append((tuple(argv), options))
+        return process.Completed(
+            argv=tuple(argv),
+            returncode=0,
+            stdout=json.dumps(_PIN),
+            stderr="",
+        )
+
+    monkeypatch.setattr(jellyfin, "_read_text", denied)
+    monkeypatch.setattr(jellyfin.stream, "run", fake_run)
+    report = stream.Report(frozenset({"post-apply"}), tmp_path / "apply.log")
+    progress = Progress(Identity("post-apply", "post-apply"), interval=60.0)
+    reader = jellyfin.pin_reader(
+        root,
+        ("sudo", "-n"),
+        report=report,
+        stage="post-apply",
+        progress=progress,
+    )
+    assert reader(pin_file) == _PIN
+    assert len(seen) == 1
+    argv, options = seen[0]
+    assert argv == ("sudo", "-n", "cat", str(pin_file))
+    assert options["display"] is stream.Display.HIDDEN
+    assert options["reason"] is stream.HiddenReason.SECRET
+    assert options["label"] == "jellyfin"
+    assert options["report"] is report
+    assert options["stage"] == "post-apply"
+    assert options["progress"] is progress
+
+
+def test_the_posix_reader_without_a_prefix_keeps_the_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A denied read with no apply prefix is reported, never silently skipped."""
+    root = tmp_path / "Jellyfin"
+    pin_file = root / "data" / "passwordreset.POLY.json"
+
+    def denied(_path: Path) -> str:
+        """Fail the direct read the way host permissions do."""
+        raise PermissionError(str(_path))
+
+    monkeypatch.setattr(jellyfin, "_read_text", denied)
+    reader = jellyfin.pin_reader(root)
+    with pytest.raises(PermissionError):
+        reader(pin_file)
+
+
+def test_the_sync_threads_the_apply_prefix_and_reset_to_both_passes(
+    tmp_path: Path, secrets: list[Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The host reset and apply sudo prefix reach account and library passes."""
+    seen: list[object] = []
+    real_admin = jellyfin_accounts.admin_token
+
+    def capture(
+        server: jellyfin_accounts.Server,
+        accounts: Sequence[jellyfin_accounts.Account | jellyfin_accounts.Credentials],
+        wait: object,
+        *,
+        reset: jellyfin_accounts.PasswordReset | None = None,
+    ) -> str:
+        """Record the reset each pass hands the admin token lookup."""
+        del wait
+        seen.append(reset)
+        return real_admin(server, accounts, lambda _s: None, reset=reset)
+
+    server = _Jellyfin()
+    _patched(monkeypatch, server)
+    monkeypatch.setattr(jellyfin_accounts, "admin_token", capture)
+    jellyfin.sync(_checkout(tmp_path), sudo_prefix=("sudo", "-n"), wait=lambda _s: None)
+    assert len(seen) == 2
+    assert all(
+        isinstance(entry, jellyfin_accounts.PasswordReset)
+        and entry.roots == (Path("/Users/Shared/Jellyfin"),)
+        for entry in seen
+    )
+
+
+def test_the_host_manuals_document_the_automatic_password_convergence() -> None:
+    """Every host manual says passwords converge and names the unreadable root."""
+    for host, (relative, root) in _MANUALS.items():
+        text = (_REPO_ROOT / relative).read_text(encoding="utf-8")
+        assert "PIN reset" in text, host
+        assert root in text, host
+        assert "host reader could not read the Jellyfin data directory" in text, host
+        assert "admin sign-in failing" not in text, host
+        assert "system.xml" not in text, host
+        assert "setup wizard" not in text.lower(), host

@@ -4,7 +4,7 @@ import json
 import pathlib
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from email.message import Message
 from typing import Self, cast
 
@@ -342,6 +342,57 @@ def _record(tmp_path: pathlib.Path) -> Mapping[str, JSON]:
         },
     }
     return cast("Mapping[str, JSON]", record)
+
+
+def test_the_libraries_pass_hands_the_reset_to_the_admin_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The library pass forwards the host reset to the admin token lookup."""
+    captured: list[jellyfin_accounts.PasswordReset | None] = []
+    empty = cast("Mapping[str, JSON]", {})
+
+    def fake_admin_token(
+        server: jellyfin_accounts.Server,
+        accounts: Sequence[object],
+        wait: object,
+        *,
+        reset: jellyfin_accounts.PasswordReset | None = None,
+    ) -> str:
+        """Record the reset and answer a token without the API."""
+        del server, accounts, wait
+        captured.append(reset)
+        return "token"
+
+    monkeypatch.setattr(jellyfin_accounts, "admin_token", fake_admin_token)
+    reset = jellyfin_accounts.PasswordReset(
+        reader=lambda _path: empty, roots=(pathlib.Path("/Jellyfin"),)
+    )
+    server = _Server()
+    _patched(monkeypatch, server)
+    assert jellyfin_libraries.provision_libraries(
+        _server(), (_library(),), (_CREDENTIALS,), wait=lambda _s: None, reset=reset
+    ) == (_library(),)
+    assert captured == [reset]
+
+
+def test_a_declared_admin_reaches_the_library_credentials(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The library credentials carry the declaration's administrator flag."""
+    record = _record(tmp_path)
+    jellyfin = cast("Mapping[str, JSON]", record["jellyfin"])
+    accounts = cast("list[dict[str, object]]", jellyfin["accounts"])
+    accounts[0]["isAdmin"] = True
+    _, credentials = jellyfin_libraries.libraries(
+        (record,),
+        _repo(tmp_path),
+        decrypt=lambda _p: {"user": "admin", "pw": "admin"},
+    )
+    assert credentials == (
+        jellyfin_accounts.Credentials(
+            username="admin", password="admin", is_admin=True
+        ),
+    )
 
 
 def test_tilde_paths_resolve_against_the_user_home(tmp_path: pathlib.Path) -> None:

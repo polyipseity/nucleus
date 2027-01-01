@@ -2,8 +2,9 @@
 
 Each account names two secret keys, so no plaintext credential lives in
 ``users.json``. The server is converged over its HTTP API, and every step is
-idempotent: an existing account is never recreated, and a password is only
-rewritten when the declared one no longer logs in.
+idempotent: an existing account is never recreated, a password is only rewritten
+when the declared one no longer logs in, and a declared administrator recovers
+through the server's local PIN reset flow so the SOPS secret is the password.
 """
 
 import json
@@ -13,6 +14,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -25,6 +27,7 @@ __all__ = (
     "Account",
     "Credentials",
     "JellyfinError",
+    "PasswordReset",
     "Reply",
     "Server",
     "admin_token",
@@ -32,9 +35,11 @@ __all__ = (
     "authenticate",
     "call",
     "is_admin",
+    "pin_mapping",
     "ready",
     "report",
     "sync_accounts",
+    "within",
 )
 
 """The command name every line reports under."""
@@ -57,8 +62,11 @@ _TIMEOUT = 10
 
 """The failure a registry with no declared account produces."""
 _NO_ACCOUNT = (
-    "no Jellyfin account is declared, add one to src/users/<user>/jellyfin.json"
+    "no Jellyfin account is declared, add one to a user jellyfin.json under src/users"
 )
+
+"""The JSON fields a Jellyfin password reset pin file carries."""
+_PIN_FIELDS = frozenset({"ExpirationDate", "Pin", "PinFile", "UserName"})
 
 
 class JellyfinError(RuntimeError):
@@ -67,13 +75,27 @@ class JellyfinError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class Credentials:
-    """A resolved login pair, with no account declaration attached."""
+    """A resolved login pair, with the declared administrator flag attached."""
 
     username: str
     """The Jellyfin user name."""
 
     password: str
     """The Jellyfin password."""
+
+    is_admin: bool = False
+    """Whether the declaration marks the account as an administrator."""
+
+
+@dataclass(frozen=True, slots=True)
+class PasswordReset:
+    """The host-local PIN reader and the data roots it may read from."""
+
+    reader: Callable[[Path], Mapping[str, JSON]]
+    """Read one server PIN file as its parsed JSON object."""
+
+    roots: tuple[Path, ...]
+    """The Jellyfin data roots a PIN file path must resolve inside."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,11 +154,27 @@ class _Policy:
     """The status ``/Users/Me`` answered."""
 
 
+def within(path: Path, roots: Sequence[Path]) -> bool:
+    """Return whether ``path`` resolves inside one of ``roots``."""
+    resolved = path.resolve()
+    return any(resolved.is_relative_to(root.resolve()) for root in roots)
+
+
+def pin_mapping(text: str, path: Path) -> Mapping[str, JSON]:
+    """Return the JSON object ``text`` holds, rejecting every other shape."""
+    parsed = jsonio.loads(text, source=str(path))
+    if not isinstance(parsed, dict):
+        raise TypeError(f"{path} does not hold a JSON object")
+    # WHY the cast: narrowing a ``Mapping`` drops its key and value arguments.
+    return cast("Mapping[str, JSON]", parsed)
+
+
 def sync_accounts(
     server: Server,
     accounts: Sequence[Account],
     *,
     wait: Callable[[float], None] = time.sleep,
+    reset: PasswordReset | None = None,
 ) -> tuple[Account, ...]:
     """Converge every declared account, returning the ones that converged.
 
@@ -152,9 +190,7 @@ def sync_accounts(
             f"API at {server.base_url} is not reachable, skipping account convergence",
         )
         return ()
-    token = admin_token(
-        server, tuple(Credentials(a.username, a.password) for a in accounts), wait
-    )
+    token = admin_token(server, accounts, wait, reset=reset)
     converged: list[Account] = []
     for account in accounts:
         if _converge(server, account, token, wait):
@@ -193,24 +229,30 @@ def _wizard_complete(server: Server) -> bool:
 
 
 def admin_token(
-    server: Server, credentials: Sequence[Credentials], wait: Callable[[float], None]
+    server: Server,
+    accounts: Sequence[Account | Credentials],
+    wait: Callable[[float], None],
+    *,
+    reset: PasswordReset | None = None,
 ) -> str:
-    """Return an administrator token, bootstrapping the server when needed.
+    """Return an administrator token, resetting or bootstrapping when needed.
 
-    A finished startup wizard means the declared account already exists on the
-    server, so a server that rejects every declared pair is failing on the
-    password and says so instead of asking for another account. An open wizard
+    Declared credentials are tried first, so a working pair needs no reset. When
+    no administrator token is found and the startup wizard is complete, every
+    declared administrator is reset through the local PIN flow. An open wizard
     is the first apply, where the bootstrap creates the account. An account that
     does sign in but whose permissions cannot be read is reported as that, since
     the password is not the fault there.
     """
-    if not credentials:
+    if not accounts:
         raise JellyfinError(_NO_ACCOUNT)
-    signed_in: list[Credentials] = []
-    unread: list[tuple[Credentials, int]] = []
-    rejected: list[tuple[Credentials, int]] = []
-    for account in credentials:
-        token, status = _sign_in(server, account)
+    signed_in: list[Account | Credentials] = []
+    unread: list[tuple[Account | Credentials, int]] = []
+    rejected: list[tuple[Account | Credentials, int]] = []
+    for account in accounts:
+        token, status = _sign_in(
+            server, Credentials(account.username, account.password)
+        )
         if not token:
             rejected.append((account, status))
             continue
@@ -221,6 +263,19 @@ def admin_token(
             signed_in.append(account)
         else:
             unread.append((account, policy.status))
+    bootstrap = Credentials(accounts[0].username, accounts[0].password)
+    if _wizard_complete(server):
+        administrators = [account for account in accounts if account.is_admin]
+        if administrators:
+            return _reset_admin_password_for(server, administrators, wait, reset=reset)
+        if signed_in:
+            raise JellyfinError(
+                f"{signed_in[0].username} signed in but is not a Jellyfin administrator"
+            )
+        if unread:
+            account, status = unread[0]
+            raise JellyfinError(_unread_message(account, status))
+        raise JellyfinError(_sign_in_message(accounts, rejected))
     if signed_in:
         raise JellyfinError(
             f"{signed_in[0].username} signed in but is not a Jellyfin administrator"
@@ -228,11 +283,6 @@ def admin_token(
     if unread:
         account, status = unread[0]
         raise JellyfinError(_unread_message(account, status))
-    bootstrap = credentials[0]
-    if _wizard_complete(server):
-        raise JellyfinError(
-            _sign_in_message(bootstrap, _sign_in_status(rejected, bootstrap))
-        )
     started = call(
         server,
         "POST",
@@ -249,6 +299,131 @@ def admin_token(
             return token
         wait(1)
     raise JellyfinError(f"Jellyfin startup did not complete for {bootstrap.username}")
+
+
+def _reset_admin_password_for(
+    server: Server,
+    administrators: Sequence[Account | Credentials],
+    wait: Callable[[float], None],
+    *,
+    reset: PasswordReset | None,
+) -> str:
+    """Reset the first declared administrator that the local PIN flow recovers."""
+    errors: list[JellyfinError] = []
+    for account in administrators:
+        try:
+            return _reset_admin_password(server, account, wait, reset)
+        except JellyfinError as error:
+            errors.append(error)
+    raise errors[0]
+
+
+def _reset_admin_password(
+    server: Server,
+    account: Account | Credentials,
+    wait: Callable[[float], None],
+    reset: PasswordReset | None,
+) -> str:
+    """Force ``account`` to its SOPS secret through the local PIN reset flow.
+
+    Raises:
+        JellyfinError: When any step fails, naming the account and cause only.
+    """
+    del wait  # WHY: Jellyfin finishes every reset step before it answers.
+    username = account.username
+    secret = account.password
+    if reset is None:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, no host reader is "
+            "configured for the Jellyfin data directory"
+        )
+    requested = call(
+        server,
+        "POST",
+        "/Users/ForgotPassword",
+        body={"EnteredUsername": username},
+    )
+    if requested.status != 200:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, "
+            f"POST /Users/ForgotPassword answered HTTP {requested.status}"
+        )
+    pin_path = _reply_text(requested.body, "PinFile")
+    if not pin_path:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, the forgot "
+            "password reply named no pin file"
+        )
+    pin_file = Path(pin_path)
+    if not within(pin_file, reset.roots):
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, the pin file "
+            f"{pin_file} is outside the Jellyfin data directory"
+        )
+    try:
+        document = reset.reader(pin_file)
+        pin = _pin_document(document)
+    except PermissionError:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, the host reader "
+            f"could not read the Jellyfin data directory at {pin_file}"
+        ) from None
+    except FileNotFoundError:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, the pin file "
+            f"{pin_file} was not found"
+        ) from None
+    except OSError as error:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, the host reader "
+            f"could not read the pin file {pin_file}: {error}"
+        ) from None
+    except (TypeError, ValueError) as error:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, {error}"
+        ) from None
+    if pin.username != username:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, the pin file "
+            f"names {pin.username}"
+        )
+    if pin.expiration <= datetime.now(UTC):
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, the pin expired"
+        )
+    redeemed = call(server, "POST", "/Users/ForgotPassword/Pin", body={"Pin": pin.pin})
+    if redeemed.status != 200 or not _pin_redeemed(redeemed.body):
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, the server "
+            f"rejected the pin with HTTP {redeemed.status}"
+        )
+    token, status = _sign_in(server, Credentials(username, pin.pin))
+    if not token:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, signing in with "
+            f"the pin failed with HTTP {status}"
+        )
+    changed = call(
+        server,
+        "POST",
+        "/Users/Password",
+        token=token,
+        body={"CurrentPw": pin.pin, "NewPw": secret, "ResetPassword": False},
+    )
+    if changed.status != 204:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, setting the "
+            f"password failed with HTTP {changed.status}"
+        )
+    renewed, renewed_status = _sign_in(server, Credentials(username, secret))
+    if not renewed:
+        raise JellyfinError(
+            f"cannot reset the Jellyfin password for {username}, signing in with "
+            f"the new password failed with HTTP {renewed_status}"
+        )
+    if not is_admin(server, renewed):
+        raise JellyfinError(f"{username} signed in but is not a Jellyfin administrator")
+    return renewed
 
 
 def _converge(
@@ -360,30 +535,35 @@ def _sign_in(server: Server, account: Credentials) -> tuple[str, int]:
     return (token if isinstance(token, str) else ""), reply.status
 
 
-def _sign_in_status(
-    failed: Sequence[tuple[Credentials, int]], account: Credentials
-) -> int:
-    """Return the status the server answered for ``account``, or 0 when it never answered."""
-    for candidate, status in failed:
-        if candidate.username == account.username:
-            return status
-    return 0
-
-
-def _sign_in_message(account: Credentials, status: int) -> str:
+def _sign_in_message(
+    accounts: Sequence[Account | Credentials],
+    rejected: Sequence[tuple[Account | Credentials, int]],
+) -> str:
     """Return the message for declared credentials the server did not accept.
 
-    WHY 401 alone: a rejected pair is the operator's to update, while any other
+    WHY 401 alone: a rejected pair is the operator's to fix, while any other
     status says nothing about the declared credentials.
     """
-    if status == 401:
+    for account, status in rejected:
+        if status != 401:
+            return _status_message(account, status)
+    names = ", ".join(account.username for account in accounts)
+    return (
+        f"Jellyfin rejected the credentials for {names} and no declared Jellyfin "
+        "administrator can reset it, mark one account with isAdmin true in src/users"
+    )
+
+
+def _status_message(account: Account | Credentials, status: int) -> str:
+    """Return the message for a sign-in the server answered with ``status``."""
+    if status == 0:
         return (
-            f"Jellyfin rejected the credentials for {account.username}, update "
-            "jellyfin_password in src/secrets/users/<user>.yml"
+            f"cannot sign in to Jellyfin as {account.username}, the server could "
+            "not be reached"
         )
     return (
-        f"cannot sign in to Jellyfin as {account.username}, check "
-        "jellyfin_username and jellyfin_password in src/secrets/users/<user>.yml"
+        f"cannot sign in to Jellyfin as {account.username}, the server answered "
+        f"HTTP {status}"
     )
 
 
@@ -403,7 +583,7 @@ def _admin_state(server: Server, token: str) -> _Policy:
     return _Policy(as_object(policy).get("IsAdministrator") is True, reply.status)
 
 
-def _unread_message(account: Credentials, status: int) -> str:
+def _unread_message(account: Account | Credentials, status: int) -> str:
     """Return the message for a sign-in whose administrator policy was unreadable."""
     if status == 0:
         return (
@@ -419,6 +599,68 @@ def _unread_message(account: Credentials, status: int) -> str:
         f"signed in to Jellyfin as {account.username} but apply could not read its "
         f"permissions, the server answered {status} for /Users/Me"
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _Pin:
+    """One validated Jellyfin password reset pin document."""
+
+    pin: str
+    """The reset pin the server wrote."""
+
+    username: str
+    """The user the pin resets."""
+
+    expiration: datetime
+    """When the pin stops being redeemable."""
+
+
+def _pin_document(document: Mapping[str, JSON]) -> _Pin:
+    """Return the validated pin document, rejecting missing or unknown fields."""
+    unknown = set(document) - _PIN_FIELDS
+    if unknown:
+        raise ValueError("the pin file holds an unknown field")
+    if "PinFile" in document and not isinstance(document["PinFile"], str):
+        raise ValueError("the pin file holds an invalid PinFile")
+    pin = _pin_text(document, "Pin")
+    username = _pin_text(document, "UserName")
+    expiration = _pin_text(document, "ExpirationDate")
+    try:
+        parsed = datetime.fromisoformat(expiration)
+    except ValueError:
+        raise ValueError("the pin file holds an invalid ExpirationDate") from None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return _Pin(pin=pin, username=username, expiration=parsed)
+
+
+def _pin_text(document: Mapping[str, JSON], key: str) -> str:
+    """Return the non-empty text field ``key`` of a pin document."""
+    if key not in document:
+        raise ValueError(f"the pin file is missing {key}")
+    value = document[key]
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"the pin file holds an invalid {key}")
+    return value
+
+
+def _reply_text(body: JSON, key: str) -> str:
+    """Return the text field ``key`` of an API reply, or an empty string."""
+    if not isinstance(body, dict):
+        return ""
+    values = as_object(body)
+    if key not in values:
+        return ""
+    value = values[key]
+    return value if isinstance(value, str) else ""
+
+
+def _pin_redeemed(body: JSON) -> bool:
+    """Return whether the redeem reply reports the pin was accepted."""
+    if not isinstance(body, dict):
+        return False
+    values = as_object(body)
+    return "Success" in values and values["Success"] is True
 
 
 def _find(body: JSON, username: str) -> Mapping[str, JSON] | None:

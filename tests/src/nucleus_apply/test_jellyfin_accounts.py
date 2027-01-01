@@ -5,6 +5,7 @@ import pathlib
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from email.message import Message
 from typing import Self, cast
 
@@ -28,6 +29,7 @@ class _Server:
     def __init__(self) -> None:
         """Start with no users, no tokens, and a reachable server."""
         self.calls: list[tuple[str, str, str]] = []
+        self.payloads: list[tuple[str, object]] = []
         self.users: dict[str, dict[str, object]] = {}
         self.passwords: dict[str, str] = {}
         self.tokens: dict[str, str] = {}
@@ -40,6 +42,13 @@ class _Server:
         self.listed = 200
         self.policy_updates = 0
         self.auth_status = 401
+        self.forgot_status = 200
+        self.pin_file: pathlib.Path | None = None
+        self.pin_user: str | None = None
+        self.pin_value = "A1-B2-C3-D4"
+        self.redeem_status = 200
+        self.redeem_success = True
+        self.password_status = 204
 
     def add(self, name: str, password: str, *, is_admin: bool) -> None:
         """Add one existing account."""
@@ -55,6 +64,7 @@ class _Server:
     ) -> tuple[int, object]:
         """Answer one call the way the server would."""
         self.calls.append((method, path, token))
+        self.payloads.append((path, body))
         if path == "/System/Info/Public":
             if not self.ready:
                 return 0, None
@@ -93,6 +103,28 @@ class _Server:
             return 204, None
         if path == "/Users":
             return self.listed, tuple(self.users.values())
+        if path == "/Users/ForgotPassword":
+            if self.forgot_status != 200:
+                return self.forgot_status, {}
+            entered = str(_field(body, "EnteredUsername"))
+            self.pin_user = entered if entered in self.users else None
+            return 200, {
+                "Action": 1,
+                "PinFile": "" if self.pin_file is None else str(self.pin_file),
+            }
+        if path == "/Users/ForgotPassword/Pin":
+            if self.redeem_status != 200:
+                return self.redeem_status, {}
+            pin = _field(body, "Pin")
+            if (
+                self.redeem_success
+                and isinstance(pin, str)
+                and pin == self.pin_value
+                and self.pin_user is not None
+            ):
+                self.passwords[self.pin_user] = pin
+                return 200, {"Success": True, "UsersReset": [self.pin_user]}
+            return 200, {"Success": False, "UsersReset": []}
         if path == "/Users/New":
             name = str(_field(body, "Name"))
             self.add(name, str(_field(body, "Password")), is_admin=False)
@@ -102,9 +134,26 @@ class _Server:
             name = self._name(path)
             self.users[name]["IsAdministrator"] = _field(body, "IsAdministrator")
             return 204, None
-        if path.startswith("/Users/Password"):
-            name = self._name("/Users/" + path.split("userId=")[1])
-            self.passwords[name] = str(_field(body, "NewPw"))
+        if path == "/Users/Password" or path.startswith("/Users/Password?"):
+            if self.password_status != 204:
+                return self.password_status, {}
+            token_user = self.tokens.get(token)
+            if token_user is None:
+                return 403, {}
+            has_user_id = path.startswith("/Users/Password?") and "userId=" in path
+            target = (
+                self._name("/Users/" + path.split("userId=", 1)[1].split("&", 1)[0])
+                if has_user_id
+                else token_user
+            )
+            is_admin = self.users[token_user]["IsAdministrator"] is True
+            # WHY the condition: Jellyfin verifies CurrentPw for a non-admin or
+            # an administrator updating its own account through userId.
+            if (not is_admin or (has_user_id and token_user == target)) and _field(
+                body, "CurrentPw"
+            ) != self.passwords.get(target):
+                return 403, {}
+            self.passwords[target] = str(_field(body, "NewPw"))
             return 204, None
         if path.startswith("/Users/"):
             user = self.users[self._name(path)]
@@ -176,6 +225,59 @@ def _server() -> jellyfin_accounts.Server:
     return jellyfin_accounts.Server(
         base_url="http://127.0.0.1:8096", poll=lambda _s: None
     )
+
+
+def _pin_document(
+    *,
+    pin: str = "A1-B2-C3-D4",
+    username: str = "poly",
+    expires: datetime | None = None,
+) -> dict[str, object]:
+    """Return one Jellyfin password reset pin document."""
+    expiration = expires or datetime.now(UTC) + timedelta(minutes=30)
+    stamp = expiration.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    return {"Pin": pin, "UserName": username, "ExpirationDate": stamp}
+
+
+def _reset(root: pathlib.Path, document: object) -> jellyfin_accounts.PasswordReset:
+    """Return a reset whose fake reader answers ``document``."""
+    return jellyfin_accounts.PasswordReset(
+        reader=lambda _path: cast("Mapping[str, JSON]", document),
+        roots=(root,),
+    )
+
+
+def _stale_admin(server: _Server, root: pathlib.Path) -> jellyfin_accounts.Account:
+    """Add one declared administrator with a stale password and a pin file."""
+    server.add("poly", "stale", is_admin=True)
+    server.pin_value = "A1-B2-C3-D4"
+    server.pin_file = root / "data" / "passwordreset.POLY.json"
+    return jellyfin_accounts.Account(
+        owner="poly", id="primary", username="poly", password="secret", is_admin=True
+    )
+
+
+def _refuse(path: pathlib.Path) -> Mapping[str, JSON]:
+    """Fail when the shared reset would read ``path``."""
+    raise AssertionError(f"unexpected read of {path}")
+
+
+def _missing(path: pathlib.Path) -> Mapping[str, JSON]:
+    """Raise the missing pin file error for ``path``."""
+    raise FileNotFoundError(str(path))
+
+
+def _denied(path: pathlib.Path) -> Mapping[str, JSON]:
+    """Raise the permission error for ``path``."""
+    raise PermissionError(str(path))
+
+
+def _assert_clean_error(error: jellyfin_accounts.JellyfinError, pin: str) -> None:
+    """Assert the error names the user and carries no pin or secret text."""
+    message = str(error)
+    assert "poly" in message
+    assert pin not in message
+    assert "secret" not in message
 
 
 def test_no_accounts_means_no_requests(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -278,8 +380,8 @@ def test_a_completed_server_reports_the_sign_in_failure_without_bootstrapping(
             lambda _s: None,
         )
     assert str(raised.value) == (
-        "Jellyfin rejected the credentials for owner, update jellyfin_password "
-        "in src/secrets/users/<user>.yml"
+        "Jellyfin rejected the credentials for owner and no declared Jellyfin "
+        "administrator can reset it, mark one account with isAdmin true in src/users"
     )
     assert not any(path == "/Startup/User" for _, path, _token in server.calls)
 
@@ -298,8 +400,7 @@ def test_a_server_error_during_sign_in_keeps_the_generic_message(
             lambda _s: None,
         )
     assert str(raised.value) == (
-        "cannot sign in to Jellyfin as owner, check jellyfin_username and "
-        "jellyfin_password in src/secrets/users/<user>.yml"
+        "cannot sign in to Jellyfin as owner, the server answered HTTP 500"
     )
 
 
@@ -420,7 +521,8 @@ def test_no_declared_account_names_the_file_to_edit() -> None:
     with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
         jellyfin_accounts.admin_token(_server(), (), lambda _s: None)
     assert str(raised.value) == (
-        "no Jellyfin account is declared, add one to src/users/<user>/jellyfin.json"
+        "no Jellyfin account is declared, add one to a user jellyfin.json under "
+        "src/users"
     )
 
 
@@ -452,6 +554,213 @@ def test_a_stale_password_is_rewritten(monkeypatch: pytest.MonkeyPatch) -> None:
         _server(), (admin, _ACCOUNT), wait=lambda _s: None
     ) == (admin, _ACCOUNT)
     assert server.passwords["poly"] == _ACCOUNT.password
+
+
+def test_a_stale_admin_password_converges_through_the_pin_reset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A stale administrator is reset from the pin file to the SOPS secret."""
+    server = _Server()
+    root = tmp_path / "Jellyfin"
+    admin = _stale_admin(server, root)
+    _patched(monkeypatch, server)
+    reset = _reset(root, _pin_document(pin=server.pin_value))
+    assert jellyfin_accounts.sync_accounts(
+        _server(), (admin,), wait=lambda _s: None, reset=reset
+    ) == (admin,)
+    assert server.passwords["poly"] == "secret"
+    assert server.users["poly"]["IsAdministrator"] is True
+    paths = [path for _method, path, _token in server.calls]
+    assert paths.index("/Users/ForgotPassword") < paths.index(
+        "/Users/ForgotPassword/Pin"
+    )
+    assert paths.index("/Users/ForgotPassword/Pin") < paths.index("/Users/Password")
+    forgot = next(
+        body for path, body in server.payloads if path == "/Users/ForgotPassword"
+    )
+    assert forgot == {"EnteredUsername": "poly"}
+    changed = next(body for path, body in server.payloads if path == "/Users/Password")
+    assert cast("Mapping[str, object]", changed) == {
+        "CurrentPw": server.pin_value,
+        "NewPw": "secret",
+        "ResetPassword": False,
+    }
+
+
+def test_a_stale_non_admin_account_is_forced_to_the_secret_by_the_admin_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An administrator token rewrites a stale non-admin without CurrentPw."""
+    server = _Server()
+    server.add("admin", "admin", is_admin=True)
+    server.add("poly", "stale", is_admin=False)
+    _patched(monkeypatch, server)
+    admin = jellyfin_accounts.Account(
+        owner="poly", id="admin", username="admin", password="admin", is_admin=True
+    )
+    poly = jellyfin_accounts.Account(
+        owner="poly", id="primary", username="poly", password="secret"
+    )
+    assert jellyfin_accounts.sync_accounts(
+        _server(), (admin, poly), wait=lambda _s: None
+    ) == (admin, poly)
+    assert server.passwords["poly"] == "secret"
+    assert not any(path == "/Users/ForgotPassword" for _m, path, _t in server.calls)
+    password_paths = [
+        path
+        for _method, path, _token in server.calls
+        if path.startswith("/Users/Password")
+    ]
+    assert len(password_paths) == 1
+    assert "userId=" in password_paths[0]
+    changed = next(
+        body for path, body in server.payloads if path.startswith("/Users/Password")
+    )
+    assert "CurrentPw" not in cast("Mapping[str, object]", changed)
+    assert cast("Mapping[str, object]", changed)["NewPw"] == "secret"
+
+
+def test_a_pin_file_outside_the_data_root_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A pin path outside the allowed root is never handed to the reader."""
+    server = _Server()
+    root = tmp_path / "Jellyfin"
+    admin = _stale_admin(server, root)
+    server.pin_file = tmp_path / "elsewhere" / "passwordreset.POLY.json"
+    _patched(monkeypatch, server)
+    reset = jellyfin_accounts.PasswordReset(reader=_refuse, roots=(root,))
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.sync_accounts(
+            _server(), (admin,), wait=lambda _s: None, reset=reset
+        )
+    _assert_clean_error(raised.value, server.pin_value)
+    assert "outside the Jellyfin data directory" in str(raised.value)
+
+
+def test_a_missing_pin_file_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A server that wrote no pin file names the user and the missing path."""
+    server = _Server()
+    root = tmp_path / "Jellyfin"
+    admin = _stale_admin(server, root)
+    _patched(monkeypatch, server)
+    reset = jellyfin_accounts.PasswordReset(reader=_missing, roots=(root,))
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.sync_accounts(
+            _server(), (admin,), wait=lambda _s: None, reset=reset
+        )
+    _assert_clean_error(raised.value, server.pin_value)
+    assert "was not found" in str(raised.value)
+
+
+def test_an_expired_pin_file_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """An expired pin never redeems."""
+    server = _Server()
+    root = tmp_path / "Jellyfin"
+    admin = _stale_admin(server, root)
+    _patched(monkeypatch, server)
+    expired = datetime.now(UTC) - timedelta(minutes=1)
+    reset = _reset(root, _pin_document(pin=server.pin_value, expires=expired))
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.sync_accounts(
+            _server(), (admin,), wait=lambda _s: None, reset=reset
+        )
+    _assert_clean_error(raised.value, server.pin_value)
+    assert "expired" in str(raised.value)
+    assert not any(path == "/Users/ForgotPassword/Pin" for _m, path, _t in server.calls)
+
+
+def test_a_pin_file_for_another_user_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A pin document naming another account is refused."""
+    server = _Server()
+    root = tmp_path / "Jellyfin"
+    admin = _stale_admin(server, root)
+    _patched(monkeypatch, server)
+    reset = _reset(root, _pin_document(pin=server.pin_value, username="other"))
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.sync_accounts(
+            _server(), (admin,), wait=lambda _s: None, reset=reset
+        )
+    _assert_clean_error(raised.value, server.pin_value)
+    assert "names other" in str(raised.value)
+    assert not any(path == "/Users/ForgotPassword/Pin" for _m, path, _t in server.calls)
+
+
+def test_a_rejected_pin_redeem_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A refused pin redeem names the user and the server status."""
+    server = _Server()
+    root = tmp_path / "Jellyfin"
+    admin = _stale_admin(server, root)
+    server.redeem_status = 404
+    _patched(monkeypatch, server)
+    reset = _reset(root, _pin_document(pin=server.pin_value))
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.sync_accounts(
+            _server(), (admin,), wait=lambda _s: None, reset=reset
+        )
+    _assert_clean_error(raised.value, server.pin_value)
+    assert "rejected the pin with HTTP 404" in str(raised.value)
+
+
+def test_a_failed_password_overwrite_after_the_reset_is_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A refused password write names the user and the server status."""
+    server = _Server()
+    root = tmp_path / "Jellyfin"
+    admin = _stale_admin(server, root)
+    server.password_status = 403
+    _patched(monkeypatch, server)
+    reset = _reset(root, _pin_document(pin=server.pin_value))
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.sync_accounts(
+            _server(), (admin,), wait=lambda _s: None, reset=reset
+        )
+    _assert_clean_error(raised.value, server.pin_value)
+    assert "setting the password failed with HTTP 403" in str(raised.value)
+
+
+def test_a_reader_permission_error_names_the_host_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """An unreadable data directory names the path and the host reader."""
+    server = _Server()
+    root = tmp_path / "Jellyfin"
+    admin = _stale_admin(server, root)
+    _patched(monkeypatch, server)
+    reset = jellyfin_accounts.PasswordReset(reader=_denied, roots=(root,))
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.sync_accounts(
+            _server(), (admin,), wait=lambda _s: None, reset=reset
+        )
+    _assert_clean_error(raised.value, server.pin_value)
+    assert str(server.pin_file) in str(raised.value)
+    assert "host reader could not read the Jellyfin data directory" in str(raised.value)
+
+
+def test_no_declared_administrator_stops_before_a_reset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A rejected non-admin with no declared administrator never requests a pin."""
+    server = _Server()
+    server.add("poly", "stale", is_admin=False)
+    _patched(monkeypatch, server)
+    reset = _reset(tmp_path, _pin_document())
+    with pytest.raises(jellyfin_accounts.JellyfinError) as raised:
+        jellyfin_accounts.admin_token(
+            _server(), (_ACCOUNT,), lambda _s: None, reset=reset
+        )
+    _assert_clean_error(raised.value, "A1-B2-C3-D4")
+    assert "no declared Jellyfin administrator" in str(raised.value)
+    assert not any(path == "/Users/ForgotPassword" for _m, path, _t in server.calls)
 
 
 def test_a_failing_user_list_stops_the_convergence(

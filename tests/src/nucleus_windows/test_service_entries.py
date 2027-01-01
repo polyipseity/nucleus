@@ -1,5 +1,6 @@
 """Pin the Windows service entry points and their error statuses."""
 
+import json
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -694,6 +695,44 @@ def test_litellm_main_uses_program_data_from_the_environment(
         == 0
     )
     assert captured == [program_data]
+
+
+def test_jellyfin_password_reset_uses_the_program_data_jellyfin_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Windows reset reads pins below ProgramData Jellyfin."""
+    program_data = tmp_path / "ProgramData"
+    monkeypatch.setenv("PROGRAMDATA", str(program_data))
+    reset = service_entries.jellyfin_password_reset()
+    assert reset.roots == (program_data / "Jellyfin",)
+
+
+def test_the_windows_jellyfin_pin_reader_rejects_a_path_outside_the_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pin path outside ProgramData Jellyfin never reaches the filesystem."""
+    program_data = tmp_path / "ProgramData"
+    monkeypatch.setenv("PROGRAMDATA", str(program_data))
+    reset = service_entries.jellyfin_password_reset()
+    with pytest.raises(ValueError, match="outside the Jellyfin data directory"):
+        reset.reader(tmp_path / "outside.json")
+
+
+def test_the_windows_jellyfin_pin_reader_reads_a_pin_document(
+    tmp_path: Path,
+) -> None:
+    """A readable pin file below the root returns its JSON object."""
+    root = tmp_path / "ProgramData" / "Jellyfin"
+    pin_file = root / "Server" / "data" / "passwordreset.POLY.json"
+    pin_file.parent.mkdir(parents=True)
+    document = {
+        "Pin": "A1-B2-C3-D4",
+        "UserName": "poly",
+        "ExpirationDate": "2099-01-01T00:00:00Z",
+    }
+    pin_file.write_text(json.dumps(document), encoding="utf-8")
+    reader = service_entries.jellyfin_pin_reader(root)
+    assert reader(pin_file) == document
 
 
 def _f1_error(capsys: pytest.CaptureFixture[str]) -> str:

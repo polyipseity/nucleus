@@ -263,6 +263,22 @@ def test_an_unreported_jellyfin_failure_still_reaches_the_run(
     assert capsys.readouterr().err == ""
 
 
+def test_the_jellyfin_step_receives_the_apply_sudo_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The apply sudo prefix reaches the Jellyfin reset reader."""
+    seen: list[object] = []
+    monkeypatch.setattr(
+        post_apply.jellyfin,
+        "sync",
+        lambda root, **kwargs: seen.append(kwargs.get("sudo_prefix")),
+    )
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    post_apply.run(tmp_path, ai_sync=False, vm_sync=False, sudo_prefix=("sudo", "-n"))
+    assert seen == [("sudo", "-n")]
+
+
 def test_the_jellyfin_sync_runs_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

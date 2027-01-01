@@ -57,6 +57,7 @@ def provision_libraries(
     credentials: Sequence[jellyfin_accounts.Credentials],
     *,
     wait: Callable[[float], None],
+    reset: jellyfin_accounts.PasswordReset | None = None,
 ) -> tuple[Library, ...]:
     """Create or update every declared library, returning the ones converged.
 
@@ -72,7 +73,7 @@ def provision_libraries(
             f"API at {server.base_url} is not reachable, skipping library convergence.",
         )
         return ()
-    token = jellyfin_accounts.admin_token(server, credentials, wait)
+    token = jellyfin_accounts.admin_token(server, credentials, wait, reset=reset)
     listed = jellyfin_accounts.call(
         server, "GET", "/Library/VirtualFolders", token=token
     )
@@ -448,7 +449,11 @@ def _credentials(
         password = secrets.get(password_key)
         if isinstance(username, str) and isinstance(password, str):
             resolved.append(
-                jellyfin_accounts.Credentials(username=username, password=password)
+                jellyfin_accounts.Credentials(
+                    username=username,
+                    password=password,
+                    is_admin=declaration.get("isAdmin") is True,
+                )
             )
     return tuple(resolved)
 

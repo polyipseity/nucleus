@@ -1242,6 +1242,7 @@ def _post_rebuild(
         replica_sync=options.replica_sync,
         vm_sync=options.vm_sync,
         vm_setup=options.vm_setup,
+        sudo_prefix=prefix,
         report=report,
         stage=stage,
         progress=progress,

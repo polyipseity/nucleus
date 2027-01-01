@@ -14,7 +14,7 @@ the client identity the server records.
 
 import shutil
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -24,7 +24,7 @@ from nucleus.core.progress import Progress
 from nucleus_apply import console, env, jellyfin_accounts, jellyfin_libraries
 
 """Public API of this module."""
-__all__ = ("sync",)
+__all__ = ("data_root", "password_reset", "pin_reader", "sync")
 
 """The label every line this command writes carries."""
 _COMMAND = "jellyfin"
@@ -38,10 +38,95 @@ _AUTHORIZATION = (
 """The assembled registry's last key, which names a user instead of holding one."""
 _PRIMARY_USER = "primaryUser"
 
+"""The Jellyfin data root each POSIX host uses, keyed by canonical host name."""
+_DATA_ROOTS = {
+    "MacBook": Path("/Users/Shared/Jellyfin"),
+    "NixOS": Path("/var/lib/jellyfin"),
+}
+
+
+def data_root(host: str) -> Path:
+    """Return the Jellyfin data root ``host`` uses.
+
+    Raises:
+        JellyfinError: When ``host`` declares no Jellyfin data root.
+    """
+    root = _DATA_ROOTS.get(host)
+    if root is None:
+        raise jellyfin_accounts.JellyfinError(
+            f"no Jellyfin data directory is declared for host {host}"
+        )
+    return root
+
+
+def pin_reader(
+    root: Path,
+    sudo_prefix: Sequence[str] = (),
+    *,
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+    progress: Progress | None = None,
+) -> Callable[[Path], Mapping[str, JSON]]:
+    """Return the reader that accepts PIN files only below ``root``.
+
+    A direct read is tried first, so the sudo prefix runs only after the host
+    denies access to the pin file.
+    """
+
+    def read(path: Path) -> Mapping[str, JSON]:
+        """Return the parsed pin object at ``path``."""
+        if not jellyfin_accounts.within(path, (root,)):
+            raise ValueError(f"{path} is outside the Jellyfin data directory {root}")
+        try:
+            text = _read_text(path)
+        except PermissionError:
+            if not sudo_prefix:
+                raise
+            completed = stream.run(
+                (*sudo_prefix, "cat", str(path)),
+                display=stream.Display.HIDDEN,
+                label=_COMMAND,
+                reason=stream.HiddenReason.SECRET,
+                check=False,
+                report=report,
+                stage=stage,
+                progress=progress,
+            )
+            if not completed.ok:
+                raise PermissionError(f"cannot read {path}") from None
+            text = completed.stdout
+        return jellyfin_accounts.pin_mapping(text, path)
+
+    return read
+
+
+def _read_text(path: Path) -> str:
+    """Return the text of ``path`` directly, for the elevated fallback to observe."""
+    return path.read_text(encoding="utf-8")
+
+
+def password_reset(
+    host: str,
+    *,
+    sudo_prefix: Sequence[str] = (),
+    report: stream.Report | None = None,
+    stage: str = "post-apply",
+    progress: Progress | None = None,
+) -> jellyfin_accounts.PasswordReset:
+    """Return the host PIN reader and data roots for ``host``."""
+    root = data_root(host)
+    return jellyfin_accounts.PasswordReset(
+        reader=pin_reader(
+            root, sudo_prefix, report=report, stage=stage, progress=progress
+        ),
+        roots=(root,),
+    )
+
 
 def sync(
     root: Path,
     *,
+    sudo_prefix: Sequence[str] = (),
     wait: Callable[[float], None] = time.sleep,
     report: stream.Report | None = None,
     stage: str = "post-apply",
@@ -69,12 +154,21 @@ def sync(
         base_url=_base_url(root), authorization=_AUTHORIZATION
     )
     try:
+        reset = password_reset(
+            env.host_name(),
+            sudo_prefix=sudo_prefix,
+            report=report,
+            stage=stage,
+            progress=progress,
+        )
         accounts = jellyfin_accounts.accounts(records, root, decrypt=decrypt)
-        jellyfin_accounts.sync_accounts(server, accounts, wait=wait)
+        jellyfin_accounts.sync_accounts(server, accounts, wait=wait, reset=reset)
         declared, credentials = jellyfin_libraries.libraries(
             records, root, decrypt=decrypt
         )
-        jellyfin_libraries.provision_libraries(server, declared, credentials, wait=wait)
+        jellyfin_libraries.provision_libraries(
+            server, declared, credentials, wait=wait, reset=reset
+        )
     except jellyfin_accounts.JellyfinError as error:
         console.error(str(error), label=_COMMAND)
 

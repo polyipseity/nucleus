@@ -125,6 +125,8 @@ __all__ = (
     "ensure_log_dir_main",
     "jellyfin_accounts_main",
     "jellyfin_libraries_main",
+    "jellyfin_password_reset",
+    "jellyfin_pin_reader",
     "language_list_main",
     "libreoffice_main",
     "links_main",
@@ -163,6 +165,9 @@ _SYSTEM_ROOT = Path("C:/Windows")
 
 """The host whose keyed fields the user registry resolves."""
 _HOST = "Windows"
+
+"""The Jellyfin directory below the Windows ProgramData root."""
+_JELLYFIN = "Jellyfin"
 
 """The assembled registry's last key, which names a user instead of holding one."""
 _PRIMARY_USER = "primaryUser"
@@ -661,7 +666,9 @@ def jellyfin_accounts_main(
         repo_root,
         decrypt=_chain(parsed, repo_root, report=report, stage=stage),
     )
-    jellyfin_accounts.sync_accounts(server, accounts, wait=time.sleep)
+    jellyfin_accounts.sync_accounts(
+        server, accounts, wait=time.sleep, reset=jellyfin_password_reset()
+    )
     return 0
 
 
@@ -684,9 +691,41 @@ def jellyfin_libraries_main(
         decrypt=_chain(parsed, repo_root, report=report, stage=stage),
     )
     jellyfin_libraries.provision_libraries(
-        server, declared, credentials, wait=time.sleep
+        server,
+        declared,
+        credentials,
+        wait=time.sleep,
+        reset=jellyfin_password_reset(),
     )
     return 0
+
+
+def jellyfin_password_reset() -> jellyfin_accounts.PasswordReset:
+    """Return the Windows Jellyfin data root and its PIN reader."""
+    root = _program_data() / _JELLYFIN
+    return jellyfin_accounts.PasswordReset(
+        reader=jellyfin_pin_reader(root), roots=(root,)
+    )
+
+
+def jellyfin_pin_reader(root: Path) -> Callable[[Path], Mapping[str, JSON]]:
+    """Return the reader that accepts PIN files only below ``root``.
+
+    The Windows apply runs elevated, so the reader opens the file directly.
+    """
+
+    def read(path: Path) -> Mapping[str, JSON]:
+        """Return the parsed pin object at ``path``."""
+        if not jellyfin_accounts.within(path, (root,)):
+            raise ValueError(f"{path} is outside the Jellyfin data directory {root}")
+        return jellyfin_accounts.pin_mapping(_read_pin_text(path), path)
+
+    return read
+
+
+def _read_pin_text(path: Path) -> str:
+    """Return the text of ``path`` directly."""
+    return path.read_text(encoding="utf-8")
 
 
 def _jellyfin_base(repo_root: Path, parsed: Mapping[str, str]) -> str:
