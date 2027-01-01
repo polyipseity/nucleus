@@ -76,6 +76,9 @@ _MANAGED_SSH_KEY_PATHS = "managed-ssh-key-paths"
 """The GPG colon-delimited record types that say a secret key exists."""
 _GPG_SECRET = ("sec:", "ssb:")
 
+"""The invoking user's login name, resolved once per run."""
+_LOGIN: str | None = None
+
 
 class SopsError(Exception):
     """A decryption no identity in the chain could perform."""
@@ -193,11 +196,12 @@ def _run_register(
     stage: str = "preflight",
     progress: Progress | None = None,
 ) -> process.Completed:
-    """Run one visible registration child with the environment it passes."""
+    """Run one registration child hidden, keeping its machine-read output out of the log."""
     return stream.run(
         argv,
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label=_LABEL,
+        reason=stream.HiddenReason.PROTOCOL,
         env=dict(env),
         unset_env=tuple(name for name in os.environ if name not in env),
         check=False,
@@ -444,11 +448,10 @@ def _user_home(
     if _which("getent"):
         completed = stream.run(
             ("getent", "passwd", username),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label=_LABEL,
+            reason=stream.HiddenReason.PROTOCOL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
             progress=progress,
@@ -461,11 +464,10 @@ def _user_home(
     elif _which("dscl"):
         completed = stream.run(
             ("dscl", ".", "-read", f"/Users/{username}", "NFSHomeDirectory"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label=_LABEL,
+            reason=stream.HiddenReason.PROTOCOL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
             progress=progress,
@@ -498,21 +500,30 @@ def _current_login(
     stage: str = "preflight",
     progress: Progress | None = None,
 ) -> str:
-    """Return the invoking user's login name, as ``id -un`` reports it."""
+    """Return the invoking user's login name, as ``id -un`` reports it.
+
+    The lookup runs at most once per run, because every unresolved user's home
+    asks for it and the answer cannot change within one activation.
+    """
+    global _LOGIN
+    if _LOGIN is not None:
+        return _LOGIN
     try:
-        return stream.run(
+        completed = stream.run(
             ("id", "-un"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label=_LABEL,
+            reason=stream.HiddenReason.PROTOCOL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
             progress=progress,
-        ).stdout.strip()
+        )
     except OSError:
-        return ""
+        _LOGIN = ""
+        return _LOGIN
+    _LOGIN = completed.stdout.strip()
+    return _LOGIN
 
 
 def _warn(message: str) -> None:

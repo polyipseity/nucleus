@@ -49,6 +49,14 @@ let
     "${pkgs.pkg-config}/share/aclocal"
   ];
 
+  # WHY the explicit GNU tool paths: autotools reads M4, SED, and GREP from the
+  # environment and would otherwise fall back to the host's BSD copies, which
+  # lack the GNU behavior the fork's probes assume; these name the same store
+  # tools buildToolsPath puts on PATH.
+  m4 = "${pkgs.gnum4}/bin/m4";
+  sed = "${pkgs.gnused}/bin/sed";
+  grep = "${pkgs.gnugrep}/bin/grep";
+
   cryptoPatchPath = ./patches/ntfs-3g-crypto.patch;
   rootbindirPatchPath = ./patches/ntfs-3g-rootbindir.patch;
   installHookPatchPath = ./patches/ntfs-3g-install-hook.patch;
@@ -85,6 +93,9 @@ let
       ntfs3gSrc.outPath
       buildToolsPath
       aclocalPath
+      m4
+      sed
+      grep
       clangBin
       clangxxBin
       cppFlags
@@ -110,6 +121,9 @@ in
           inherit
             buildToolsPath
             aclocalPath
+            m4
+            sed
+            grep
             cppFlags
             linkFlags
             configureFlags

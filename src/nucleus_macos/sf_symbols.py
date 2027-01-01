@@ -49,8 +49,9 @@ def run(argv: Sequence[str]) -> int:
 def _extract(plutil: str, bundle: Path) -> list[str]:
     """Return the raw ``symbols`` keys from one bundle's availability plist."""
     plist = bundle / "Contents/Resources/name_availability.plist"
-    completed = _support.run(
-        (plutil, "-extract", "symbols", "raw", "-o", "-", str(plist))
+    completed = _support.capture(
+        (plutil, "-extract", "symbols", "raw", "-o", "-", str(plist)),
+        label=NAME,
     )
     if completed.returncode != 0:
         _support.fail(NAME, f"failed to read {plist}: {completed.stderr.strip()}")

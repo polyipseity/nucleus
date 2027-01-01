@@ -105,8 +105,9 @@ def _plist(hotkey: str, work: Path) -> Path:
     if bool(override):
         return Path(override)
     plist = work / "full.plist"
-    completed = _support.run(
-        (_support.DEFAULTS, "export", "com.apple.symbolichotkeys", "-")
+    completed = _support.capture(
+        (_support.DEFAULTS, "export", "com.apple.symbolichotkeys", "-"),
+        label=NAME,
     )
     if completed.returncode != 0:
         _support.fail(NAME, f"failed to read symbolic hotkey {hotkey}.")
@@ -119,7 +120,7 @@ def _value_plist(hotkey: str, default_entry: str, work: Path) -> Path:
     default_plist = work / f"default-{hotkey}.plist"
     default_plist.write_text(_HEADER + default_entry + "\n" + _FOOTER, encoding="utf-8")
     value_plist = work / f"value-{hotkey}.plist"
-    completed = _support.run(
+    completed = _support.capture(
         (
             _support.PLUTIL,
             "-extract",
@@ -128,10 +129,11 @@ def _value_plist(hotkey: str, default_entry: str, work: Path) -> Path:
             "-o",
             str(value_plist),
             str(default_plist),
-        )
+        ),
+        label=NAME,
     )
     if completed.returncode != 0:
-        completed = _support.run(
+        completed = _support.capture(
             (
                 _support.PLUTIL,
                 "-extract",
@@ -140,7 +142,8 @@ def _value_plist(hotkey: str, default_entry: str, work: Path) -> Path:
                 "-o",
                 str(value_plist),
                 str(default_plist),
-            )
+            ),
+            label=NAME,
         )
     if completed.returncode != 0:
         _support.fail(NAME, f"failed to build the default value for hotkey {hotkey}.")
@@ -150,7 +153,7 @@ def _value_plist(hotkey: str, default_entry: str, work: Path) -> Path:
 def _entry(hotkey: str, plist: Path, value_plist: Path, work: Path) -> Path:
     """Return the enabled entry, seeding only the fields the system consumes."""
     entry = work / f"entry-{hotkey}.plist"
-    completed = _support.run(
+    completed = _support.capture(
         (
             _support.PLUTIL,
             "-extract",
@@ -159,7 +162,8 @@ def _entry(hotkey: str, plist: Path, value_plist: Path, work: Path) -> Path:
             "-o",
             str(entry),
             str(plist),
-        )
+        ),
+        label=NAME,
     )
     value = value_plist.read_text(encoding="utf-8")
     if completed.returncode != 0:
@@ -170,8 +174,8 @@ def _entry(hotkey: str, plist: Path, value_plist: Path, work: Path) -> Path:
         _checked(NAME, _support.PLUTIL, "-insert", "value", "-xml", value, str(entry))
         return entry
     has_value = (
-        _support.run(
-            (_support.PLUTIL, "-extract", "value", "raw", str(entry))
+        _support.capture(
+            (_support.PLUTIL, "-extract", "value", "raw", str(entry)), label=NAME
         ).returncode
         == 0
     )

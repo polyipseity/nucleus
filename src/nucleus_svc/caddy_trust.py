@@ -144,11 +144,13 @@ def _attempt(
         # WHY env: the elevated child needs the same PATH, or it cannot find caddy.
         argv = (*sudo_prefix, "env", f"PATH={os.environ['PATH']}", *argv)
     try:
+        # WHY PROTOCOL: caddy trust answers with a machine-readable receipt,
+        # which is a probe answer rather than progress, so it stays out of the log.
         completed = stream.run(
             argv,
             display=stream.Display.HIDDEN,
             label=NAME,
-            reason=stream.HiddenReason.BACKGROUND,
+            reason=stream.HiddenReason.PROTOCOL,
             check=False,
             report=report,
             stage=stage,

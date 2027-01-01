@@ -83,7 +83,7 @@ def test_the_sudo_path_elevates_with_the_live_path(
         """Record the invocation and succeed."""
         assert options["check"] is False
         assert options["display"] is stream.Display.HIDDEN
-        assert options["reason"] is stream.HiddenReason.BACKGROUND
+        assert options["reason"] is stream.HiddenReason.PROTOCOL
         assert options["label"] == "caddy-trust"
         seen.append(argv)
         return _Completed(True)
@@ -272,3 +272,24 @@ def test_an_untrusted_user_ca_reports_the_manual_command(
 
     assert caddy_trust.run(("user",), sudo_prefix=()) == 2
     assert "local CA trust did not take" in capsys.readouterr().err
+
+
+def test_the_child_json_is_a_hidden_protocol_child_and_the_status_line_remains(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The caddy trust JSON answer is hidden, while success still reports one line."""
+    _stub_caddy(monkeypatch)
+    monkeypatch.setattr(caddy_trust, "_answering", lambda address: True)
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> _Completed:
+        """Record one hidden child invocation and succeed."""
+        seen.append((tuple(argv), options))
+        return _Completed(True)
+
+    monkeypatch.setattr(caddy_trust.stream, "run", fake_run)
+
+    assert caddy_trust.run(("sudo",), sudo_prefix=("sudo",)) == 0
+    assert "local CA trusted successfully" in capsys.readouterr().out
+    assert seen[0][1]["display"] is stream.Display.HIDDEN
+    assert seen[0][1]["reason"] is stream.HiddenReason.PROTOCOL

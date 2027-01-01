@@ -1,7 +1,6 @@
 """Converging the managed uv tool set."""
 
 import re
-import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,6 +30,9 @@ _LISTED = re.compile(
 
 """The prefix that marks a pin taken from a node of ``src/flake.lock``."""
 _FLAKE_PREFIX = "flake:"
+
+"""The leading implementation-version key of one ``uv python list`` line."""
+_INSTALLED_PYTHON = re.compile(r"^(?:cpython|pypy|graalpy|pyodide)-(\d+\.\d+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,21 +97,60 @@ def _desired(document: str) -> dict[str, Row]:
 
 
 def _install_pythons(uv: str, rows: Mapping[str, Row]) -> None:
-    """Install the Python version each tool asks for before any tool install.
+    """Install each Python version a tool asks for, skipping one already present.
 
-    WHY the failure is tolerated: uv emits a cosmetic "Failed to patch install
+    WHY the install is hidden: uv emits a cosmetic "Failed to patch install
     name" warning on macOS 15+ when installing an older CPython, which changes
-    nothing, and a version already present or unavailable here surfaces again at
-    the tool install below.
+    nothing and is not a failure. A non-zero exit is still reported and fails the
+    step.
     """
+    versions: list[str] = []
     for row in rows.values():
-        if row.python:
-            stream.run(
-                (uv, "python", "install", row.python),
-                display=stream.Display.LIVE,
+        if row.python and row.python not in versions:
+            versions.append(row.python)
+    if not versions:
+        return
+    installed = _installed_pythons(uv)
+    for version in versions:
+        if version in installed:
+            continue
+        argv = (uv, "python", "install", version)
+        completed = stream.run(
+            argv,
+            display=stream.Display.HIDDEN,
+            label=_LABEL,
+            reason=stream.HiddenReason.BACKGROUND,
+            check=False,
+        )
+        if not completed.ok:
+            console.error(
+                f"'{' '.join(argv)}' failed",
                 label=_LABEL,
-                check=False,
+                code=max(completed.returncode, 1),
             )
+
+
+def _installed_pythons(uv: str) -> set[str]:
+    """Return the major.minor versions of every Python uv reports installed.
+
+    WHY a failed listing reads as empty: the install that follows reports its own
+    failure, so a probe that cannot answer does not hide a broken uv.
+    """
+    completed = stream.run(
+        (uv, "python", "list", "--only-installed"),
+        display=stream.Display.HIDDEN,
+        label=_LABEL,
+        reason=stream.HiddenReason.PROTOCOL,
+        check=False,
+    )
+    versions: set[str] = set()
+    if not completed.ok:
+        return versions
+    for line in completed.stdout.splitlines():
+        found = _INSTALLED_PYTHON.match(line)
+        if found is not None:
+            versions.add(found.group(1))
+    return versions
 
 
 def _recorded(uv: str) -> dict[str, str]:
@@ -121,11 +162,10 @@ def _recorded(uv: str) -> dict[str, str]:
     """
     completed = stream.run(
         (uv, "tool", "list"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label=_LABEL,
+        reason=stream.HiddenReason.PROTOCOL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     recorded: dict[str, str] = {}
     for line in completed.stdout.splitlines():

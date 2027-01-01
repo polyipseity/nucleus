@@ -158,8 +158,9 @@ def test_a_python_version_is_installed_before_any_tool(
     calls = _capture(monkeypatch)
 
     assert _invoke(_argv([{"name": "toolkit", "python": "3.13"}])) == 0
-    assert calls[0] == ("/nix/uv", "python", "install", "3.13")
-    assert calls[2] == (
+    assert calls[0] == ("/nix/uv", "python", "list", "--only-installed")
+    assert calls[1] == ("/nix/uv", "python", "install", "3.13")
+    assert calls[3] == (
         "/nix/uv",
         "tool",
         "install",
@@ -168,6 +169,93 @@ def test_a_python_version_is_installed_before_any_tool(
         "3.13",
         "toolkit==1.0",
     )
+
+
+def test_an_installed_python_version_is_not_reinstalled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A Python uv already reports installed is skipped, not installed again."""
+    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"toolkit": "1.0"}})
+    listed = ("/nix/uv", "python", "list", "--only-installed")
+    calls = _capture(
+        monkeypatch,
+        {
+            listed: process.Completed(
+                listed,
+                0,
+                "cpython-3.13.15-macos-aarch64-none /Users/demo/.local/bin/python3.13\n",
+                "",
+            )
+        },
+    )
+
+    assert _invoke(_argv([{"name": "toolkit", "python": "3.13"}])) == 0
+    assert ("/nix/uv", "python", "install", "3.13") not in calls
+    assert calls == [
+        listed,
+        ("/nix/uv", "tool", "list"),
+        (
+            "/nix/uv",
+            "tool",
+            "install",
+            "--no-build",
+            "--python",
+            "3.13",
+            "toolkit==1.0",
+        ),
+    ]
+
+
+def test_a_python_install_is_hidden_and_a_failure_fails_the_step(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The cosmetic install warning is hidden, while a non-zero install fails."""
+    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"toolkit": "1.0"}})
+    install = ("/nix/uv", "python", "install", "3.13")
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one invocation, failing the Python install."""
+        call = tuple(argv)
+        seen.append((call, options))
+        if call == install:
+            return process.Completed(
+                call, 7, "warning: Failed to patch install name", ""
+            )
+        return process.Completed(call, 0, "", "")
+
+    monkeypatch.setattr(stream, "run", fake)
+
+    assert _invoke(_argv([{"name": "toolkit", "python": "3.13"}])) == 7
+    assert "failed" in capsys.readouterr().err
+    options = next(options for argv, options in seen if argv == install)
+    assert options["display"] is stream.Display.HIDDEN
+    assert options["check"] is False
+
+
+def test_uv_probes_are_hidden(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The Python and tool listings are parsed probes, so they stay out of the log."""
+    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"toolkit": "1.0"}})
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one invocation and answer success."""
+        call = tuple(argv)
+        seen.append((call, options))
+        return process.Completed(call, 0, "", "")
+
+    monkeypatch.setattr(stream, "run", fake)
+
+    assert _invoke(_argv([{"name": "toolkit", "python": "3.13"}])) == 0
+    for probe in (
+        ("/nix/uv", "python", "list", "--only-installed"),
+        ("/nix/uv", "tool", "list"),
+    ):
+        options = next(options for argv, options in seen if argv == probe)
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["reason"] is stream.HiddenReason.PROTOCOL
 
 
 def test_an_unmanaged_tool_is_uninstalled(

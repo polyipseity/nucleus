@@ -279,3 +279,23 @@ def test_step_07_still_validates_an_exempt_file_that_names_a_schema(
         str(settings),
     )
     assert captured.err == ""
+
+
+def test_the_app_registry_approval_text_carries_no_parentheses_or_semicolons() -> None:
+    """Manual approval instructions are one clean line, and Chrome Remote is manual."""
+    root = Path(__file__).resolve().parents[4]
+    document = json.loads(
+        (root / "src/nucleus_integrations/apps.json").read_text(encoding="utf-8")
+    )
+    chrome = document["Chrome Remote Desktop Host"]["hosts"]["MacBook"]
+    assert chrome["kind"] == "manual"
+    assert "autostartEnabled" not in chrome
+    for name, entry in document.items():
+        if name.startswith("$"):
+            continue
+        for host_name, host in entry.get("hosts", {}).items():
+            if not isinstance(host, dict):
+                continue
+            text = host.get("approvalInstructions", "")
+            assert "(" not in text, (name, host_name)
+            assert ";" not in text, (name, host_name)

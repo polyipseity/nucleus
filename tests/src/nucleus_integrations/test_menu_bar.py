@@ -1,5 +1,6 @@
 """Tests for the menu-bar icon convergence and its three write kinds."""
 
+import types
 from pathlib import Path
 
 import pytest
@@ -169,8 +170,9 @@ def test_manual_menu_bar_entries_print_one_line(
     lines = [line for line in capsys.readouterr().err.splitlines() if "manual" in line]
     assert len(lines) == 1
     assert lines[0].endswith(
-        "3 manual entries need setting in the app, Hand, Parsec, WeChat"
+        "3 manual menu bar entries need setting: Hand, Parsec, WeChat"
     )
+    assert "(" not in lines[0] and ";" not in lines[0]
 
 
 def test_a_single_manual_menu_bar_entry_reads_as_one_entry(
@@ -184,7 +186,7 @@ def test_a_single_manual_menu_bar_entry_reads_as_one_entry(
 
     assert menu_bar.run(("apply",), root=root) == 0
     assert capsys.readouterr().err.endswith(
-        "1 manual entry needs setting in the app, Hand\n"
+        "1 manual menu bar entry needs setting: Hand\n"
     )
 
 
@@ -457,3 +459,25 @@ def test_non_root_defaults_write_pins_empty_stdin(
     assert len(seen) == 1
     assert seen[0]["input"] == ""
     assert seen[0].get("stdio", stream.Stdio.PIPE) is not stream.Stdio.INHERIT
+
+
+def test_the_console_user_probe_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The /dev/console stat answer is a hidden protocol probe."""
+    monkeypatch.setattr(menu_bar, "_CONSOLE", None)
+    monkeypatch.setattr(
+        menu_bar.os, "stat", lambda _path: types.SimpleNamespace(st_uid=501)
+    )
+    seen: list[dict[str, object]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> _Completed:
+        """Record one probe and answer the console user."""
+        del argv
+        seen.append(options)
+        return _Completed(0, "demo\n")
+
+    monkeypatch.setattr(menu_bar.stream, "run", fake_run)
+
+    assert menu_bar._console_user() == ("demo", 501)
+    assert seen[0]["display"] is stream.Display.HIDDEN
+    assert seen[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert seen[0]["input"] == ""

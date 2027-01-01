@@ -33,9 +33,6 @@ _COMMAND = "post-activation-user-jobs"
 """The environment variable that puts the package parent on the child's path."""
 _PATH_ENV = "PYTHONPATH"
 
-"""The noun the count line uses, so its wording lives in one place."""
-_JOB = "post-activation user jobs"
-
 """The line a run opens with when the host declares no job."""
 _NO_JOB = "no job for this host"
 
@@ -94,7 +91,7 @@ def run(
         if job.name in names:
             _fail(f"the job name {job.name!r} is declared more than once")
         names.add(job.name)
-    _emit(f"{_JOB}: {len(jobs)}")
+    _emit(f"running {len(jobs)} {'job' if len(jobs) == 1 else 'jobs'}")
     source = _source_root(package)
     # WHY the whole loop at once: a cancelled job leaves the terminal in whatever
     # state it reached, and a list that stops at its second job must be repaired

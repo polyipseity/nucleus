@@ -66,6 +66,9 @@ _RUN_KEY = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
 """The value-name prefix that keeps our Run entry distinct from an app's own."""
 _RUN_PREFIX = "nucleus-"
 
+"""The resolved console LaunchAgents directory, cached once per run."""
+_LAUNCHAGENTS_DIR: Path | None = None
+
 
 class RegistryError(Exception):
     """Raised when the registry cannot be read or an entry cannot converge."""
@@ -153,41 +156,48 @@ def _launchagents_dir(
 
     WHY the console user: this runs as root under a system activation, where the
     home directory is the root user's, so a plist written from it would land in
-    the wrong Library.
+    the wrong Library. WHY cached: every app asks for the same directory, and
+    resolving it per app repeats two probes for one answer.
     """
+    global _LAUNCHAGENTS_DIR
+    if _LAUNCHAGENTS_DIR is not None:
+        return _LAUNCHAGENTS_DIR
     try:
         completed = stream.run(
             ("/usr/bin/stat", "-f%Su", "/dev/console"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label="autostart",
+            reason=stream.HiddenReason.PROTOCOL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
         )
     except OSError:
-        return _home() / "Library/LaunchAgents"
+        _LAUNCHAGENTS_DIR = _home() / "Library/LaunchAgents"
+        return _LAUNCHAGENTS_DIR
     user = completed.stdout.strip()
     if not user or user == "root":
-        return _home() / "Library/LaunchAgents"
+        _LAUNCHAGENTS_DIR = _home() / "Library/LaunchAgents"
+        return _LAUNCHAGENTS_DIR
     try:
         record = stream.run(
             ("/usr/bin/dscl", ".", "-read", f"/Users/{user}", "NFSHomeDirectory"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label="autostart",
+            reason=stream.HiddenReason.PROTOCOL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
         )
     except OSError:
-        return _home() / "Library/LaunchAgents"
+        _LAUNCHAGENTS_DIR = _home() / "Library/LaunchAgents"
+        return _LAUNCHAGENTS_DIR
     fields = record.stdout.split()
     if len(fields) >= 2 and fields[1]:
-        return Path(fields[1]) / "Library/LaunchAgents"
-    return _home() / "Library/LaunchAgents"
+        _LAUNCHAGENTS_DIR = Path(fields[1]) / "Library/LaunchAgents"
+        return _LAUNCHAGENTS_DIR
+    _LAUNCHAGENTS_DIR = _home() / "Library/LaunchAgents"
+    return _LAUNCHAGENTS_DIR
 
 
 def _label(bundle_id: str) -> str:
@@ -277,11 +287,10 @@ def _fskit_registered(
     try:
         completed = stream.run(
             ("/usr/bin/pluginkit", "-m", "-v", "-i", bundle_id),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label="autostart",
+            reason=stream.HiddenReason.PROTOCOL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
         )
@@ -297,11 +306,10 @@ def _extension_present(
     try:
         completed = stream.run(
             ("/usr/bin/systemextensionsctl", "list"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label="autostart",
+            reason=stream.HiddenReason.PROTOCOL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
         )
@@ -388,11 +396,10 @@ def _run_value_present(
     """Report whether our Run-key value exists for one app."""
     completed = stream.run(
         ("/usr/bin/env", "reg", "query", _RUN_KEY, "/v", f"{_RUN_PREFIX}{key}"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label="autostart",
+        reason=stream.HiddenReason.PROTOCOL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
         report=report,
         stage=stage,
     )
@@ -419,8 +426,6 @@ def _converge_run_key(
             display=stream.Display.LIVE,
             label="autostart",
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
         )
@@ -445,8 +450,6 @@ def _converge_run_key(
         display=stream.Display.LIVE,
         label="autostart",
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
         report=report,
         stage=stage,
     )

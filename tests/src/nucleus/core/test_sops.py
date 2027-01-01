@@ -569,3 +569,86 @@ def test_decrypt_threads_report_and_stage_to_the_default_runner(
         == _PLAINTEXT
     )
     assert seen == [(report, "post-apply", progress)]
+
+
+def test_registration_hides_the_derived_recipient_and_rewrap_output(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Registration prints its status lines, never the recipient ssh-to-age answers."""
+    repo = _registration_repo(tmp_path)
+    host_key = _host_key(tmp_path)
+    ssh_to_age = tmp_path / "ssh-to-age"
+    ssh_to_age.write_text(
+        f"#!/bin/sh\nprintf '%s\\n' '{_MACHINE_RECIPIENT}'\n", encoding="utf-8"
+    )
+    ssh_to_age.chmod(0o755)
+    sops_binary = tmp_path / "sops"
+    sops_binary.write_text(
+        "#!/bin/sh\n"
+        "printf '%s\\n' 'rewrapped-output'\n"
+        "printf '%s\\n' 'rewrapped-error' >&2\n",
+        encoding="utf-8",
+    )
+    sops_binary.chmod(0o755)
+
+    sops.register_machine_age_key(
+        repo,
+        host_public_key=host_key,
+        ssh_to_age=str(ssh_to_age),
+        sops=str(sops_binary),
+    )
+
+    captured = capsys.readouterr()
+    assert _MACHINE_RECIPIENT in (repo / ".sops.yaml").read_text(encoding="utf-8")
+    assert "registering machine age key in .sops.yaml" in captured.out
+    assert "machine age key registered and SOPS files rewrapped." in captured.out
+    assert _MACHINE_RECIPIENT not in captured.out
+    assert "rewrapped-output" not in captured.out
+    assert "rewrapped-error" not in captured.err
+
+
+def test_the_invoking_user_lookup_is_hidden_and_runs_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The id probe is hidden and cached, so one run asks who is invoking once."""
+    monkeypatch.setattr(sops, "_LOGIN", None)
+    seen: list[tuple[tuple[str, ...], Mapping[str, object]]] = []
+
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one invocation and answer the login name."""
+        seen.append((tuple(argv), options))
+        return process.Completed(tuple(argv), 0, "tester\n", "")
+
+    monkeypatch.setattr(sops.stream, "run", fake_run)
+
+    assert sops._current_login() == "tester"
+    assert sops._current_login() == "tester"
+    assert len(seen) == 1
+    argv, options = seen[0]
+    assert argv == ("id", "-un")
+    assert options["display"] is stream.Display.HIDDEN
+    assert options["reason"] is stream.HiddenReason.PROTOCOL
+
+
+def test_the_user_home_probe_is_hidden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The getent and dscl lookups never echo a passwd line or NFSHomeDirectory."""
+    home = tmp_path / "homes" / "alice"
+    home.mkdir(parents=True)
+    monkeypatch.setattr(sops, "_which", lambda name: name == "getent")
+    seen: list[tuple[tuple[str, ...], Mapping[str, object]]] = []
+
+    def fake_run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one invocation and answer the passwd record."""
+        seen.append((tuple(argv), options))
+        return process.Completed(
+            tuple(argv), 0, f"alice:x:501:501::{home}:/bin/zsh\n", ""
+        )
+
+    monkeypatch.setattr(sops.stream, "run", fake_run)
+
+    assert sops._user_home("alice") == home
+    assert seen[0][0] == ("getent", "passwd", "alice")
+    assert seen[0][1]["display"] is stream.Display.HIDDEN
+    assert seen[0][1]["reason"] is stream.HiddenReason.PROTOCOL

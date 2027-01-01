@@ -31,3 +31,17 @@ def test_the_build_tools_provide_gm4_gnused_and_gnugrep() -> None:
     tools = set(listed.group(1).split())
 
     assert {"gnum4", "gnugrep", "gnused"} <= tools
+
+
+def test_the_gnu_tool_paths_reach_the_build_environment_and_fingerprint() -> None:
+    """M4, SED, and GREP name the store tools and gate a rebuild when they change."""
+    text = _NTFS3G_NIX.read_text(encoding="utf-8")
+
+    assert 'm4 = "${pkgs.gnum4}/bin/m4";' in text
+    assert 'sed = "${pkgs.gnused}/bin/sed";' in text
+    assert 'grep = "${pkgs.gnugrep}/bin/grep";' in text
+    assert "      m4\n      sed\n      grep\n      clangBin" in text
+    assert (
+        "            m4\n            sed\n            grep\n            cppFlags"
+        in text
+    )

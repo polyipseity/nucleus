@@ -1,6 +1,5 @@
 """Verifying the 7z CLI and the Keka application registration on macOS."""
 
-import sys
 from pathlib import Path
 
 from nucleus.core import cli as core_cli
@@ -57,11 +56,10 @@ def _functional(seven_zip: str) -> bool:
     try:
         completed = stream.run(
             (seven_zip, "--help"),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
             label=_LABEL,
+            reason=stream.HiddenReason.PROTOCOL,
             check=False,
-            out=sys.stderr,
-            err=sys.stderr,
         )
     except OSError:
         return False

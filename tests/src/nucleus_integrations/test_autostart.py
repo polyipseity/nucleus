@@ -295,20 +295,22 @@ def test_a_run_key_path_expands_before_it_is_written(
 class _Completed:
     """A stand-in for a finished subprocess with a chosen exit status."""
 
-    def __init__(self, returncode: int) -> None:
-        """Record the exit status the caller should see."""
+    def __init__(self, returncode: int, stdout: str = "") -> None:
+        """Record the exit status and output the caller should see."""
         self.returncode = returncode
-        self.stdout = ""
+        self.stdout = stdout
         self.stderr = ""
 
 
-def test_autostart_commands_are_live(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Registry queries and writes stay live and carry the autostart label."""
+def test_autostart_queries_are_hidden_and_writes_stay_live(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Registry queries are hidden probes while the Run-key writes stream."""
     seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def fake_run(argv: tuple[str, ...], **options: object) -> _Completed:
         """Record one child invocation and answer success."""
-        seen.append((argv, options))
+        seen.append((tuple(argv), options))
         return _Completed(0)
 
     monkeypatch.setattr(autostart.stream, "run", fake_run)
@@ -323,9 +325,45 @@ def test_autostart_commands_are_live(monkeypatch: pytest.MonkeyPatch) -> None:
     }
     assert autostart._run_value_present("Telegram") is True
     autostart._converge_run_key(entry, True)
-    assert any("query" in argv for argv, _ in seen)
-    assert any("add" in argv for argv, _ in seen)
+    query = next(options for argv, options in seen if "query" in argv)
+    add = next(options for argv, options in seen if "add" in argv)
+    assert query["display"] is stream.Display.HIDDEN
+    assert query["reason"] is stream.HiddenReason.PROTOCOL
+    assert query["label"] == "autostart"
+    assert query["check"] is False
+    assert add["display"] is stream.Display.LIVE
+    assert add["label"] == "autostart"
+    assert add["check"] is False
+
+
+def test_the_console_user_probe_is_hidden_and_cached(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """stat and dscl are hidden probes, and one run resolves the user once."""
+    monkeypatch.setattr(autostart, "_LAUNCHAGENTS_DIR", None)
+    home = tmp_path / "home"
+    home.mkdir()
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> _Completed:
+        """Record one probe and answer the console user and their home."""
+        seen.append((tuple(argv), options))
+        if argv[0] == "/usr/bin/stat":
+            return _Completed(0, "demo\n")
+        return _Completed(0, f"NFSHomeDirectory: {home}\n")
+
+    monkeypatch.setattr(autostart.stream, "run", fake_run)
+
+    first = autostart._launchagents_dir()
+    second = autostart._launchagents_dir()
+
+    assert first == second == home / "Library/LaunchAgents"
+    assert [argv for argv, _ in seen] == [
+        ("/usr/bin/stat", "-f%Su", "/dev/console"),
+        ("/usr/bin/dscl", ".", "-read", "/Users/demo", "NFSHomeDirectory"),
+    ]
     for _argv, options in seen:
-        assert options["display"] is stream.Display.LIVE
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["reason"] is stream.HiddenReason.PROTOCOL
         assert options["label"] == "autostart"
         assert options["check"] is False

@@ -152,12 +152,11 @@ def _console_user(
     # must not reach it.
     completed = stream.run(
         ("/usr/bin/stat", "-f%Su", "/dev/console"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label="menu-bar",
+        reason=stream.HiddenReason.PROTOCOL,
         input="",
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
         report=report,
         stage=stage,
     )
@@ -452,12 +451,12 @@ def _report_manual(names: Sequence[str]) -> None:
     listed = ", ".join(sorted(names))
     if len(names) == 1:
         console.warn(
-            f"1 manual entry needs setting in the app, {listed}", label="menu-bar"
+            f"1 manual menu bar entry needs setting: {listed}", label="menu-bar"
         )
         return
     count = len(names)
     console.warn(
-        f"{count} manual entries need setting in the app, {listed}", label="menu-bar"
+        f"{count} manual menu bar entries need setting: {listed}", label="menu-bar"
     )
 
 

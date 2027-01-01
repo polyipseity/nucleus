@@ -134,6 +134,9 @@ def _document(tmp_path: Path) -> dict[str, str]:
         "ntfs3gSrc": str(source),
         "cc": "/nix/store/clang/bin/clang",
         "cxx": "/nix/store/clang/bin/clang++",
+        "m4": "/nix/store/m4/bin/m4",
+        "sed": "/nix/store/sed/bin/sed",
+        "grep": "/nix/store/grep/bin/grep",
         "cppFlags": "-I/usr/local/include/fuse -D_FILE_OFFSET_BITS=64",
         "linkFlags": _LINK_FLAGS,
         "configureFlags": (
@@ -375,6 +378,11 @@ def test_the_build_document_maps_every_input(tmp_path: Path) -> None:
     assert build.aclocal_path == document["aclocalPath"]
     assert build.source == Path(document["ntfs3gSrc"])
     assert (build.cc, build.cxx) == (document["cc"], document["cxx"])
+    assert (build.m4, build.sed, build.grep) == (
+        document["m4"],
+        document["sed"],
+        document["grep"],
+    )
     assert build.cpp_flags == document["cppFlags"]
     assert build.link_flags == document["linkFlags"]
     assert build.configure_flags == document["configureFlags"]
@@ -482,6 +490,9 @@ def test_a_stale_install_runs_every_stage_and_records_it(
     ]
     assert stages.calls[9][1]["LDFLAGS"] == ""
     assert stages.calls[9][1]["CC"] == document["cc"]
+    assert stages.calls[9][1]["M4"] == document["m4"]
+    assert stages.calls[9][1]["SED"] == document["sed"]
+    assert stages.calls[9][1]["GREP"] == document["grep"]
     assert stages.calls[9][1]["SDKROOT"] == document["sdkRoot"]
     assert (
         stages.calls[9][1]["DEVELOPER_DIR_arm64_apple_darwin"]
@@ -527,6 +538,32 @@ def test_configure_is_invoked_by_its_absolute_path(
     configure = stages.calls[9][0]
     assert Path(configure[0]).is_absolute()
     assert Path(configure[0]).name == "configure"
+
+
+def test_the_start_and_completion_lines_name_one_log_path_spelling(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    provider: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Both lines resolve the log path the same way, so neither duplicates it."""
+    record = _state(monkeypatch, tmp_path, provider)
+    _record(record, _OTHER_FINGERPRINT, _DIGEST)
+    real = tmp_path / "real"
+    real.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(real)
+    monkeypatch.setattr(build_ntfs3g, "LOG_FILE", alias / "logs" / "ntfs-3g-build.log")
+    stages = Stage()
+    monkeypatch.setattr(build_ntfs3g, "_exec", stages)
+
+    assert build_ntfs3g.run((json.dumps(_document(tmp_path)),)) == 0
+
+    expected = str((real / "logs" / "ntfs-3g-build.log").resolve())
+    out = capsys.readouterr().out
+    assert f"building from source: build configuration changed, log {expected}" in out
+    assert f"build complete, log at {expected}" in out
+    assert str(alias) not in out
 
 
 def test_a_failing_stage_stops_the_build_and_records_nothing(

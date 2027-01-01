@@ -109,3 +109,32 @@ def test_a_bare_call_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> Non
     """The 7z store path is the whole contract."""
     assert _invoke(("verify-archiving-stack",)) == 2
     assert "usage: nucleus packages verify-archiving-stack" in capsys.readouterr().err
+
+
+def test_the_help_probe_is_hidden_and_its_usage_text_never_reaches_the_log(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The 7-Zip help text is a probe answer, not something to print."""
+    seven_zip = _binary(tmp_path)
+    keka = tmp_path / "Keka.app"
+    keka.mkdir()
+    _keka(monkeypatch, keka)
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one probe and answer with usage text."""
+        call = tuple(argv)
+        seen.append((call, options))
+        return process.Completed(call, 0, "7-Zip usage text\n", "")
+
+    monkeypatch.setattr(stream, "run", fake)
+
+    assert _invoke(("verify-archiving-stack", seven_zip)) == 0
+    assert seen[0][0] == (seven_zip, "--help")
+    assert seen[0][1]["display"] is stream.Display.HIDDEN
+    assert seen[0][1]["reason"] is stream.HiddenReason.PROTOCOL
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""

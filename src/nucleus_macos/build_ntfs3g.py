@@ -98,6 +98,9 @@ _KEYS = (
     "ntfs3gSrc",
     "cc",
     "cxx",
+    "m4",
+    "sed",
+    "grep",
     "cppFlags",
     "linkFlags",
     "configureFlags",
@@ -130,6 +133,9 @@ class Build:
     source: Path
     cc: str
     cxx: str
+    m4: str
+    sed: str
+    grep: str
     cpp_flags: str
     link_flags: str
     configure_flags: str
@@ -179,12 +185,13 @@ def run(
         identity = provider_identity(PROVIDER_ROOT, provider_version(PROVIDER_ROOT))
     except ProviderError as cause:
         _support.fail(_LABEL, str(cause))
-    _support.say(_LABEL, f"building from source: {reason}, log {LOG_FILE}")
+    log_path = LOG_FILE.resolve()
+    _support.say(_LABEL, f"building from source: {reason}, log {log_path}")
     code = _build(build, digest, identity, report=report, stage=stage)
     if code != 0:
-        _support.error(_LABEL, f"BUILD FAILED, exit {code}, see {LOG_FILE.resolve()}")
+        _support.error(_LABEL, f"BUILD FAILED, exit {code}, see {log_path}")
         return code
-    _support.say(_LABEL, f"build complete, log at {LOG_FILE.resolve()}")
+    _support.say(_LABEL, f"build complete, log at {log_path}")
     return 0
 
 
@@ -364,6 +371,9 @@ def _inputs(document: str) -> Build:
         source=Path(fields["ntfs3gSrc"]),
         cc=fields["cc"],
         cxx=fields["cxx"],
+        m4=fields["m4"],
+        sed=fields["sed"],
+        grep=fields["grep"],
         cpp_flags=fields["cppFlags"],
         link_flags=fields["linkFlags"],
         configure_flags=fields["configureFlags"],
@@ -429,7 +439,10 @@ def _environment(build: Build) -> dict[str, str]:
 
     WHY PATH is prepended and not replaced: nix gnumake must shadow BSD
     /usr/bin/make, which cannot parse the GNU Makefiles ./configure generates,
-    while the activation's own tools (patch and the rest) stay reachable.
+    while the activation's own tools (patch and the rest) stay reachable. WHY
+    M4, SED, and GREP are exported: autotools reads those variables and would
+    otherwise fall back to the host's BSD m4, sed, and grep, which lack the GNU
+    behavior the fork's probes assume.
     """
     environment = dict(os.environ)
     environment.pop("DEVELOPER_DIR", None)
@@ -442,9 +455,12 @@ def _environment(build: Build) -> dict[str, str]:
             "CXX": build.cxx,
             "CXXFLAGS": build.cxx_flags,
             "DEVELOPER_DIR_arm64_apple_darwin": build.sdk_dev_dir,
+            "GREP": build.grep,
             "LDFLAGS": build.link_flags,
+            "M4": build.m4,
             "PATH": f"{build.build_tools_path}:{environment['PATH']}",
             "SDKROOT": build.sdk_root,
+            "SED": build.sed,
         }
     )
     return environment
