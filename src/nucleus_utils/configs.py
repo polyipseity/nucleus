@@ -33,7 +33,10 @@ from nucleus.core.symlinks import SymlinkFlagError, protect_symlink, unprotect_s
 from nucleus_utils.spec import require_action
 
 """Public API of this module."""
-__all__ = ("run",)
+__all__ = (
+    "TOOLCHAINS",
+    "run",
+)
 
 
 class ConfigStepError(RuntimeError):

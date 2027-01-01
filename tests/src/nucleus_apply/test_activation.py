@@ -620,13 +620,18 @@ def test_provision_homebrew_gcc16_refuses_a_non_symlink(
     link.write_text("real file", encoding="utf-8")
     assert paths.apple_sdk_enhanced is not None
     target = paths.apple_sdk_enhanced / "usr" / "bin" / "gcc"
-    assert activation.provision_homebrew_gcc16(paths) == 1
-    expected = (
-        f"activation: refusing to replace non-symlink {link}, "
-        f"expected Homebrew-locatable gcc-16 symlink to {target}\n"
+    message = (
+        f"refusing to replace non-symlink {link}, "
+        f"expected Homebrew-locatable gcc-16 symlink to {target}"
     )
-    assert capsys.readouterr().err == expected
+    assert activation.provision_homebrew_gcc16(paths) == 1
+    assert capsys.readouterr().err == f"activation: {message}\n"
     assert link.read_text(encoding="utf-8") == "real file"
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert activation.provision_homebrew_gcc16(paths) == 1
+    expected = output.format_message("activation", message, paint=output.palette())
+    assert expected.startswith("\x1b[1mactivation\x1b[0m: ")
+    assert capsys.readouterr().err == f"{expected}\n"
 
 
 def test_remove_command_line_tools_passes_the_nix_log(
@@ -768,11 +773,10 @@ def test_configure_ssh_access_reports_absence_on_group_not_found(
     assert activation.configure_ssh_access(_paths(tmp_path)) == 0
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "activation: Group not found.\n" in captured.err
-    assert (
-        "ssh: com.apple.access_ssh group does not exist, already allowing all users.\n"
-        in captured.err
-    )
+    assert captured.err.splitlines() == [
+        "activation: Group not found.",
+        "ssh: com.apple.access_ssh group does not exist, already allowing all users.",
+    ]
     assert len(observed) == 1
     assert observed[0][1]["display"] is stream.Display.LIVE
     assert observed[0][1]["label"] == "activation"

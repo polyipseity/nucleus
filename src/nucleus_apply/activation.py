@@ -69,6 +69,7 @@ if sys.platform != "win32":
 
 """Public API of this module."""
 __all__ = (
+    "SSH",
     "ActivationPaths",
     "clear_finder_cache",
     "configure_app_autostart",
@@ -406,9 +407,16 @@ def provision_homebrew_gcc16(paths: ActivationPaths) -> int:
     )
     fs.ensure_dir(_HOMEBREW_BIN)
     if link.exists() and not link.is_symlink():
-        sys.stderr.write(
-            f"activation: refusing to replace non-symlink {link}, "
-            f"expected Homebrew-locatable gcc-16 symlink to {target}\n"
+        paint = output.palette_for(sys.stderr, sys.stderr)
+        output.write_line(
+            sys.stderr,
+            output.format_message(
+                stages.ACTIVATION.name,
+                f"refusing to replace non-symlink {link}, "
+                f"expected Homebrew-locatable gcc-16 symlink to {target}",
+                paint=paint,
+            )
+            + "\n",
         )
         return 1
     if link.is_symlink():
