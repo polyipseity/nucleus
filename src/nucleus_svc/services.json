@@ -400,7 +400,7 @@
         "type": "omitted"
       }
     },
-    "firing": "daemon"
+    "firing": "timer"
   },
   "hermes-agent": {
     "description": "AI agent gateway — messaging integrations (Telegram, Discord, ntfy) and cron jobs",

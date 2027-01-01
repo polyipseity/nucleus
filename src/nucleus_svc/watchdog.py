@@ -205,6 +205,7 @@ def test_instance(
     *,
     store: health_records.HealthStore,
     is_configured: bool,
+    service: Mapping[str, jsonio.JSON],
     host_entry: Mapping[str, jsonio.JSON],
     endpoint: Mapping[str, jsonio.JSON] | None = None,
     probe: Callable[[Mapping[str, jsonio.JSON]], bool | None] | None = None,
@@ -214,9 +215,10 @@ def test_instance(
     """Apply the rule table to one instance and return the rule that decided it.
 
     ``store`` is the scope-bound health store of the instance's registry row.
-    ``probe`` is the liveness probe, injected so a test can decide its answer.
-    It receives the endpoint and returns ``True``, ``False``, or ``None`` for
-    live, dead, and unknown.
+    ``service`` is the service entry, which owns the firing model; ``host_entry``
+    is its host-filtered entry. ``probe`` is the liveness probe, injected so a
+    test can decide its answer. It receives the endpoint and returns ``True``,
+    ``False``, or ``None`` for live, dead, and unknown.
     """
     adapter = _adapter(host_entry, report=report, stage=stage)
     if not adapter.enabled(target):
@@ -229,7 +231,7 @@ def test_instance(
     if store.field(instance, "state") == "not-loaded":
         _not_loaded(instance, store=store, report=report, stage=stage)
         return "not-loaded"
-    firing = _text(host_entry, "firing") or "daemon"
+    firing = registry.firing_kind(service)
     live = adapter.live(target)
     generation = adapter.generation(target)
     last_exit = adapter.last_exit(target)
@@ -289,6 +291,7 @@ def iteration(
                 target,
                 store=store,
                 is_configured=is_configured,
+                service=service,
                 host_entry=entry,
                 endpoint=endpoint,
                 probe=probe,

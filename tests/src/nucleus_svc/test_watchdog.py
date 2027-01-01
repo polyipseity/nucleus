@@ -21,12 +21,17 @@ __all__: tuple[str, ...] = ()
 """A native service entry the adapter resolves."""
 _NATIVE = {"type": "windows-native", "service": "nucleus-redis"}
 
-"""A timer entry, which is probed but never started when idle."""
+"""The service entry of a daemon."""
+_NATIVE_SERVICE = {"firing": "daemon"}
+
+"""A timer host entry, which is probed but never started when idle."""
 _TIMER = {
     "type": "windows-schtask",
     "taskPath": "\\nucleus\\sccache-gc",
-    "firing": "timer",
 }
+
+"""The service entry of a timer job."""
+_TIMER_SERVICE = {"firing": "timer"}
 
 
 class _Adapter:
@@ -114,7 +119,12 @@ def test_disabled_service_is_left_alone(
     adapter.enabled_answer = False
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
     )
 
     assert decision == "user-disabled"
@@ -131,7 +141,12 @@ def test_blocked_record_beats_revival(
     store.set_blocked("redis", "crash-loop", "restart-loop")
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
     )
 
     assert decision == "blocked"
@@ -148,7 +163,12 @@ def test_not_loaded_record_is_not_started(
     store.set_field("redis", "state", "not-loaded")
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
     )
 
     assert decision == "not-loaded"
@@ -163,7 +183,12 @@ def test_not_running_service_is_started(
     adapter.live_answer = False
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
     )
 
     assert decision == "started"
@@ -182,11 +207,42 @@ def test_idle_timer_is_probed_but_not_started(
         "\\nucleus\\sccache-gc",
         store=store,
         is_configured=True,
+        service=_TIMER_SERVICE,
         host_entry=_TIMER,
     )
 
     assert decision == "timer-idle"
     assert ("start", "\\nucleus\\sccache-gc") not in adapter.calls
+
+
+def test_a_timer_service_on_the_service_entry_is_not_started(
+    store: health_records.HealthStore,
+    adapters: dict[str, _Adapter],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The firing model lives on the service entry, so an idle timer is not started."""
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
+    adapter = adapters["adapter"]
+    adapter.live_answer = False
+    document = {
+        "sweep": {
+            "displayName": "Sweep",
+            "firing": "timer",
+            "logging": {"capture": "none"},
+            "hosts": {
+                "Windows": {
+                    "type": "windows-schtask",
+                    "taskPath": "\\nucleus\\sweep",
+                    "scope": "user",
+                }
+            },
+        }
+    }
+
+    decisions = watchdog.iteration(document)
+
+    assert decisions == ("sweep:timer-idle",)
+    assert ("start", "\\nucleus\\sweep") not in adapter.calls
 
 
 def test_ex_config_repairs_in_place(
@@ -198,7 +254,12 @@ def test_ex_config_repairs_in_place(
     adapter.last_exit_answer = watchdog.EX_CONFIG
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
     )
 
     assert decision == "repaired-config"
@@ -218,6 +279,7 @@ def test_failed_probe_repairs_in_place(
         "nucleus-redis",
         store=store,
         is_configured=False,
+        service=_NATIVE_SERVICE,
         host_entry=_NATIVE,
         endpoint={"host": "127.0.0.1", "port": 6379, "protocol": "tcp"},
         probe=lambda endpoint: False,
@@ -239,6 +301,7 @@ def test_unreadable_probe_does_not_restart(
         "nucleus-redis",
         store=store,
         is_configured=False,
+        service=_NATIVE_SERVICE,
         host_entry=_NATIVE,
         endpoint={"host": "127.0.0.1", "port": 6379, "protocol": "tcp"},
         probe=lambda endpoint: None,
@@ -258,7 +321,12 @@ def test_looping_service_is_blocked_and_stopped(
     store.set_field("redis", "restarts", [int(time.time())] * 10)
 
     decision = watchdog.test_instance(
-        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
     )
 
     assert decision == "looping"
@@ -277,7 +345,12 @@ def test_generation_change_counts_one_restart(
     adapter.generation_answer = 500
 
     watchdog.test_instance(
-        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
     )
 
     assert store.restart_count("redis") == 1
@@ -291,7 +364,12 @@ def test_first_observation_adopts_the_token(
     adapter.live_answer = True
 
     watchdog.test_instance(
-        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
     )
 
     assert store.field("redis", "generation") == 1
@@ -706,7 +784,12 @@ def test_a_live_observation_records_generation_once(
     monkeypatch.setattr(health_records.HealthStore, "set_field", recording_set_field)
 
     watchdog.test_instance(
-        "redis", "nucleus-redis", store=store, is_configured=False, host_entry=_NATIVE
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
     )
 
     assert generation_writes == [1]

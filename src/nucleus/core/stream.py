@@ -453,7 +453,7 @@ def _supervise(
         if progress is None or progress.closed:
             return
         text = progress.newest()
-        if text != "" and text != drawn:
+        if text and text != drawn:
             output.transient(
                 err_sink,
                 progress.identity,

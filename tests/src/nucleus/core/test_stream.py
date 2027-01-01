@@ -940,6 +940,8 @@ def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age(
     assert raised.value.code == 124
     assert time.monotonic() - started < 10
     assert "rebuild" in snapshots[0]
+    assert "\r\x1b[K" in snapshots[0]
+    assert "last output 0s ago  LOCK" in snapshots[0]
     assert "LOCK" in snapshots[0]
     assert "rebuild: LOCK" not in snapshots[0]
     assert snapshots[0].endswith("\r\x1b[K")
@@ -1845,6 +1847,33 @@ def test_an_interrupt_clears_the_transient_line(
     written = sink.getvalue()
     assert written.startswith("\r\x1b[K")
     assert " rebuild  0s  last output 0s ago  building\r\x1b[K" in written
+
+
+def test_timeout_erases_the_progress_row_before_raising(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A timeout clears the transient row before the child is ended."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    sink = io.StringIO()
+    with pytest.raises(TimeoutError):
+        stream.run(
+            _python("import time; print('building', flush=True); time.sleep(30)"),
+            display=stream.Display.LIVE,
+            label="apply",
+            stage="rebuild",
+            report=stream.Report(frozenset(), None),
+            timeout=5.0,
+            progress=_stage_progress(clock, 3600.0),
+            out=sink,
+            err=sink,
+        )
+    written = sink.getvalue()
+    assert "\r\x1b[K⠋ rebuild" in written
+    assert written.endswith("\r\x1b[K")
 
 
 def test_a_failed_hidden_stage_erases_the_line_before_the_summary(

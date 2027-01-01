@@ -20,6 +20,7 @@ __all__ = (
     "Registry",
     "Row",
     "configured_mounts",
+    "firing_kind",
     "gate_targets",
     "live_targets",
     "scope_of",
@@ -127,22 +128,22 @@ class Registry:
         """Return every row one registry entry stands for."""
         display = _display(value)
         platform = _host_entry(value)
-        firing_kind = _firing_kind(value)
+        kind = firing_kind(value)
         if platform.get("prefixMatch") is not True:
-            return (Row(key, display, platform, key, "live", firing_kind=firing_kind),)
+            return (Row(key, display, platform, key, "live", firing_kind=kind),)
         live = supervisor.live_instances(platform, self.sudo_prefix)
         configured = entries.configured_instance_ids(platform, self.mounts)
         rows: list[Row] = [
-            _instance_row(key, display, platform, instance, "live", firing_kind)
+            _instance_row(key, display, platform, instance, "live", kind)
             for instance in live
         ]
         rows.extend(
-            _instance_row(key, display, platform, instance, "configured", firing_kind)
+            _instance_row(key, display, platform, instance, "configured", kind)
             for instance in configured
             if instance not in live
         )
         if not live and not configured:
-            rows.append(Row(key, display, platform, key, "pseudo", firing_kind))
+            rows.append(Row(key, display, platform, key, "pseudo", kind))
         return tuple(rows)
 
     def _resolve_instance(self, name: str) -> Row:
@@ -159,15 +160,13 @@ class Registry:
         if found is None:
             return _error_row(name, "service not found in registry")
         key, value, platform = found
-        firing_kind = _firing_kind(value)
+        kind = firing_kind(value)
         if name in supervisor.live_instances(platform, self.sudo_prefix):
-            return _instance_row(
-                key, _display(value), platform, name, "live", firing_kind
-            )
+            return _instance_row(key, _display(value), platform, name, "live", kind)
         for expected in entries.configured_instance_ids(platform, self.mounts):
             if expected == name:
                 return _instance_row(
-                    key, _display(value), platform, name, "configured", firing_kind
+                    key, _display(value), platform, name, "configured", kind
                 )
         prefix = entries.text(platform, "service")
         return _error_row(
@@ -440,7 +439,7 @@ def _error_row(name: str, message: str) -> Row:
     )
 
 
-def _firing_kind(value: jsonio.JSON) -> str:
+def firing_kind(value: jsonio.JSON) -> str:
     """Return one filtered service row's firing model, ``daemon`` when it declares none.
 
     WHY the default: services.schema.json declares ``firing`` optional with the
