@@ -489,6 +489,7 @@ def _supervise(
             heartbeat,
             err_paint,
             None,
+            row_sink=err_sink,
         )
 
     def drain() -> None:
@@ -549,6 +550,7 @@ def _supervise(
                     raw=raw,
                     paint=paint,
                     tail=tail,
+                    row_sink=err_sink,
                 )
                 thread = threading.Thread(target=pump.run, daemon=True)
                 thread.start()
@@ -725,6 +727,7 @@ class _Pump:
         raw: list[str],
         paint: output.Palette,
         tail: _Tail | None,
+        row_sink: TextIO | None = None,
     ) -> None:
         """Bind the reader to its sinks, logs, label, and shared buffers."""
         self._pipe = pipe
@@ -737,6 +740,7 @@ class _Pump:
         self._raw = raw
         self._paint = paint
         self._tail = tail
+        self._row_sink = row_sink
         self._stopped = threading.Event()
         self._pending_cr = False
         self._close_lock = threading.Lock()
@@ -827,6 +831,7 @@ class _Pump:
             line,
             self._paint,
             self._stopped,
+            row_sink=self._row_sink,
         )
 
 
@@ -879,8 +884,15 @@ def _write_line(
     line: str,
     paint: output.Palette,
     stopped: threading.Event | None,
+    *,
+    row_sink: TextIO | None = None,
 ) -> None:
-    """Write one child line to every active sink atomically, prefixed only when labelled."""
+    """Write one child line to every active sink atomically, prefixed only when labelled.
+
+    ``row_sink`` names the stream the transient progress row is drawn on, which
+    is the error sink even when the line itself goes to stdout, so a console
+    line always erases the row ahead of it instead of printing over it.
+    """
     if label:
         plain = f"{label}: {line}\n" if line else f"{label}:\n"
         console = (
@@ -895,6 +907,8 @@ def _write_line(
         if stopped is not None and stopped.is_set():
             return
         if sink is not None and console is not None:
+            if row_sink is not None and output.has_transient(row_sink):
+                output.clear_transient(row_sink)
             output.write_line(sink, console)
         if log_handle is not None:
             log_handle.write(plain)
@@ -1082,4 +1096,4 @@ def _reap(
             continue
         return
     survivor = f"process {child.pid} survived SIGKILL and was left behind"
-    _write_line(err_sink, None, None, label, survivor, paint, None)
+    _write_line(err_sink, None, None, label, survivor, paint, None, row_sink=err_sink)

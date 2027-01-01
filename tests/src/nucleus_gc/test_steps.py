@@ -127,6 +127,34 @@ def test_existing_skip_wording_keeps_the_step_label(
     assert any(line.startswith("✓ system generations done in ") for line in lines)
 
 
+def test_a_host_without_journald_reports_its_step_not_applicable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A host without journald prints a skip line and no success frame."""
+    _without_root(monkeypatch)
+    monkeypatch.setattr(caches, "journald_available", lambda: False)
+    assert steps.run_steps(tmp_path, _options(journald_gc=True)) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "journald: not applicable (journald unavailable)" in lines
+    assert not any(line.startswith(("✓ journald", "✗ journald")) for line in lines)
+
+
+def test_scoop_reports_not_applicable_off_windows(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A host that is not Windows prints a skip line and no success frame."""
+    _without_root(monkeypatch)
+    monkeypatch.setattr(context, "is_windows", lambda: False)
+    assert steps.run_steps(tmp_path, _options(scoop_gc=True)) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "scoop: not applicable (Windows only)" in lines
+    assert not any(line.startswith(("✓ scoop", "✗ scoop")) for line in lines)
+
+
 def test_a_failing_step_does_not_stop_later_steps(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

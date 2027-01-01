@@ -184,28 +184,34 @@ def _running_ids(resolved: context.Context) -> tuple[str, ...]:
     if sys.platform == "darwin":
         utmctl = manifest.utmctl_path()
         probes = (
-            ((utmctl, "list"), True),
-            (("tart", "list"), False),
+            ((utmctl, "list"), manifest._utm_running_names),
+            (("tart", "list", "--format", "json"), manifest._tart_running_names),
         )
     else:
-        probes = ((("virsh", "list", "--name"), False),)
+        probes = ((("virsh", "list", "--name"), _line_names),)
     found: set[str] = set()
-    for argv, is_utm in probes:
+    for argv, running_names in probes:
         try:
             completed = _probe(argv)
         except OSError:
             continue
         if not completed.ok:
+            if argv[:3] == ("tart", "list", "--format"):
+                raise console.VmError(
+                    "tart list --format json failed, upgrade Tart to a release "
+                    "that supports --format json"
+                )
             raise console.VmError(
                 f"{Path(argv[0]).name} list failed with status {completed.returncode}"
             )
-        names = (
-            manifest._utm_running_names(completed.stdout)
-            if is_utm
-            else tuple(completed.stdout.split())
-        )
+        names = running_names(completed.stdout)
         found.update(name for name in names if name in known)
     return tuple(sorted(found))
+
+
+def _line_names(text: str) -> tuple[str, ...]:
+    """Return the non-empty names one per line, as ``virsh list --name`` prints."""
+    return tuple(line.strip() for line in text.splitlines() if line.strip())
 
 
 def _free_nbd() -> Path:

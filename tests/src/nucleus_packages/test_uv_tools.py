@@ -217,22 +217,48 @@ def test_a_python_install_is_hidden_and_a_failure_fails_the_step(
     seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def fake(argv: Sequence[str], **options: object) -> process.Completed:
-        """Record one invocation, failing the Python install."""
+        """Record one invocation, failing the Python install with a diagnostic."""
         call = tuple(argv)
         seen.append((call, options))
         if call == install:
             return process.Completed(
-                call, 7, "warning: Failed to patch install name", ""
+                call,
+                7,
+                "warning: Failed to patch install name",
+                "error: Failed to download cpython\nno interpreter matching 3.13\n",
             )
         return process.Completed(call, 0, "", "")
 
     monkeypatch.setattr(stream, "run", fake)
 
     assert _invoke(_argv([{"name": "toolkit", "python": "3.13"}])) == 7
-    assert "failed" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert (
+        "uv: error: '/nix/uv python install 3.13' failed: no interpreter matching 3.13"
+    ) in err
+    assert "Failed to patch install name" not in err
     options = next(options for argv, options in seen if argv == install)
     assert options["display"] is stream.Display.HIDDEN
     assert options["check"] is False
+
+
+def test_a_python_install_failure_bounds_the_diagnostic_line(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A very long stderr line is bounded in the reported install failure."""
+    _checkout(monkeypatch, tmp_path, lockfile={"uv": {"toolkit": "1.0"}})
+    install = ("/nix/uv", "python", "install", "3.13")
+    _capture(
+        monkeypatch,
+        {install: process.Completed(install, 7, "", f"\n{'x' * 400}\n")},
+    )
+
+    assert _invoke(_argv([{"name": "toolkit", "python": "3.13"}])) == 7
+    err = capsys.readouterr().err
+    assert "x" * 200 not in err
+    assert f"{'x' * 197}..." in err
 
 
 def test_uv_probes_are_hidden(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

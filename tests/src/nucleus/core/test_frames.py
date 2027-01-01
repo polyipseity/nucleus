@@ -1,10 +1,13 @@
 """Tests for the shared phase and step frame in ``nucleus.core.frames``."""
 
+import io
+import sys
 from collections.abc import Sequence
+from typing import override
 
 import pytest
 
-from nucleus.core import frames
+from nucleus.core import frames, output
 from nucleus.core.identity import Identity
 from nucleus.core.progress import Progress
 
@@ -136,3 +139,37 @@ def test_a_step_reports_a_failure_without_progress(
     with frames.Step(_SWITCH, suppress=True) as step:
         step.fail()
     assert "✗ switch configuration failed after" in capsys.readouterr().out
+
+
+class _Terminal(io.StringIO):
+    """A text buffer that reports itself as a terminal."""
+
+    @override
+    def isatty(self) -> bool:
+        """Claim to be a terminal."""
+        return True
+
+
+def test_a_step_exit_erases_an_stderr_transient_row(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step result erases any transient row left on the error sink."""
+    err = _Terminal()
+    monkeypatch.setattr(sys, "stderr", err)
+    output.transient(
+        err,
+        _SWITCH.name,
+        "building",
+        paint=output.Palette(stdout_enabled=False, stderr_enabled=False),
+        columns=80,
+        glyphs=output.UTF8_GLYPHS,
+        elapsed=0.0,
+        age=None,
+        frame=0,
+    )
+    assert output.has_transient(err)
+    with frames.Step(_SWITCH):
+        pass
+    assert not output.has_transient(err)
+    assert err.getvalue().endswith("\r\x1b[K")
+    assert "switch configuration done in" in capsys.readouterr().out

@@ -34,6 +34,9 @@ _FLAKE_PREFIX = "flake:"
 """The leading implementation-version key of one ``uv python list`` line."""
 _INSTALLED_PYTHON = re.compile(r"^(?:cpython|pypy|graalpy|pyodide)-(\d+\.\d+)")
 
+"""The most characters one failed child's diagnostic line may add to a message."""
+_DIAGNOSTIC_LIMIT = 200
+
 
 @dataclass(frozen=True, slots=True)
 class Row:
@@ -123,11 +126,30 @@ def _install_pythons(uv: str, rows: Mapping[str, Row]) -> None:
             check=False,
         )
         if not completed.ok:
+            detail = _last_stderr_line(completed.stderr)
+            message = f"'{' '.join(argv)}' failed"
+            if detail:
+                message = f"{message}: {detail}"
             console.error(
-                f"'{' '.join(argv)}' failed",
+                message,
                 label=_LABEL,
                 code=max(completed.returncode, 1),
             )
+
+
+def _last_stderr_line(text: str) -> str:
+    """Return the last non-empty stderr line, bounded to one readable length.
+
+    WHY the last line: uv reports its own failure on the last non-empty stderr
+    line, and the hidden install prints no other diagnostic.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    last = lines[-1]
+    if len(last) <= _DIAGNOSTIC_LIMIT:
+        return last
+    return last[: _DIAGNOSTIC_LIMIT - 3] + "..."
 
 
 def _installed_pythons(uv: str) -> set[str]:

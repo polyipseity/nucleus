@@ -8,7 +8,7 @@ or a disk image.
 import json
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -636,3 +636,55 @@ def test_a_stopped_android_utm_row_is_not_treated_as_running(
     monkeypatch.setattr(inject, "_probe", fake_probe)
 
     assert inject._running_ids(resolved) == ()
+
+
+def test_tart_running_state_parses_the_json_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tart's JSON ``Running`` flag alone decides which names block injection."""
+    resolved = _resolved(tmp_path, _vm("MacBook", "macOS"))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    probes: list[tuple[str, ...]] = []
+
+    def fake_probe(argv: Sequence[str]) -> process.Completed:
+        """Answer Tart with one stopped and one running entry."""
+        probes.append(tuple(argv))
+        if Path(argv[0]).name == "tart":
+            return process.Completed(
+                tuple(argv),
+                0,
+                json.dumps(
+                    [
+                        {"Name": "MacBook", "Running": False},
+                        {"Name": "Other", "Running": True},
+                    ]
+                ),
+                "",
+            )
+        return process.Completed(tuple(argv), 0, "", "")
+
+    monkeypatch.setattr(inject, "_probe", fake_probe)
+
+    assert inject._running_ids(resolved) == ()
+    assert ("tart", "list", "--format", "json") in probes
+
+
+def test_a_running_tart_guest_blocks_injection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Tart entry whose JSON ``Running`` is true blocks injection."""
+    resolved = _resolved(tmp_path, _vm("MacBook", "macOS"))
+    monkeypatch.setattr(sys, "platform", "darwin")
+
+    def fake_probe(argv: Sequence[str]) -> process.Completed:
+        """Answer Tart with the named guest running."""
+        output = (
+            json.dumps([{"Name": "MacBook", "Running": True}])
+            if Path(argv[0]).name == "tart"
+            else ""
+        )
+        return process.Completed(tuple(argv), 0, output, "")
+
+    monkeypatch.setattr(inject, "_probe", fake_probe)
+
+    assert inject._running_ids(resolved) == ("MacBook",)

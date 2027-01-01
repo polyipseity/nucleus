@@ -422,16 +422,14 @@ def _journald(ctx: StepContext) -> int:
     """Vacuum the Linux journal."""
     status = 0
     with frames.Step(_JOURNALD, ctx.progress, suppress=True) as step:
-        if caches.journald_available():
-            if ctx.options.dry_run:
-                console.dry_run(
-                    "would vacuum journald logs older than "
-                    f"{ctx.schedule.system_expiry}"
-                )
-            else:
-                status = caches.journald(ctx.schedule.system_expiry) or 0
-                if status:
-                    step.fail(f"journalctl exited {status}")
+        if ctx.options.dry_run:
+            console.dry_run(
+                f"would vacuum journald logs older than {ctx.schedule.system_expiry}"
+            )
+        else:
+            status = caches.journald(ctx.schedule.system_expiry) or 0
+            if status:
+                step.fail(f"journalctl exited {status}")
     return status
 
 
@@ -439,13 +437,12 @@ def _scoop(ctx: StepContext) -> int:
     """Clear the Scoop cache on Windows."""
     status = 0
     with frames.Step(_SCOOP, ctx.progress, suppress=True) as step:
-        if context.is_windows():
-            if ctx.options.dry_run:
-                console.dry_run("would run 'scoop cleanup *'")
-            else:
-                status = caches.scoop() or 0
-                if status:
-                    step.fail(f"scoop cleanup exited with code {status}")
+        if ctx.options.dry_run:
+            console.dry_run("would run 'scoop cleanup *'")
+        else:
+            status = caches.scoop() or 0
+            if status:
+                step.fail(f"scoop cleanup exited with code {status}")
     return status
 
 
@@ -483,6 +480,10 @@ def _skip_reason(step: GcStep, ctx: StepContext) -> str | None:
         return "not applicable (not the root scheduler)"
     if step.identity.id in _USER_SCOPE_STEPS and ctx.root_scheduler:
         return "not applicable (delegated to the user pass)"
+    if step.identity.id == _JOURNALD.id and not caches.journald_available():
+        return "not applicable (journald unavailable)"
+    if step.identity.id == _SCOOP.id and not context.is_windows():
+        return "not applicable (Windows only)"
     return None
 
 

@@ -1949,6 +1949,76 @@ def test_a_shown_stage_adopts_a_live_progress_row(
     assert "  chatty" in err.getvalue()
 
 
+class _OrderedTerminal(io.StringIO):
+    """A terminal buffer that appends every write to a shared timeline."""
+
+    def __init__(self, name: str, timeline: list[tuple[str, str]]) -> None:
+        """Bind the buffer to its stream name and the shared timeline."""
+        super().__init__()
+        self._name = name
+        self._timeline = timeline
+
+    @override
+    def isatty(self) -> bool:
+        """Claim to be a terminal."""
+        return True
+
+    @override
+    def write(self, text: str) -> int:
+        """Record the write in the timeline and store it."""
+        self._timeline.append((self._name, text))
+        return super().write(text)
+
+
+def test_a_stdout_line_erases_the_stderr_row_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A forwarded stdout line erases a transient row drawn on the distinct stderr tty."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setenv("NO_COLOR", "1")
+    timeline: list[tuple[str, str]] = []
+    out = _OrderedTerminal("out", timeline)
+    err = _OrderedTerminal("err", timeline)
+    release = tmp_path / "release"
+
+    def sleep(seconds: float) -> None:
+        """Advance the clock and release the child once the row is on stderr."""
+        clock.sleep(seconds)
+        if not release.exists() and "last output " in err.getvalue():
+            release.write_text("release", encoding="utf-8")
+
+    monkeypatch.setattr(stream.time, "sleep", sleep)
+    stream.run(
+        _python(
+            "import pathlib, sys, time; "
+            "sys.stdout.write('building'); sys.stdout.flush(); "
+            "deadline = time.monotonic() + 5\n"
+            f"while not pathlib.Path({str(release)!r}).exists() "
+            "and time.monotonic() < deadline: time.sleep(0.01)\n"
+            "sys.stdout.write('\\nready line\\n'); sys.stdout.flush()"
+        ),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset({"rebuild"}), None),
+        progress=Progress(
+            Identity("rebuild", "rebuild"),
+            interval=3600.0,
+            clock=clock.monotonic,
+            live=True,
+        ),
+        out=out,
+        err=err,
+    )
+    assert "last output " in err.getvalue()
+    assert "rebuild" not in out.getvalue()
+    assert out.getvalue() == "apply: building\napply: ready line\n"
+    forward = timeline.index(("out", "apply: building\n"))
+    erase = timeline.index(("err", "\r\x1b[K"))
+    assert erase < forward
+
+
 def test_a_partial_line_counts_as_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

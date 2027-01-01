@@ -1790,7 +1790,7 @@ def test_the_manual_phase_frames_the_host_manual_after_post_apply(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The manual body prints inside the manual phase after the post-apply result."""
+    """The manual phase runs nested inside the post-apply frame before its result."""
     root = empty_history.parent / "repo"
     _stub_darwin(monkeypatch, root, empty_history)
     manual = root / "src" / "nucleus_macos" / "host" / "MANUAL.md"

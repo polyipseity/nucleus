@@ -109,6 +109,8 @@ class Step:
         elapsed = time.monotonic() - self._started
         if self._progress is not None:
             self._progress.leave_step()
+        if output.has_transient(sys.stderr):
+            output.clear_transient(sys.stderr)
         detail = exc.detail if isinstance(exc, StepFailure) else ""
         _result(
             self._identity,
