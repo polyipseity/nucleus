@@ -15,7 +15,7 @@ WARNING is best-effort work safe to skip and needs `# check-suppress:suppression
 
 F1 is `[<ts> ]<cmd>: [<level>: ]<msg>` with optional dim timestamp, command label, and `notice`/`error`/`warning`/`[dry-run]` levels; errors and warnings go to stderr and others to stdout. Source labels follow `step-runner.instructions.md`, with child text verbatim and a partial line flushed as `label: <partial>`. Python writes through `nucleus.core.output`; PowerShell entry points write F1 directly.
 
-Formatting is rich on a terminal. Stage rules carry the display name and elapsed, and results carry a tick or cross with a bold green or red name. Child lines dim under a bold label, and the live row shows the spinner with elapsed time and output age. Non-terminal sinks stay plain; other encodings get ASCII glyphs.
+Formatting is rich on a terminal. Stage rules carry the display name, and results carry a tick or cross, the elapsed time, and a bold green or red name. Child lines dim under a bold label, and the live row shows the spinner with elapsed time and output age. Non-terminal sinks stay plain; other encodings get ASCII glyphs.
 
 `nucleus apply` shows warnings, errors, and one failure summary by default; POSIX apply adds a stage rule and tick or cross result per stage and Windows adds none. Hidden stages share one transient row and heartbeat through `Progress`. The row is terminal-only and erased before another line. The heartbeat keeps a hidden stage silent no longer than its interval. `--verbose` streams every stage or `--verbose=<id>`.
 
@@ -27,6 +27,6 @@ Every nucleus-owned message says what happened and what to do about it; verbatim
 
 Logs use `services.json` roots (`<root>/logs`); `stdout.log`/`stderr.log` stay paired. `NO_COLOR` disables colour and `FORCE_COLOR`/`CLICOLOR_FORCE` enables it; redirected output stays plain and raw ANSI stays banned.
 
-`nucleus.core.stream.run` is the child runner: `Display.LIVE` forwards unbuffered child output under the caller's label; `Display.HIDDEN` stays silent and needs a `HiddenReason` (`SECRET`, `PROTOCOL`, or `BACKGROUND`). `SudoSession` prompts only via a controlling terminal; strict callers fail without a cached ticket and never prompt. Shell integration uses `nucleus: <integration>:` prefixes.
+`nucleus.core.stream.run` is the child runner: `Display.LIVE` forwards unbuffered child output under the caller's label; `Display.HIDDEN` stays silent and needs a `HiddenReason` (`SECRET`, `PROTOCOL`, or `BACKGROUND`). `SudoSession` prompts only via a controlling terminal; strict callers fail without a cached ticket and never prompt. Shell integration uses its display names as prefixes.
 
 Details: `.agents/skills/nucleus-policy/references/output-handling.md`.

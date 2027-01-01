@@ -12,27 +12,27 @@ Every integration that records narrative activity writes a plain-text log. A str
 
 Logs are flat files in the USER log root. Each plain log pairs with its optional structured event log:
 
-| Plain log | Structured log | Prefix |
+| Plain log | Structured log | Label |
 | --- | --- | --- |
-| `shell-iCloud.log` | `shell-iCloud.events.log` | `nucleus: iCloud:` |
-| `shell-completions.log` | `shell-completions.events.log` | `nucleus: completions:` |
-| `shell-git-hook-installation.log` | `shell-git-hook-installation.events.log` | `nucleus: git-hook-installation:` |
-| `shell-shell.log` | none | `nucleus: shell:` |
+| `shell-iCloud.log` | `shell-iCloud.events.log` | `iCloud:` |
+| `shell-completions.log` | `shell-completions.events.log` | `completions:` |
+| `shell-git-hook-installation.log` | `shell-git-hook-installation.events.log` | `git hook installation:` |
+| `shell-shell.log` | none | `shell integration:` |
 | none | `harness.events.log` | none |
 
-Prefixes are semantic: there is no umbrella `nucleus: shell:` prefix for iCloud, completions, or a git hook. `prek` remains the tool name in executable names, `prek.toml`, `prek install`, and its srt allowlist; only the log and diagnostic identity is `git-hook-installation`.
+Labels are semantic: there is no umbrella `shell integration:` label for iCloud, completions, or a git hook. `prek` remains the tool name in executable names, `prek.toml`, `prek install`, and its srt allowlist; only the log and diagnostic identity is `git-hook-installation`.
 
 ## Plain lines
 
-A plain log line is `<UTC timestamp> nucleus: <integration>: [warning: |error: ]<message>`. The timestamp is RFC3339 UTC seconds (`YYYY-MM-DDTHH:MM:SSZ`), the integration is the semantic prefix name from the identity table, and a notice carries no level word:
+A plain log line is `<UTC timestamp> <label>: [warning: |error: ]<message>`. The timestamp is RFC3339 UTC seconds (`YYYY-MM-DDTHH:MM:SSZ`), the label is the integration display name from the identity table, and a notice carries no level word:
 
 ```text
-2026-12-29T00:16:25Z nucleus: iCloud: marked /path
-2026-12-29T00:16:25Z nucleus: completions: warning: generator failed for _uv
-2026-12-29T00:16:25Z nucleus: shell: error: system-wide Python is banned.
+2026-12-29T00:16:25Z iCloud: marked /path
+2026-12-29T00:16:25Z completions: warning: generator failed for _uv
+2026-12-29T00:16:25Z shell integration: error: system-wide Python is banned.
 ```
 
-Terminal lines omit the timestamp and carry the same `nucleus: <integration>: [warning: |error: ]<message>` text. Notices go to stdout; warnings and errors go to stderr. Newlines in a message normalize to one space, and each append writes one complete line with one trailing newline.
+Terminal lines omit the timestamp and carry the same `<label>: [warning: |error: ]<message>` text. Notices go to stdout; warnings and errors go to stderr. Newlines in a message normalize to one space, and each append writes one complete line with one trailing newline.
 
 ## JSONL event records
 
@@ -58,11 +58,11 @@ Writer records must validate against their schema, and fixture or live records m
 
 ### Schema resolution and malformed lines
 
-A missing `$schema` resolves from the log identity plus record shape: `harness.events` maps to `harness.v1`, `shell-iCloud.events` to `shell.icloud.v1`, `shell-completions.events` to `shell.completions.v1`, and `shell-git-hook-installation.events` to `shell.git-hook-installation.v1`. No matching schema is malformed. A present `$schema` must name a known schema URN and match the log identity, and the record must decode under it. Malformed events and malformed plain lines (bad timestamp, missing `nucleus: ` prefix, wrong integration) report `<path>:<line>: <reason>` and exit nonzero; no parser branch skips a malformed line. `show`, `tail`, and `stats` validate every line of the activity logs they read and collect every malformed diagnostic before failing; `stats` also counts live non-activity logs under the root, such as apply run logs, without decoding them and reports an empty `last_ts` for them.
+A missing `$schema` resolves from the log identity plus record shape: `harness.events` maps to `harness.v1`, `shell-iCloud.events` to `shell.icloud.v1`, `shell-completions.events` to `shell.completions.v1`, and `shell-git-hook-installation.events` to `shell.git-hook-installation.v1`. No matching schema is malformed. A present `$schema` must name a known schema URN and match the log identity, and the record must decode under it. Malformed events and malformed plain lines (bad timestamp, missing `<label>: ` prefix, wrong integration) report `<path>:<line>: <reason>` and exit nonzero; no parser branch skips a malformed line. `show`, `tail`, and `stats` validate every line of the activity logs they read and collect every malformed diagnostic before failing; `stats` also counts live non-activity logs under the root, such as apply run logs, without decoding them and reports an empty `last_ts` for them.
 
 ## Visibility
 
-Terminal success lines appear only for a real visible change. No-op, already-set, and no-match records stay silent on the terminal but still go to the full plain log; silent structured records such as `unchanged` and `skipped` are appended to the structured file but not printed. Warnings and errors are always shown with their integration prefix.
+Terminal success lines appear only for a real visible change. No-op, already-set, and no-match records stay silent on the terminal but still go to the full plain log; silent structured records such as `unchanged` and `skipped` are appended to the structured file but not printed. Warnings and errors are always shown with their integration label.
 
 Recursive scans record only scan start and end counts in their structured log; per-target structured records belong to concrete target operations, while plain logs still record each concrete target outcome. Activation prints an iCloud summary line only when the changed count is positive. Completion deployment prints no unconditional `done` line.
 
