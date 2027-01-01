@@ -10,6 +10,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import ClassVar, Literal, cast
 
+from nucleus.core import output
 from nucleus.core.jsonio import JSON
 from nucleus_logs import console, context, schemas, store
 
@@ -51,6 +52,15 @@ _NEWLINE_RUN = re.compile(r"[\r\n]+")
 
 """The UTC timestamp shape a plain line starts with."""
 _PLAIN_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+"""The terminal level each plain level carries; a notice renders no level word."""
+_TERMINAL_LEVELS: Mapping[Level, output.Level | None] = MappingProxyType(
+    {
+        "error": output.Level.ERROR,
+        "notice": None,
+        "warning": output.Level.WARNING,
+    }
+)
 
 
 class _Record:
@@ -935,12 +945,6 @@ def _plain_line(timestamp: str, integration: str, level: Level, message: str) ->
     return f"{timestamp} {_label(integration)}: {_level_word(level)}{text}"
 
 
-def _terminal_line(integration: str, level: Level, message: str) -> str:
-    """Return the terminal line, which carries no timestamp."""
-    text = _normalize(_safe_text(message))
-    return f"{_label(integration)}: {_level_word(level)}{text}"
-
-
 def _level_word(level: str) -> str:
     """Return the level word a plain or terminal line inserts."""
     if level == "notice":
@@ -953,11 +957,13 @@ def _level_word(level: str) -> str:
 
 
 def _emit_terminal(integration: str, level: Level, message: str) -> None:
-    """Write one terminal line to stdout for notice, stderr for warning and error."""
-    line = _terminal_line(integration, level, message)
+    """Write one owned terminal line to stdout for notice, stderr for warning and error."""
+    text = _normalize(_safe_text(message))
+    line = output.format_integration_line(
+        _label(integration), text, level=_TERMINAL_LEVELS[level]
+    )
     stream = sys.stderr if level in ("warning", "error") else sys.stdout
-    stream.write(line + "\n")
-    stream.flush()
+    output.write_line(stream, line + "\n")
 
 
 def _normalize(message: str) -> str:

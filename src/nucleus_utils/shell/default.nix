@@ -285,7 +285,7 @@ in
         export LITELLM_MASTER_KEY="$_nucleus_litellm_master_key"
       else
         command nucleus utils shell log shell warning 'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'
-        printf '%s\n' '${shellLabel.name}: warning: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2
+        printf '%s\n' 'nucleus: ${shellLabel.name}: warning: env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2
       fi
       unset _nucleus_litellm_master_key
     fi

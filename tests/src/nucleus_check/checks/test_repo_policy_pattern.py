@@ -487,6 +487,83 @@ def test_logging_format_reports_an_unlisted_escape_in_an_allowance_file(
     ]
 
 
+def test_logging_format_reports_an_integration_label_without_the_owner_token(
+    tmp_path: Path,
+) -> None:
+    """A raw integration label assembled for a terminal line is reported."""
+    _write(
+        tmp_path,
+        "src/nucleus_logs/activity.py",
+        '    return f"{_label(integration)}: {_level_word(level)}{text}"\n',
+    )
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/nucleus_logs/activity.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        (
+            "src/nucleus_logs/activity.py:1: integration terminal label without "
+            "the nucleus: owner token (use output.format_integration_line)"
+        )
+    ]
+
+
+def test_logging_format_reports_an_unowned_shell_profile_literal(
+    tmp_path: Path,
+) -> None:
+    """A PowerShell profile warning assembled without the owner token is reported."""
+    _write(
+        tmp_path,
+        "src/nucleus_utils/shell/profile.ps1.in",
+        '  Write-Warning "__NUCLEUS_SHELL_LABEL__: warning: $Message"\n',
+    )
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/nucleus_utils/shell/profile.ps1.in",)
+    )
+
+    assert [finding.path for finding in scanned.report.findings] == [
+        "src/nucleus_utils/shell/profile.ps1.in"
+    ]
+
+
+def test_logging_format_allows_the_owned_and_plain_integration_labels(
+    tmp_path: Path,
+) -> None:
+    """An owned label, the dispatcher label, and the plain log line carry no finding."""
+    _write(
+        tmp_path,
+        "src/nucleus_logs/activity.py",
+        '    owned = f"nucleus: {_label(integration)}: {text}"\n'
+        '    dispatch = f"{_PROGRAM}: error: {message}"\n'
+        '    plain = f"{timestamp} {_label(integration)}: {text}"\n'
+        '    prefix = f"{_label(integration)}: "\n',
+    )
+    _write(
+        tmp_path,
+        "src/nucleus_utils/shell/profile.ps1.in",
+        '  Write-Warning "nucleus: __NUCLEUS_SHELL_LABEL__: warning: $Message"\n',
+    )
+    _write(
+        tmp_path,
+        "src/nucleus_utils/shell/default.nix",
+        "        printf '%s\\n' 'nucleus: ${shellLabel.name}: warning: empty' >&2\n",
+    )
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path),
+        True,
+        (
+            "src/nucleus_logs/activity.py",
+            "src/nucleus_utils/shell/profile.ps1.in",
+            "src/nucleus_utils/shell/default.nix",
+        ),
+    )
+
+    assert scanned.report.findings == ()
+
+
 def test_label_literal_reports_an_fstring_and_a_title_case_literal(
     tmp_path: Path,
 ) -> None:

@@ -98,7 +98,7 @@ function Write-NucleusShellWarning {
     [string]$Message
   )
   Write-NucleusShellLog -Level 'warning' -Message $Message
-  Write-Warning "__NUCLEUS_SHELL_LABEL__: warning: $Message"
+  Write-Warning "nucleus: __NUCLEUS_SHELL_LABEL__: warning: $Message"
 }
 
 function Write-NucleusShellError {
@@ -107,7 +107,7 @@ function Write-NucleusShellError {
     [string]$Message
   )
   Write-NucleusShellLog -Level 'error' -Message $Message
-  Write-Error "__NUCLEUS_SHELL_LABEL__: error: $Message" -ErrorAction Stop
+  Write-Error "nucleus: __NUCLEUS_SHELL_LABEL__: error: $Message" -ErrorAction Stop
 }
 
 # LiteLLM master key for env-ref clients (hermes key_env, opencode/cursor {env:...}, codex env_key).
@@ -123,7 +123,7 @@ if (Test-Path -LiteralPath $litellmMasterKeyFile -PathType Leaf) {
     $env:LITELLM_MASTER_KEY = $litellmMasterKey
   } else {
     Write-NucleusShellLog -Level 'warning' -Message 'env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported'
-    [Console]::Error.WriteLine('__NUCLEUS_SHELL_LABEL__: warning: env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported')
+    [Console]::Error.WriteLine('nucleus: __NUCLEUS_SHELL_LABEL__: warning: env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported')
   }
 }
 
@@ -514,7 +514,7 @@ function Invoke-NucleusGhostscript {
     return
   }
   Write-NucleusShellLog -Level 'error' -Message "Ghostscript CLI not found. Expected one of: gs, gswin64c, gswin32c"
-  throw "__NUCLEUS_SHELL_LABEL__: error: Ghostscript CLI not found. Expected one of: gs, gswin64c, gswin32c"
+  throw "nucleus: __NUCLEUS_SHELL_LABEL__: error: Ghostscript CLI not found. Expected one of: gs, gswin64c, gswin32c"
 }
 
 Add-ShellAlias '-optimize-pdf-default' { Invoke-NucleusGhostscript -sDEVICE=pdfwrite -dCompatibilityLevel=2.0 -dPDFSETTINGS=/default  -dNOPAUSE -dQUIET -dBATCH @Args }
@@ -1063,13 +1063,13 @@ function Resolve-NucleusRepoRoot {
   $nucleusCommand = Get-Command -Name 'nucleus' -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1
   if (-not $nucleusCommand) {
-    throw '__NUCLEUS_SHELL_LABEL__: error: nucleus command not found; run via nucleus apply'
+    throw 'nucleus: __NUCLEUS_SHELL_LABEL__: error: nucleus command not found; run via nucleus apply'
   }
   $lines = & $nucleusCommand.Source utils shell repo-root
   $status = $LASTEXITCODE
   $root = ($lines | Out-String).Trim()
   if ($status -ne 0 -or [string]::IsNullOrWhiteSpace($root)) {
-    throw "__NUCLEUS_SHELL_LABEL__: error: cannot determine the nucleus repository root; run via nucleus apply"
+    throw "nucleus: __NUCLEUS_SHELL_LABEL__: error: cannot determine the nucleus repository root; run via nucleus apply"
   }
   return $root
 }

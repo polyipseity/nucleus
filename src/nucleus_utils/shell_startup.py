@@ -19,7 +19,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import BinaryIO, TextIO, cast
 
-from nucleus.core import identity, stream
+from nucleus.core import identity, output, stream
 from nucleus_logs import activity
 from nucleus_macos import icloud_hooks
 
@@ -248,6 +248,15 @@ _SRT_REQUIRED = (
 
 """Newline runs normalized to one space in plain and terminal lines."""
 _NEWLINE_RUN = re.compile(r"[\r\n]+")
+
+"""The terminal level each shell diagnostic level carries; a notice renders none."""
+_DIAGNOSTIC_LEVELS: Mapping[activity.Level, output.Level | None] = MappingProxyType(
+    {
+        "error": output.Level.ERROR,
+        "notice": None,
+        "warning": output.Level.WARNING,
+    }
+)
 
 """NODE_OPTIONS flag scoped to the srt-wrapped pi process."""
 _NODE_OPTIONS_FLAG = "--network-family-autoselection-attempt-timeout=10000"
@@ -499,12 +508,17 @@ def _write_stream(stream: TextIO, text: str) -> None:
 
 
 def _diagnostic(level: activity.Level, message: str) -> None:
-    """Append one plain shell line and write its F1 terminal diagnostic."""
+    """Append one plain shell line and write its owned F1 terminal diagnostic."""
     activity.append_plain("shell", level, message)
-    word = "" if level == "notice" else f"{level}: "
     text = _NEWLINE_RUN.sub(" ", message)
     target = sys.stdout if level == "notice" else sys.stderr
-    _write_stream(target, f"{identity.SHELL.name}: {word}{text}\n")
+    line = output.format_integration_line(
+        identity.SHELL.name,
+        text,
+        level=_DIAGNOSTIC_LEVELS[level],
+        paint=output.palette(),
+    )
+    _write_stream(target, line + "\n")
 
 
 def run_zsh_scrub_env() -> int:

@@ -66,9 +66,13 @@ def _isolated_logs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(tmp_path / _LOG_DIR))
 
 
+"""The owner token every provisioned integration terminal line carries."""
+_OWNER_TOKEN = "nucleus: "
+
+
 def _terminal(expected: str) -> str:
-    """Return the single-line terminal form of a multiline expectation."""
-    return _NEWLINE_RUN.sub(" ", expected.rstrip("\n")) + "\n"
+    """Return the owned single-line terminal form of a multiline expectation."""
+    return _OWNER_TOKEN + _NEWLINE_RUN.sub(" ", expected.rstrip("\n")) + "\n"
 
 
 def _plain_records(
@@ -613,7 +617,7 @@ def test_zsh_scrub_env_writes_actions_and_reports(
     assert invoke_utils(shell, ("zsh-scrub-env",)) == 0
     captured = capsys.readouterr()
     assert captured.out == "export\x00PATH\x00/usr/bin\x00"
-    assert captured.err == "shell integration: warning: report line\n"
+    assert captured.err == f"{_OWNER_TOKEN}shell integration: warning: report line\n"
 
 
 def test_zsh_scrub_env_prints_nothing_when_clean(
@@ -659,7 +663,7 @@ def test_zsh_scrub_env_reads_inherited_environment_as_actions(
     captured = capsys.readouterr()
     assert captured.out == "unset\x00NIX_CC\x00"
     assert captured.err.startswith(
-        "shell integration: warning: this shell inherited nix store paths that no longer exist, dropped: "
+        f"{_OWNER_TOKEN}shell integration: warning: this shell inherited nix store paths that no longer exist, dropped: "
     )
 
 
@@ -1161,7 +1165,7 @@ def test_unknown_wrapper_reports_error_and_returns_1(
     assert invoke_utils(shell, ("zsh-run-command", "ifconfig", "/default")) == 1
     assert (
         capsys.readouterr().err
-        == "shell integration: error: unknown wrapper command: ifconfig\n"
+        == f"{_OWNER_TOKEN}shell integration: error: unknown wrapper command: ifconfig\n"
     )
     assert calls == []
 
@@ -1235,7 +1239,10 @@ def test_shell_diagnostic_notice_writes_stdout_and_plain_log(
     shell_startup._diagnostic("notice", "something changed")
 
     captured = capsys.readouterr()
-    assert captured.out == f"{identity_module.SHELL.name}: something changed\n"
+    assert (
+        captured.out
+        == f"{_OWNER_TOKEN}{identity_module.SHELL.name}: something changed\n"
+    )
     assert captured.err == ""
     records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
     assert [(record.level, record.message) for record in records] == [
@@ -1248,7 +1255,7 @@ def test_the_profile_template_carries_the_shell_label_token() -> None:
     text = (_REPO_ROOT / "src/nucleus_utils/shell/profile.ps1.in").read_text(
         encoding="utf-8"
     )
-    assert "__NUCLEUS_SHELL_LABEL__:" in text
+    assert f'"{_OWNER_TOKEN}__NUCLEUS_SHELL_LABEL__:' in text
     assert "nucleus: shell:" not in text
 
 
@@ -1283,7 +1290,7 @@ def test_shell_scrub_env_logs_each_warning_plain_line(
         "this shell inherited nix store paths that no longer exist, "
         "dropped: PATH, 1 of 2 entries"
     )
-    assert captured.err == f"shell integration: warning: {message}\n"
+    assert captured.err == f"{_OWNER_TOKEN}shell integration: warning: {message}\n"
     records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
     assert [(record.level, record.message) for record in records] == [
         ("warning", message)
@@ -1309,7 +1316,7 @@ def test_git_hook_install_logs_attempt_plain_and_prints_terminal(
 
     captured = capsys.readouterr()
     message = f"installed hooks in {repo}"
-    assert captured.out == f"git hook installation: {message}\n"
+    assert captured.out == f"{_OWNER_TOKEN}git hook installation: {message}\n"
     assert captured.err == ""
     events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
     assert events == [
@@ -1350,7 +1357,7 @@ def test_git_hook_missing_prek_logs_skip_and_warns_without_prek_child(
     captured = capsys.readouterr()
     message = f"prek binary not found, skipped hook installation for {repo}"
     assert captured.out == ""
-    assert captured.err == f"git hook installation: warning: {message}\n"
+    assert captured.err == f"{_OWNER_TOKEN}git hook installation: warning: {message}\n"
     assert calls == [("/fake/git", "-C", str(repo), "rev-parse", "--show-toplevel")]
     events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
     assert events == [
@@ -1477,7 +1484,7 @@ def test_git_hook_failure_logs_attempt_error_and_plain_error(
     captured = capsys.readouterr()
     message = f"failed to install hooks in {repo}, exit 3"
     assert captured.out == ""
-    assert captured.err == f"git hook installation: error: {message}\n"
+    assert captured.err == f"{_OWNER_TOKEN}git hook installation: error: {message}\n"
     events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
     assert events == [
         activity.GitHookAttempt(
@@ -1572,7 +1579,7 @@ def test_hook_prek_failure_reports_once(
         options.get("display") is stream.Display.HIDDEN for options in options_seen
     )
     assert capsys.readouterr().err == (
-        f"git hook installation: error: failed to install hooks in {repo}, exit 3\n"
+        f"{_OWNER_TOKEN}git hook installation: error: failed to install hooks in {repo}, exit 3\n"
     )
 
 
@@ -1648,7 +1655,10 @@ def test_shell_startup_probes_capture_hidden_without_child_lines(
     assert prek_options["cwd"] == repo
     assert prek_options.get("stdio", stream.Stdio.PIPE) is stream.Stdio.PIPE
     captured = capfd.readouterr()
-    assert captured.out == f"git hook installation: installed hooks in {repo}\n"
+    assert (
+        captured.out
+        == f"{_OWNER_TOKEN}git hook installation: installed hooks in {repo}\n"
+    )
     assert captured.err == ""
 
 
@@ -1785,7 +1795,9 @@ def test_hook_skips_without_git_or_prek(
     assert recorded == [
         ("/fake/git", "-C", str(tmp_path), "rev-parse", "--show-toplevel")
     ]
-    assert capsys.readouterr().err.startswith("git hook installation: warning: ")
+    assert capsys.readouterr().err.startswith(
+        f"{_OWNER_TOKEN}git hook installation: warning: "
+    )
 
 
 def test_hook_skips_when_git_probe_fails_or_is_empty(
@@ -2074,7 +2086,7 @@ def test_shell_module_exports_icloud_config_and_darwin_only_hooks() -> None:
         "'env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported'"
     )
     print_call = (
-        "printf '%s\\n' '${shellLabel.name}: warning: "
+        "printf '%s\\n' 'nucleus: ${shellLabel.name}: warning: "
         "env_litellm_master_key is empty; LITELLM_MASTER_KEY not exported' >&2"
     )
     assert log_call in text
@@ -2142,7 +2154,7 @@ def test_scrub_env_surrogate_scalar_logs_valid_utf8_and_reaches_stderr(
         f"dropped: CUSTOM_VALUE={_DEAD_STORE}\udcff"
     )
     assert stderr.buffer.getvalue() == (
-        f"shell integration: warning: {terminal_message}\n".encode(
+        f"{_OWNER_TOKEN}shell integration: warning: {terminal_message}\n".encode(
             "utf-8", errors="surrogateescape"
         )
     )

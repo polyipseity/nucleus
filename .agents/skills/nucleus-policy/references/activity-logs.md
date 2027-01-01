@@ -20,7 +20,7 @@ Logs are flat files in the USER log root. Each plain log pairs with its optional
 | `shell-shell.log` | none | `shell integration:` |
 | none | `harness.events.log` | none |
 
-Labels are semantic: there is no umbrella `shell integration:` label for iCloud, completions, or a git hook. `prek` remains the tool name in executable names, `prek.toml`, `prek install`, and its srt allowlist; only the log and diagnostic identity is `git-hook-installation`.
+Labels are semantic: there is no umbrella `shell integration:` label for iCloud, completions, or a git hook. `prek` remains the tool name in executable names, `prek.toml`, `prek install`, and its srt allowlist; only the log and diagnostic identity is `git-hook-installation`. A terminal line claims the `nucleus:` owner token ahead of its label because it prints outside a nucleus command context; the plain log line never does.
 
 ## Plain lines
 
@@ -32,7 +32,7 @@ A plain log line is `<UTC timestamp> <label>: [warning: |error: ]<message>`. The
 2026-12-29T00:16:25Z shell integration: error: system-wide Python is banned.
 ```
 
-Terminal lines omit the timestamp and carry the same `<label>: [warning: |error: ]<message>` text. Notices go to stdout; warnings and errors go to stderr. Newlines in a message normalize to one space, and each append writes one complete line with one trailing newline.
+Terminal lines omit the timestamp and claim the `nucleus:` owner token, reading `nucleus: <label>: [warning: |error: ]<message>`. `nucleus.core.output.format_integration_line` builds every terminal line from its label and level, so the owner token is always present and the whole `nucleus: <label>` span is the bold label; the plain log line stays the exception and keeps `<label>:` with no owner token. Notices go to stdout; warnings and errors go to stderr. Newlines in a message normalize to one space, and each append writes one complete line with one trailing newline.
 
 ## JSONL event records
 
@@ -62,7 +62,7 @@ A missing `$schema` resolves from the log identity plus record shape: `harness.e
 
 ## Visibility
 
-Terminal success lines appear only for a real visible change. No-op, already-set, and no-match records stay silent on the terminal but still go to the full plain log; silent structured records such as `unchanged` and `skipped` are appended to the structured file but not printed. Warnings and errors are always shown with their integration label.
+Terminal success lines appear only for a real visible change. No-op, already-set, and no-match records stay silent on the terminal but still go to the full plain log; silent structured records such as `unchanged` and `skipped` are appended to the structured file but not printed. Warnings and errors are always shown with their owned integration label.
 
 Recursive scans record only scan start and end counts in their structured log; per-target structured records belong to concrete target operations, while plain logs still record each concrete target outcome. Activation prints an iCloud summary line only when the changed count is positive. Completion deployment prints no unconditional `done` line.
 

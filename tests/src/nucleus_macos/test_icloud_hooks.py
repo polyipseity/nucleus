@@ -323,7 +323,7 @@ def test_mark_path_changed_prints_and_logs_target(
         (_support.XATTR, "-w", attribute, "1", str(target)),
     ]
     captured = capsys.readouterr()
-    assert captured.out == f"iCloud: marked {target}\n"
+    assert captured.out == f"nucleus: iCloud: marked {target}\n"
     assert captured.err == ""
     records = _plain_records(tmp_path)
     assert [(record.level, record.message) for record in records] == [
@@ -362,7 +362,7 @@ def test_mark_path_failure_prints_and_logs_error_event(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        f"iCloud: error: failed to mark iCloud exclusion for {target}\n"
+        f"nucleus: iCloud: error: failed to mark iCloud exclusion for {target}\n"
     )
     records = _plain_records(tmp_path)
     assert [(record.level, record.message) for record in records] == [
@@ -423,7 +423,7 @@ def test_recursive_scan_records_scan_events_and_plain_target_outcomes(
     icloud_hooks.scan_recursive(root, config, home)
 
     captured = capsys.readouterr()
-    assert captured.out == f"iCloud: marked {changed}\n"
+    assert captured.out == f"nucleus: iCloud: marked {changed}\n"
     assert captured.err == ""
     records = _plain_records(tmp_path)
     assert {(record.level, record.message) for record in records} == {
@@ -459,7 +459,7 @@ def test_recursive_scan_counts_target_errors(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        f"iCloud: error: failed to mark iCloud exclusion for {target}\n"
+        f"nucleus: iCloud: error: failed to mark iCloud exclusion for {target}\n"
     )
     records = _plain_records(tmp_path)
     assert [(record.level, record.message) for record in records] == [
@@ -675,7 +675,7 @@ def test_run_mkdir_mark_with_malformed_config_reports_error_and_returns_success(
     assert status == 0
     assert calls == []
     assert capsys.readouterr().err.startswith(
-        f"iCloud: error: {icloud_hooks.EXCLUDED_NAMES_VARIABLE}: invalid JSON"
+        f"nucleus: iCloud: error: {icloud_hooks.EXCLUDED_NAMES_VARIABLE}: invalid JSON"
     )
 
 
@@ -734,7 +734,7 @@ def test_run_hook_malformed_config_reports_error_and_returns_zero(
     assert icloud_hooks.run_hook(event, target, environment=environment, home=home) == 0
     assert calls == []
     assert capsys.readouterr().err.startswith(
-        f"iCloud: error: {icloud_hooks.MANAGED_ROOTS_VARIABLE}: invalid JSON"
+        f"nucleus: iCloud: error: {icloud_hooks.MANAGED_ROOTS_VARIABLE}: invalid JSON"
     )
 
 
@@ -893,7 +893,7 @@ def test_activation_scan_failure_hard_fails_with_icloud_error(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        f"iCloud: error: failed to mark iCloud exclusion for {target}\n"
+        f"nucleus: iCloud: error: failed to mark iCloud exclusion for {target}\n"
     )
     records = _plain_records(tmp_path)
     assert [(record.level, record.message) for record in records] == [

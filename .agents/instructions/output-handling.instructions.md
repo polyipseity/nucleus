@@ -27,6 +27,6 @@ Every nucleus-owned message says what happened and what to do about it; verbatim
 
 Logs use `services.json` roots (`<root>/logs`); `stdout.log`/`stderr.log` stay paired. `NO_COLOR` disables colour and `FORCE_COLOR`/`CLICOLOR_FORCE` enables it; redirected output stays plain and raw ANSI stays banned.
 
-`nucleus.core.stream.run` is the child runner: `Display.LIVE` forwards unbuffered child output under the caller's label; `Display.HIDDEN` stays silent and needs a `HiddenReason` (`SECRET`, `PROTOCOL`, or `BACKGROUND`). `SudoSession` prompts only via a controlling terminal; strict callers fail without a cached ticket and never prompt. Shell integration uses its display names as prefixes.
+`nucleus.core.stream.run` is the child runner: `Display.LIVE` forwards unbuffered child output under the caller's label; `Display.HIDDEN` stays silent and needs a `HiddenReason` (`SECRET`, `PROTOCOL`, or `BACKGROUND`). `SudoSession` prompts only via a controlling terminal; strict callers fail without a cached ticket and never prompt. Shell integration prefixes terminal lines with `nucleus: <label>:` through `output.format_integration_line`, which bolds that label, while plain activity logs keep `<timestamp> <label>:` with no owner token.
 
 Details: `.agents/skills/nucleus-policy/references/output-handling.md`.

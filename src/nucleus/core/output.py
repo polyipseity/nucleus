@@ -37,6 +37,7 @@ __all__ = (
     "duration",
     "emit",
     "format_done",
+    "format_integration_line",
     "format_message",
     "format_progress",
     "format_result",
@@ -45,6 +46,7 @@ __all__ = (
     "format_usage",
     "glyphs_for",
     "has_transient",
+    "integration_label",
     "palette",
     "palette_for",
     "result_duration",
@@ -148,6 +150,9 @@ _LABEL_FLAG = "-l"
 
 """The marker the closing ``done`` line paints after the label."""
 _DONE_MARKER = "done"
+
+"""The owner token a provisioned integration line carries ahead of its label."""
+_OWNER_TOKEN = "nucleus"
 
 """The column count a sink that is not a terminal reports."""
 _DEFAULT_COLUMNS = 80
@@ -457,6 +462,33 @@ def format_message(
         parts.append(f"{marker}{': ' if level in _COLON_MARKERS else ' '}")
     parts.append(_highlight(enabled, message))
     return "".join(parts)
+
+
+def integration_label(label: str) -> str:
+    """Return the owned label one provisioned integration line carries.
+
+    Provisioned shell integration runs outside a nucleus command, so its lines
+    name both the creator and the integration. The pair stays one label span, so
+    the bold helper paints the owner token together with the display name and no
+    caller can bold one without the other.
+    """
+    return f"{_OWNER_TOKEN}: {label}"
+
+
+def format_integration_line(
+    label: str,
+    message: str,
+    *,
+    level: Level | None = None,
+    paint: Palette | None = None,
+) -> str:
+    """Return one integration terminal line: ``nucleus: <label>: [<level> ]<message>``.
+
+    The label goes through :func:`integration_label` and then :func:`format_message`,
+    so the owner token is always present and bold, the level keeps its marker, and
+    an unlevelled line for a notice carries no level word.
+    """
+    return format_message(integration_label(label), message, level=level, paint=paint)
 
 
 def emit(

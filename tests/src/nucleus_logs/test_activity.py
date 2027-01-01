@@ -9,6 +9,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus_logs import activity, cli, console, schemas
+from nucleus_utils import shell_startup
 from tests.scripts_support import capture, require_tool
 from tests.src.nucleus_logs import schema_support
 
@@ -359,7 +360,7 @@ def test_reporter_terminal_and_log_escape_surrogates(
     activity.Reporter("shell", directory=tmp_path).warning("stale path \udcff")
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "shell integration: warning: stale path \\udcff\n"
+    assert captured.err == "nucleus: shell integration: warning: stale path \\udcff\n"
     assert (tmp_path / "shell-shell.log").read_bytes() == (
         f"{NOW} shell integration: warning: stale path \\udcff\n".encode()
     )
@@ -384,7 +385,7 @@ def test_reporter_writes_plain_event_and_terminal_only_when_shown(
     )
     reporter.record(shown, message="marked /x", show=True)
     captured = capsys.readouterr()
-    assert captured.out == "iCloud: marked /x\n"
+    assert captured.out == "nucleus: iCloud: marked /x\n"
     assert captured.err == ""
     assert (tmp_path / "shell-iCloud.log").read_text(encoding="utf-8") == (
         f"{NOW} iCloud: marked /x\n"
@@ -419,12 +420,95 @@ def test_reporter_warning_and_error_render_without_a_timestamp(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "completions: warning: could not generate\ncompletions: error: missing tool\n"
+        "nucleus: completions: warning: could not generate\n"
+        "nucleus: completions: error: missing tool\n"
     )
     assert (tmp_path / "shell-completions.log").read_text(encoding="utf-8") == (
         f"{NOW} completions: warning: could not generate\n"
         f"{NOW} completions: error: missing tool\n"
     )
+
+
+def test_a_shown_integration_record_prints_a_bold_owned_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A shown record prints one bold owned label ahead of its message."""
+    monkeypatch.setattr(activity, "_now", lambda: NOW)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    reporter = activity.Reporter("git-hook-installation", directory=tmp_path)
+    line = reporter.attempt("/repo", "installed", message="installed hooks in /repo")
+    reporter.record(line, message="installed hooks in /repo", show=True)
+    assert capsys.readouterr().out == (
+        "\x1b[1mnucleus: git hook installation\x1b[0m: installed hooks in /repo\n"
+    )
+
+
+def _emit_integration_line(emitter: str, directory: Path) -> str:
+    """Emit one integration terminal line through ``emitter`` and return its stream."""
+    if emitter == "record":
+        reporter = activity.Reporter("iCloud", directory=directory)
+        record = reporter.target("/x", "changed", message="marked /x")
+        reporter.record(record, message="marked /x", show=True)
+        return "out"
+    if emitter == "warning":
+        activity.Reporter("iCloud", directory=directory).warning("careful")
+        return "err"
+    if emitter == "error":
+        activity.Reporter("iCloud", directory=directory).error("broken")
+        return "err"
+    shell_startup._diagnostic("warning", "careful")
+    return "err"
+
+
+@pytest.mark.parametrize(
+    ("colour", "prefix"),
+    (("FORCE_COLOR", "\x1b[1mnucleus: "), ("NO_COLOR", "nucleus: ")),
+)
+@pytest.mark.parametrize("emitter", ("record", "warning", "error", "diagnostic"))
+def test_every_integration_emitter_starts_with_the_owned_prefix(
+    emitter: str,
+    colour: str,
+    prefix: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every terminal integration line opens with the owned label under both colour modes."""
+    monkeypatch.setattr(activity, "_now", lambda: NOW)
+    monkeypatch.setenv(colour, "1")
+    stream = _emit_integration_line(emitter, tmp_path)
+    captured = capsys.readouterr()
+    printed = captured.out if stream == "out" else captured.err
+    assert printed.startswith(prefix)
+    assert len(printed.splitlines()) == 1
+
+
+def test_the_plain_log_line_stays_unowned_while_the_terminal_line_is_owned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The plain activity log keeps its own grammar while only the terminal line is owned."""
+    monkeypatch.setattr(activity, "_now", lambda: NOW)
+    reporter = activity.Reporter("iCloud", directory=tmp_path)
+    reporter.record(
+        reporter.target("/x", "changed", message="marked /x"),
+        message="marked /x",
+        show=True,
+    )
+    assert capsys.readouterr().out == "nucleus: iCloud: marked /x\n"
+    plain = f"{NOW} iCloud: marked /x"
+    assert (tmp_path / "shell-iCloud.log").read_text(encoding="utf-8") == f"{plain}\n"
+    assert activity.decode_plain(
+        "shell-iCloud", plain, path="<p>", line_number=1
+    ) == activity.PlainRecord(
+        timestamp=NOW, integration="iCloud", level="notice", message="marked /x"
+    )
+    with pytest.raises(console.LogsError, match="missing 'iCloud: ' prefix"):
+        activity.decode_plain(
+            "shell-iCloud",
+            f"{NOW} nucleus: iCloud: marked /x",
+            path="<p>",
+            line_number=1,
+        )
 
 
 def test_reporter_convenience_constructors_stamp_now(

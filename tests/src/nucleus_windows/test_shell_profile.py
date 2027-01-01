@@ -215,18 +215,18 @@ def test_shared_profile_warnings_route_through_shell_log() -> None:
     prefixed_warnings = [
         line.strip()
         for line in text.splitlines()
-        if line.lstrip().startswith('Write-Warning "__NUCLEUS_SHELL_LABEL__:')
+        if line.lstrip().startswith('Write-Warning "nucleus: __NUCLEUS_SHELL_LABEL__:')
     ]
     assert prefixed_warnings == [
-        'Write-Warning "__NUCLEUS_SHELL_LABEL__: warning: $Message"'
+        'Write-Warning "nucleus: __NUCLEUS_SHELL_LABEL__: warning: $Message"'
     ]
     prefixed_errors = [
         line.strip()
         for line in text.splitlines()
-        if line.lstrip().startswith('Write-Error "__NUCLEUS_SHELL_LABEL__:')
+        if line.lstrip().startswith('Write-Error "nucleus: __NUCLEUS_SHELL_LABEL__:')
     ]
     assert prefixed_errors == [
-        'Write-Error "__NUCLEUS_SHELL_LABEL__: error: $Message" -ErrorAction Stop'
+        'Write-Error "nucleus: __NUCLEUS_SHELL_LABEL__: error: $Message" -ErrorAction Stop'
     ]
     assert "Write-NucleusShellLog -Level 'warning' -Message $Message" in text
     assert "Write-NucleusShellLog -Level 'error' -Message $Message" in text
@@ -250,7 +250,7 @@ def test_shared_profile_warnings_route_through_shell_log() -> None:
         "'env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported'"
     )
     env_print = (
-        "[Console]::Error.WriteLine('__NUCLEUS_SHELL_LABEL__: warning: "
+        "[Console]::Error.WriteLine('nucleus: __NUCLEUS_SHELL_LABEL__: warning: "
         "env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported')"
     )
     assert env_log in text
@@ -260,7 +260,7 @@ def test_shared_profile_warnings_route_through_shell_log() -> None:
         'Expected one of: gs, gswin64c, gswin32c"'
     )
     ghostscript_throw = (
-        'throw "__NUCLEUS_SHELL_LABEL__: error: Ghostscript CLI not found. '
+        'throw "nucleus: __NUCLEUS_SHELL_LABEL__: error: Ghostscript CLI not found. '
         'Expected one of: gs, gswin64c, gswin32c"'
     )
     assert ghostscript_log in text
@@ -384,7 +384,9 @@ def test_profile_warning_and_error_helpers_log_plain_shell_lines(
     assert completed.returncode == 0, completed.stdout + completed.stderr
     output = completed.stdout + completed.stderr
     assert "error-caught=True" in output
-    assert "shell integration: warning: system-wide Python is banned." in output
+    assert (
+        "nucleus: shell integration: warning: system-wide Python is banned." in output
+    )
     path = log_dir / "shell-shell.log"
     records = [
         activity.decode_plain("shell-shell", line, path=str(path), line_number=index)

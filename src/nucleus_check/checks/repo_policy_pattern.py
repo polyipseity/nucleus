@@ -512,6 +512,37 @@ _LOGGING_BACKTICK = re.compile(r"`e([^A-Za-z0-9_]|$)")
 """The Python helper that must reference ``NO_COLOR``."""
 _PYTHON_COLOR_HELPER = "src/nucleus/core/output.py"
 
+"""The integration emitters whose terminal label must carry the owner token."""
+_INTEGRATION_OWNER_FILES = (
+    "src/nucleus_logs/activity.py",
+    "src/nucleus_utils/shell_startup.py",
+    "src/nucleus_utils/shell/profile.ps1.in",
+    "src/nucleus_utils/shell/default.nix",
+)
+
+"""The owner token every integration terminal line carries ahead of its label."""
+_OWNER_TOKEN = "nucleus: "
+
+"""The plain activity log forms whose label stays unprefixed.
+
+A plain log line places the timestamp placeholder ahead of its label, and the
+decoder reads the label prefix from its own assignment, so neither carries the
+owner token a terminal line does.
+"""
+_PLAIN_LABEL_FORMS = ("{timestamp} ", 'prefix = f"')
+
+"""The top-level dispatcher label, whose owner token is its own name."""
+_DISPATCHER_LABEL = "{_PROGRAM}"
+
+"""An integration label expression a terminal emitter may assemble a line from."""
+_INTEGRATION_LABEL = re.compile(
+    r"__NUCLEUS_SHELL_LABEL__"
+    r"|\{_PROGRAM\}"
+    r"|\$\{shellLabel\.name\}"
+    r"|\{identity\.SHELL\.name\}"
+    r"|\{_label\([A-Za-z_][A-Za-z0-9_]*\)\}"
+)
+
 
 def _logging_target(path: str) -> bool:
     """Return whether the logging scan reads ``path``."""
@@ -544,6 +575,11 @@ def _logging_format(tree: Tree, has_args: bool, paths: tuple[str, ...]) -> _Scan
                     )
                 )
     findings.extend(_logging_self_checks(tree, title))
+    findings.extend(
+        _integration_owner_findings(
+            tree, title, _integration_owner_files(tree, has_args, paths)
+        )
+    )
     return _Scanned(collect(title, findings), "logging format policy passed.")
 
 
@@ -617,6 +653,63 @@ def _logging_self_checks(tree: Tree, title: str) -> list[Finding]:
             )
         )
     return findings
+
+
+def _integration_owner_files(
+    tree: Tree, has_args: bool, paths: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Return the integration emitters the owner-token scan reads."""
+    if has_args:
+        named = set(paths)
+        return tuple(path for path in _INTEGRATION_OWNER_FILES if path in named)
+    return tuple(
+        path for path in _INTEGRATION_OWNER_FILES if (tree.root / path).is_file()
+    )
+
+
+def _integration_owner_findings(
+    tree: Tree, title: str, files: tuple[str, ...]
+) -> list[Finding]:
+    """Return the findings for integration emitters that rebuild a terminal label."""
+    findings: list[Finding] = []
+    for path in files:
+        if not _readable(tree, path):
+            continue
+        for number, line in enumerate(tree.lines(path), start=1):
+            for message in _integration_owner_messages(line):
+                findings.append(
+                    Finding(
+                        rule=title,
+                        path=path,
+                        line=number,
+                        message=f"{path}:{number}: {message}",
+                    )
+                )
+    return findings
+
+
+def _integration_owner_messages(line: str) -> list[str]:
+    """Return the owner-token finding one integration emitter line carries.
+
+    A label that opens a terminal line carries the ``nucleus: `` owner token
+    ahead of it, or is the top-level dispatcher label that already names
+    nucleus. A plain activity log line keeps its timestamp placeholder before
+    the label, so it needs no token.
+    """
+    match = _INTEGRATION_LABEL.search(line)
+    if match is None or not line[match.end() :].startswith(": "):
+        return []
+    if match.group(0) == _DISPATCHER_LABEL:
+        return []
+    before = line[: match.start()]
+    if _OWNER_TOKEN in before or before.endswith(_PLAIN_LABEL_FORMS):
+        return []
+    return [
+        (
+            "integration terminal label without the nucleus: owner token "
+            "(use output.format_integration_line)"
+        )
+    ]
 
 
 # --- label literal policy -----------------------------------------------------

@@ -119,7 +119,7 @@ def test_powershell_profile_diagnostics_use_shell_namespace() -> None:
         and not line.lstrip().startswith('Write-Warning "         ')
     ]
     assert warning_lines == [
-        'Write-Warning "__NUCLEUS_SHELL_LABEL__: warning: $Message"'
+        'Write-Warning "nucleus: __NUCLEUS_SHELL_LABEL__: warning: $Message"'
     ]
     error_lines = [
         line.strip()
@@ -127,7 +127,7 @@ def test_powershell_profile_diagnostics_use_shell_namespace() -> None:
         if line.lstrip().startswith("Write-Error")
     ]
     assert error_lines == [
-        'Write-Error "__NUCLEUS_SHELL_LABEL__: error: $Message" -ErrorAction Stop'
+        'Write-Error "nucleus: __NUCLEUS_SHELL_LABEL__: error: $Message" -ErrorAction Stop'
     ]
     assert "function Write-NucleusShellLog" in text
     assert "nucleus utils shell log shell $Level $Message" in text
@@ -137,16 +137,22 @@ def test_powershell_profile_diagnostics_use_shell_namespace() -> None:
         "'env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported'"
     )
     env_print = (
-        "[Console]::Error.WriteLine('__NUCLEUS_SHELL_LABEL__: warning: "
+        "[Console]::Error.WriteLine('nucleus: __NUCLEUS_SHELL_LABEL__: warning: "
         "env_litellm_master_key is empty, LITELLM_MASTER_KEY not exported')"
     )
     assert env_log in text
     assert text.index(env_log) < text.index(env_print)
     assert 'Write-NucleusShellError "srt, the sandbox runtime, is required' in text
     assert "Write-NucleusShellError \"pi is not installed. Run 'nucleus apply'" in text
-    assert "throw '__NUCLEUS_SHELL_LABEL__: error: nucleus command not found" in text
-    assert 'throw "__NUCLEUS_SHELL_LABEL__: error: cannot determine' in text
-    assert 'throw "__NUCLEUS_SHELL_LABEL__: error: Ghostscript CLI not found' in text
+    assert (
+        "throw 'nucleus: __NUCLEUS_SHELL_LABEL__: error: nucleus command not found"
+        in text
+    )
+    assert 'throw "nucleus: __NUCLEUS_SHELL_LABEL__: error: cannot determine' in text
+    assert (
+        'throw "nucleus: __NUCLEUS_SHELL_LABEL__: error: Ghostscript CLI not found'
+        in text
+    )
     assert 'Write-Warning "shell:' not in text
     assert 'Write-Warning "prek:' not in text
 
