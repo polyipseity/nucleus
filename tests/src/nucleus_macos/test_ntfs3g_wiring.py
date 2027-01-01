@@ -30,4 +30,4 @@ def test_the_build_tools_provide_gm4_gnused_and_gnugrep() -> None:
 
     tools = set(listed.group(1).split())
 
-    assert {"gm4", "gnugrep", "gnused"} <= tools
+    assert {"gnum4", "gnugrep", "gnused"} <= tools
