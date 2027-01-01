@@ -89,7 +89,7 @@ def _trusted_paths(home: str) -> tuple[str, ...]:
             focused.append(str(expanded))
         else:
             print(
-                "vscode-trust: skipping", expanded, "(not a directory)", file=sys.stderr
+                f"vscode-trust: skipping {expanded}, not a directory", file=sys.stderr
             )
     return tuple(focused)
 
@@ -139,10 +139,7 @@ def _write_paths(db_path: str, trusted: Sequence[str]) -> None:
         )
         connection.commit()
         print(
-            "vscode-trust: trusted",
-            len(trusted),
-            "path(s) in",
-            db_path,
+            f"vscode-trust: trusted paths in {db_path}: {len(trusted)}",
             file=sys.stderr,
         )
     finally:

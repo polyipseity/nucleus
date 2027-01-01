@@ -206,43 +206,43 @@ _UNTOUCHABLE_SCALARS = frozenset(
 )
 
 """Report prefix for stale store-path messages."""
-_STALE_PREFIX = "this shell inherited nix store paths that no longer exist; dropped: "
+_STALE_PREFIX = "this shell inherited nix store paths that no longer exist, dropped: "
 
 """Remedy reported when a dead path belongs to the devShell."""
 _DEVSHELL_REMEDY = (
-    "those devShell tools are gone; re-enter the devShell "
-    "(direnv reload, or exit and re-enter) to restore them."
+    "those devShell tools are gone, re-enter the devShell with direnv "
+    "reload or by exiting and re-entering to restore them."
 )
 
 """Remedy reported when a dead path belongs to a managed toolchain variable."""
 _TOOLCHAIN_REMEDY = (
-    "toolchain paths are stale; run nucleus apply to converge stable symlinks."
+    "toolchain paths are stale, run nucleus apply to converge stable symlinks."
 )
 
 """Error reported when system-wide Python is invoked outside a scope."""
 _PYTHON_BAN = (
     "system-wide Python is banned to prevent accidental modifications.\n"
     "         Use one of these approaches instead:\n"
-    "         - nix develop     (activate project devShell with scoped Python)\n"
-    "         - uv run <cmd>    (run Python via uv package manager)\n"
-    "         - uv venv         (create per-project venv managed by uv)\n"
-    "         - ./venv/bin/python (use pre-existing project venv)"
+    "         - nix develop, activate project devShell with scoped Python\n"
+    "         - uv run <cmd>, run Python via uv package manager\n"
+    "         - uv venv, create per-project venv managed by uv\n"
+    "         - ./venv/bin/python, use pre-existing project venv"
 )
 
 """Error reported when system-wide pip is invoked outside a scope."""
 _PIP_BAN = (
     "system-wide pip is banned to prevent breaking system dependencies.\n"
-    "         pip is allowed only with an active virtual environment "
-    "(VIRTUAL_ENV or CONDA_PREFIX).\n"
+    "         pip is allowed only with an active virtual environment, "
+    "VIRTUAL_ENV or CONDA_PREFIX.\n"
     "         Use one of these approaches instead:\n"
-    "         - uv pip install  (use uv to manage project dependencies)\n"
-    "         - uv venv         (create per-project venv managed by uv)\n"
-    "         - ./venv/bin/pip  (use pre-existing project venv)"
+    "         - uv pip install, use uv to manage project dependencies\n"
+    "         - uv venv, create per-project venv managed by uv\n"
+    "         - ./venv/bin/pip, use pre-existing project venv"
 )
 
 """Error reported when srt is unavailable for the pi wrapper."""
 _SRT_REQUIRED = (
-    "srt (sandbox-runtime) is required but not installed. "
+    "srt, the sandbox runtime, is required but not installed. "
     "Run 'nucleus apply' to install it."
 )
 
@@ -258,31 +258,31 @@ _DEV_TOOL_WARNINGS: Mapping[str, str] = MappingProxyType(
         "bun": (
             "managed bun is unavailable right now.\n"
             "         For development, use one of these managed entrypoints:\n"
-            "         - Enter a project directory with .envrc "
-            "(direnv auto-loads the devShell)\n"
+            "         - Enter a project directory with .envrc, "
+            "direnv auto-loads the devShell\n"
             "         - Or use the user-scoped default toolchain installed by "
             "nucleus apply\n"
-            "         Shell shortcuts -n* (bun) also work inside a devShell."
+            "         Shell shortcuts -n* for bun also work inside a devShell."
         ),
         "cargo": (
             "managed cargo is unavailable right now.\n"
             "         For Rust development, use one of these managed entrypoints:\n"
-            "         - Enter a project directory with .envrc "
-            "(direnv auto-loads the devShell)\n"
+            "         - Enter a project directory with .envrc, "
+            "direnv auto-loads the devShell\n"
             "         - Or add a rust-toolchain.toml file to this directory"
         ),
         "rustc": (
             "managed rustc is unavailable right now.\n"
             "         For Rust development, use one of these managed entrypoints:\n"
-            "         - Enter a project directory with .envrc "
-            "(direnv auto-loads the devShell)\n"
+            "         - Enter a project directory with .envrc, "
+            "direnv auto-loads the devShell\n"
             "         - Or add a rust-toolchain.toml file to this directory"
         ),
         "uv": (
             "managed uv is unavailable right now.\n"
             "         For Python development, use one of these managed entrypoints:\n"
-            "         - Enter a project directory with .envrc "
-            "(direnv auto-loads the devShell)\n"
+            "         - Enter a project directory with .envrc, "
+            "direnv auto-loads the devShell\n"
             "         - Or use the user-scoped default toolchain installed by "
             "nucleus apply"
         ),
@@ -301,11 +301,11 @@ _BANNED_COMMANDS: Mapping[str, str] = MappingProxyType(
         "npm": (
             "system-wide npm is not used in this environment.\n"
             "         Use bun equivalents instead:\n"
-            "         - bun install     (install packages)\n"
-            "         - bun add <pkg>   (add a dependency)\n"
-            "         - bun x <cmd>     (run one-shot package commands, replaces npx)\n"
-            "         - bun run         (run package.json scripts)\n"
-            "         Shell shortcuts -n* (bun) also work."
+            "         - bun install     install packages\n"
+            "         - bun add <pkg>   add a dependency\n"
+            "         - bun x <cmd>     run one-shot package commands, replacing npx\n"
+            "         - bun run         run package.json scripts\n"
+            "         Shell shortcuts -n* for bun also work."
         ),
         "npx": (
             "system-wide npx is not used in this environment.\n"
@@ -314,8 +314,8 @@ _BANNED_COMMANDS: Mapping[str, str] = MappingProxyType(
         "node": (
             "system-wide Node.js is not used in this environment.\n"
             "         Use bun as the JavaScript runtime instead:\n"
-            "         - bun <script>   (run a script)\n"
-            "         - bun run        (run package.json scripts)"
+            "         - bun <script>   run a script\n"
+            "         - bun run        run package.json scripts"
         ),
         "corepack": (
             "corepack is not used in this environment.\n"
@@ -440,7 +440,7 @@ def scrub_environment(
         if dropped_count == 0:
             continue
         actions.append(Export(name=name, value=":".join(kept)))
-        dropped.append(f"{name} ({dropped_count} of {total} entries)")
+        dropped.append(f"{name}, {dropped_count} of {total} entries")
         if name.startswith("NIX_"):
             nix_dropped = True
         if name in _TOOLCHAIN_VARIABLES:
@@ -677,7 +677,7 @@ def _git_hook_installation_hook(event: str, pwd: Path, session: str) -> None:
     reporter = _git_hook_reporter()
     git = shutil.which("git")
     if git is None:
-        message = f"git binary not found; skipped hook installation for {pwd}"
+        message = f"git binary not found, skipped hook installation for {pwd}"
         reporter.record(
             reporter.skip(str(pwd), "missing-git"), message=message, show=False
         )
@@ -695,7 +695,7 @@ def _git_hook_installation_hook(event: str, pwd: Path, session: str) -> None:
     if not repo_root:
         return
     if not (Path(repo_root) / "prek.toml").is_file():
-        message = f"no prek.toml in {repo_root}; skipped hook installation"
+        message = f"no prek.toml in {repo_root}, skipped hook installation"
         reporter.record(
             reporter.skip(repo_root, "no-config"), message=message, show=False
         )
@@ -722,7 +722,7 @@ def _git_hook_installation_hook(event: str, pwd: Path, session: str) -> None:
         return
     prek = shutil.which("prek")
     if prek is None:
-        message = f"prek binary not found; skipped hook installation for {repo_root}"
+        message = f"prek binary not found, skipped hook installation for {repo_root}"
         reporter.warning(message)
         activity.append_event(
             _GIT_HOOK_EVENT_LOG, reporter.skip(repo_root, "missing-prek")
@@ -749,7 +749,7 @@ def _git_hook_installation_hook(event: str, pwd: Path, session: str) -> None:
             )
         else:
             status = _status(completed.returncode)
-            message = f"failed to install hooks in {repo_root} (exit {status})"
+            message = f"failed to install hooks in {repo_root}, exit {status}"
             reporter.record(
                 reporter.attempt(repo_root, "error", message=message),
                 message=message,

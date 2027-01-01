@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process, stream, sudo
-from nucleus_apply import nix, rebuild
+from nucleus_apply import env, nix, rebuild
 from nucleus_apply.console import ApplyError
 
 """Public API of this test module (empty)."""
@@ -189,6 +189,7 @@ def test_pre_build_uses_the_host_system_derivation(
     arguments, options = calls.entries[0]
     assert arguments == ("build", "--no-link", f"{tmp_path}/src#{attribute}")
     assert options["as_root"] is as_root
+    assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
     assert "pre-building system derivation closure" in capsys.readouterr().out
 
 
@@ -199,8 +200,9 @@ def test_pre_build_uses_the_target_user_for_home_manager(
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     rebuild.pre_build(tmp_path, "Unknown", "guest", prefix=sudo.SUDO_PREFIX)
-    arguments, _ = calls.entries[0]
+    arguments, options = calls.entries[0]
     assert arguments[-1] == f"{tmp_path}/src#homeConfigurations.guest.activationPackage"
+    assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
     assert "for guest" in capsys.readouterr().out
 
 
@@ -284,6 +286,7 @@ def test_rebuild_passes_the_store_lock_bound(
     assert watch.interval == 45
     assert watch.on_expire is nix.expired
     assert watch.on_end is not None
+    assert options["progress_seconds"] == rebuild._HEARTBEAT_SECONDS
 
 
 def test_no_marker_never_triggers_the_lock_watch(
@@ -362,7 +365,7 @@ def test_lock_wait_reports_immediate_notice_and_acquired_line(
     )
     out = capsys.readouterr().out
     assert (
-        "apply: [notice] waiting for the Nix store lock (elapsed 0s, deadline 900s)"
+        "apply: [notice] waiting for the Nix store lock, elapsed 0s, deadline 900s"
         in out
     )
     assert "apply: Nix store lock acquired after " in out
@@ -493,10 +496,10 @@ def test_install_repo_root_passes_only_repo_path_to_tee(
         assert env[sudo.NONINTERACTIVE_ENV] == "1"
 
 
-def test_login_probe_streams_live_to_stderr_with_report(
+def test_login_probe_reads_the_name_without_printing_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The login-name probe streams live under apply, routed to stderr with stage."""
+    """The login-name probe reads the name as a hidden protocol probe."""
     calls: list[dict[str, object]] = []
     report = stream.Report(frozenset(), None)
 
@@ -506,15 +509,12 @@ def test_login_probe_streams_live_to_stderr_with_report(
         calls.append(options)
         return _completed(0, "admin\n")
 
-    monkeypatch.setattr(rebuild.stream, "run", fake)
-    assert rebuild._login(report=report, stage="rebuild") == "admin"
-    assert calls[0]["display"] is stream.Display.LIVE
-    assert calls[0]["label"] == "apply"
+    monkeypatch.setattr(env.stream, "run", fake)
+    assert env.login_name(report=report, stage="rebuild") == "admin"
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert calls[0]["label"] == "env"
     assert calls[0]["check"] is True
-    assert calls[0]["out"] is sys.stderr
-    assert calls[0]["err"] is sys.stderr
+    assert "out" not in calls[0] and "err" not in calls[0]
     assert calls[0]["report"] is report
     assert calls[0]["stage"] == "rebuild"
-    env = calls[0]["env"]
-    assert isinstance(env, Mapping)
-    assert env[sudo.NONINTERACTIVE_ENV] == "1"

@@ -250,7 +250,7 @@ def _require_checkout(checkout: Path, effects: _Effects) -> None:
     """
     if checkout.exists() and not (checkout / ".git").exists():
         raise SuperpowersError(
-            f"{checkout} exists but is not a git checkout; remove it and re-run apply"
+            f"{checkout} exists but is not a git checkout, remove it and re-run apply"
         )
 
 
@@ -263,7 +263,7 @@ def _converge_checkout(pin: _Pin, checkout: Path, effects: _Effects) -> None:
     """
     current = effects.head(checkout) if (checkout / ".git").exists() else None
     if current == pin.rev:
-        _report(Level.NOTICE, f"plugin already at {pin.rev}; skipping fetch")
+        _report(Level.NOTICE, f"plugin already at {pin.rev}, skipping fetch")
         return
     if current is None:
         checkout.parent.mkdir(parents=True, exist_ok=True)
@@ -286,7 +286,7 @@ def _expect(completed: process.Completed, what: str) -> None:
         SuperpowersError: When the command did not exit zero.
     """
     if not completed.ok:
-        raise SuperpowersError(f"{what} failed (exit {completed.returncode})")
+        raise SuperpowersError(f"{what} failed, exit {completed.returncode}")
 
 
 def _link(target: Path, source: Path, effects: _Effects) -> None:
@@ -299,7 +299,7 @@ def _link(target: Path, source: Path, effects: _Effects) -> None:
     state = effects.link_state(target)
     if state is not None and state != "link":
         raise SuperpowersError(
-            f"{target} exists and is not a managed symlink; refusing to overwrite it"
+            f"{target} exists and is not a managed symlink, refusing to overwrite it"
         )
     if target.is_symlink() and target.resolve() == source.resolve():
         return
@@ -319,7 +319,7 @@ def _disable(links: Sequence[Path], checkout: Path, effects: _Effects) -> None:
         if state == "checkout":
             _report(
                 Level.WARNING,
-                f"{link} is not a managed symlink; leaving it in place",
+                f"{link} is not a managed symlink, leaving it in place",
             )
             continue
         if state is None:

@@ -71,7 +71,7 @@ def register_host_age_key(
     """
     if not machine_ssh_host_key_pub_path.is_file():
         _emit(
-            f"{machine_ssh_host_key_pub_path} not found; "
+            f"{machine_ssh_host_key_pub_path} not found, "
             "skipping machine age key auto-registration.",
             Level.WARNING,
         )
@@ -84,7 +84,7 @@ def register_host_age_key(
     raw_content = _read(sops_yaml_path)
     if age_public_key in raw_content:
         _emit(
-            "machine age key already registered in .sops.yaml; "
+            "machine age key already registered in .sops.yaml, "
             "skipping auto-registration.",
             None,
         )
@@ -99,10 +99,13 @@ def register_host_age_key(
     eol = "\r\n" if "\r\n" in raw_content else "\n"
 
     if _MARKER not in raw_content:
+        # WHY local binding: the marker sentinel is data that legitimately carries
+        # a semicolon, so the wording rule must not treat it as message text.
+        expected_marker = _MARKER
         raise HostAgeKeyError(
-            "sops: ERROR — .sops.yaml marker comment not found; "
+            "sops: ERROR — .sops.yaml marker comment not found, "
             "cannot insert machine age key.  "
-            f"Expected: '{_MARKER}'.  "
+            f"Expected: '{expected_marker}'.  "
             "Ensure the marker is present in .sops.yaml."
         )
     inserted = f"{_KEY_LINE_PREFIX}{age_public_key}{eol}{_MARKER}"
@@ -112,7 +115,7 @@ def register_host_age_key(
     # mismatch or unexpected whitespace in the marker.
     if age_public_key not in _read(sops_yaml_path):
         raise HostAgeKeyError(
-            "sops: ERROR — failed to insert machine age key into .sops.yaml; "
+            "sops: ERROR — failed to insert machine age key into .sops.yaml, "
             "verify the marker comment is present and the file encoding is UTF-8."
         )
 

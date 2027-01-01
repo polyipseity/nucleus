@@ -394,8 +394,8 @@ COMMAND_SPEC = CommandSpec(
 
 """The error message for a missing VM action."""
 _MISSING_ACTION = (
-    "missing action (setup, sync, build-system, list, status, start, stop, "
-    "upgrade, reset, android-config, inject, gc, resize, pack, unpack)"
+    "missing action, setup, sync, build-system, list, status, start, stop, "
+    "upgrade, reset, android-config, inject, gc, resize, pack, unpack"
 )
 
 
@@ -516,7 +516,7 @@ def _from_parsed(parsed: Parsed) -> Options:
     retries = _optional(parsed, "windows_iso_retries", "0")
     if not retries.isascii() or not retries.isdigit():
         raise core_cli.UsageError(
-            f"invalid --windows-iso-retries value: {retries}; "
+            f"invalid --windows-iso-retries value: {retries}, "
             "expected a non-negative integer",
             core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         )

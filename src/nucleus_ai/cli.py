@@ -144,7 +144,7 @@ def _dispatch(parsed: Parsed) -> int:
     """Dispatch the parsed subcommand to its module."""
     if not parsed.command:
         raise core_cli.UsageError(
-            "missing action (sync, list, status, endpoint, config)",
+            "missing action, sync, list, status, endpoint, config",
             core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         )
     action = parsed.command[0]

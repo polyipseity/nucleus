@@ -132,11 +132,11 @@ def _credentials(context: Context) -> Credentials | None:
         resolved = credentials.resolve(context.repo_root, context.host)
     except console.VmError:
         console.say(
-            "guest credential resolution failed; proceeding without drift detection"
+            "guest credential resolution failed, proceeding without drift detection"
         )
         return None
     if not bool(resolved.ssh_public_key):
-        console.warn("no SSH public key found; NixOS guest will use password auth only")
+        console.warn("no SSH public key found, NixOS guest will use password auth only")
     return resolved
 
 
@@ -159,9 +159,9 @@ def _write_readme(context: Context, *, dry_run: bool) -> None:
     if template.is_file():
         text = template.read_text(encoding="utf-8").replace("__VM_DIR_DISPLAY__", short)
         context.readme.write_text(text, encoding="utf-8")
-        console.say(f"wrote VM directory guide: {context.readme} (template)")
+        console.say(f"wrote VM directory guide: {context.readme}, template")
         return
-    console.warn(f"README template not found at {template}; writing minimal guide")
+    console.warn(f"README template not found at {template}, writing minimal guide")
     context.readme.write_text(
         "# virtual machines\n\n"
         "This directory stores VM artifacts managed by `nucleus vm`.\n",

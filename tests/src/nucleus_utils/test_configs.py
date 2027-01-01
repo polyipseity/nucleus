@@ -383,7 +383,7 @@ def test_an_unknown_operation_warns_and_the_rest_still_runs(
         == 0
     )
 
-    assert "unknown op: hardlink (skipped)" in capsys.readouterr().err
+    assert "unknown op: hardlink, skipped" in capsys.readouterr().err
     assert (tmp_path / "data/kept").is_dir()
 
 

@@ -47,9 +47,7 @@ def scope_dir(scope: str) -> Path:
         case "system":
             return system_log_dir()
         case _:
-            raise console.LogsError(
-                f"unknown scope '{scope}' (expected user or system)"
-            )
+            raise console.LogsError(f"unknown scope '{scope}', expected user or system")
 
 
 def user_log_dir() -> Path:

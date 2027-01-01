@@ -215,7 +215,7 @@ def test_a_missing_bun_reports_and_returns(
     _fake_children(monkeypatch, bun=False)
     setup_bun.setup_bun(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "Invoke-BunSetup: error: bun not found on PATH; ensure Oven-sh.Bun was "
+        "Invoke-BunSetup: error: bun not found on PATH, ensure Oven-sh.Bun was "
         "installed by WinGet DSC before calling this function\n"
     )
 
@@ -259,7 +259,7 @@ def test_a_failed_removal_reports_and_returns(
     setup_bun.setup_bun(repo_root=_repo(tmp_path))
     assert _actions(calls) == ["remove -g playwright"]
     assert capsys.readouterr().err == (
-        "bun-setup: error: 'bun remove -g playwright' failed (exit 3)\n"
+        "bun-setup: error: 'bun remove -g playwright' failed, exit 3\n"
     )
 
 
@@ -455,7 +455,7 @@ def test_a_failed_install_reports_and_returns(
     setup_bun.setup_bun(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
         "bun-setup: error: 'bun install -g --linker hoisted "
-        "@anthropic-ai/sandbox-runtime@0.0.81' failed (exit 1)\n"
+        "@anthropic-ai/sandbox-runtime@0.0.81' failed, exit 1\n"
     )
 
 
@@ -515,9 +515,9 @@ def test_a_missing_interpreter_reports_and_returns(
     _fake_children(monkeypatch, python=False)
     setup_bun.setup_bun(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "bun-setup: error: python.exe not found on PATH; node-gyp cannot rebuild "
-        "native dependencies of the managed bun packages (install "
-        "Python.Python.3.14 via DSC, then re-apply)\n"
+        "bun-setup: error: python.exe not found on PATH, node-gyp cannot rebuild "
+        "native dependencies of the managed bun packages, install "
+        "Python.Python.3.14 via DSC, then re-apply\n"
     )
 
 
@@ -602,7 +602,7 @@ def test_an_unparseable_global_registry_is_a_warning(
         "install -g --linker hoisted clawhub@0.23.3",
     ]
     assert capsys.readouterr().err.startswith(
-        f"Invoke-BunSetup: warning: could not parse '{path}'; treating as empty "
+        f"Invoke-BunSetup: warning: could not parse '{path}', treating as empty "
         "installed set\n"
     )
 

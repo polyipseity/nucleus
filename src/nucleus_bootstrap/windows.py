@@ -344,7 +344,7 @@ def _resolve_binary(dependency: status.Dependency) -> Path:
             return Path(found)
     console.error(
         f"{dependency.name} was installed but none of its binaries "
-        f"({', '.join(dependency.binaries)}) is on PATH"
+        f"{', '.join(dependency.binaries)} is on PATH"
     )
 
 
@@ -416,7 +416,7 @@ def _winget_install(
     if _is_winget_no_applicable_upgrade(completed.returncode):
         console.info(
             f"Package '{identifier}' is already installed at the requested "
-            "version (or newer available version is not applicable)."
+            "version, or newer available version is not applicable."
         )
         return
     pin = "the latest release" if version is None else f"version {version}"
@@ -439,8 +439,8 @@ def _install_uv_tool(name: str, version: str, *, run: Runner) -> None:
     )
     if not completed.ok:
         console.error(
-            f"failed to install {name} via 'uv tool install {spec}' "
-            f"(exit {completed.returncode})"
+            f"failed to install {name} via 'uv tool install {spec}', "
+            f"exit {completed.returncode}"
         )
 
 
@@ -552,7 +552,7 @@ def _unpack_installer(installer: Path, stage: Path, *, run: Runner) -> None:
     )
     if not completed.ok:
         console.error(
-            f"7-Zip could not unpack {installer.name} (exit {completed.returncode})"
+            f"7-Zip could not unpack {installer.name}, exit {completed.returncode}"
         )
     plugins = stage / "$PLUGINSDIR"
     if plugins.is_dir():
@@ -586,7 +586,7 @@ def _install_payload(
         if not privilege.is_interactive():
             console.error(
                 "GnuPG installation needs an interactive console to escalate to "
-                "Administrator; run it interactively, or use --force-admin from "
+                "Administrator, run it interactively, or use --force-admin from "
                 "an elevated Administrator session"
             )
         command = (
@@ -604,8 +604,8 @@ def _install_payload(
     )
     if not completed.ok:
         console.error(
-            f"could not install the unpacked GnuPG payload into {install_dir} "
-            f"(exit {completed.returncode})"
+            f"could not install the unpacked GnuPG payload into {install_dir}, "
+            f"exit {completed.returncode}"
         )
 
 

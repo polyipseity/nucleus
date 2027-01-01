@@ -55,10 +55,9 @@ _BOOTSTRAP_SECONDS = 15
 """The request timeout, in seconds."""
 _TIMEOUT = 10
 
-"""The failure a registry with no usable administrator produces."""
-_NO_ADMIN = (
-    "no admin Jellyfin account configured; configure your own admin account "
-    "before account items can be synced."
+"""The failure a registry with no declared account produces."""
+_NO_ACCOUNT = (
+    "no Jellyfin account is declared, add one to src/users/<user>/jellyfin.json"
 )
 
 
@@ -122,6 +121,17 @@ class Reply:
     body: JSON = None
 
 
+@dataclass(frozen=True, slots=True)
+class _Policy:
+    """What one account's policy read said, with the status the server gave it."""
+
+    is_admin: bool | None
+    """Whether the account is an administrator, or ``None`` when unread."""
+
+    status: int
+    """The status ``/Users/Me`` answered."""
+
+
 def sync_accounts(
     server: Server,
     accounts: Sequence[Account],
@@ -139,7 +149,7 @@ def sync_accounts(
     if not ready(server, wait):
         _say(
             Level.WARNING,
-            f"API at {server.base_url} is not reachable; skipping account convergence.",
+            f"API at {server.base_url} is not reachable, skipping account convergence",
         )
         return ()
     token = admin_token(
@@ -166,21 +176,62 @@ def _say(level: Level | None, message: str) -> None:
     report(_COMMAND, level, message)
 
 
+def _wizard_complete(server: Server) -> bool:
+    """Return whether the server startup wizard is already finished.
+
+    Raises:
+        JellyfinError: When the probe does not answer, because a server that
+            could not be asked is not evidence that the wizard is open.
+    """
+    reply = call(server, "GET", "/System/Info/Public")
+    if reply.status != 200:
+        raise JellyfinError(
+            f"apply could not ask {server.base_url} whether the Jellyfin startup "
+            "wizard completed, check that the service is running"
+        )
+    return as_object(reply.body).get("StartupWizardCompleted") is True
+
+
 def admin_token(
     server: Server, credentials: Sequence[Credentials], wait: Callable[[float], None]
 ) -> str:
     """Return an administrator token, bootstrapping the server when needed.
 
-    The second pass exists because the first apply meets a server whose startup
-    wizard is still open, so no account can log in until it is completed.
+    A finished startup wizard means the declared account already exists on the
+    server, so a server that rejects every declared pair is failing on the
+    password and says so instead of asking for another account. An open wizard
+    is the first apply, where the bootstrap creates the account. An account that
+    does sign in but whose permissions cannot be read is reported as that, since
+    the password is not the fault there.
     """
     if not credentials:
-        raise JellyfinError(_NO_ADMIN)
+        raise JellyfinError(_NO_ACCOUNT)
+    signed_in: list[Credentials] = []
+    unread: list[tuple[Credentials, int]] = []
     for account in credentials:
         token = authenticate(server, account)
-        if token and is_admin(server, token):
+        if not token:
+            continue
+        policy = _admin_state(server, token)
+        if policy.is_admin is True:
             return token
+        if policy.is_admin is False:
+            signed_in.append(account)
+        else:
+            unread.append((account, policy.status))
+    if signed_in:
+        raise JellyfinError(
+            f"{signed_in[0].username} signed in but is not a Jellyfin administrator"
+        )
+    if unread:
+        account, status = unread[0]
+        raise JellyfinError(_unread_message(account, status))
     bootstrap = credentials[0]
+    if _wizard_complete(server):
+        raise JellyfinError(
+            f"cannot sign in to Jellyfin as {bootstrap.username}, check "
+            "jellyfin_username and jellyfin_password in src/secrets/users/<user>.yml"
+        )
     started = call(
         server,
         "POST",
@@ -196,7 +247,7 @@ def admin_token(
         if token and is_admin(server, token):
             return token
         wait(1)
-    raise JellyfinError(_NO_ADMIN)
+    raise JellyfinError(f"Jellyfin startup did not complete for {bootstrap.username}")
 
 
 def _converge(
@@ -205,7 +256,7 @@ def _converge(
     """Create or update one account, returning whether it converged."""
     listed = call(server, "GET", "/Users", token=token)
     if listed.status != 200:
-        _say(Level.WARNING, "failed to list users; stopping account convergence.")
+        _say(Level.WARNING, "failed to list users, stopping account convergence")
         raise JellyfinError("failed to list Jellyfin users")
     existing = _find(listed.body, account.username)
     if existing is None:
@@ -219,7 +270,7 @@ def _converge(
         if created.status != 200:
             _say(
                 Level.WARNING,
-                f"failed to create account '{account.username}' (HTTP {created.status}).",
+                f"failed to create account '{account.username}', HTTP {created.status}",
             )
             return False
         _say(None, f"created account '{account.username}'.")
@@ -236,16 +287,16 @@ def _converge(
     if detail.status != 200 or not isinstance(detail.body, dict):
         _say(
             Level.WARNING,
-            f"failed to query account details for '{account.username}' "
-            f"(HTTP {detail.status}).",
+            f"failed to query account details for '{account.username}', "
+            f"HTTP {detail.status}",
         )
         return False
     policy = as_object(detail.body).get("Policy")
     if not isinstance(policy, dict):
         _say(
             Level.WARNING,
-            f"missing policy payload for '{account.username}'; skipping admin "
-            "policy convergence.",
+            f"missing policy payload for '{account.username}', skipping admin "
+            "policy convergence",
         )
         return False
     current = as_object(policy).get("IsAdministrator") is True
@@ -264,8 +315,8 @@ def _converge(
         else:
             _say(
                 Level.WARNING,
-                f"failed to update admin policy for '{account.username}' "
-                f"(HTTP {updated.status}).",
+                f"failed to update admin policy for '{account.username}', "
+                f"HTTP {updated.status}",
             )
     # WHY authenticate before rewriting the password: the declared credentials
     # working is the only evidence that nothing needs changing, and rewriting a
@@ -284,7 +335,7 @@ def _converge(
         return True
     _say(
         Level.WARNING,
-        f"failed to update password for '{account.username}' (HTTP {rewritten.status}).",
+        f"failed to update password for '{account.username}', HTTP {rewritten.status}",
     )
     return False
 
@@ -305,11 +356,36 @@ def authenticate(server: Server, account: Credentials) -> str:
 
 def is_admin(server: Server, token: str) -> bool:
     """Return whether the token belongs to an administrator."""
+    return _admin_state(server, token).is_admin is True
+
+
+def _admin_state(server: Server, token: str) -> _Policy:
+    """Return the administrator policy and the status the server answered with it."""
     reply = call(server, "GET", "/Users/Me", token=token)
     if reply.status != 200 or not isinstance(reply.body, dict):
-        return False
+        return _Policy(None, reply.status)
     policy = as_object(reply.body).get("Policy")
-    return isinstance(policy, dict) and as_object(policy).get("IsAdministrator") is True
+    if not isinstance(policy, dict):
+        return _Policy(None, reply.status)
+    return _Policy(as_object(policy).get("IsAdministrator") is True, reply.status)
+
+
+def _unread_message(account: Credentials, status: int) -> str:
+    """Return the message for a sign-in whose administrator policy was unreadable."""
+    if status == 0:
+        return (
+            f"signed in to Jellyfin as {account.username} but apply could not read its "
+            "permissions, the server could not be reached at /Users/Me"
+        )
+    if status == 200:
+        return (
+            f"signed in to Jellyfin as {account.username} but apply could not read its "
+            "permissions, the server answered 200 for /Users/Me without a policy"
+        )
+    return (
+        f"signed in to Jellyfin as {account.username} but apply could not read its "
+        f"permissions, the server answered {status} for /Users/Me"
+    )
 
 
 def _find(body: JSON, username: str) -> Mapping[str, JSON] | None:
@@ -401,8 +477,8 @@ def accounts(
         if not secret_file.is_file():
             _say(
                 Level.WARNING,
-                f"users/{name}.yml not found; skipping account declarations for "
-                "this user.",
+                f"users/{name}.yml not found, skipping account declarations for "
+                "this user",
             )
             continue
         try:
@@ -410,7 +486,7 @@ def accounts(
         except OSError as error:
             _say(
                 Level.WARNING,
-                f"failed to decrypt {secret_file}; skipping account declarations "
+                f"failed to decrypt {secret_file}, skipping account declarations "
                 f"for {name}: {error}",
             )
             continue
@@ -447,7 +523,7 @@ def _account(
             _say(
                 Level.WARNING,
                 f"account '{label}' for user '{owner}' is missing "
-                "usernameSecretKey/passwordSecretKey; skipping.",
+                "usernameSecretKey and passwordSecretKey, skipping",
             )
             continue
         username = secrets.get(username_key)
@@ -455,8 +531,8 @@ def _account(
         if not isinstance(username, str) or not isinstance(password, str):
             _say(
                 Level.WARNING,
-                f"account '{label}' for user '{owner}' has missing secret values; "
-                "skipping.",
+                f"account '{label}' for user '{owner}' has missing secret values, "
+                "skipping",
             )
             continue
         resolved.append(

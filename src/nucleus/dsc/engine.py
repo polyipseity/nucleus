@@ -19,7 +19,7 @@ __all__ = ("DscEngineError", "Verb", "run_config")
 _COMMAND = "dsc"
 
 """The engine installation the missing-binary error names."""
-_INSTALL_HINT = "install the DSC v3 engine (Microsoft.DSC)"
+_INSTALL_HINT = "install the DSC v3 engine, Microsoft.DSC"
 
 
 class Verb(StrEnum):
@@ -67,7 +67,7 @@ def _require_engine() -> None:
     name = process.executable(_COMMAND)
     if shutil.which(name) is None:
         raise DscEngineError(
-            f"'{name}' was not found on PATH; {_INSTALL_HINT} before running "
+            f"'{name}' was not found on PATH, {_INSTALL_HINT} before running "
             "DSC documents."
         )
 

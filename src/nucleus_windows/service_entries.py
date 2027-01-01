@@ -778,7 +778,11 @@ def _user_records(repo_root: Path) -> tuple[Mapping[str, JSON], ...]:
 def post_apply_main(
     argv: Sequence[str], *, report: stream.Report | None = None, stage: str = "rebuild"
 ) -> int:
-    """Run the best-effort post-apply steps, reporting the ones that failed."""
+    """Run the post-apply steps, failing this entry when one of them failed.
+
+    The service verification is the warn-only exception, as it is neither named
+    nor status-changing.
+    """
     parsed = _parse(argv, ("--repo-root",), switches=_POST_APPLY_FLAGS)
     if parsed is None:
         return 2
@@ -792,25 +796,28 @@ def post_apply_main(
         no_ai_sync="--no-ai-sync" in parsed,
         no_vm_sync="--no-vm-sync" in parsed,
     )
-    incomplete = post_apply.post_apply(
+    failed = post_apply.post_apply(
         repo_root,
         options=options,
         run=lambda step, root: _run_step(step, root, report=report, stage=stage),
         available=_on_path,
         gc=lambda root: _collect(root, report=report, stage=stage),
     )
-    del incomplete
+    # WHY the names gate the status: each failed step already reported its own
+    # cause, so this entry owes the apply a failure instead of answering zero.
+    if failed:
+        return 1
     return 0
 
 
 def _run_post_apply_child(
     argv: tuple[str, ...], *, report: stream.Report | None, stage: str
 ) -> process.Completed:
-    """Run one post-apply child through the shared report and run log."""
+    """Run one nucleus post-apply child through the shared report under its own label."""
     return stream.run(
         argv,
         display=stream.Display.LIVE,
-        label="post-apply",
+        label="",
         merge=True,
         check=False,
         report=report,
@@ -892,7 +899,7 @@ _POST_APPLY_FLAGS = ("--no-ai-sync", "--no-vm-sync", "--replica-sync", "--vm-set
 _POST_APPLY_STEPS = {
     "ai": ("ai", "sync"),
     "replica-sync": ("cloud", "sync"),
-    "svc": ("svc",),
+    "svc": ("svc", "verify"),
     "vm-setup": ("vm", "setup", "--accept-gsi-license"),
     "vm-sync": ("vm", "sync"),
 }
@@ -1678,7 +1685,7 @@ def _rclone_dir() -> str:
     """Return the directory holding ``rclone``, which the wrapper prepends."""
     found = shutil.which("rclone")
     if found is None:
-        raise ValueError("rclone not found on PATH; install it and re-apply")
+        raise ValueError("rclone not found on PATH, install it and re-apply")
     return str(Path(found).parent)
 
 

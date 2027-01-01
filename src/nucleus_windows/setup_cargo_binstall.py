@@ -141,7 +141,7 @@ def setup_cargo_binstall(
         if not bool(shutil.which(process.executable(_CARGO_BINSTALL))):
             _emit(
                 _PROBE_COMMAND,
-                "cargo-binstall not found on PATH; ensure Invoke-ScoopSetup has run "
+                "cargo-binstall not found on PATH, ensure Invoke-ScoopSetup has run "
                 "and installed cargo-binstall from the Scoop main bucket",
                 Level.ERROR,
             )
@@ -164,7 +164,7 @@ def setup_cargo_binstall(
             if not completed.ok:
                 _emit(
                     _COMMAND,
-                    f"'cargo uninstall {crate}' failed (exit {completed.returncode})",
+                    f"'cargo uninstall {crate}' failed, exit {completed.returncode}",
                     Level.ERROR,
                 )
                 return
@@ -359,7 +359,7 @@ def _install(
         if not completed.ok:
             _emit(
                 _COMMAND,
-                f"'{_CARGO_BINSTALL} {spec}' failed (exit {completed.returncode})",
+                f"'{_CARGO_BINSTALL} {spec}' failed, exit {completed.returncode}",
                 Level.ERROR,
             )
             return False
@@ -378,8 +378,8 @@ def _install(
     if not completed.ok:
         _emit(
             _COMMAND,
-            f"'cargo install --git {source} --rev {rev} {package.crate}' failed "
-            f"(exit {completed.returncode})",
+            f"'cargo install --git {source} --rev {rev} {package.crate}' failed, "
+            f"exit {completed.returncode}",
             Level.ERROR,
         )
         return False

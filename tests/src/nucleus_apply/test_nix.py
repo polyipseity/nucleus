@@ -1,6 +1,5 @@
 """Tests for the Nix child construction and the one-shot eval-cache repair."""
 
-import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NoReturn
@@ -58,6 +57,30 @@ def test_a_clean_run_is_one_attempt(
     assert options["env"][sudo.NONINTERACTIVE_ENV] == "1"
     assert options["watch"] is None
     assert options["check"] is False
+    assert options["progress_seconds"] is None
+
+
+def test_the_progress_interval_reaches_the_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stage heartbeat interval is forwarded to the one supervised child."""
+    attempts: list[dict[str, object]] = []
+
+    def fake(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the options the invocation received."""
+        attempts.append(options)
+        return _completed(0)
+
+    monkeypatch.setenv(env.PIN_ENV, "/nix/store/pinned-nixpkgs")
+    monkeypatch.setattr(nix.stream, "run", fake)
+    nix.run(
+        tmp_path,
+        ("build", "./src#probe"),
+        as_root=False,
+        prefix=sudo.SUDO_PREFIX,
+        progress_seconds=60.0,
+    )
+    assert attempts[0]["progress_seconds"] == 60.0
 
 
 def test_an_unrelated_failure_is_not_retried(
@@ -261,11 +284,11 @@ def test_the_pin_environment_wins_over_the_eval(
     assert calls == []
 
 
-def test_a_missing_pin_evaluates_live_and_keeps_parsed_output_on_stderr(
+def test_a_missing_pin_evaluates_hidden_and_keeps_its_answer_off_the_console(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The eval streams live from the checkout flake while its parsed path stays off stdout."""
+    """The eval reads the store path as a hidden protocol probe."""
     monkeypatch.delenv(env.PIN_ENV, raising=False)
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
@@ -285,11 +308,11 @@ def test_a_missing_pin_evaluates_live_and_keeps_parsed_output_on_stderr(
         f"{tmp_path / 'src'}#flakeInputs.nixpkgs.outPath",
     )
     assert "cwd" not in options
-    assert options["display"] is stream.Display.LIVE
+    assert options["display"] is stream.Display.HIDDEN
+    assert options["reason"] is stream.HiddenReason.PROTOCOL
     assert options["label"] == "apply"
     assert options["check"] is True
-    assert options["out"] is sys.stderr
-    assert options["err"] is sys.stderr
+    assert "out" not in options and "err" not in options
     assert options["report"] is None
     assert options["stage"] == ""
     child_env = options["env"]

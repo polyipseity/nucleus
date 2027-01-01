@@ -65,7 +65,7 @@ def run(argv: Sequence[str]) -> int:
         _support.warn(
             _LABEL,
             "unable to determine installed GIMP major.minor version from "
-            f"{_BUNDLE}; skipping sensitivity convergence.",
+            f"{_BUNDLE}, skipping sensitivity convergence",
         )
         return 0
     directory = _console_home(user.name) / _PROFILE / branch
@@ -130,7 +130,7 @@ def _create_directory(directory: Path) -> None:
     try:
         directory.mkdir(parents=True, exist_ok=True)
     except OSError as cause:
-        _support.fail(_LABEL, f"failed to create {directory}. ({cause})")
+        _support.fail(_LABEL, f"failed to create {directory}, {cause}")
 
 
 def _create_file(settings: Path) -> None:
@@ -138,7 +138,7 @@ def _create_file(settings: Path) -> None:
     try:
         settings.touch()
     except OSError as cause:
-        _support.fail(_LABEL, f"failed to create {settings}. ({cause})")
+        _support.fail(_LABEL, f"failed to create {settings}, {cause}")
 
 
 def _converge_token(settings: Path) -> None:
@@ -146,14 +146,14 @@ def _converge_token(settings: Path) -> None:
     try:
         lines = settings.read_text(encoding="utf-8").split("\n")
     except OSError as cause:
-        _support.fail(_LABEL, f"failed to read {settings}. ({cause})")
+        _support.fail(_LABEL, f"failed to read {settings}, {cause}")
     if any(_ASSIGNMENT.match(line) for line in lines):
         replaced = [_TOKEN if _ASSIGNMENT.match(line) else line for line in lines]
         try:
             settings.write_text("\n".join(replaced), encoding="utf-8")
         except OSError as cause:
             _support.fail(
-                _LABEL, f"failed to update drag-zoom-speed in {settings}. ({cause})"
+                _LABEL, f"failed to update drag-zoom-speed in {settings}, {cause}"
             )
         return
     try:
@@ -161,7 +161,7 @@ def _converge_token(settings: Path) -> None:
             handle.write(f"\n{_TOKEN}\n")
     except OSError as cause:
         _support.fail(
-            _LABEL, f"failed to append drag-zoom-speed to {settings}. ({cause})"
+            _LABEL, f"failed to append drag-zoom-speed to {settings}, {cause}"
         )
 
 
@@ -172,5 +172,5 @@ def _give_to_console_user(settings: Path, name: str, group: str) -> None:
     if completed.returncode != 0:
         _support.fail(
             _LABEL,
-            f"failed to set ownership on {settings}. ({completed.stderr.strip()})",
+            f"failed to set ownership on {settings}, {completed.stderr.strip()}",
         )

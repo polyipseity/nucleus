@@ -108,7 +108,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
     errors += _github_errors(context)
     if errors:
         report.print_step_error(
-            context, f"schema validation failed with {errors} error(s)"
+            context, f"schema validation failed, error count {errors}"
         )
         return 1
     report.print_step_message(context, "schema validation passed.")

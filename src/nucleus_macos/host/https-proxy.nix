@@ -52,10 +52,15 @@ let
     hostName = "MacBook";
   };
   resolveValue = name: envVars.resolveValue name "MacBook";
+  managedPaths = import ../../nucleus/config/managed-paths.nix { inherit pkgs; };
   daemonEnv = lib.filterAttrs (_name: value: value != null) {
     NIX_SSL_CERT_FILE = resolveValue "NIX_SSL_CERT_FILE";
     NUCLEUS_HOST = resolveValue "NUCLEUS_HOST";
     NUCLEUS_SYSTEM_LOG_DIR = systemLogDir;
+    # WHY: launchd hands a job PATH=/usr/bin:/bin:/usr/sbin:/sbin, so the bare
+    # `caddy` on this job's command line was never found and the job
+    # crash-looped with exit 1.
+    PATH = managedPaths.toLaunchctlConfigPath "/Users/${username}";
   };
 in
 {

@@ -127,7 +127,7 @@ def type_fingerprint(
     if vm_type != "NixOS":
         if credentials is None:
             raise console.VmError(
-                f"guest credentials not resolved; cannot fingerprint the {vm_type} image"
+                f"guest credentials not resolved, cannot fingerprint the {vm_type} image"
             )
         digest.update(f"{credentials.fingerprint}\n".encode())
     if vm_type == "Windows":

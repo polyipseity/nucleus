@@ -91,7 +91,7 @@ def targets(
         point = mount_point(entry, mounts, f"{prefix}{mount_id}", home)
         if not point:
             console.warn(
-                f"cloud mount '{mount_id}' declares no local path; it is skipped"
+                f"cloud mount '{mount_id}' declares no local path, it is skipped"
             )
             continue
         rows.append(

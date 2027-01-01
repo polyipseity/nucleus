@@ -53,16 +53,16 @@ def run(parsed: core_cli.Parsed) -> int:
             console.say(f"{target.mount_id} up {target.mount_point}")
         elif detail.startswith("unknown:"):
             console.warn(
-                f"{target.mount_id} state unknown "
-                f"({detail.removeprefix('unknown:')}) at {target.mount_point}"
+                f"{target.mount_id} state unknown, "
+                f"{detail.removeprefix('unknown:')} at {target.mount_point}"
             )
         else:
             console.say(f"{target.mount_id} down {target.mount_point}")
-        console.say(f"--- {target.mount_id} log (last 20 lines) ---")
+        console.say(f"--- {target.mount_id} log, last 20 lines ---")
         if target.log_file.is_file():
             sys.stdout.write(mounts.tail_text(target.log_file))
         else:
-            console.say(f"(no log yet at {target.log_file})")
+            console.say(f"no log yet at {target.log_file}")
     return 0
 
 
@@ -79,7 +79,7 @@ def restart() -> int:
         completed = _scan()
         if not completed.ok:
             console.warn(
-                f"{target.mount_id} could not scan processes for the mount point; "
+                f"{target.mount_id} could not scan processes for the mount point, "
                 "restart skipped"
             )
             continue
@@ -88,12 +88,12 @@ def restart() -> int:
             for pid in pids:
                 _stop(pid)
             console.say(
-                f"{target.mount_id} rclone stopped; "
+                f"{target.mount_id} rclone stopped, "
                 "the platform manager remounts it within 30s"
             )
         else:
             console.say(
-                f"{target.mount_id} has no running rclone; "
+                f"{target.mount_id} has no running rclone, "
                 "the platform manager starts it on its next beat"
             )
     return 0

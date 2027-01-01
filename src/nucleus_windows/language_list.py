@@ -112,7 +112,7 @@ def converge(
     completed = applied_write()
     if not completed.ok:
         raise RuntimeError(
-            f"Set-WinUserLanguageList failed (exit {completed.returncode})"
+            f"Set-WinUserLanguageList failed, exit {completed.returncode}"
         )
     _report(Level.NOTICE, "set WinUserLanguageList to en-US + zh-Hant-HK Cangjie")
 
@@ -154,7 +154,7 @@ def _read(
     completed = _powershell(_READ_SCRIPT, report=report, stage=stage)
     if not completed.ok:
         raise RuntimeError(
-            f"Get-WinUserLanguageList failed (exit {completed.returncode}): {completed.stderr}"
+            f"Get-WinUserLanguageList failed, exit {completed.returncode}: {completed.stderr}"
         )
     return parse(jsonio.loads(completed.stdout, source="Get-WinUserLanguageList"))
 

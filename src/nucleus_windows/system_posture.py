@@ -78,7 +78,7 @@ def trust_caddy_local_ca(
     binary = shutil.which("caddy.exe") or shutil.which("caddy")
     if binary is None:
         _emit(
-            "caddy binary not found in PATH; skipping local CA trust convergence.",
+            "caddy binary not found in PATH, skipping local CA trust convergence.",
             Level.WARNING,
         )
         return False
@@ -124,7 +124,7 @@ def openssh_server(
     config = program_data / "ssh" / "sshd_config"
     if not config.is_file():
         _emit(
-            f"OpenSSH server config not found at '{config}'; skipping OpenSSH parity.",
+            f"OpenSSH server config not found at '{config}', skipping OpenSSH parity.",
             Level.WARNING,
         )
         return False
@@ -138,7 +138,7 @@ def openssh_server(
     )
     if not _service_known("sshd", report=report, stage=stage):
         _emit(
-            "OpenSSH service not installed; skipping service and firewall convergence.",
+            "OpenSSH service not installed, skipping service and firewall convergence.",
             Level.WARNING,
         )
         return False
@@ -164,9 +164,9 @@ def wifi_mac_randomization(
     interfaces = _registry_children(_WLAN_INTERFACES, report=report, stage=stage)
     if not interfaces:
         _emit(
-            "WlanSvc registry path not found; skipping Wi-Fi MAC randomization."
+            "WlanSvc registry path not found, skipping Wi-Fi MAC randomization."
             if not _registry_exists(_WLAN_INTERFACES, report=report, stage=stage)
-            else "No WlanSvc interfaces found; skipping Wi-Fi MAC randomization.",
+            else "No WlanSvc interfaces found, skipping Wi-Fi MAC randomization.",
             Level.WARNING,
         )
         return ()
@@ -190,15 +190,15 @@ def wifi_mac_randomization(
             parameters, _RANDOMIZATION, target, report=report, stage=stage
         ):
             _emit(
-                f"failed to set RandomizationEnabled on interface {guid} ({labelled})",
+                f"failed to set RandomizationEnabled on interface {guid}, {labelled}",
                 Level.WARNING,
             )
             continue
-        _emit(f"randomization on '{labelled}' ({guid}) {action}d.")
+        _emit(f"randomization on '{labelled}', {guid} {action}d.")
         touched.append(labelled)
     if not touched:
         _emit(
-            "No Wi-Fi adapters found in WlanSvc registry; skipping Wi-Fi MAC "
+            "No Wi-Fi adapters found in WlanSvc registry, skipping Wi-Fi MAC "
             "randomization.",
             Level.WARNING,
         )

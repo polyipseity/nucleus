@@ -148,6 +148,39 @@ def _ignore_wait(_elapsed: int) -> None:
     """Record nothing for a lock watch progress callback."""
 
 
+"""The real sleep, captured before a test replaces the module clock."""
+_REAL_SLEEP = time.sleep
+
+"""How far the fake clock jumps when a suspended host resumes, in seconds."""
+_JUMP_SECONDS = 600.0
+
+"""How far one poll sleep advances the fake clock, in seconds."""
+_POLL_STEP = 0.1
+
+
+class _FakeClock:
+    """A monotonic clock that advances one fixed step per poll sleep."""
+
+    def __init__(self, *, jump_at: int | None = None) -> None:
+        """Start at zero and jump once after the ``jump_at``-th sleep."""
+        self._now = 0.0
+        self._sleeps = 0
+        self._jump_at = jump_at
+
+    def monotonic(self) -> float:
+        """Return the current reading."""
+        return self._now
+
+    def sleep(self, seconds: float) -> None:
+        """Advance one step, or the one jump, and pause for ``seconds``."""
+        self._sleeps += 1
+        if self._jump_at is not None and self._sleeps == self._jump_at:
+            self._now += _JUMP_SECONDS
+        else:
+            self._now += _POLL_STEP
+        _REAL_SLEEP(seconds)
+
+
 def _uses_removed_captured_runner(source: str, filename: str) -> bool:
     """Return whether ``source`` imports or reaches for ``nucleus.core.process.run``."""
     module = ast.parse(source, filename=filename)
@@ -321,6 +354,127 @@ def test_live_prefixes_every_forwarded_line_and_keeps_completed_raw() -> None:
     assert err.getvalue() == "test: bad\n"
     assert completed.stdout == "one\ntwo\n"
     assert completed.stderr == "bad\n"
+
+
+def test_an_empty_label_forwards_the_line_unprefixed() -> None:
+    """With an empty label the child's own label reaches the console verbatim."""
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(
+        _python("print('ai: 2 models installed')"),
+        display=stream.Display.LIVE,
+        label="",
+        stage="post-apply",
+        report=stream.Report(frozenset({"post-apply"}), None),
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == "ai: 2 models installed\n"
+    assert err.getvalue() == ""
+
+
+def test_an_empty_label_writes_the_line_and_blank_lines_verbatim_to_the_log(
+    tmp_path: Path,
+) -> None:
+    """An empty label logs the child's lines verbatim and prints nothing."""
+    log = tmp_path / "apply.log"
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(
+        _python("print('ai: 2 models installed'); print()"),
+        display=stream.Display.LIVE,
+        label="",
+        stage="post-apply",
+        report=stream.Report(frozenset(), log),
+        out=out,
+        err=err,
+    )
+    assert log.read_text(encoding="utf-8") == "ai: 2 models installed\n\n"
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+
+
+def test_reap_reports_a_survivor_without_a_label_prefix() -> None:
+    """An unlabelled survivor line starts at the fact rather than a colon."""
+
+    class _Stuck:
+        """A child whose wait never collects it."""
+
+        pid = 4242
+
+        def wait(self, timeout: float = 0.0) -> int:
+            """Refuse to collect the child within the reap grace."""
+            raise subprocess.TimeoutExpired((), timeout)
+
+    err = io.StringIO()
+    stream._reap(cast(subprocess.Popen[bytes], _Stuck()), label="", err_sink=err)
+    assert err.getvalue() == "process 4242 survived SIGKILL and was left behind\n"
+
+
+def test_reap_reports_a_survivor_after_a_wait_is_interrupted_once() -> None:
+    """A wait interrupted once still times out into the survivor report instead of aborting."""
+
+    class _InterruptedStuck:
+        """A child whose first wait is interrupted and whose retry times out."""
+
+        pid = 4242
+
+        def __init__(self) -> None:
+            """Record each timeout the reap asks for."""
+            self.waits: list[float] = []
+
+        def wait(self, timeout: float = 0.0) -> int:
+            """Raise the operator's interrupt once, then time out like an expired grace."""
+            self.waits.append(timeout)
+            if len(self.waits) == 1:
+                raise KeyboardInterrupt
+            raise subprocess.TimeoutExpired((), timeout)
+
+    stuck = _InterruptedStuck()
+    err = io.StringIO()
+    try:
+        stream._reap(cast(subprocess.Popen[bytes], stuck), label="apply", err_sink=err)
+    except KeyboardInterrupt:
+        pytest.fail("_reap let an interrupted wait abort the reap")
+    assert (
+        err.getvalue() == "apply: process 4242 survived SIGKILL and was left behind\n"
+    )
+    assert len(stuck.waits) == 2
+
+
+def test_reap_collects_a_child_after_a_wait_is_interrupted_once() -> None:
+    """A wait interrupted once is retried until the child is collected with no report."""
+    child = subprocess.Popen((sys.executable, "-c", "pass"))
+    real_wait = child.wait
+    waits: list[float] = []
+
+    class _InterruptedOnce:
+        """A real child whose first wait is interrupted before collection."""
+
+        pid = child.pid
+
+        def wait(self, timeout: float = 0.0) -> int:
+            """Interrupt the first wait, then collect the child for real."""
+            waits.append(timeout)
+            if len(waits) == 1:
+                raise KeyboardInterrupt
+            return real_wait(timeout=timeout)
+
+    err = io.StringIO()
+    try:
+        try:
+            stream._reap(
+                cast(subprocess.Popen[bytes], _InterruptedOnce()),
+                label="apply",
+                err_sink=err,
+            )
+        except KeyboardInterrupt:
+            pytest.fail("_reap let an interrupted wait abort the reap")
+        assert err.getvalue() == ""
+        assert child.poll() is not None
+        assert len(waits) == 2
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
 
 
 def test_concurrent_streams_write_atomic_prefixed_lines() -> None:
@@ -725,14 +879,20 @@ def test_lock_watch_never_expires_without_the_start_marker() -> None:
     assert waits == []
 
 
-def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age() -> None:
-    """Expiry ends the tree and reports how long the wait and about how old output was."""
+def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expiry ends the tree, reports the wait, and erases the progress line first."""
     argv = _python("import time; print('LOCK', flush=True); time.sleep(30)")
     waits: list[int] = []
     expired: list[stream.WaitExpired] = []
+    snapshots: list[str] = []
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    err = io.StringIO()
 
     def expire(wait: stream.WaitExpired) -> NoReturn:
-        """Record the expiry and raise the caller's verdict."""
+        """Record the expiry and the console it ran with, then end the run."""
+        snapshots.append(err.getvalue())
         expired.append(wait)
         raise SystemExit(124)
 
@@ -750,12 +910,17 @@ def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age() -> Non
             argv,
             display=stream.Display.LIVE,
             label="test",
+            stage="rebuild",
+            report=stream.Report(frozenset(), None),
+            progress_seconds=10.0,
             watch=watch,
             out=io.StringIO(),
-            err=io.StringIO(),
+            err=err,
         )
     assert raised.value.code == 124
     assert time.monotonic() - started < 10
+    assert "rebuild: LOCK" in snapshots[0]
+    assert snapshots[0].endswith("\r\x1b[K")
     assert waits[0] == 0
     assert len(expired) == 1
     assert expired[0].argv == argv
@@ -1134,7 +1299,7 @@ def test_hidden_child_failure_tail_is_bounded_and_names_log(
     assert lines[0].startswith("apply: error: ")
     assert "status 1" in lines[0]
     assert shlex.join(argv) in lines[0]
-    assert str(log_path) in lines[0]
+    assert lines[0].endswith(f"status 1: {shlex.join(argv)}, log: {log_path}")
     assert lines[1:] == [f"apply: line-{i}" for i in range(10, 30)]
 
     long_argv = _python("import sys; sys.stdout.write('x' * 5000 + '\\n'); sys.exit(1)")
@@ -1193,6 +1358,29 @@ def test_logless_report_emits_bounded_failure_tail_and_hint() -> None:
     assert "x" * 4096 in text
     assert "x" * 4097 not in text
     assert text.splitlines()[-1] == f"bootstrap: {hint}"
+
+
+def test_hidden_failure_tail_omits_an_empty_label(tmp_path: Path) -> None:
+    """An unlabelled hidden failure starts at its level and keeps raw tail lines."""
+    hint = "run again with --verbose for full output"
+    log_path = tmp_path / "run.log"
+    report = stream.Report.for_command(("deps",), (), log_path, failure_hint=hint)
+    argv = _python("import sys; print('child line'); sys.exit(1)")
+    err = io.StringIO()
+    stream.run(
+        argv,
+        display=stream.Display.LIVE,
+        label="",
+        stage="deps",
+        report=report,
+        out=io.StringIO(),
+        err=err,
+    )
+    assert err.getvalue().splitlines() == [
+        f"error: hidden child failed with status 1: {shlex.join(argv)}, log: {log_path}",
+        "child line",
+        hint,
+    ]
 
 
 def test_logless_report_summary_omits_log_path() -> None:
@@ -1283,7 +1471,348 @@ def test_hidden_protocol_and_background_do_not_auto_emit_tail(
         assert completed.returncode == 1
         assert out.getvalue() == ""
         assert err.getvalue() == ""
-        assert log_path.read_text(encoding="utf-8") == "test: quiet\n"
+        if reason is stream.HiddenReason.PROTOCOL:
+            assert not log_path.exists()
+        else:
+            assert log_path.read_text(encoding="utf-8") == "test: quiet\n"
+
+
+def test_a_hidden_protocol_answer_never_reaches_the_run_log(
+    tmp_path: Path,
+) -> None:
+    """A hidden protocol child answers a machine, so the run log never opens."""
+    log_path = tmp_path / "run.log"
+    report = stream.Report(frozenset(), log_path)
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        _python("print('answer', flush=True)"),
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
+        label="test",
+        report=report,
+        out=out,
+        err=err,
+    )
+    assert completed.returncode == 0
+    assert completed.stdout == "answer\n"
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+    assert not log_path.exists()
+
+
+def test_a_hidden_background_step_still_reaches_the_run_log(
+    tmp_path: Path,
+) -> None:
+    """A hidden background child is archived, so its line is appended."""
+    log_path = tmp_path / "run.log"
+    log_path.touch()
+    report = stream.Report(frozenset(), log_path)
+    out, err = io.StringIO(), io.StringIO()
+    completed = stream.run(
+        _python("print('refresh', flush=True)"),
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.BACKGROUND,
+        label="test",
+        report=report,
+        out=out,
+        err=err,
+    )
+    assert completed.returncode == 0
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+    assert log_path.read_text(encoding="utf-8") == "test: refresh\n"
+
+
+def test_a_hidden_stage_prints_a_heartbeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A live child in a hidden stage draws its line and reports a heartbeat."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+    result = stream.run(
+        _python("import time; print('building', flush=True); time.sleep(0.6)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=0.2,
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    assert result.ok
+    assert result.stdout == "building\n"
+    assert "apply: building\n" not in written
+    assert "\r\x1b[Krebuild: building" in written
+    assert "rebuild: still running, " in written
+    assert "last output " in written
+    assert written.endswith(" ago\n")
+
+
+def test_a_clock_jump_reports_one_heartbeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A single leap of the clock, as a resumed host sees, prints one heartbeat."""
+    clock = _FakeClock(jump_at=5)
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+    stream.run(
+        _python("import time; print('building', flush=True); time.sleep(0.6)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=10.0,
+        out=sink,
+        err=sink,
+    )
+    assert sink.getvalue().count("still running") == 1
+
+
+def test_a_shown_stage_gets_no_heartbeat() -> None:
+    """A stage the report shows streams its child and reports no heartbeat."""
+    out, err = io.StringIO(), io.StringIO()
+    stream.run(
+        _python("print('chatty', flush=True)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset({"rebuild"}), None),
+        progress_seconds=0.01,
+        out=out,
+        err=err,
+    )
+    assert out.getvalue() == "apply: chatty\n"
+    assert "still running" not in out.getvalue()
+    assert err.getvalue() == ""
+
+
+def test_progress_refuses_a_missing_stage_or_interval() -> None:
+    """A progress interval needs a positive span and the stage its line names."""
+    report = stream.Report(frozenset(), None)
+    with pytest.raises(ValueError, match="progress interval must be positive"):
+        stream.run(
+            _python("pass"),
+            display=stream.Display.LIVE,
+            label="test",
+            stage="rebuild",
+            report=report,
+            progress_seconds=0.0,
+        )
+    with pytest.raises(ValueError, match="progress needs a stage label"):
+        stream.run(
+            _python("pass"),
+            display=stream.Display.LIVE,
+            label="test",
+            report=report,
+            progress_seconds=1.0,
+        )
+
+
+def test_a_silent_hidden_stage_reports_no_output_yet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hidden stage whose child never writes reports that it has no output yet."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+    stream.run(
+        _python("import time; time.sleep(0.6)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=0.2,
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    assert "rebuild: still running, " in written
+    assert "no output yet" in written
+    assert "last output" not in written
+    assert "\r" not in written
+
+
+def test_a_partial_line_counts_as_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child writing without a terminator has produced output, so the age is real."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+    release = tmp_path / "release"
+    seen = threading.Event()
+    original_touch = stream._Activity.touch
+
+    def record_touch(activity: stream._Activity) -> None:
+        """Record that a pump read the child's bytes."""
+        original_touch(activity)
+        seen.set()
+
+    monkeypatch.setattr(stream._Activity, "touch", record_touch)
+
+    def sleep(seconds: float) -> None:
+        """Hold the fake clock until the pump sees the bytes, then release after the heartbeat."""
+        # WHY the held clock and the release gate: the heartbeat advances on fake
+        # poll counts, so only the child's own bytes and the heartbeat's line may
+        # decide when the fake clock moves and when the child ends.
+        if not seen.is_set():
+            _REAL_SLEEP(seconds)
+            return
+        clock.sleep(seconds)
+        if not release.exists() and (
+            "last output " in sink.getvalue() or "no output yet" in sink.getvalue()
+        ):
+            release.write_text("release", encoding="utf-8")
+
+    monkeypatch.setattr(stream.time, "sleep", sleep)
+    stream.run(
+        _python(
+            "import pathlib, sys, time; "
+            "sys.stdout.write('building'); sys.stdout.flush(); "
+            "deadline = time.monotonic() + 5\n"
+            f"while not pathlib.Path({str(release)!r}).exists() "
+            "and time.monotonic() < deadline: time.sleep(0.01)"
+        ),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=1.0,
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    assert "last output " in written
+    assert "no output yet" not in written
+
+
+def test_the_transient_line_is_cleared_when_the_run_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hidden stage erases its transient line before the run returns."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+    stream.run(
+        _python("import time; print('building', flush=True); time.sleep(0.2)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=3600.0,
+        out=sink,
+        err=sink,
+    )
+    assert sink.getvalue() == "\r\x1b[Krebuild: building\r\x1b[K"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")
+def test_an_interrupt_clears_the_transient_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hidden stage erases its transient line before an interrupt leaves the run."""
+    sink = io.StringIO()
+    started = time.monotonic()
+
+    def interrupt(seconds: float) -> None:
+        """Raise the operator's interrupt once the transient line is drawn."""
+        if "rebuild: building" in sink.getvalue() or time.monotonic() - started > 10:
+            raise KeyboardInterrupt
+        _REAL_SLEEP(seconds)
+
+    monkeypatch.setattr(stream.time, "sleep", interrupt)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    with pytest.raises(KeyboardInterrupt):
+        stream.run(
+            _python("import time; print('building', flush=True); time.sleep(60)"),
+            display=stream.Display.LIVE,
+            label="test",
+            stage="rebuild",
+            report=stream.Report(frozenset(), None),
+            progress_seconds=3600.0,
+            out=sink,
+            err=sink,
+        )
+    assert sink.getvalue() == "\r\x1b[Krebuild: building\r\x1b[K"
+
+
+def test_a_failed_hidden_stage_erases_the_line_before_the_summary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hidden child that fails clears the transient line before its summary."""
+    sink = io.StringIO()
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    completed = stream.run(
+        _python(
+            "import sys, time; print('boom', flush=True); time.sleep(0.1); sys.exit(1)"
+        ),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=3600.0,
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    assert completed.returncode == 1
+    assert written.startswith("\r\x1b[Krebuild: boom")
+    assert "\r\x1b[Kapply: error: hidden child failed with status 1: " in written
+    assert written.endswith("apply: boom\n")
+
+
+def test_a_lock_wait_erases_the_line_before_its_notice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each lock-wait callback writes on a cleared line, not over the progress line."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    sink = io.StringIO()
+
+    def waiting(elapsed: int) -> None:
+        """Write the notice a lock watch reports."""
+        sink.write(f"wait: {elapsed}\n")
+
+    watch = stream.LockWatch(
+        start_marker="waiting for the lock",
+        end_marker=None,
+        deadline=0,
+        interval=1,
+        on_wait=waiting,
+        on_expire=_never_expire,
+    )
+    stream.run(
+        _python(
+            "import time; print('building', flush=True); time.sleep(0.1); "
+            "print('waiting for the lock', flush=True); time.sleep(1.2)"
+        ),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress_seconds=3600.0,
+        watch=watch,
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    assert "\r\x1b[Kwait: 0\n" in written
+    assert "\r\x1b[Kwait: 1\n" in written
+    assert "lockwait: " not in written
 
 
 def test_secret_hidden_result_never_enters_log_or_tail(tmp_path: Path) -> None:
@@ -1963,8 +2492,18 @@ def test_an_interrupt_reaches_a_grouped_child_exactly_once(
         signals.append((child.pid, number))
         deliver(child, number, label=label)
 
-    def interrupt(_seconds: float) -> None:
-        """Raise the operator's interrupt on the first supervision poll."""
+    out = io.StringIO()
+    raised: list[bool] = []
+
+    def interrupt(seconds: float) -> None:
+        """Wait for the child's readiness line, then raise the interrupt once."""
+        if raised:
+            _REAL_SLEEP(seconds)
+            return
+        deadline = time.monotonic() + 10
+        while "CHILD READY" not in out.getvalue() and time.monotonic() < deadline:
+            _REAL_SLEEP(0.02)
+        raised.append(True)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(process, "signal_tree", spy)
@@ -1972,13 +2511,18 @@ def test_an_interrupt_reaches_a_grouped_child_exactly_once(
 
     with pytest.raises(KeyboardInterrupt):
         stream.run(
-            _python("import time; time.sleep(60)"),
+            _python(
+                "import signal, sys, time\n"
+                "signal.signal(signal.SIGINT, lambda *_args: sys.exit(130))\n"
+                "print('CHILD READY', flush=True)\n"
+                "time.sleep(60)\n"
+            ),
             display=stream.Display.LIVE,
             label="test",
             # WHY a timeout: it is what puts the child in a group of its own,
             # which is the only case the terminal no longer signals.
             timeout=60.0,
-            out=io.StringIO(),
+            out=out,
             err=io.StringIO(),
         )
 

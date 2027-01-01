@@ -353,7 +353,7 @@ def test_zero_instances_list_restart_and_verify(tmp_path: Path) -> None:
     assert re.search(r"^cloud-drive .* n/a ", output, re.MULTILINE), output
     rc, output = ws.run_cli("restart", "cloud-drive", live="")
     assert rc == 1, output
-    assert "no instances found (prefix 'local.cloud-mount.')" in output, output
+    assert "no instances found, prefix 'local.cloud-mount.'" in output, output
     rc, output = ws.run_cli("verify", "cloud-drive", live="")
     assert rc == 0, output
     assert "no instances found" in output, output

@@ -100,7 +100,7 @@ def label(
     """Append one ``kind=label`` event for ``log_id`` to the label log."""
     if verdict not in VERDICTS:
         raise console.LogsError(
-            f"invalid verdict '{verdict}' (expected: {' '.join(VERDICTS)})"
+            f"invalid verdict '{verdict}', expected: {' '.join(VERDICTS)}"
         )
     target = log_name or LABEL_LOG
     store.validate_name(target)
@@ -275,7 +275,7 @@ def _check_size(size: int) -> None:
     """Refuse a line whose write would reach the page limit once its newline is added."""
     if size + 1 >= MAX_EVENT_BYTES:
         raise console.LogsError(
-            f"event is {size} bytes; a line plus its newline must stay under "
+            f"event is {size} bytes, a line plus its newline must stay under "
             f"{MAX_EVENT_BYTES}"
         )
 

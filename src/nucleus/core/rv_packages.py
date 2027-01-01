@@ -18,7 +18,8 @@ and reports it for the next commit.
 import os
 import shutil
 import sys
-from collections.abc import Callable, Sequence
+import tomllib
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import chdir
 from pathlib import Path
 from typing import NoReturn
@@ -28,7 +29,13 @@ from nucleus.core.output import Level
 from nucleus.core.platform_ import current_host
 
 """Public API of this module."""
-__all__ = ("RvPackagesError", "rv_packages", "rv_packages_live")
+__all__ = (
+    "RvPackagesError",
+    "declared_packages",
+    "locked_packages",
+    "rv_packages",
+    "rv_packages_live",
+)
 
 """The command name every line reports under."""
 _COMMAND = "rv-packages"
@@ -41,6 +48,9 @@ _MANIFEST = "rproject.toml"
 
 """The lockfile the sync writes, and the one it is pinned to when present."""
 _LOCKFILE = "rv.lock"
+
+"""The failure for a manifest whose dependencies key is absent or not strings."""
+_NO_DECLARED_DEPENDENCIES = "the rv manifest declares no dependencies list of strings"
 
 """The environment variable that relocates rv's package library."""
 _LIBRARY_ENV = "RV_LIBRARY_DIR"
@@ -77,10 +87,10 @@ def rv_packages(
     if not enabled:
         _emit("disabled - skipping rv package provisioning", Level.NOTICE)
         return
-    project_dir = repo_root.joinpath(*_PROJECT_DIR.parts)
+    project_dir = _project(repo_root)
     manifest = project_dir / _MANIFEST
     if not manifest.is_file():
-        _emit(f"no rv manifest at {manifest}; skipping")
+        _emit(f"no rv manifest at {manifest}, skipping")
         return
     binary = rv_exe.strip() or shutil.which("rv") or ""
     if not binary or not Path(binary).is_file():
@@ -95,7 +105,7 @@ def rv_packages(
             _sync(call, (binary, "sync", "--locked"), verb="rv sync --locked")
         else:
             _sync(call, (binary, "sync"), verb="rv sync")
-            _emit(f"generated {lockfile}; commit it", Level.NOTICE)
+            _emit(f"generated {lockfile}, commit it", Level.NOTICE)
     if not lockfile.is_file():
         _fail(f"rv sync completed but rv.lock is still missing: {lockfile}")
     if lockfile.stat().st_size == 0:
@@ -138,6 +148,74 @@ def rv_packages_live(
         report=report,
         stage=stage,
     )
+
+
+def declared_packages(repo_root: Path) -> tuple[str, ...]:
+    """Return the rv packages the manifest below ``repo_root`` declares.
+
+    The packages keep the manifest's order, so a report names them as the
+    declaration does.
+
+    Raises:
+        RvPackagesError: When the manifest is absent, cannot be read, is not valid
+            TOML, or declares no dependencies list of strings.
+    """
+    document = _toml(_project(repo_root) / _MANIFEST, "rv manifest")
+    section = document.get("project")
+    entries = section.get("dependencies") if isinstance(section, Mapping) else None
+    if not isinstance(entries, list):
+        raise RvPackagesError(_NO_DECLARED_DEPENDENCIES)
+    names: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, str):
+            raise RvPackagesError(_NO_DECLARED_DEPENDENCIES)
+        names.append(entry)
+    return tuple(names)
+
+
+def locked_packages(repo_root: Path) -> tuple[str, ...]:
+    """Return the package names the rv lockfile below ``repo_root`` pins.
+
+    The names keep the lockfile's order.
+
+    Raises:
+        RvPackagesError: When the lockfile is absent, cannot be read, is not valid
+            TOML, declares no packages list, or holds a package row with no name.
+    """
+    document = _toml(_project(repo_root) / _LOCKFILE, "rv lockfile")
+    rows = document.get("packages")
+    if not isinstance(rows, list):
+        raise RvPackagesError("the rv lockfile declares no packages list")
+    names: list[str] = []
+    for row in rows:
+        name = row.get("name") if isinstance(row, Mapping) else None
+        if not isinstance(name, str):
+            raise RvPackagesError("the rv lockfile holds a package row with no name")
+        names.append(name)
+    return tuple(names)
+
+
+def _project(repo_root: Path) -> Path:
+    """Return the rv project directory below ``repo_root``."""
+    return repo_root.joinpath(*_PROJECT_DIR.parts)
+
+
+def _toml(path: Path, subject: str) -> Mapping[str, object]:
+    """Read ``path`` as a TOML table, naming ``subject`` in every failure.
+
+    Raises:
+        RvPackagesError: When the file is absent, cannot be read, or is not TOML.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError as cause:
+        raise RvPackagesError(f"{subject} not found") from cause
+    except OSError as cause:
+        raise RvPackagesError(f"{subject} cannot be read") from cause
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as cause:
+        raise RvPackagesError(f"{subject} is not valid TOML") from cause
 
 
 def _library_dir() -> Path:

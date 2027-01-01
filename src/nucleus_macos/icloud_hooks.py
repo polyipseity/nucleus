@@ -62,7 +62,7 @@ def _decode_array(variable: str, raw: str) -> tuple[str, ...]:
     try:
         decoded = json.loads(raw)
     except json.JSONDecodeError as cause:
-        raise ConfigError(f"{variable}: invalid JSON ({cause})") from cause
+        raise ConfigError(f"{variable}: invalid JSON, {cause}") from cause
     if not isinstance(decoded, list):
         raise ConfigError(f"{variable}: expected a JSON array of strings")
     items: list[str] = []

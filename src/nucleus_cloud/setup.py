@@ -63,10 +63,10 @@ def run(parsed: core_cli.Parsed) -> int:
             provider = _PROVIDER_TYPES.get(remote, "")
             if not provider:
                 console.warn(
-                    f"unknown remote '{remote}'; add it manually with 'rclone config'."
+                    f"unknown remote '{remote}', add it manually with 'rclone config'"
                 )
                 continue
-            console.say(f"setting up remote '{remote}' (provider: {provider})...")
+            console.say(f"setting up remote '{remote}', provider {provider}...")
             _create(remote, provider, document, environment)
         missing = _missing_remotes(
             _REQUIRED, "failed to re-read rclone remotes after setup.", environment
@@ -81,7 +81,7 @@ def run(parsed: core_cli.Parsed) -> int:
         for remote in stale:
             console.say(f"deleting and recreating remote '{remote}'...")
             if not _rclone(("config", "delete", remote), environment).ok:
-                console.warn(f"could not delete '{remote}' config entry; continuing.")
+                console.warn(f"could not delete '{remote}' config entry, continuing")
             provider = _PROVIDER_TYPES[remote]
             _create(remote, provider, document, environment)
         console.say("re-validating credentials after recreation...")
@@ -94,8 +94,8 @@ def run(parsed: core_cli.Parsed) -> int:
                 failed = True
         if failed:
             console.error(
-                "credential validation failed after recreation; "
-                "recheck in 'rclone config'."
+                "credential validation failed after recreation, "
+                "recheck in 'rclone config'"
             )
     console.say("all credentials valid.")
 
@@ -210,7 +210,7 @@ def _validate(
             console.say(f"✓ {remote} credentials valid")
         else:
             console.warn(
-                f"✗ {remote} credentials stale or unreachable; will recreate..."
+                f"✗ {remote} credentials stale or unreachable, will recreate..."
             )
             stale.append(remote)
     return tuple(stale)
@@ -276,7 +276,7 @@ def _sync_descriptions(
             console.say(f"updated {remote} description to '{display_name}'")
         else:
             console.warn(
-                f"failed to update {remote} description; continuing with mount restart."
+                f"failed to update {remote} description, continuing with mount restart"
             )
 
 
@@ -304,8 +304,8 @@ def _restart_launchd(rows: Sequence[tuple[str, str]]) -> None:
         # responsive and nucleus apply remains the way to restart that mount.
         if remote == "iCloud":
             console.say(
-                f"skipping launchctl restart for iCloud mount ({mount_id}); "
-                "restart via nucleus apply if needed."
+                f"skipping launchctl restart for iCloud mount {mount_id}, "
+                "restart via nucleus apply if needed"
             )
             continue
         label = f"local.cloud-mount.{mount_id}"
@@ -320,8 +320,8 @@ def _restart_launchd(rows: Sequence[tuple[str, str]]) -> None:
             err=sys.stderr,
         ).ok:
             console.warn(
-                f"mount service {label} ({remote}) is not loaded; "
-                "run nucleus apply to create/load it."
+                f"mount service {label} for {remote} is not loaded, "
+                "run nucleus apply to create/load it"
             )
         elif stream.run(
             ("launchctl", "kickstart", "-k", target),
@@ -332,11 +332,11 @@ def _restart_launchd(rows: Sequence[tuple[str, str]]) -> None:
             out=sys.stderr,
             err=sys.stderr,
         ).ok:
-            console.say(f"restarted {label} ({remote})")
+            console.say(f"restarted {label} for {remote}")
         else:
             console.warn(
-                f"failed to restart {label} ({remote}); "
-                "run nucleus apply if mount content remains stale."
+                f"failed to restart {label} for {remote}, "
+                "run nucleus apply if mount content remains stale"
             )
 
 
@@ -344,7 +344,7 @@ def _restart_systemd(rows: Sequence[tuple[str, str]]) -> None:
     """Restart each managed mount unit that is installed or already running."""
     if shutil.which("systemctl") is None:
         console.warn(
-            "systemctl not found; cannot restart user cloud mount services on Linux."
+            "systemctl not found, cannot restart user cloud mount services on Linux"
         )
         return
     console.say("restarting managed Linux cloud mount services...")
@@ -370,8 +370,8 @@ def _restart_systemd(rows: Sequence[tuple[str, str]]) -> None:
         ).ok
         if not active and not enabled:
             console.warn(
-                f"mount service {service} ({remote}) is not installed/enabled; "
-                "run nucleus apply to create/load it."
+                f"mount service {service} for {remote} is not installed or enabled, "
+                "run nucleus apply to create/load it"
             )
         elif stream.run(
             ("systemctl", "--user", "restart", service),
@@ -382,11 +382,11 @@ def _restart_systemd(rows: Sequence[tuple[str, str]]) -> None:
             out=sys.stderr,
             err=sys.stderr,
         ).ok:
-            console.say(f"restarted {service} ({remote})")
+            console.say(f"restarted {service} for {remote}")
         else:
             console.warn(
-                f"failed to restart {service} ({remote}); "
-                "run nucleus apply if mount content remains stale."
+                f"failed to restart {service} for {remote}, "
+                "run nucleus apply if mount content remains stale"
             )
 
 

@@ -252,7 +252,7 @@ def test_the_count_line_reports_how_many_jobs_run(
         package=_PACKAGE,
     )
     assert capsys.readouterr().out == (
-        "post-activation-user-jobs: 2 post-activation user job(s)\n"
+        "post-activation-user-jobs: post-activation user jobs: 2\n"
     )
 
 
@@ -294,7 +294,7 @@ def test_the_count_line_is_the_only_line_a_hidden_stage_prints(
     quiet = capsys.readouterr().out
     assert [entry["module"] for entry in _records(records)] == [_LOUD, _LOUD]
     assert _LOUD_LINE in loud
-    assert quiet == "post-activation-user-jobs: 1 post-activation user job(s)\n"
+    assert quiet == "post-activation-user-jobs: post-activation user jobs: 1\n"
 
 
 def test_declared_order_is_preserved(

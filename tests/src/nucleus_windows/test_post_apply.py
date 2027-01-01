@@ -33,12 +33,12 @@ def _run(
     gc_status: int = 0,
     manual: bool = False,
 ) -> tuple[tuple[str, ...], list[str]]:
-    """Run the sequence and return what it reported and what it ran."""
+    """Run the sequence and return the failed steps and what it ran."""
     runner = _Runner(failing)
     manual_path = tmp_path / "MANUAL.md"
     if manual:
         manual_path.write_text("# manual\n")
-    incomplete = post_apply.post_apply(
+    failed = post_apply.post_apply(
         tmp_path,
         options=options if options is not None else post_apply.Options(),
         run=runner,
@@ -46,16 +46,16 @@ def _run(
         gc=lambda _root: gc_status,
         manual_path=manual_path if manual else None,
     )
-    return incomplete, runner.calls
+    return failed, runner.calls
 
 
 def test_the_default_run_skips_the_two_opt_in_steps(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Replica sync and VM setup are opt-in, so a plain apply refreshes configs."""
-    incomplete, calls = _run(tmp_path)
+    failed, calls = _run(tmp_path)
     assert calls == ["svc", "ai", "vm-sync"]
-    assert incomplete == ("replica-sync",)
+    assert failed == ()
     out = capsys.readouterr().out
     assert "ai: post-apply AI model sync" in out
     assert "vm-sync: post-apply VM config refresh" in out
@@ -67,47 +67,71 @@ def test_every_opted_in_step_runs(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Asking for the replica sync and VM setup runs them instead of the refresh."""
-    incomplete, calls = _run(
+    failed, calls = _run(
         tmp_path, options=post_apply.Options(replica_sync=True, vm_setup=True)
     )
     assert calls == ["svc", "ai", "replica-sync", "vm-setup"]
-    assert incomplete == ()
+    assert failed == ()
     out = capsys.readouterr().out
     assert "replica-sync: post-apply replica sync" in out
-    assert "vm-setup: post-apply VM provisioning (setup)" in out
+    assert "vm-setup: post-apply VM provisioning: setup" in out
     assert "running" not in out
 
 
 def test_missing_programs_skip_their_steps(tmp_path: pathlib.Path) -> None:
-    """A host with neither runtime still converges everything else."""
-    incomplete, calls = _run(
+    """A host with neither runtime still converges everything else, failing nothing."""
+    failed, calls = _run(
         tmp_path, options=post_apply.Options(replica_sync=True), programs=()
     )
     assert calls == ["svc", "vm-setup"] or calls == ["svc", "vm-sync"]
-    assert "ai" in incomplete
-    assert "replica-sync" in incomplete
+    assert failed == ()
 
 
 def test_the_flags_skip_their_steps(tmp_path: pathlib.Path) -> None:
-    """Both skip flags are honoured without probing."""
-    incomplete, calls = _run(
+    """Both skip flags are honoured without probing, and a skip is not a failure."""
+    failed, calls = _run(
         tmp_path, options=post_apply.Options(no_ai_sync=True, no_vm_sync=True)
     )
     assert calls == ["svc"]
-    assert incomplete == ("ai", "replica-sync", "vm-sync")
+    assert failed == ()
 
 
 def test_a_failing_step_is_reported_and_the_rest_still_run(
     tmp_path: pathlib.Path,
 ) -> None:
-    """One failure does not stop the sequence, which is the point of best-effort."""
-    incomplete, calls = _run(tmp_path, failing=("ai", "vm-sync"))
+    """One failure does not stop the sequence, which is the point of best effort."""
+    failed, calls = _run(tmp_path, failing=("ai", "vm-sync"))
     assert calls == ["svc", "ai", "vm-sync"]
-    assert incomplete == ("ai", "replica-sync", "vm-sync")
+    assert failed == ("ai", "vm-sync")
 
 
-def test_a_raising_step_is_a_warning(tmp_path: pathlib.Path) -> None:
-    """A step that raises is reported, and the sequence continues."""
+def test_a_failed_verification_warns_and_never_fails_the_run(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed verification warns without failing the run and is not recorded."""
+    failed, _calls = _run(tmp_path, failing=("svc",))
+    assert failed == ()
+    err = capsys.readouterr().err
+    assert err == (
+        "svc: warning: svc failed: nucleus svc verify did not report all services "
+        "active, rerun 'nucleus svc verify' or check the run log\n"
+    )
+
+
+def test_a_failed_optional_step_warns_once_naming_its_cause(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An optional refresh reports its cause once, at warning level, and is recorded."""
+    failed, _calls = _run(tmp_path, failing=("ai",))
+    assert failed == ("ai",)
+    err = capsys.readouterr().err
+    assert err == "ai: warning: ai failed: nucleus ai sync exited with an error\n"
+
+
+def test_a_raising_step_is_one_warning_carrying_the_exception(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A step that raises is reported once, and the sequence continues."""
     raised: list[str] = []
 
     def run(name: str, _repo_root: pathlib.Path) -> bool:
@@ -117,7 +141,7 @@ def test_a_raising_step_is_a_warning(tmp_path: pathlib.Path) -> None:
             raise RuntimeError("gateway unreachable")
         return True
 
-    incomplete = post_apply.post_apply(
+    failed = post_apply.post_apply(
         tmp_path,
         options=post_apply.Options(),
         run=run,
@@ -125,27 +149,33 @@ def test_a_raising_step_is_a_warning(tmp_path: pathlib.Path) -> None:
         gc=lambda _root: 0,
     )
     assert raised == ["svc", "ai", "vm-sync"]
-    # A raised step counts as incomplete, exactly as a false answer does.
-    assert incomplete == ("ai", "replica-sync")
+    assert failed == ("ai",)
+    assert capsys.readouterr().err == "ai: warning: ai failed: gateway unreachable\n"
 
 
-def test_a_non_zero_collector_status_is_reported(tmp_path: pathlib.Path) -> None:
-    """The collector's status is the only thing the sequence reads from it."""
-    incomplete, _calls = _run(tmp_path, gc_status=1)
-    assert "gc" in incomplete
-
-
-def test_the_manual_is_printed_when_present(
+def test_a_non_zero_collector_status_is_named(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The manual display is bracketed, so it is not mistaken for apply output."""
+    """The collector's status is the only thing the sequence reads from it."""
+    failed, _calls = _run(tmp_path, gc_status=7)
+    assert failed == ("gc",)
+    assert capsys.readouterr().err == (
+        "gc: warning: gc failed: nucleus gc exited with status 7\n"
+    )
+
+
+def test_the_windows_manual_uses_the_same_bracket(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The dispatched manual display is bracketed on its own lines, not by dash banners."""
     _run(tmp_path, manual=True)
     printed = capsys.readouterr().out.splitlines()
     assert printed[-3:] == [
-        post_apply._MANUAL_HEADING,
+        "manual: steps apply cannot run, everything else is converged",
         "# manual",
-        post_apply._MANUAL_FOOTING,
+        "manual: end of manual steps",
     ]
+    assert not any(line.startswith("---") for line in printed)
 
 
 def test_no_manual_prints_nothing(
@@ -154,5 +184,4 @@ def test_no_manual_prints_nothing(
     """A host without the file prints no empty section."""
     _run(tmp_path)
     printed = capsys.readouterr().out
-    assert post_apply._MANUAL_HEADING not in printed
-    assert post_apply._MANUAL_FOOTING not in printed
+    assert "manual:" not in printed

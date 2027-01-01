@@ -35,7 +35,7 @@ def run(options: Options) -> int:
     resolved = context.build(options)
     expected = _expected(resolved, narrow=options.gc_disabled)
     if options.gc_disabled:
-        console.say("GC — including disabled VM entries (--gc-disabled)...")
+        console.say("GC — including disabled VM entries, --gc-disabled...")
     console.say("GC — scanning for non-provisioned VM artifacts...")
     if options.dry_run:
         console.dry_run("GC mode enabled — inspecting artifacts...")

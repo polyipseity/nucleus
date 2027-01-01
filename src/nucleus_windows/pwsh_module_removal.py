@@ -422,7 +422,7 @@ def invoke_powershell_module_setup(
 
         if targets:
             _emit(
-                f"removing {len(targets)} conflicting version(s) of {module_name}...",
+                f"removing conflicting versions of {module_name}, count {len(targets)}...",
                 None,
             )
             # WHY before the deletes: a copy the session has already loaded keeps
@@ -522,7 +522,7 @@ def invoke_powershell_module_setup(
             f"the install; found: {found}"
         )
         _emit(
-            f"{module_name} {required_version} is not installed under {per_user}; "
+            f"{module_name} {required_version} is not installed under {per_user}, "
             f"found: {found}",
             Level.ERROR,
         )
@@ -533,7 +533,7 @@ def invoke_powershell_module_setup(
     if failures:
         failure_report = _NEWLINE.join(failures)
         raise PwshModuleRemovalError(
-            f"{_COMMAND}: {len(failures)} module convergence failure(s), so this host "
+            f"{_COMMAND}: module convergence failures: {len(failures)}, so this host "
             "is not fully converged. Every sweepable copy was still removed and "
             f"every reachable pin still installed. Failures:{_NEWLINE}{failure_report}"
         )

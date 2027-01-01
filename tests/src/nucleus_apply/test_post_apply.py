@@ -1,5 +1,6 @@
 """Tests for the post-apply steps: order, best-effort failures, and the log."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -50,25 +51,25 @@ def test_absent_scripts_do_not_skip_a_step(
     out = capsys.readouterr().out
     assert "not found at" not in out
     assert "ai: post-apply AI model sync" in out
-    assert "nucleus vm: post-apply VM config refresh (sync)" in out
+    assert "nucleus vm: post-apply VM config refresh: sync" in out
     assert "gc: post-apply garbage collection" in out
     assert "replica-sync: skipping post-apply replica sync" in out
     assert "running" not in out
 
 
-def test_a_failed_step_warns_and_names_its_phase(
+def test_a_failed_step_warns_once_naming_itself(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failing refresh records its phase name and never raises."""
+    """A failing refresh names its own step once and never raises."""
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result(1))
     outcome = post_apply.run(tmp_path)
     assert outcome.ok is False
     assert outcome.failed == ("ai-sync", "vm", "gc")
     err = capsys.readouterr().err
-    assert "ai: warning: nucleus ai sync exited with an error" in err
-    assert "nucleus vm: warning: nucleus vm sync exited with an error" in err
-    assert "gc: warning: nucleus gc exited with an error" in err
+    assert "ai: warning: ai-sync failed: nucleus ai sync exited with an error" in err
+    assert "nucleus vm: warning: vm failed: nucleus vm sync exited with an error" in err
+    assert "gc: warning: gc failed: nucleus gc exited with an error" in err
 
 
 def test_steps_run_in_order(
@@ -97,7 +98,7 @@ def test_steps_run_in_order(
     out = capsys.readouterr().out
     assert "ai: post-apply AI model sync" in out
     assert "replica-sync: post-apply replica sync" in out
-    assert "nucleus vm: post-apply VM config refresh (sync)" in out
+    assert "nucleus vm: post-apply VM config refresh: sync" in out
     assert "gc: post-apply garbage collection" in out
     assert "running" not in out
 
@@ -118,7 +119,7 @@ def test_vm_setup_replaces_the_sync_step(
         command_argv(tmp_path / "src", "gc"),
     ]
     out = capsys.readouterr().out
-    assert "nucleus vm: post-apply VM provisioning (setup)" in out
+    assert "nucleus vm: post-apply VM provisioning: setup" in out
     assert "running" not in out
 
 
@@ -129,8 +130,8 @@ def test_disabled_syncs_report_their_flags(
     _script(tmp_path, "vm.sh")
     post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     out = capsys.readouterr().out
-    assert "ai: --no-ai-sync set; skipping post-apply model sync" in out
-    assert "nucleus vm: --no-vm-sync set; skipping post-apply VM config refresh" in out
+    assert "ai: --no-ai-sync set, skipping post-apply model sync" in out
+    assert "nucleus vm: --no-vm-sync set, skipping post-apply VM config refresh" in out
 
 
 def test_missing_tools_skip_the_sync(
@@ -153,14 +154,14 @@ def test_missing_tools_skip_the_sync(
     ]
 
 
-def test_a_failed_jellyfin_sync_warns_and_names_its_phase(
+def test_a_required_post_apply_step_is_never_downgraded(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A Jellyfin convergence the server refused is reported and never raised."""
+    """A Jellyfin convergence the server refused records its step without a second line."""
 
     def fail(_root: Path, **kwargs: object) -> None:
-        """Refuse the convergence the way a missing administrator does."""
-        raise console.ApplyError("no admin Jellyfin account configured")
+        """Raise the reported failure the convergence already diagnosed."""
+        raise console.ApplyError("no Jellyfin account is declared", reported=True)
 
     monkeypatch.setattr(post_apply.jellyfin, "sync", fail)
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
@@ -168,9 +169,22 @@ def test_a_failed_jellyfin_sync_warns_and_names_its_phase(
     outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     assert outcome.ok is False
     assert outcome.failed == ("jellyfin-sync",)
-    assert "jellyfin-sync: warning: Jellyfin sync failed: no admin" in (
-        capsys.readouterr().err
-    )
+    assert capsys.readouterr().err == ""
+
+
+def test_an_unreported_jellyfin_failure_still_reaches_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Jellyfin failure that wrote no line is raised instead of being swallowed."""
+
+    def fail(_root: Path, **kwargs: object) -> None:
+        """Raise the failure before any line reports it."""
+        raise console.ApplyError("no Jellyfin account is declared")
+
+    monkeypatch.setattr(post_apply.jellyfin, "sync", fail)
+    with pytest.raises(console.ApplyError, match="no Jellyfin account is declared"):
+        post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
+    assert capsys.readouterr().err == ""
 
 
 def test_the_jellyfin_sync_runs_first(
@@ -194,15 +208,31 @@ def test_the_jellyfin_sync_runs_first(
     assert len(order) == 2
 
 
-def test_the_manual_block_prints_for_the_named_host(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("body", ["manual body\n", "manual body"])
+def test_the_manual_is_bracketed_by_its_own_lines(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
 ) -> None:
-    """The cross-host apply ends with the target host's manual instructions."""
-    manual = tmp_path / "src" / "nucleus_windows" / "host" / "MANUAL.md"
+    """The dispatched manual is bracketed by its own lines so it cannot read as apply output."""
+    manual = tmp_path / "src" / "nucleus_macos" / "host" / "MANUAL.md"
     manual.parent.mkdir(parents=True)
-    manual.write_text("manual body\n", encoding="utf-8")
-    post_apply.run(tmp_path, ai_sync=False, vm_sync=False, manual_host="Windows")
-    assert capsys.readouterr().out.endswith("\nmanual body\n\n")
+    manual.write_text(body, encoding="utf-8")
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    post_apply.run(tmp_path, ai_sync=False, vm_sync=False, manual_host="MacBook")
+    out = capsys.readouterr().out
+    assert out == (
+        "ai: --no-ai-sync set, skipping post-apply model sync\n"
+        "replica-sync: skipping post-apply replica sync, "
+        "pass --replica-sync to run now\n"
+        "nucleus vm: --no-vm-sync set, skipping post-apply VM config refresh\n"
+        "gc: post-apply garbage collection\n"
+        "manual: steps apply cannot run, everything else is converged\n"
+        "manual body\n"
+        "manual: end of manual steps\n"
+    )
 
 
 def test_every_step_uses_the_shared_report_and_stage(
@@ -229,4 +259,14 @@ def test_every_step_uses_the_shared_report_and_stage(
         assert "log" not in options
         assert options["merge"] is True
         assert options["display"] is stream.Display.LIVE
-        assert options["label"] == "post-apply"
+        assert options["label"] == ""
+
+
+def test_a_nucleus_child_line_carries_only_its_own_label(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A nucleus step's whole line reaches the console with its own label alone."""
+    assert post_apply._Steps(tmp_path)._logged(
+        (sys.executable, "-c", "print('ai: sync completed')"), report=None
+    )
+    assert capsys.readouterr().out == "ai: sync completed\n"

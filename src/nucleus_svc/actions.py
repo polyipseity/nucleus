@@ -50,12 +50,12 @@ def warning(action: str, entry: Mapping[str, jsonio.JSON], enabled: bool | None)
         if entry.get("onDemand") is True:
             return ""
         return (
-            "launchd restarts a persistent job after a stop; use --disable to "
+            "launchd restarts a persistent job after a stop, use --disable to "
             "stop it for good"
         )
     if action == "start" and enabled is False:
         return (
-            "the service is not enabled, so it will not start on its own; "
+            "the service is not enabled, so it will not start on its own, "
             "use --enable to enable it"
         )
     if svc_type in host_services.SERVICE_TYPES:
@@ -120,7 +120,7 @@ def poll_ready(
         if not port:
             continue
         if not ports.wait_for_port(port, 5):
-            console.warn(f"{name} — running but port {port} ({host}) not listening")
+            console.warn(f"{name} — running but port {port} on {host} not listening")
             return status, False
     return status, True
 
@@ -241,7 +241,7 @@ def _launchd(
                 if not supervisor.bootout_wait(service_target, prefix):
                     console.error_line(
                         f"{name} — launchctl bootout did not unload "
-                        f"{service_target}; service not reloaded"
+                        f"{service_target}, service not reloaded"
                     )
                     return False
                 loaded, output = supervisor.bootstrap_plist(
@@ -361,8 +361,8 @@ def _ready(
     if ready:
         return True
     console.warn(
-        f"{name} — {verb} but not running "
-        f"({supervisor.diagnostic(entry, sudo_prefix)}); "
+        f"{name} — {verb} but not running, "
+        f"{supervisor.diagnostic(entry, sudo_prefix)}, "
         f"check 'nucleus svc logs {name}'"
     )
     return False
@@ -376,7 +376,7 @@ def _wait_released(name: str, mount: str) -> bool:
         return True
     console.error_line(
         f"{name} — mount point {mount} is still mounted after "
-        f"{CLOUD_MOUNT_RELEASE_TIMEOUT:g}s; not reloading the agent over a stale volume"
+        f"{CLOUD_MOUNT_RELEASE_TIMEOUT:g}s, not reloading the agent over a stale volume"
     )
     return False
 
@@ -398,7 +398,7 @@ def _wait_attached(
         console.say(f"{name} — {mount} is mounted")
         return True
     console.error_line(
-        f"{name}: {mount} did not attach within {budget:g}s; "
+        f"{name}: {mount} did not attach within {budget:g}s, "
         f"check 'nucleus cloud status' and 'nucleus svc logs {name}'"
     )
     return False

@@ -295,7 +295,7 @@ def _timeout() -> int | None:
     if raw is None:
         return _DEFAULT_TIMEOUT
     if not raw.isdigit():
-        raise UsageError(f"NUCLEUS_STEP_TIMEOUT must be whole seconds (got '{raw}')")
+        raise UsageError(f"NUCLEUS_STEP_TIMEOUT must be whole seconds, got '{raw}'")
     seconds = int(raw)
     return None if seconds == 0 else seconds
 

@@ -83,7 +83,7 @@ def run(argv: Sequence[str]) -> int:
     user = _support.console_user()
     if user is None:
         _support.say(
-            _LABEL, "no active non-root console user; skipping UTM preferences."
+            _LABEL, "no active non-root console user, skipping UTM preferences"
         )
         return 0
     if not APP_PATH.is_dir():

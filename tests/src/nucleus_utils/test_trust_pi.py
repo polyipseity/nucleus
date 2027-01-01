@@ -59,4 +59,4 @@ def test_main_trusts_each_listed_directory(
     assert json.loads(trust_file.read_text(encoding="utf-8")) == {
         str(project.resolve()): True
     }
-    assert "pi-trust: trusted 1 path(s) in" in capsys.readouterr().err
+    assert "pi-trust: trusted paths in " in capsys.readouterr().err

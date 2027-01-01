@@ -190,7 +190,7 @@ def _prior(path: Path, session: str) -> tuple[str, bool, Mapping[str, JSON] | No
 def _corrupt(path: Path) -> tuple[str, bool, None]:
     """Warn about an unusable record and report the prior state as unknown."""
     warn(
-        f"harness report-sandbox: corrupt or unreadable record '{path}'; "
+        f"harness report-sandbox: corrupt or unreadable record '{path}', "
         "treating prior state as unknown"
     )
     return ("unknown", True, None)

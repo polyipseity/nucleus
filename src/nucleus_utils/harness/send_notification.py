@@ -129,7 +129,7 @@ class _State:
         try:
             sys.stdout.write(json.dumps(document, ensure_ascii=False) + "\n")
         except (TypeError, ValueError) as cause:
-            _warn(f"could not render the notification document ({cause})")
+            _warn(f"could not render the notification document, {cause}")
 
 
 def _config() -> Mapping[str, JSON] | None:
@@ -146,13 +146,13 @@ def _config() -> Mapping[str, JSON] | None:
     except FileNotFoundError:
         raw = "{}"
     except OSError as cause:
-        _warn(f"could not parse nucleus config: not notifying ({cause})")
+        _warn(f"could not parse nucleus config: not notifying, {cause}")
         return None
     if raw.strip():
         try:
             parsed = loads(raw)
         except ValueError as cause:
-            _warn(f"could not parse nucleus config: not notifying ({cause})")
+            _warn(f"could not parse nucleus config: not notifying, {cause}")
             return None
         if isinstance(parsed, Mapping):
             section = cast("Mapping[str, JSON]", parsed).get("harness-notify")
@@ -305,7 +305,7 @@ def _command_ok(argv: tuple[str, ...], *, stdin: str | None = None) -> bool:
             check=False,
         )
     except OSError as cause:
-        _warn(f"could not run {argv[0]} ({cause})")
+        _warn(f"could not run {argv[0]}, {cause}")
         return False
     # WHY not stdout: a hidden protocol child can print decision or approval
     # data there, and the hook's machine output must never echo it; stderr is
@@ -337,7 +337,7 @@ def _audit(state: _State, *, started: int) -> None:
             payload_digest=harness_audit.digest(state.message),
         )
     except (OSError, ValueError, console.SvcError, LogsError) as cause:
-        _warn(f"could not write the harness audit log ({cause})")
+        _warn(f"could not write the harness audit log, {cause}")
 
 
 def _warn(message: str) -> None:

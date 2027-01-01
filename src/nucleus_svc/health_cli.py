@@ -106,7 +106,7 @@ def validate(parsed: core_cli.Parsed) -> tuple[str, tuple[str, ...]]:
     """Return the requested verb and its arguments, refusing missing arity."""
     if not parsed.command or parsed.command[-1] not in _VERBS:
         raise core_cli.UsageError(
-            "missing action (clear, field, is-blocked, set-blocked, state-file)",
+            "missing action, clear, field, is-blocked, set-blocked, state-file",
             _USAGE,
         )
     verb = parsed.command[-1]
@@ -159,11 +159,11 @@ def mutate(
         command = ("nucleus", "svc", *reentry_arguments)
         if not sudo_available:
             raise console.SvcError(
-                f"{elevation_required(command)}; sudo is not on PATH"
+                f"{elevation_required(command)}, sudo is not on PATH"
             )
         if not sudo_prefix:
             raise console.SvcError(
-                f"{elevation_required(command)}; no sudo session is active"
+                f"{elevation_required(command)}, no sudo session is active"
             )
         return run_elevated(reentry_arguments)
     return operation(health_records.HealthStore.for_scope(scope))
@@ -216,7 +216,7 @@ def run_elevated(arguments: Sequence[str]) -> int:
         completed = stream.run(
             argv,
             display=stream.Display.LIVE,
-            label="svc",
+            label="",
             check=False,
         )
     except OSError as error:

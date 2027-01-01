@@ -128,7 +128,7 @@ def _dummy_key_uniformity(
             report.print_step_error(context, finding.message)
         report.print_step_error(
             context,
-            f"dummy key uniformity check failed with {len(findings)} error(s)",
+            f"dummy key uniformity check failed, error count {len(findings)}",
         )
         return True
     report.print_step_message(context, "dummy key uniformity policy passed.")
@@ -256,7 +256,7 @@ def _agents_policy(context: StepContext, tree: Tree, _paths: tuple[str, ...]) ->
     if errors or missing:
         count = len(errors) + (1 if missing else 0)
         report.print_step_error(
-            context, f"agents policy check failed with {count} error(s)"
+            context, f"agents policy check failed, error count {count}"
         )
         return True
     report.print_step_message(context, "agents policy passed.")

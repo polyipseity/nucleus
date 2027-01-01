@@ -139,7 +139,7 @@ def setup_bun(
     if not bool(bun):
         _emit(
             _PROBE_COMMAND,
-            "bun not found on PATH; ensure Oven-sh.Bun was installed by WinGet DSC "
+            "bun not found on PATH, ensure Oven-sh.Bun was installed by WinGet DSC "
             "before calling this function",
             Level.ERROR,
         )
@@ -164,7 +164,7 @@ def setup_bun(
         if not completed.ok:
             _emit(
                 _COMMAND,
-                f"'bun remove -g {package}' failed (exit {completed.returncode})",
+                f"'bun remove -g {package}' failed, exit {completed.returncode}",
                 Level.ERROR,
             )
             return
@@ -261,7 +261,7 @@ def _installed_packages() -> tuple[tuple[str, JSON], ...]:
     except ValueError:
         _emit(
             _PROBE_COMMAND,
-            f"could not parse '{registry_path}'; treating as empty installed set",
+            f"could not parse '{registry_path}', treating as empty installed set",
             Level.WARNING,
         )
         return ()
@@ -367,9 +367,9 @@ def _prime_session(bun_bin_dir: str, *, installing: bool) -> bool:
     if not bool(python):
         _emit(
             _COMMAND,
-            "python.exe not found on PATH; node-gyp cannot rebuild native "
-            "dependencies of the managed bun packages (install Python.Python.3.14 "
-            "via DSC, then re-apply)",
+            "python.exe not found on PATH, node-gyp cannot rebuild native "
+            "dependencies of the managed bun packages, install Python.Python.3.14 "
+            "via DSC, then re-apply",
             Level.ERROR,
         )
         return False
@@ -422,8 +422,8 @@ def _install(
     if not completed.ok:
         _emit(
             _COMMAND,
-            f"'bun install -g --linker hoisted {spec}' failed "
-            f"(exit {completed.returncode})",
+            f"'bun install -g --linker hoisted {spec}' failed, "
+            f"exit {completed.returncode}",
             Level.ERROR,
         )
         return False

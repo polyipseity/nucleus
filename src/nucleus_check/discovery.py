@@ -44,6 +44,6 @@ def discover(
     for path in entries:
         if _STEP_NAME.fullmatch(path.name):
             raise DiscoveryError(
-                f"{path.name}: no Python body; every check step is registered"
+                f"{path.name}: no Python body, every check step is registered"
             )
     return tuple(sorted(registered, key=lambda step: step.number))

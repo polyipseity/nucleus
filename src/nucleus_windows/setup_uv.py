@@ -139,7 +139,7 @@ def setup_uv(
     if not bool(uv):
         _emit(
             _PROBE_COMMAND,
-            "uv not found on PATH; ensure astral-sh.uv was installed by WinGet DSC "
+            "uv not found on PATH, ensure astral-sh.uv was installed by WinGet DSC "
             "before calling this function",
             Level.ERROR,
         )
@@ -177,7 +177,7 @@ def setup_uv(
         if not completed.ok:
             _emit(
                 _COMMAND,
-                f"'uv tool uninstall {package}' failed (exit {completed.returncode})",
+                f"'uv tool uninstall {package}' failed, exit {completed.returncode}",
                 Level.ERROR,
             )
             return
@@ -268,7 +268,7 @@ def _declaration(host_desired: JSON, flake_lock_path: Path) -> _Declaration | No
         if matched is None:
             _emit(
                 _PROBE_COMMAND,
-                f"unsupported pin '{pin}' for tool '{name}'; expected 'flake:<node>'",
+                f"unsupported pin '{pin}' for tool '{name}', expected 'flake:<node>'",
                 Level.ERROR,
             )
             return None
@@ -304,7 +304,7 @@ def _pin_failure(
             f"flake.lock has no locked rev for node '{node}' (pinned by tool '{tool}')"
         )
     return (
-        f"flake node '{node}' is not a github input; cannot derive an install "
+        f"flake node '{node}' is not a github input, cannot derive an install "
         f"source for tool '{tool}'"
     )
 
@@ -448,7 +448,7 @@ def _install(
     if not completed.ok:
         _emit(
             _COMMAND,
-            f"'uv tool install {spec}' failed (exit {completed.returncode})",
+            f"'uv tool install {spec}' failed, exit {completed.returncode}",
             Level.ERROR,
         )
         return False

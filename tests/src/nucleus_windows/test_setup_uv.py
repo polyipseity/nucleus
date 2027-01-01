@@ -15,7 +15,7 @@ __all__ = ()
 
 """The missing-uv line, spelled with the step label and an error level."""
 _MISSING_UV = (
-    "Invoke-UvSetup: error: uv not found on PATH; ensure astral-sh.uv was "
+    "Invoke-UvSetup: error: uv not found on PATH, ensure astral-sh.uv was "
     "installed by WinGet DSC before calling this function\n"
 )
 
@@ -161,7 +161,7 @@ def test_a_non_flake_pin_reports_and_returns(
     root = _repo(tmp_path, entries=[{"name": "yamllint", "pin": "pypi:1.0"}])
     setup_uv.setup_uv(repo_root=root)
     assert capsys.readouterr().err == (
-        "Invoke-UvSetup: error: unsupported pin 'pypi:1.0' for tool 'yamllint'; "
+        "Invoke-UvSetup: error: unsupported pin 'pypi:1.0' for tool 'yamllint', "
         "expected 'flake:<node>'\n"
     )
 
@@ -205,7 +205,7 @@ def test_a_flake_pin_to_a_non_github_node_reports_and_returns(
     )
     setup_uv.setup_uv(repo_root=root)
     assert capsys.readouterr().err == (
-        "Invoke-UvSetup: error: flake node 'hermes' is not a github input; cannot "
+        "Invoke-UvSetup: error: flake node 'hermes' is not a github input, cannot "
         "derive an install source for tool 'hermes-agent'\n"
     )
 
@@ -247,7 +247,7 @@ def test_a_failing_uninstall_reports_and_stops(
     setup_uv.setup_uv(repo_root=_repo(tmp_path))
     assert _actions(calls) == ["tool list", "tool uninstall black"]
     captured = capsys.readouterr()
-    assert captured.err == "uv: error: 'uv tool uninstall black' failed (exit 4)\n"
+    assert captured.err == "uv: error: 'uv tool uninstall black' failed, exit 4\n"
     assert captured.out == "uv: uninstalling removed tool 'black'\n"
 
 
@@ -432,7 +432,7 @@ def test_a_failing_install_reports_and_stops(
     assert _actions(calls) == ["tool list", "tool install yamllint==1.35.1"]
     captured = capsys.readouterr()
     assert captured.err == (
-        "uv: error: 'uv tool install yamllint==1.35.1' failed (exit 3)\n"
+        "uv: error: 'uv tool install yamllint==1.35.1' failed, exit 3\n"
     )
     assert captured.out == "uv: installing tool 'yamllint==1.35.1'\n"
 

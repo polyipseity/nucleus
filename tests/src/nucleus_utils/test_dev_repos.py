@@ -83,7 +83,7 @@ def test_every_reported_failure_reaches_the_closing_warning(
     assert outcome == 0
     assert "'r' has neither symlink nor url configured" in captured.err
     assert "'dev/absent' does not exist" in captured.err
-    assert "completed with 2 non-fatal error(s)" in captured.err
+    assert "completed with non-fatal errors: 2, see messages above." in captured.err
     assert "completed provisioning dev repositories and submodules" in captured.out
 
 

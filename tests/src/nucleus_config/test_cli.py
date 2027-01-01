@@ -308,7 +308,7 @@ def test_set_refuses_a_read_only_file(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.endswith(
-        "is read-only; refusing to overwrite a deployed file\n"
+        "is read-only, refusing to overwrite a deployed file\n"
     )
     assert config_file.read_text(encoding="utf-8") == "{}"
 

@@ -94,7 +94,7 @@ def test_a_missing_sccache_warns_and_skips(
     tooling.clear_sccache_cache({})
     assert calls == []
     assert capsys.readouterr().err == (
-        "sccache: warning: sccache not installed; skipping sccache cache gc\n"
+        "sccache: warning: sccache not installed, skipping sccache cache gc\n"
     )
 
 

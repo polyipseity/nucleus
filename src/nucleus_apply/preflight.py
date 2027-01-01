@@ -49,8 +49,8 @@ def ensure_not_root(
     """Refuse to run as root, because the git ownership and sudo prompts assume a user."""
     if env.is_root(report=report, stage=stage):
         console.error(
-            "this command must not be run as root. Run as a regular user "
-            "(sudo is used internally when needed)."
+            "this command must not be run as root, run as a regular user, "
+            "sudo is used internally when needed"
         )
 
 
@@ -92,7 +92,7 @@ def install_host_keys(
     """
     if not _HOST_KEY.is_file():
         console.say(
-            f"{_HOST_KEY} not found; generating SSH host keys...", label=_SSH_LABEL
+            f"{_HOST_KEY} not found, generating SSH host keys...", label=_SSH_LABEL
         )
         completed = stream.run(
             (
@@ -111,7 +111,7 @@ def install_host_keys(
         )
         if not completed.ok:
             console.die(
-                "ssh-keygen -A failed; cannot generate SSH host keys.", label=_SSH_LABEL
+                "ssh-keygen -A failed, cannot generate SSH host keys", label=_SSH_LABEL
             )
         if not _HOST_KEY.is_file():
             console.die(
@@ -135,18 +135,18 @@ def linux_builder(
     if stream.run(
         command_argv(root / "src", "svc", "status", "linux-builder"),
         display=stream.Display.LIVE,
-        label="linux-builder",
+        label="",
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
         stage=stage,
     ).ok:
         return False
-    console.notice("starting linux-builder (takes ~30-60s)...", label="linux-builder")
+    console.notice("starting linux-builder, takes ~30-60s...", label="linux-builder")
     if stream.run(
         command_argv(root / "src", "svc", "start", "linux-builder"),
         display=stream.Display.LIVE,
-        label="linux-builder",
+        label="",
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
@@ -154,7 +154,7 @@ def linux_builder(
     ).ok:
         return True
     console.warn(
-        "failed to start linux-builder; builds may fail", label="linux-builder"
+        "failed to start linux-builder, builds may fail", label="linux-builder"
     )
     return False
 
@@ -169,7 +169,7 @@ def stop_linux_builder(
     stream.run(
         command_argv(root / "src", "svc", "stop", "linux-builder"),
         display=stream.Display.LIVE,
-        label="linux-builder",
+        label="",
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,

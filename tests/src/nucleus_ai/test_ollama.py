@@ -3,10 +3,12 @@
 import sys
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
+from nucleus.core import process
 from nucleus_ai import context, ollama
 
 """Public API of this test module (empty)."""
@@ -80,38 +82,36 @@ def test_ollama_streams_generation_wait(
     assert "ai: running" not in stderr
 
 
-def test_ollama_list_streams_live_to_stderr_and_parses_stdout_apart(
-    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+def test_the_list_probe_is_a_hidden_protocol_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The list probe shows its table on stderr while stdout stays parsed state."""
-    real_run = ollama.core_stream.run
-    code = (
-        "import sys; sys.stdout.write('NAME ID SIZE MODIFIED\\n'); "
-        "sys.stdout.write('gemma4:latest abc 1 GB now\\n'); "
-        "sys.stderr.write('list-note\\n')"
-    )
+    """Both list callers parse a hidden answer, so no table reaches either stream."""
     observed: list[dict[str, object]] = []
 
-    def run(argv, **options):
-        """Run the real child with the live list options and record them."""
+    def run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the probe options and answer as ``ollama list`` would."""
         observed.append(dict(options))
-        return real_run((sys.executable, "-c", code), **options)
+        return process.Completed(
+            argv=tuple(argv),
+            returncode=0,
+            stdout="NAME ID SIZE MODIFIED\ngemma4:latest abc 1 GB now\n",
+            stderr="list-note\n",
+        )
 
     monkeypatch.setattr(ollama.core_stream, "run", run)
 
     assert ollama.responding(_ENVIRONMENT)
     assert ollama.installed(_ENVIRONMENT) == ("gemma4:latest",)
 
-    captured = capfd.readouterr()
+    captured = capsys.readouterr()
     assert captured.out == ""
-    assert "ai: running" not in captured.err
-    assert "ai: NAME ID SIZE MODIFIED" in captured.err
-    assert "ai: gemma4:latest abc 1 GB now" in captured.err
-    assert "ai: list-note" in captured.err
+    assert captured.err == ""
+    assert len(observed) == 2
     assert all(
-        options["display"] is ollama.core_stream.Display.LIVE
+        options["display"] is ollama.core_stream.Display.HIDDEN
+        and options["reason"] is ollama.core_stream.HiddenReason.PROTOCOL
         and options["label"] == "ai"
-        and options["out"] is sys.stderr
-        and options["err"] is sys.stderr
+        and "out" not in options
+        and "err" not in options
         for options in observed
     )

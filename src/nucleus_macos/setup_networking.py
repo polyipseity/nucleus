@@ -62,14 +62,14 @@ def run(argv: Sequence[str]) -> int:
         # sanity note rather than the failure it reports on.
         _support.warn(
             _LABEL,
-            "Screen Sharing daemon not listed after load; remote desktop may not be active.",
+            "Screen Sharing daemon not listed after load, remote desktop may not be active",
         )
     interface = _wi_fi_interface()
     if interface:
         _support.say(
             _WIFI_LABEL,
-            f"{interface}: permanent HW MAC {_hardware_address(interface)} "
-            "(Private Address active, Fixed per SSID by default)",
+            f"{interface}: permanent HW MAC {_hardware_address(interface)}, "
+            "Private Address active, Fixed per SSID by default",
         )
         _support.say(
             _WIFI_LABEL,

@@ -29,7 +29,7 @@ def rotate_and_expire(
     """Rotate and expire the USER and SYSTEM logs, returning the last failure."""
     services = root / "src" / "nucleus_svc" / "services.json"
     if not services.is_file():
-        console.say("services.json not found; skipping log rotation")
+        console.say("services.json not found, skipping log rotation")
         return 0
     max_size = options.log_max_size or _default(root, "maxSize")
     max_files = options.log_max_files or _default(root, "maxFiles")
@@ -58,7 +58,7 @@ def rotate_and_expire(
         return status
     if context.is_root():
         console.warn(
-            f"system log dir '{system_dir}' not writable and cannot escalate; skipping"
+            f"system log dir '{system_dir}' not writable and cannot escalate, skipping"
         )
         return status
     if not sudo_prefix:
@@ -66,7 +66,7 @@ def rotate_and_expire(
             f"system log dir '{system_dir}' is not writable and no sudo session is active"
         )
     console.say(
-        f"system log dir '{system_dir}' not writable by current user; "
+        f"system log dir '{system_dir}' not writable by current user, "
         "escalating to root"
     )
     return (
@@ -101,7 +101,7 @@ def _rotate(
             compress,
         ),
         display=stream.Display.LIVE,
-        label="gc",
+        label="",
         check=False,
     ).returncode
 
@@ -113,7 +113,7 @@ def _expire(root: Path, scope: str, *, expiry: str) -> int:
             root / "src", "logs", "expire", "--scope", scope, "--expiry", expiry
         ),
         display=stream.Display.LIVE,
-        label="gc",
+        label="",
         check=False,
     ).returncode
 
@@ -150,7 +150,7 @@ def _escalate(
             ),
         ),
         display=stream.Display.LIVE,
-        label="gc",
+        label="",
         check=False,
     ).returncode
 

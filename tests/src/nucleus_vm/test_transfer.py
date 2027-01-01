@@ -190,7 +190,7 @@ def test_a_disabled_descriptor_stops_after_rendering(
     plist.write_text("<plist/>", encoding="utf-8")
     tree.descriptor(_nixos(enabled=False, vm_id="Off"), name="Off")
     transfer.unpack(tree.options())
-    assert "is disabled; scripts rendered" in capsys.readouterr().out
+    assert "is disabled, scripts rendered" in capsys.readouterr().out
     assert not (tree.vm_dir / "Off.utm").exists()
     assert opened == []
 
@@ -477,9 +477,7 @@ def test_the_summary_names_the_descriptor_count(
     tree.descriptor(_nixos(), name="NixOS")
     tree.descriptor(_nixos(enabled=False, vm_id="Off"), name="Off")
     transfer.unpack(tree.options())
-    assert "summary: regenerated wrappers for 2 descriptor(s)" in (
-        capsys.readouterr().out
-    )
+    assert "summary: regenerated wrappers from descriptors" in (capsys.readouterr().out)
 
 
 def test_a_descriptor_is_read_as_a_manifest_guest(

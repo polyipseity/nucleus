@@ -144,12 +144,12 @@ _SSH_ACCESS_GROUP = "com.apple.access_ssh"
 
 """The line configure_ssh_access prints after removing the SSH group."""
 _SSH_REMOVED = (
-    "ssh: removed com.apple.access_ssh group; all users can now connect via SSH."
+    "ssh: removed com.apple.access_ssh group, all users can now connect via SSH."
 )
 
 """The stderr line configure_ssh_access prints when the SSH group is absent."""
 _SSH_ABSENT = (
-    "ssh: com.apple.access_ssh group does not exist (already allowing all users)."
+    "ssh: com.apple.access_ssh group does not exist, already allowing all users."
 )
 
 """The macOS defaults binary the monitor color profile step invokes."""
@@ -163,12 +163,12 @@ _COLOR_SYNC_DOMAIN = "/Library/Preferences/com.apple.ColorSync.DeviceCache"
 
 """The warn-only line verify_services prints when an instance is inactive."""
 _SERVICES_WARNING = (
-    "svc: some services are inactive (non-fatal; check journalctl for details)"
+    "svc: some services are inactive, non-fatal, check journalctl for details"
 )
 
 """The warn-only line verify_nixos_services prints when an instance is inactive."""
 _NIXOS_SERVICES_WARNING = (
-    "svc: warning: some services are inactive (non-fatal; check journalctl for details)"
+    "svc: warning: some services are inactive, non-fatal, check journalctl for details"
 )
 
 """The keys only the NixOS activation paths document carries."""
@@ -244,7 +244,7 @@ def run(hook: str, paths: Path, *, label: str = "activation") -> int:
     steps = _HOOKS.get(hook)
     if steps is None:
         known = ", ".join(sorted(_HOOKS))
-        _error(f"unknown activation hook '{hook}' (known: {known})")
+        _error(f"unknown activation hook '{hook}', known: {known}")
         return 1
     try:
         resolved = _read_paths(paths, hook)
@@ -413,7 +413,7 @@ def provision_homebrew_gcc16(paths: ActivationPaths) -> int:
     fs.ensure_dir(_HOMEBREW_BIN)
     if link.exists() and not link.is_symlink():
         sys.stderr.write(
-            f"activation: refusing to replace non-symlink {link}; "
+            f"activation: refusing to replace non-symlink {link}, "
             f"expected Homebrew-locatable gcc-16 symlink to {target}\n"
         )
         return 1

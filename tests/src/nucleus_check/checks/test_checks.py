@@ -190,7 +190,7 @@ def test_step_01_returns_the_packer_code_and_reports_no_pass(
     assert code == 1
     assert len(calls) == 1 + 3 * directories
     assert "Error: template broken" in captured.err
-    assert "Packer validation failed with 1 error(s)" in captured.err
+    assert "Packer validation failed, error count 1" in captured.err
     assert "Packer template validation passed." not in captured.out
 
 

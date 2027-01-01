@@ -88,7 +88,7 @@ def test_disabling_removes_the_registered_task(
     )
     assert tasks.calls == [("unregister", "NucleusCamillaDSP")]
     assert capsys.readouterr().out == (
-        "camilladsp: [notice] removed scheduled task 'NucleusCamillaDSP' (disabled)\n"
+        "camilladsp: [notice] removed scheduled task 'NucleusCamillaDSP', disabled\n"
     )
 
 

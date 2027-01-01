@@ -105,7 +105,7 @@ def test_gc_disabled_narrows_the_keep_set_to_the_host(
     assert _run(*_repo(tree), "gc", "--gc-disabled", "--gc-data") == 0
     assert not image.exists()
     assert not marker.exists()
-    assert "GC — including disabled VM entries (--gc-disabled)..." in (
+    assert "GC — including disabled VM entries, --gc-disabled..." in (
         capsys.readouterr().out
     )
 
@@ -155,7 +155,7 @@ def test_pack_is_a_dry_run_unless_forced(
     assert _run(*_repo(tree), "pack") == 0
     out = capsys.readouterr().out
     assert "pack — removing regenerable UTM bundle: " in out
-    assert "pack — dry-run: nothing was removed; pass --force to perform" in out
+    assert "pack — dry-run: nothing was removed, pass --force to perform" in out
     assert bundle.exists() and script.exists()
     assert not any(call[0] == "safe-rm" for call in tree.calls())
 

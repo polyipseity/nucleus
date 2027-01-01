@@ -27,7 +27,7 @@ def run(argv: Sequence[str]) -> int:
     if completed.returncode != 0:
         _support.warn(
             NAME,
-            "store integrity check failed; skipping managed preference purge for safety.",
+            "store integrity check failed, skipping managed preference purge for safety",
         )
         return 0
     preferences = _support.home() / "Library/Preferences"

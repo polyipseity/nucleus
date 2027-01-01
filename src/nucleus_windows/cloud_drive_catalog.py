@@ -324,7 +324,7 @@ def _ensure_directory(path: Path) -> None:
     """
     if path.is_symlink() or (path.exists() and not path.is_dir()):
         raise CloudDriveError(
-            f"path {path} is not a managed directory; fix manually and re-apply"
+            f"path {path} is not a managed directory, fix manually and re-apply"
         )
     path.mkdir(parents=True, exist_ok=True)
 
@@ -369,7 +369,7 @@ def _run_task(
         scheduled_tasks.run(script, report=report, stage=stage)
     except scheduled_tasks.ScheduledTaskError as error:
         raise CloudDriveError(
-            f"failed to register the mount task (exit {error.returncode}): "
+            f"failed to register the mount task, exit {error.returncode}: "
             f"{error.stderr}"
         ) from error
 

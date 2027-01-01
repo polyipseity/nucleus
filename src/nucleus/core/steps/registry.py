@@ -126,19 +126,19 @@ def _validate[ContextT](
 ) -> None:
     """Raise ``ValueError`` when ``step`` cannot join ``existing``."""
     if not 1 <= step.number <= 99:
-        raise ValueError(f"step number must be 1-99 (got {step.number})")
+        raise ValueError(f"step number must be 1-99, got {step.number}")
     if not step.name:
         raise ValueError("step name must not be empty")
     if step.id and any(character.isdigit() for character in step.id):
         raise ValueError(f"step id '{step.id}' contains a forbidden digit")
     if not step.multiplier > 0:
         raise ValueError(
-            f"timeout multiplier must be greater than 0 (got {step.multiplier!r})"
+            f"timeout multiplier must be greater than 0, got {step.multiplier!r}"
         )
     expected = "|".join(sorted(_REQUIREMENTS))
     for token in step.requires:
         if token not in _REQUIREMENTS:
-            raise ValueError(f"unknown requires token '{token}' (expected {expected})")
+            raise ValueError(f"unknown requires token '{token}', expected {expected}")
     owner = existing.get(step.number)
     if owner is not None:
         raise ValueError(

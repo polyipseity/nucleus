@@ -245,7 +245,7 @@ def test_a_failed_registration_is_a_cloud_drive_error(tmp_path, monkeypatch):
     monkeypatch.setattr(scheduled_tasks, "run", fail)
     with pytest.raises(
         cloud_drive_catalog.CloudDriveError,
-        match=r"failed to register the mount task \(exit 5\): denied",
+        match=r"failed to register the mount task, exit 5: denied",
     ):
         cloud_drive_catalog.converge(
             tmp_path,

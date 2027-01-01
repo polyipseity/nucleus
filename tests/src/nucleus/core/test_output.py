@@ -8,6 +8,7 @@ from typing import override
 
 import pytest
 
+from nucleus.core import output
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import (
     Level,
@@ -15,7 +16,9 @@ from nucleus.core.output import (
     Printer,
     Style,
     _is_terminal,
+    clear_transient,
     command_label,
+    duration,
     emit,
     format_done,
     format_message,
@@ -23,6 +26,7 @@ from nucleus.core.output import (
     format_usage,
     palette,
     palette_for,
+    transient,
     write_json,
 )
 from tests.conftest import clear_color_environment
@@ -59,6 +63,37 @@ class _Terminal(io.StringIO):
     def isatty(self) -> bool:
         """Claim to be a terminal."""
         return True
+
+
+class _AsciiTerminal(io.StringIO):
+    """A terminal sink that encodes strictly, as a C-locale console does."""
+
+    encoding = "ascii"
+
+    @override
+    def isatty(self) -> bool:
+        """Claim to be a terminal."""
+        return True
+
+    @override
+    def write(self, text: str, /) -> int:
+        """Encode ``text`` strictly, raising when a glyph has no ASCII form."""
+        text.encode(self.encoding)
+        return super().write(text)
+
+
+def test_a_transient_line_replaces_a_glyph_the_console_cannot_encode() -> None:
+    """A child glyph the console cannot encode reaches it as a replacement."""
+    stream = _AsciiTerminal()
+    transient("rebuild: ✓ built", stream=stream)
+    assert stream.getvalue() == "\r\x1b[Krebuild: ? built"
+
+
+def test_an_emitted_message_replaces_a_glyph_the_console_cannot_encode() -> None:
+    """An F1 message reaches a console that cannot encode the glyph it carries."""
+    stream = _AsciiTerminal()
+    emit("apply", "done ✓", palette=PLAIN, stdout=stream, stderr=io.StringIO())
+    assert stream.getvalue() == "apply: done ?\n"
 
 
 class _NonCallableIsatty:
@@ -156,6 +191,12 @@ def test_format_message_is_plain_with_a_disabled_palette() -> None:
         "apply", "built", paint=Palette(stdout_enabled=False, stderr_enabled=False)
     )
     assert line == "apply: built"
+
+
+def test_format_message_omits_the_command_prefix_when_the_command_is_empty() -> None:
+    """An empty command starts the line at its message or its level marker."""
+    assert format_message("", "built", paint=PLAIN) == "built"
+    assert format_message("", "built", level=Level.ERROR, paint=PLAIN) == "error: built"
 
 
 def test_format_message_dims_the_timestamp() -> None:
@@ -377,6 +418,20 @@ def test_format_done_prints_the_label_then_the_green_marker(
 ) -> None:
     """`nuc_done` prints no message and no separator, so the marker ends the line."""
     assert format_done("gc", paint=paint) == expected
+
+
+@pytest.mark.parametrize(
+    ("paint", "expected"),
+    [
+        (COLOURED, f"{ESC}[1m{ESC}[32mdone{ESC}[0m"),
+        (PLAIN, "done"),
+    ],
+)
+def test_format_done_omits_the_label_when_the_command_is_empty(
+    paint: Palette, expected: str
+) -> None:
+    """An empty command prints the done marker alone, with no leading colon."""
+    assert format_done("", paint=paint) == expected
 
 
 @pytest.mark.parametrize(
@@ -660,3 +715,53 @@ def test_write_json_accepts_a_read_only_mapping() -> None:
     out = io.StringIO()
     write_json(out, MappingProxyType({"a": 1}))
     assert out.getvalue() == '{\n  "a": 1,\n  "version": 1\n}\n'
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    (
+        (0.0, "0s"),
+        (38.4, "38s"),
+        (59.9, "59s"),
+        (60.0, "1m00s"),
+        (278.0, "4m38s"),
+        (3599.0, "59m59s"),
+        (3600.0, "1h00m"),
+        (5410.0, "1h30m"),
+    ),
+)
+def test_duration_renders_a_compact_span(seconds: float, expected: str) -> None:
+    """A span reads as seconds, minutes, or hours with zero-padded lower parts."""
+    assert duration(seconds) == expected
+
+
+def test_a_transient_line_is_rewritten_in_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each transient write returns to column zero and erases what was there."""
+    monkeypatch.setattr(output, "_terminal_width", lambda: 80)
+    stream = _Terminal()
+    transient("rebuild: building drv", stream=stream)
+    transient("rebuild: building next", stream=stream)
+    clear_transient(stream=stream)
+    assert stream.getvalue() == (
+        "\r\x1b[Krebuild: building drv\r\x1b[Krebuild: building next\r\x1b[K"
+    )
+
+
+def test_a_long_transient_line_is_clipped_to_the_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A line wider than the terminal is shortened so it cannot wrap."""
+    monkeypatch.setattr(output, "_terminal_width", lambda: 20)
+    stream = _Terminal()
+    transient("rebuild: " + "x" * 40, stream=stream)
+    assert stream.getvalue() == "\r\x1b[Krebuild: " + "x" * 7 + "..."
+
+
+def test_a_redirected_stream_gets_no_escapes() -> None:
+    """A sink that is not a terminal receives neither the line nor the erase."""
+    stream = io.StringIO()
+    transient("rebuild: building drv", stream=stream)
+    clear_transient(stream=stream)
+    assert stream.getvalue() == ""

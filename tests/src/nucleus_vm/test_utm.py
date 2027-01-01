@@ -285,7 +285,7 @@ def test_a_missing_template_key_is_rejected_naming_the_key(
     _sync(machine, vm, _Recorder(vm.id))
     error = capsys.readouterr().err
     assert "stale or incomplete UTM template detected at" in error
-    assert "missing key(s): TPMDevice" in error
+    assert "missing keys: TPMDevice" in error
     assert (bundle / "config.plist").read_text(encoding="utf-8") == _OLD_CONFIG
 
 
@@ -398,7 +398,7 @@ def test_drift_re_registers_the_bundle_and_preserves_its_files(
     _sync(machine, vm, recorder)
     captured = capsys.readouterr()
     assert (
-        "detected config drift in existing bundle; VM will be re-registered "
+        "detected config drift in existing bundle, VM will be re-registered "
         f"to refresh runtime state: {vm.id}" in captured.out
     )
     assert recorder.deleted == [vm.id]
@@ -441,7 +441,7 @@ def test_a_failed_deregistration_keeps_the_current_registration(
     _sync(machine, vm, recorder)
     captured = capsys.readouterr()
     assert (
-        f"failed to delete stale UTM registration for {vm.id}; "
+        f"failed to delete stale UTM registration for {vm.id}, "
         "keeping current registration" in captured.err
     )
     assert recorder.opened == []

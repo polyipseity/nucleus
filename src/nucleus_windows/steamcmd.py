@@ -60,7 +60,7 @@ def provision_steamcmd(
         if not declared:
             _report(
                 _STEAMCMD_COMMAND,
-                f"No steamcmd_install_path for {request.username}; skipping.",
+                f"No steamcmd_install_path for {request.username}, skipping",
             )
             continue
         root = Path(declared.replace("~", str(request.home)))

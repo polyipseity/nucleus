@@ -161,7 +161,7 @@ def wait_fastboot(guest: Android, *, timeout: float | None = None) -> None:
     if _fastboot_state(guest) == "fastboot":
         console.say(f"guest already in fastboot on {serial}")
         return
-    console.say(f"waiting for fastboot on {serial} (timeout {deadline:g}s)...")
+    console.say(f"waiting for fastboot on {serial}, timeout {deadline:g}s...")
     elapsed = 0.0
     last_hint = -float(_HINT_SECONDS)
     while elapsed < deadline:
@@ -176,7 +176,7 @@ def wait_fastboot(guest: Android, *, timeout: float | None = None) -> None:
         guest.poll(step)
         elapsed += step
     raise NotReady(
-        f"timed out waiting for fastboot on {serial}; enter fastboot from recovery "
+        f"timed out waiting for fastboot on {serial}, enter fastboot from recovery "
         "and retry"
     )
 
@@ -213,7 +213,7 @@ def _wait_state(
     tools.require("adb")
     deadline = guest.timeout if timeout is None else timeout
     serial = adb_serial(guest.vm)
-    console.say(f"{message} on {serial} (timeout {deadline:g}s)...")
+    console.say(f"{message} on {serial}, timeout {deadline:g}s...")
     elapsed = 0.0
     last_hint = -float(_HINT_SECONDS)
     feature = ""
@@ -229,7 +229,7 @@ def _wait_state(
         step = min(guest.tick(), deadline - elapsed)
         guest.poll(step)
         elapsed += step
-    raise NotReady(f"timed out waiting for {message} on {serial} (state: {feature})")
+    raise NotReady(f"timed out waiting for {message} on {serial}, state: {feature}")
 
 
 def wait_authorized(guest: Android, *, timeout: float | None = None) -> None:
@@ -249,12 +249,12 @@ def wait_authorized(guest: Android, *, timeout: float | None = None) -> None:
                 "Allow on the device"
             ),
             "recovery": (
-                "guest is in recovery; boot LineageOS system for this step (Reboot "
-                "system now from recovery)"
+                "guest is in recovery, boot LineageOS system for this step, then "
+                "use Reboot system now in recovery"
             ),
             "sideload": (
-                "guest is in sideload; boot LineageOS system for this step (Reboot "
-                "system now from recovery)"
+                "guest is in sideload, boot LineageOS system for this step, then "
+                "use Reboot system now in recovery"
             ),
         },
     )
@@ -273,12 +273,12 @@ def wait_recovery(guest: Android, *, timeout: float | None = None) -> None:
         message="recovery ADB",
         hints={
             "unauthorized": (
-                "ADB unauthorized — in userdebug recovery, enable ADB (Advanced → "
-                "Enable ADB)"
+                "ADB unauthorized — in userdebug recovery, enable ADB via "
+                "Advanced > Enable ADB"
             ),
             "device": (
-                "guest is booted to system; boot LineageOS Recovery instead (power "
-                "off → Reboot to recovery)"
+                "guest is booted to system, boot LineageOS Recovery instead: power "
+                "off, then Reboot to recovery"
             ),
         },
     )
@@ -304,7 +304,7 @@ def wait_boot_completed(guest: Android, *, timeout: float | None = None) -> None
     tools.require("adb")
     deadline = guest.timeout if timeout is None else timeout
     serial = adb_serial(guest.vm)
-    console.say(f"waiting for booted guest on {serial} (timeout {deadline:g}s)...")
+    console.say(f"waiting for booted guest on {serial}, timeout {deadline:g}s...")
     elapsed = 0.0
     last_hint = -float(_HINT_SECONDS)
     state = ""
@@ -318,25 +318,23 @@ def wait_boot_completed(guest: Android, *, timeout: float | None = None) -> None
         step = min(guest.tick(), deadline - elapsed)
         guest.poll(step)
         elapsed += step
-    raise NotReady(
-        f"timed out waiting for boot completion on {serial} (state: {state})"
-    )
+    raise NotReady(f"timed out waiting for boot completion on {serial}, state: {state}")
 
 
 """What to say while waiting for a finished boot, per ADB state."""
 _BOOT_HINTS = {
-    "device": "guest ADB is up but still booting (waiting for sys.boot_completed=1)...",
+    "device": "guest ADB is up but still booting, waiting for sys.boot_completed=1...",
     "unauthorized": (
         "ADB unauthorized — boot LineageOS, enable USB debugging, and tap Allow on "
         "the device"
     ),
     "recovery": (
-        "guest is in recovery; boot LineageOS system for this step (Reboot system "
-        "now from recovery)"
+        "guest is in recovery, boot LineageOS system for this step, then use "
+        "Reboot system now in recovery"
     ),
     "sideload": (
-        "guest is in sideload; boot LineageOS system for this step (Reboot system "
-        "now from recovery)"
+        "guest is in sideload, boot LineageOS system for this step, then use "
+        "Reboot system now in recovery"
     ),
 }
 
@@ -392,8 +390,8 @@ def _single_android(options: Options, action: str) -> manifest.Vm:
             continue
         if vm.type != "Android":
             raise console.VmError(
-                f"{action} is only supported for Android VMs "
-                f"({vm_id!r} is type {vm.type})"
+                f"{action} is only supported for Android VMs, "
+                f"{vm_id!r} is type {vm.type}"
             )
         return vm
     raise console.VmError(f"VM {vm_id!r} not found in manifest")

@@ -63,7 +63,7 @@ def configure(
             # WHY: a log call with no event is a caller bug, so it stays loud but
             # names the missing argument instead of raising a bare KeyError.
             raise ValueError(
-                f"{method_name}() on {type(logger).__name__} has no event: "
+                f"{method_name} on {type(logger).__name__} has no event: "
                 "a log call needs an event string"
             )
         return format_message(

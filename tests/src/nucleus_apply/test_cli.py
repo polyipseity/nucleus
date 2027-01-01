@@ -338,7 +338,7 @@ def _stub_darwin(
     )
     monkeypatch.setattr(cli, "_prek_hooks", lambda r, **kwargs: order.append("prek"))
     monkeypatch.setattr(
-        cli, "_caddy_trust", lambda _mode, _prefix, **kwargs: order.append("caddy")
+        cli.caddy_trust, "run", lambda _argv, **kwargs: order.append("caddy")
     )
 
     def fake_post_apply(r: Path, **options: object) -> cli.post_apply.PostApply:
@@ -466,7 +466,7 @@ def test_a_nixos_post_rebuild_runs_the_nixos_job_list(
 
     monkeypatch.setattr(cli.post_activation, "run", run)
     monkeypatch.setattr(cli, "_prek_hooks", lambda *_a, **_k: order.append("prek"))
-    monkeypatch.setattr(cli, "_caddy_trust", lambda *_a, **_k: order.append("caddy"))
+    monkeypatch.setattr(cli.caddy_trust, "run", lambda *_a, **_k: order.append("caddy"))
     monkeypatch.setattr(
         cli.post_apply,
         "run",
@@ -539,7 +539,7 @@ def test_a_host_registry_the_phase_cannot_use_still_runs_the_later_phases(
         cli.post_activation, "run", lambda *_a, **_k: order.append("post-activation")
     )
     monkeypatch.setattr(cli, "_prek_hooks", lambda *_a, **_k: order.append("prek"))
-    monkeypatch.setattr(cli, "_caddy_trust", lambda *_a, **_k: order.append("caddy"))
+    monkeypatch.setattr(cli.caddy_trust, "run", lambda *_a, **_k: order.append("caddy"))
     monkeypatch.setattr(
         cli.post_apply,
         "run",
@@ -627,9 +627,9 @@ def test_darwin_threads_the_session_prefix_to_privileged_phases(
     monkeypatch.setattr(cli.post_activation, "run", lambda *_a, **_k: None)
     monkeypatch.setattr(cli, "_prek_hooks", lambda _root, **_k: None)
     monkeypatch.setattr(
-        cli,
-        "_caddy_trust",
-        lambda _mode, received, **_k: record("caddy", {"prefix": received}),
+        cli.caddy_trust,
+        "run",
+        lambda _argv, **k: record("caddy", {"prefix": k["sudo_prefix"]}),
     )
     monkeypatch.setattr(
         cli.post_apply,
@@ -691,7 +691,9 @@ def test_darwin_delivers_every_sync_flag_to_the_post_apply_steps(
 
 
 def test_plain_linux_home_manager_starts_sudo_session(
-    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Standalone home-manager applies start one session before elevated post steps."""
     order: list[str] = []
@@ -736,6 +738,7 @@ def test_plain_linux_home_manager_starts_sudo_session(
     monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
     monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
     assert cli.main(_invocation("--user=admin")) == 0
+    assert "rebuild: done in " in capsys.readouterr().out
     assert order == [
         "sudo-start",
         "pre:preflight",
@@ -773,22 +776,6 @@ def test_sudo_auth_failure_returns_an_apply_error(
         "apply: error: sudo -v failed with status 1: a password is required\n"
         f"apply: see the full log: {log}\n"
     )
-
-
-def test_caddy_trust_receives_the_session_prefix(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The apply wrapper hands its active session prefix to caddy trust."""
-    seen: list[tuple[tuple[str, ...], object]] = []
-
-    def fake_run(argv: tuple[str, ...], **options: object) -> int:
-        """Record the arguments and report success."""
-        seen.append((tuple(argv), options["sudo_prefix"]))
-        return 0
-
-    monkeypatch.setattr(cli.caddy_trust, "run", fake_run)
-    cli._caddy_trust("sudo", sudo.SUDO_PREFIX)
-    assert seen == [(("sudo",), sudo.SUDO_PREFIX)]
 
 
 def test_audit_store_uses_one_session_prefix_on_darwin(
@@ -1148,6 +1135,83 @@ def test_apply_phase_announcements(
     post_apply_at = out.index("post-apply: applying post-apply steps")
     assert preflight_at < rebuild_at < post_apply_at
     assert "running" not in out
+
+
+def test_each_stage_reports_its_result(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Each successful stage closes with its elapsed time and the run ends done."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    assert cli.main(_invocation()) == 0
+    out = capsys.readouterr().out
+    assert "preflight: done in " in out
+    assert "rebuild: done in " in out
+    assert "post-apply: done in " in out
+    assert out.rstrip().endswith("apply: done")
+
+
+def test_a_nixos_run_reports_each_stage_result(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The NixOS arm closes every stage with its result and the run ends done."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(cli, "_nixos", lambda: True)
+    monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
+    assert cli.main(_invocation()) == 0
+    out = capsys.readouterr().out
+    assert "preflight: done in " in out
+    assert "rebuild: done in " in out
+    assert "post-apply: done in " in out
+    assert out.rstrip().endswith("apply: done")
+
+
+def test_a_failed_stage_reports_no_result_and_no_done(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed stage prints neither its result line nor the closing done line."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Fail the rebuild stage after its start line."""
+        raise cli.ApplyError("rebuild broke")
+
+    monkeypatch.setattr(cli.rebuild, "rebuild", fail)
+    assert cli.main(_invocation()) == 1
+    out = capsys.readouterr().out
+    assert "preflight: done in " in out
+    assert "rebuild: done in" not in out
+    assert "apply: done" not in out
+
+
+def test_an_interrupted_stage_reports_no_result_and_no_done(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An interrupted stage prints neither its result line nor the closing done line."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+
+    def interrupt(*_args: object, **_kwargs: object) -> None:
+        """Interrupt the rebuild stage after its start line."""
+        raise cli._Interrupted(130)
+
+    monkeypatch.setattr(cli.rebuild, "rebuild", interrupt)
+    assert cli.main(_invocation()) == 130
+    out = capsys.readouterr().out
+    assert "preflight: done in " in out
+    assert "rebuild: done in" not in out
+    assert "apply: done" not in out
 
 
 def test_apply_announces_phases_and_rebuild_argv(
@@ -1548,6 +1612,23 @@ def test_apply_failure_summary_never_formats_bare_semicolon(
     assert summary.count("failed with exit status 3") == 1
     assert "exited with status" not in summary
     assert summary.count(f"log: {log}") == 1
+
+
+def test_the_summary_names_the_failed_post_apply_step_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed post-apply step is one error line naming the phase and step once."""
+    _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_args, **_options: cli.post_apply.PostApply(False, ("jellyfin-sync",)),
+    )
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert err[-1].startswith("apply: error: post-apply: jellyfin-sync failed, log: ")
+    assert err[-1].count("jellyfin-sync") == 1
+    assert ";" not in err[-1]
 
 
 def test_rebuild_failure_reports_command_status_tail_and_log_without_empty_detail(
@@ -2280,12 +2361,12 @@ def test_apply_reachable_stream_calls_thread_report_and_stage() -> None:
     assert checked >= 100
 
 
-def test_default_apply_hides_root_id_child_line_and_logs_it_once(
+def test_default_apply_keeps_the_root_id_child_line_out_of_both_sinks(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The preflight root check's id child is hidden by default and logged once."""
+    """The preflight root check's id child reaches neither the console nor the log."""
     _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
     assert cli.main(_invocation()) == 0
     captured = capsys.readouterr()
@@ -2294,10 +2375,7 @@ def test_default_apply_hides_root_id_child_line_and_logs_it_once(
     report = reports[0]
     assert isinstance(report, stream.Report)
     content = _report_log(report).read_text(encoding="utf-8")
-    env_lines = [line for line in content.splitlines() if line.startswith("env: ")]
-    assert len(env_lines) == 1
-    assert not env_lines[0].startswith("env: running")
-    assert content.count(env_lines[0]) == 1
+    assert "env: " not in content
 
 
 @pytest.mark.parametrize("check_failure", (True, False))

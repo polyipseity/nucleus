@@ -164,6 +164,7 @@ def run(options: Options) -> int:
     vm = android._single_android(options, "android-config")
     steps = options.android_steps
     if not steps:
+        # check-suppress:message_wording: the manual is a static document, not a log message
         sys.stdout.write(MANUAL)
         return 0
     _require_tools()
@@ -265,11 +266,11 @@ def _require_su(guest: android.Android) -> None:
         return
     if _shell_probe(guest):
         raise console.VmError(
-            f"Magisk su is not available on {serial} (adb shell works); open the "
+            f"Magisk su is not available on {serial}, adb shell works, open the "
             "Magisk app and retry"
         )
     raise console.VmError(
-        f"ADB is not reachable on {serial}; run adb disconnect && adb connect "
+        f"ADB is not reachable on {serial}, run adb disconnect && adb connect "
         "manually, then retry"
     )
 
@@ -301,7 +302,7 @@ def _run_root(guest: android.Android, command: str) -> bool:
 def _wait_root(guest: android.Android, *, timeout: float) -> bool:
     """Wait for a root shell to answer again after a guest link change."""
     serial = android.adb_serial(guest.vm)
-    console.say(f"waiting for ADB on {serial} to recover (timeout {timeout:g}s)...")
+    console.say(f"waiting for ADB on {serial} to recover, timeout {timeout:g}s...")
     guest.poll(_GRACE_SECONDS)
     elapsed = _GRACE_SECONDS
     while elapsed < timeout:
@@ -340,9 +341,7 @@ def _diagnostics(guest: android.Android) -> None:
         "2>/dev/null | grep -E 'CONFIG_VIRT_WIFI|CONFIG_CFG80211' || :; ip link show"
     )
     if not _run_root(guest, command):
-        console.warn(
-            "could not collect fake Wi-Fi diagnostics (is Magisk su available?)"
-        )
+        console.warn("could not collect fake Wi-Fi diagnostics, is Magisk su available")
 
 
 def _url(guest: android.Android, field: str) -> str:
@@ -423,7 +422,7 @@ def _fetch(url: str, dest: Path, *, described: str) -> Path:
 def _wait_sideload(guest: android.Android, *, timeout: float) -> bool:
     """Return whether the guest reached sideload mode before ``timeout``."""
     serial = android.adb_serial(guest.vm)
-    console.say(f"waiting for sideload ADB on {serial} (timeout {timeout:g}s)...")
+    console.say(f"waiting for sideload ADB on {serial}, timeout {timeout:g}s...")
     elapsed = 0.0
     hinted = -_HINT_SECONDS
     while elapsed < timeout:
@@ -439,7 +438,7 @@ def _wait_sideload(guest: android.Android, *, timeout: float) -> bool:
                 hinted = elapsed
             elif state == "unauthorized":
                 console.say(
-                    "ADB unauthorized — enable ADB in recovery (Advanced → Enable ADB)"
+                    "ADB unauthorized — enable ADB in recovery, Advanced → Enable ADB"
                 )
                 hinted = elapsed
         step = min(guest.tick(), timeout - elapsed)
@@ -452,8 +451,8 @@ def _wait_virt_wifi(guest: android.Android, *, timeout: float) -> bool:
     """Wait until ADB answers and ``wlan0`` exists after the VirtWifi join."""
     serial = android.adb_serial(guest.vm)
     console.say(
-        f"waiting for guest VirtWifi setup on {serial} (ADB reconnects after join; "
-        f"timeout {timeout:g}s)..."
+        f"waiting for guest VirtWifi setup on {serial}, ADB reconnects after join, "
+        f"timeout {timeout:g}s..."
     )
     guest.poll(_GRACE_SECONDS)
     elapsed = _GRACE_SECONDS
@@ -472,8 +471,8 @@ def _gapps(resolved: context.Context, guest: android.Android) -> None:
     url = _url(guest, "gappsUrl")
     if _state(guest) == _DEVICE:
         raise console.VmError(
-            "MindTheGapps requires LineageOS Recovery; guest is booted to system "
-            "(device)"
+            "MindTheGapps requires LineageOS Recovery, but the guest is booted "
+            "to system, adb state device"
         )
     android.wait_recovery(guest, timeout=_RECOVERY_TIMEOUT)
     if _wait_sideload(guest, timeout=_SIDELOAD_PROBE_TIMEOUT):
@@ -484,7 +483,7 @@ def _gapps(resolved: context.Context, guest: android.Android) -> None:
             _execute(("adb", "-s", serial, "reboot", "sideload"))
         if not _wait_sideload(guest, timeout=_SIDELOAD_TIMEOUT):
             raise console.VmError(
-                "guest did not enter sideload mode; from recovery select Apply update "
+                "guest did not enter sideload mode, from recovery select Apply update "
                 "from ADB"
             )
     archive = _fetch(
@@ -498,10 +497,10 @@ def _gapps(resolved: context.Context, guest: android.Android) -> None:
     console.say(f"sideloading MindTheGapps to {serial}...")
     if not _execute(("adb", "-s", serial, "sideload", str(archive))).ok:
         raise console.VmError(
-            "adb sideload failed; tap Install anyway on the VM if prompted, then retry"
+            "adb sideload failed, tap Install anyway on the VM if prompted, then retry"
         )
     console.say("MindTheGapps sideload finished")
-    console.say("next: reboot system; then --magisk, --root, --fake-wifi")
+    console.say("next: reboot system, then --magisk, --root, --fake-wifi")
 
 
 def _adb_keys(guest: android.Android) -> None:
@@ -510,29 +509,29 @@ def _adb_keys(guest: android.Android) -> None:
     pubkey = Path.home() / ".android" / "adbkey.pub"
     if not pubkey.is_file():
         raise console.VmError(
-            f"host ADB public key not found: {pubkey} (run adb once to generate keys)"
+            f"host ADB public key not found: {pubkey}, run adb once to generate keys"
         )
     _wait_key_state(guest)
     state = _state(guest)
     if state in ("recovery", "sideload"):
         if not android.is_root(guest.vm):
             raise console.VmError(
-                "recovery adb-keys requires root shell (Advanced → Enable ADB)"
+                "recovery adb-keys requires root shell, Advanced → Enable ADB"
             )
         _install_adb_key(serial, pubkey)
     elif state == _DEVICE:
         if not _has_magisk_su(guest):
             raise console.VmError(
-                "booted adb-keys requires Magisk su (run --magisk first) or recovery "
+                "booted adb-keys requires Magisk su, run --magisk first or recovery "
                 "--adb-keys before first boot"
             )
         _install_adb_key_su(guest, serial, pubkey)
     else:
         raise console.VmError(
-            f"guest must be in recovery or booted system for adb-keys; current state: "
+            f"guest must be in recovery or booted system for adb-keys, current state: "
             f"{state}"
         )
-    console.say(f"installed host ADB key on {serial} ({state})")
+    console.say(f"installed host ADB key on {serial}, {state}")
     if state in ("recovery", "sideload"):
         console.say("next: reboot system, then --magisk, --root, --fake-wifi")
 
@@ -546,11 +545,11 @@ def _wait_key_state(guest: android.Android) -> None:
         android.wait_authorized(guest, timeout=_AUTHORIZED_TIMEOUT)
     elif state == "unauthorized":
         raise console.VmError(
-            "ADB unauthorized; enable ADB in recovery (Advanced → Enable ADB) or tap "
+            "ADB unauthorized, enable ADB in recovery, Advanced → Enable ADB or tap "
             "Allow on booted Lineage"
         )
     else:
-        raise console.VmError(f"ADB not reachable for key install (state: {state})")
+        raise console.VmError(f"ADB not reachable for key install, state: {state}")
 
 
 def _install_adb_key(serial: str, pubkey: Path) -> None:
@@ -657,7 +656,7 @@ def _stage_patch_kit(guest: android.Android, apk: Path, out: Path) -> None:
     argv = ("unzip", "-qo", str(apk), *members, "-d", str(out))
     if not _execute(argv).ok:
         raise console.VmError(
-            f"failed to extract Magisk patch kit from {apk} (lib/{library})"
+            f"failed to extract Magisk patch kit from {apk}, lib/{library}"
         )
     for source, target in (
         ("assets/boot_patch.sh", "boot_patch.sh"),
@@ -666,7 +665,7 @@ def _stage_patch_kit(guest: android.Android, apk: Path, out: Path) -> None:
     ):
         found = out / source
         if not found.is_file():
-            raise console.VmError(f"Magisk APK is missing {source} ({apk})")
+            raise console.VmError(f"Magisk APK is missing {source}, {apk}")
         found.rename(out / target)
     if (out / "assets").is_dir():
         (out / "assets").rmdir()
@@ -720,7 +719,7 @@ def _patch_boot(
     remote = f"{_PATCH_REMOTE}/new-boot.img"
     if not _execute(("adb", "-s", serial, "pull", remote, str(out))).ok:
         raise console.VmError(
-            f"failed to pull patched boot image from guest (expected {remote})"
+            f"failed to pull patched boot image from guest, expected {remote}"
         )
     _execute(("adb", "-s", serial, "shell", cleanup))
     console.say(f"patched boot image: {out}")
@@ -731,15 +730,15 @@ def _flash_boot(guest: android.Android, image: Path) -> None:
     serial = android.adb_serial(guest.vm)
     fastboot = android.fastboot_serial(guest.vm)
     console.say(
-        f"rebooting to fastboot on {serial} (VM: Recovery → Advanced → Enter fastboot "
-        "if needed)..."
+        f"rebooting to fastboot on {serial}, VM: Recovery → Advanced → Enter fastboot "
+        "if needed..."
     )
     _execute(("adb", "-s", serial, "reboot", "bootloader"))
     android.wait_fastboot(guest, timeout=_FASTBOOT_TIMEOUT)
     if not _execute(("fastboot", "-s", fastboot, "flash", "boot", str(image))).ok:
         raise console.VmError(f"fastboot flash boot failed on {fastboot}")
     _execute(("fastboot", "-s", fastboot, "reboot"))
-    console.say("flashed Magisk boot image; waiting for system boot...")
+    console.say("flashed Magisk boot image, waiting for system boot...")
 
 
 def _install_apk(guest: android.Android, apk: Path) -> None:
@@ -752,7 +751,7 @@ def _install_apk(guest: android.Android, apk: Path) -> None:
             return
         if attempt + 1 < _INSTALL_ATTEMPTS:
             console.say(
-                "Magisk APK install not ready yet (guest may still be booting); "
+                "Magisk APK install not ready yet, guest may still be booting, "
                 "retrying..."
             )
             guest.poll(_RETRY_SECONDS)
@@ -761,7 +760,7 @@ def _install_apk(guest: android.Android, apk: Path) -> None:
             except android.NotReady:
                 continue
     raise console.VmError(
-        "failed to install Magisk APK; tap Allow USB debugging and retry"
+        "failed to install Magisk APK, tap Allow USB debugging and retry"
     )
 
 
@@ -783,12 +782,12 @@ def _magisk(resolved: context.Context, guest: android.Android) -> None:
     state = _state(guest)
     if state != _DEVICE:
         raise console.VmError(
-            f"Magisk requires booted system (adb state device), got: {state}"
+            f"Magisk requires booted system, adb state device, got: {state}"
         )
     build = android.getprop(guest.vm, "ro.build.display.id")
     if "gsi" in build.lower():
         raise console.VmError(
-            f"Magisk install targets Lineage only (detected: {build}); boot Lineage, "
+            f"Magisk install targets Lineage only, detected: {build}, boot Lineage, "
             "not GSI"
         )
     if _has_magisk_su(guest):
@@ -803,19 +802,19 @@ def _magisk(resolved: context.Context, guest: android.Android) -> None:
             android.wait_boot_completed(guest, timeout=_FLASH_BOOT_COMPLETED_TIMEOUT)
         except android.NotReady as exc:
             raise console.VmError(
-                "timed out waiting for boot after Magisk flash; complete setup wizard "
+                "timed out waiting for boot after Magisk flash, complete setup wizard "
                 "and tap Allow USB debugging"
             ) from exc
         _install_apk(guest, apk)
         console.say(
-            "next: open Magisk app on VM; complete environment-fix if prompted, then "
+            "next: open Magisk app on VM, complete environment-fix if prompted, then "
             "re-run --magisk"
         )
         if not _wait_su(guest, timeout=_SU_TIMEOUT):
             raise console.VmError(
-                "Magisk su not available; open Magisk app on VM, then retry --magisk"
+                "Magisk su not available, open Magisk app on VM, then retry --magisk"
             )
-    console.say(f"Magisk installed on {serial}; next: --root")
+    console.say(f"Magisk installed on {serial}, next: --root")
 
 
 def _root(guest: android.Android) -> None:
@@ -825,10 +824,10 @@ def _root(guest: android.Android) -> None:
     state = _state(guest)
     if state != _DEVICE:
         raise console.VmError(
-            f"rooted debugging requires booted system (adb state device), got: {state}"
+            f"rooted debugging requires booted system, adb state device, got: {state}"
         )
     if not _has_magisk_su(guest):
-        raise console.VmError("rooted debugging requires Magisk su; run --magisk first")
+        raise console.VmError("rooted debugging requires Magisk su, run --magisk first")
     _restore_debuggable(guest)
     settings = (
         "settings put global development_settings_enabled 1 && "
@@ -847,8 +846,8 @@ def _root(guest: android.Android) -> None:
         raise console.VmError("Magisk su not available after rooted debugging apply")
     _smoke_test_development(guest)
     console.say(
-        f"rooted debugging enabled on {serial} (Magisk su, "
-        f"persist.sys.root_access={_ROOT_ACCESS}); next: --fake-wifi"
+        f"rooted debugging enabled on {serial}, Magisk su, "
+        f"persist.sys.root_access={_ROOT_ACCESS}, next: --fake-wifi"
     )
 
 
@@ -856,7 +855,7 @@ def _restore_debuggable(guest: android.Android) -> None:
     """Repair ``ro.debuggable=1`` a prior broken ``--root`` left on a user build."""
     if _su_getprop(guest, "ro.debuggable") != "1":
         return
-    console.say("repairing ro.debuggable (was 1; restoring 0 for user build)...")
+    console.say("repairing ro.debuggable, was 1, restoring 0 for user build...")
     if not _run_root(guest, "resetprop ro.debuggable 0"):
         raise console.VmError("failed to restore ro.debuggable to 0")
 
@@ -881,12 +880,12 @@ def _verify_root_props(guest: android.Android) -> None:
     access = _su_getprop(guest, "persist.sys.root_access")
     if access != _ROOT_ACCESS:
         raise console.VmError(
-            f"persist.sys.root_access is {access} (expected {_ROOT_ACCESS}) after --root"
+            f"persist.sys.root_access is {access}, expected {_ROOT_ACCESS} after --root"
         )
     debuggable = _su_getprop(guest, "ro.debuggable")
     if debuggable != "0":
         raise console.VmError(
-            f"ro.debuggable is {debuggable} (expected 0) after --root; re-run --root to "
+            f"ro.debuggable is {debuggable}, expected 0 after --root, re-run --root to "
             "repair"
         )
 
@@ -906,7 +905,7 @@ def _smoke_test_development(guest: android.Android) -> None:
     logcat = _execute(("adb", "-s", serial, "logcat", "-d", "-t", "30")).stdout
     if "failed to set system property" in logcat:
         raise console.VmError(
-            "Developer options smoke test failed (Settings property write error); "
+            "Developer options smoke test failed, Settings property write error, "
             "ro.debuggable must stay 0"
         )
 
@@ -915,16 +914,16 @@ def _fake_wifi(guest: android.Android) -> None:
     """Create ``wlan0`` through the ``virt_wifi`` module on ``eth0``."""
     _authorized_or_error(guest, "fake Wi-Fi")
     if not _has_magisk_su(guest):
-        raise console.VmError("fake Wi-Fi requires Magisk su; run --magisk first")
+        raise console.VmError("fake Wi-Fi requires Magisk su, run --magisk first")
     serial = android.adb_serial(guest.vm)
     _require_su(guest)
     boot = _guest_payload("fake-wifi-boot.sh")
     setup = _guest_body(boot, payload="fake-wifi-boot.sh")
     if _su_link(guest, "wlan0"):
-        console.say(f"wlan0 already present on {serial} (VirtWifi already joined)")
+        console.say(f"wlan0 already present on {serial}, VirtWifi already joined")
     else:
         console.say(
-            f"loading virt_wifi and creating wlan0 on {serial} (ADB will reconnect)..."
+            f"loading virt_wifi and creating wlan0 on {serial}, ADB will reconnect..."
         )
         if not _run_root(guest, _async_guest_command(setup)):
             _diagnostics(guest)
@@ -943,8 +942,8 @@ def _fake_wifi(guest: android.Android) -> None:
         console.say(f"persisted fake Wi-Fi startup at {_FAKE_WIFI_SERVICE}")
     else:
         console.warn(
-            "could not persist fake Wi-Fi script (Magisk service.d may be "
-            "unavailable); re-run after reboot if needed"
+            "could not persist fake Wi-Fi script, Magisk service.d may be "
+            "unavailable, re-run after reboot if needed"
         )
     console.say(f"fake Wi-Fi enabled on {serial}")
 
@@ -964,11 +963,11 @@ def _fake_wifi_revert(guest: android.Android) -> None:
         _run_root(guest, _async_guest_command(revert))
         if not _wait_root(guest, timeout=_ADB_RECOVER_TIMEOUT):
             console.warn(
-                f"ADB did not recover within {_ADB_RECOVER_TIMEOUT:g}s after revert; if "
+                f"ADB did not recover within {_ADB_RECOVER_TIMEOUT:g}s after revert, if "
                 f"commands hang, run: adb disconnect {serial} && adb connect {serial}"
             )
     elif _su_link(guest, "eth0"):
-        console.say(f"wlan0 already absent; eth0 is up on {serial}")
+        console.say(f"wlan0 already absent, eth0 is up on {serial}")
     console.say(f"fake Wi-Fi reverted on {serial}")
 
 

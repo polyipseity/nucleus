@@ -537,7 +537,7 @@ def _is_parameter(token: str) -> bool:
 def _wrong_argument_count(program: str, names: tuple[str, ...]) -> int:
     """Report the values a wrapper was given, since it takes them positionally."""
     sys.stderr.write(
-        f"{program}: expected {len(names)} values ({', '.join(names)}), "
+        f"{program}: expected {len(names)} values, {', '.join(names)}, "
         f"got a different number.\n"
     )
     return 1

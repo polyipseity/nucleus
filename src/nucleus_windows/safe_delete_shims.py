@@ -97,7 +97,7 @@ def manifest(
     """
     if not rip_exe.is_file():
         raise SafeDeleteError(
-            f"rip.exe not found at {rip_exe!r}; refusing to write a manifest without its hash"
+            f"rip.exe not found at {rip_exe!r}, refusing to write a manifest without its hash"
         )
     shims = sorted(
         (
@@ -158,7 +158,7 @@ def converge(
         applied.remove(record)
         _report(
             Level.WARNING,
-            f"rip.exe not found at {rip_exe}; run the scoop setup first",
+            f"rip.exe not found at {rip_exe}, run the scoop setup first",
         )
         return
 
@@ -289,7 +289,7 @@ def _append_autorun(
     )
     if not completed.ok:
         raise SafeDeleteError(
-            f"could not register the cmd.exe AutoRun entry (exit {completed.returncode})"
+            f"could not register the cmd.exe AutoRun entry, exit {completed.returncode}"
         )
 
 

@@ -63,7 +63,7 @@ def test_cargo_cache_unavailable_is_reported(
     """A missing ``cargo-cache`` is a skip with a line."""
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
     caches.tool_caches()
-    assert "cargo-cache unavailable; skipping cargo cache gc" in capsys.readouterr().out
+    assert "cargo-cache unavailable, skipping cargo cache gc" in capsys.readouterr().out
 
 
 def test_cargo_cache_directory_missing_is_reported(
@@ -88,7 +88,7 @@ def test_cargo_cache_failure_warns_and_continues(
         caches.stream, "run", lambda argv, **_options: _completed(tuple(argv), 2)
     )
     caches.tool_caches()
-    assert "cargo-cache gc failed; continuing GC workflow" in capsys.readouterr().err
+    assert "cargo-cache gc failed, continuing GC workflow" in capsys.readouterr().err
 
 
 def test_failed_removal_warns_with_the_label(
@@ -114,7 +114,7 @@ def test_sccache_missing_warns(
     """A host without sccache skips with a warning."""
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
     caches.sccache()
-    assert "sccache unavailable; skipping sccache cache gc" in capsys.readouterr().err
+    assert "sccache unavailable, skipping sccache cache gc" in capsys.readouterr().err
 
 
 def test_sccache_clears_visible_entries_only(
@@ -179,22 +179,28 @@ def test_ollama_skips_are_reported(
     """A missing client is a skip with its own line."""
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
     assert caches.ollama(tmp_path) == 0
-    assert "ollama unavailable; skipping ollama model gc" in capsys.readouterr().out
+    assert "ollama unavailable, skipping ollama model gc" in capsys.readouterr().out
 
 
 def test_ollama_delegates_to_the_ai_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The manifest-driven sync owns which models go."""
+    """The manifest-driven sync owns which models go and labels its own lines."""
     monkeypatch.setattr(caches.shutil, "which", lambda name: f"/bin/{name}")
     recorded: list[tuple[str, ...]] = []
+    labels: list[object] = []
     monkeypatch.setattr(
         caches.stream,
         "run",
-        lambda argv, **_options: recorded.append(argv) or _completed(argv, 6),
+        lambda argv, **options: (
+            recorded.append(argv)
+            or labels.append(options["label"])
+            or _completed(argv, 6)
+        ),
     )
     assert caches.ollama(tmp_path) == 6
     assert recorded == [command_argv(tmp_path / "src", "ai", "sync", "--gc-only")]
+    assert labels == [""]
 
 
 def test_the_sccache_directory_follows_the_windows_local_app_data(
@@ -232,7 +238,7 @@ def test_scoop_reports_an_absent_install_without_running_anything(
         lambda *_a, **_k: pytest.fail("nothing should run without a shim"),
     )
     assert caches.scoop() == 0
-    assert "scoop not installed; skipping scoop gc" in capsys.readouterr().out
+    assert "scoop not installed, skipping scoop gc" in capsys.readouterr().out
 
 
 def test_scoop_runs_the_shim_cleanup_and_returns_its_status(

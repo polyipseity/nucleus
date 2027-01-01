@@ -6,7 +6,6 @@ the same labels so an operator's log reads the same.
 
 import os
 import platform
-import sys
 from pathlib import Path
 
 from nucleus.core import process, stream, sudo
@@ -39,6 +38,9 @@ _DEFAULT_STORE_LOCK_DEADLINE = 600
 """The default progress heartbeat interval, in seconds."""
 _DEFAULT_PROGRESS_INTERVAL = 30
 
+"""The heartbeat interval reported while a build stage hides its output, in seconds."""
+_HEARTBEAT_SECONDS = 60.0
+
 """The system root whose ``repo-root`` file activation reads."""
 _SYSTEM_ROOT = {
     "MacBook": Path("/Library/Application Support/nucleus"),
@@ -70,6 +72,7 @@ def run_health_check(
             ("run", f"{root}/src#nucleus", "--", "apply", *arguments),
             as_root=False,
             prefix=prefix,
+            label="",
             report=report,
             stage=stage,
         )
@@ -104,6 +107,7 @@ def pre_build(
                 prefix=prefix,
                 report=report,
                 stage=stage,
+                progress_seconds=_HEARTBEAT_SECONDS,
             )
         case "NixOS":
             console.say("pre-building system derivation closure...", label="pre-build")
@@ -114,12 +118,13 @@ def pre_build(
                 prefix=prefix,
                 report=report,
                 stage=stage,
+                progress_seconds=_HEARTBEAT_SECONDS,
             )
         case _:
             user = (
                 target_user
                 or os.environ.get("NUCLEUS_USERNAME")
-                or _login(report=report, stage=stage)
+                or env.login_name(report=report, stage=stage)
             )
             console.say(
                 f"pre-building home-manager derivation closure for {user}...",
@@ -136,6 +141,7 @@ def pre_build(
                 prefix=prefix,
                 report=report,
                 stage=stage,
+                progress_seconds=_HEARTBEAT_SECONDS,
             )
     _require(completed)
 
@@ -163,7 +169,7 @@ def pin_flake_inputs(
         # WHY a warning: the inputs re-fetch next apply, so the pin really is a
         # GC optimisation rather than something activation needs.
         console.warn(
-            "flakeInputs build failed (inputs may re-fetch next apply)",
+            "flakeInputs build failed, inputs may re-fetch next apply",
             label="flake-inputs",
         )
         return
@@ -188,7 +194,7 @@ def pin_devshell(
             system = "x86_64-linux"
         case _:
             console.warn(
-                f"unsupported host '{name}'; skipping devShell pin",
+                f"unsupported host '{name}', skipping devShell pin",
                 label="devshell",
             )
             return
@@ -307,7 +313,7 @@ def rebuild(
         """Report an observed lock wait once at the start and every interval."""
         deadline_text = f"deadline {deadline}s" if deadline > 0 else "no deadline"
         console.notice(
-            f"waiting for the Nix store lock (elapsed {elapsed}s, {deadline_text})"
+            f"waiting for the Nix store lock, elapsed {elapsed}s, {deadline_text}"
         )
 
     def acquired(elapsed: int) -> None:
@@ -338,6 +344,7 @@ def rebuild(
         watch=watch,
         report=report,
         stage=stage,
+        progress_seconds=_HEARTBEAT_SECONDS,
     )
     _require(completed)
 
@@ -347,25 +354,8 @@ def _whole_seconds(name: str, default: int) -> int:
     raw = os.environ.get(name) or str(default)
     if not raw.isdigit():
         # WHY status 2: a configuration mistake aborts with status 2.
-        console.error(
-            f"store lock deadline must be whole seconds (got '{raw}')", code=2
-        )
+        console.error(f"store lock deadline must be whole seconds, got '{raw}'", code=2)
     return int(raw)
-
-
-def _login(*, report: stream.Report | None = None, stage: str = "preflight") -> str:
-    """Return the invoking user's login name, as ``id -un`` reports it."""
-    return stream.run(
-        ("id", "-un"),
-        display=stream.Display.LIVE,
-        label="apply",
-        env=sudo.with_noninteractive_env({}),
-        check=True,
-        out=sys.stderr,
-        err=sys.stderr,
-        report=report,
-        stage=stage,
-    ).stdout.strip()
 
 
 def _require(completed: process.Completed) -> None:

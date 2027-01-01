@@ -560,7 +560,7 @@ def test_wait_for_sops_reports_the_files_it_found(
     first.write_text("", encoding="utf-8")
     second.write_text("", encoding="utf-8")
     assert invoke_utils(secrets, ("wait-for-sops", str(first), str(second))) == 0
-    assert "materialized 2 secret file(s) after 0 s" in capsys.readouterr().out
+    assert "materialized secret files, count 2, after 0 s" in capsys.readouterr().out
 
 
 def test_wait_for_sops_times_out_on_a_missing_path(

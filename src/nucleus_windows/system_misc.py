@@ -93,7 +93,7 @@ def replica_sync_scheduled_task(
     if not enabled:
         if scheduled_tasks.exists(_REPLICA_TASK, report=report, stage=stage):
             scheduled_tasks.unregister(_REPLICA_TASK, report=report, stage=stage)
-            _emit(_COMMAND, f"removed scheduled task '{_REPLICA_TASK}' (disabled)")
+            _emit(_COMMAND, f"removed scheduled task '{_REPLICA_TASK}', disabled")
         return False
     handover = repo_root / "src" / "nucleus_utils" / "shell" / "python-handover.ps1"
     if not handover.is_file():
@@ -101,7 +101,7 @@ def replica_sync_scheduled_task(
             _COMMAND, f"cloud sync handover not found at '{handover}'.", Level.WARNING
         )
         return False
-    _emit(_COMMAND, "task registration delegated to DSC (scheduler-user.dsc.yml)")
+    _emit(_COMMAND, "task registration delegated to DSC, scheduler-user.dsc.yml")
     return True
 
 

@@ -218,7 +218,7 @@ def test_a_missing_cargo_binstall_reports_and_returns(
     monkeypatch.setattr(stream, "run", lambda *_a, **_o: pytest.fail("nothing may run"))
     setup_cargo_binstall.setup_cargo_binstall(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "Invoke-CargoBinstallSetup: error: cargo-binstall not found on PATH; ensure "
+        "Invoke-CargoBinstallSetup: error: cargo-binstall not found on PATH, ensure "
         "Invoke-ScoopSetup has run and installed cargo-binstall from the Scoop main "
         "bucket\n"
     )
@@ -260,7 +260,7 @@ def test_a_failed_uninstall_reports_and_returns(
     setup_cargo_binstall.setup_cargo_binstall(repo_root=_repo(tmp_path))
     assert _actions(calls) == ["install --list", "uninstall ripgrep"]
     assert capsys.readouterr().err == (
-        "cargo-binstall-setup: error: 'cargo uninstall ripgrep' failed (exit 2)\n"
+        "cargo-binstall-setup: error: 'cargo uninstall ripgrep' failed, exit 2\n"
     )
 
 
@@ -422,7 +422,7 @@ def test_a_failed_source_install_reports_and_returns(
     )
     assert capsys.readouterr().err == (
         "cargo-binstall-setup: error: 'cargo install --git https://e.invalid/p --rev "
-        "rev1 pay-respects' failed (exit 101)\n"
+        "rev1 pay-respects' failed, exit 101\n"
     )
 
 
@@ -438,8 +438,8 @@ def test_a_failed_cargo_binstall_reports_and_returns(
     )
     setup_cargo_binstall.setup_cargo_binstall(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "cargo-binstall-setup: error: 'cargo-binstall cargo-cache@0.8.3' failed "
-        "(exit 1)\n"
+        "cargo-binstall-setup: error: 'cargo-binstall cargo-cache@0.8.3' failed, "
+        "exit 1\n"
     )
 
 

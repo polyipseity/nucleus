@@ -66,7 +66,7 @@ def test_an_existing_dev_directory_keeps_its_contents(tmp_path, capsys):
     assert setup_misc.dev_directory(home, enabled=True) is None
     assert (dev / "keep.txt").read_text(encoding="utf-8") == "x"
     assert capsys.readouterr().out == (
-        f"provision-devdirectory: {dev} already exists; skipping\n"
+        f"provision-devdirectory: {dev} already exists, skipping\n"
     )
 
 
@@ -83,7 +83,7 @@ def test_a_disabled_dev_step_touches_nothing(tmp_path, capsys):
     """Disable is a no-op rather than a removal."""
     assert setup_misc.dev_directory(tmp_path, enabled=False) is None
     assert not (tmp_path / "dev").exists()
-    assert capsys.readouterr().out == "provision-devdirectory: disabled; skipping\n"
+    assert capsys.readouterr().out == "provision-devdirectory: disabled, skipping\n"
 
 
 def test_prek_skips_a_repository_without_the_marker(tmp_path):
@@ -139,7 +139,7 @@ def test_a_missing_executable_is_an_error_rather_than_a_skip(tmp_path, monkeypat
             run=lambda *a: pytest.fail("never"),
         )
     assert str(raised.value) == (
-        f"prek executable not found; cannot install the Git hooks declared by {marker}"
+        f"prek executable not found, cannot install the Git hooks declared by {marker}"
     )
 
 

@@ -170,12 +170,12 @@ def _config() -> Mapping[str, Mapping[str, JSON]]:
     except FileNotFoundError:
         parsed: Mapping[str, JSON] = dict[str, JSON]()
     except OSError as cause:
-        raise _ResolverError(f"could not read nucleus config ({cause})") from cause
+        raise _ResolverError(f"could not read nucleus config, {cause}") from cause
     else:
         try:
             found = loads(raw)
         except ValueError as cause:
-            raise _ResolverError(f"could not parse nucleus config ({cause})") from cause
+            raise _ResolverError(f"could not parse nucleus config, {cause}") from cause
         parsed = cast("Mapping[str, JSON]", found) if isinstance(found, Mapping) else {}
 
     merged: dict[str, Mapping[str, JSON]] = {}
@@ -351,7 +351,7 @@ class _Terminal:
             )
             stream.flush()
         except OSError as cause:
-            _warn(f"could not write to the terminal: answering ask ({cause})")
+            _warn(f"could not write to the terminal: answering ask, {cause}")
             stream.close()
             os.close(reader)
             return None
@@ -393,12 +393,12 @@ class _Terminal:
             self._stream.write("\n")
             self._stream.flush()
         except OSError as cause:
-            _warn(f"could not write to the terminal ({cause})")
+            _warn(f"could not write to the terminal, {cause}")
         self._stream.close()
         try:
             os.close(self._descriptor)
         except OSError as cause:
-            _warn(f"could not close the terminal ({cause})")
+            _warn(f"could not close the terminal, {cause}")
 
 
 class _Reply:
@@ -451,7 +451,7 @@ class _Bridge:
             self._responses.mkdir(parents=True, exist_ok=True)
         except OSError as cause:
             raise _ResolverError(
-                f"could not create the harness-bridge state directory ({cause})"
+                f"could not create the harness-bridge state directory, {cause}"
             ) from cause
 
         self._sweep()
@@ -471,7 +471,7 @@ class _Bridge:
         except OSError as cause:
             _discard(temporary)
             raise _ResolverError(
-                f"could not publish the approval request ({cause})"
+                f"could not publish the approval request, {cause}"
             ) from cause
 
         body = f"{self.tool}: {self.summary} (reply /harness approve {self.identifier})"
@@ -497,7 +497,7 @@ class _Bridge:
                     if path.stat().st_mtime < cutoff:
                         _discard(path)
         except OSError as cause:
-            _warn(f"could not sweep stale harness-bridge state ({cause})")
+            _warn(f"could not sweep stale harness-bridge state, {cause}")
 
     def poll(self) -> _Reply | None:
         """Return the published answer, or ``None`` while the request is unanswered."""
@@ -534,7 +534,7 @@ def _discard(path: Path) -> None:
     except FileNotFoundError:
         return
     except OSError as cause:
-        _warn(f"could not remove '{path}' ({cause})")
+        _warn(f"could not remove '{path}', {cause}")
 
 
 def _audit(
@@ -566,7 +566,7 @@ def _audit(
             payload_digest=harness_audit.digest(f"{tool}\t{summary}"),
         )
     except (OSError, ValueError, console.SvcError, LogsError) as cause:
-        _warn(f"could not write the harness audit log ({cause})")
+        _warn(f"could not write the harness audit log, {cause}")
 
 
 def _user_root() -> Path:

@@ -8,6 +8,7 @@ themselves are in ``.agents/instructions/output-handling.instructions.md``.
 
 import os
 import re
+import shutil
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -24,7 +25,9 @@ __all__ = (
     "Palette",
     "Printer",
     "Style",
+    "clear_transient",
     "command_label",
+    "duration",
     "emit",
     "format_done",
     "format_message",
@@ -32,7 +35,9 @@ __all__ = (
     "format_usage",
     "palette",
     "palette_for",
+    "transient",
     "write_json",
+    "write_text",
 )
 
 
@@ -63,6 +68,9 @@ class Level(StrEnum):
 
 """The escape byte that opens and closes every SGR sequence."""
 _ESC = "\x1b"
+
+"""The escape that erases from the cursor to the end of the line."""
+_ERASE_LINE = "\x1b[K"
 
 """The SGR parameters sent as ``ESC [ <code> m`` for each attribute."""
 _SGR: Mapping[Style, str] = MappingProxyType(
@@ -196,6 +204,57 @@ def _is_terminal(stream: object) -> bool:
     return bool(isatty())
 
 
+def _terminal_width() -> int:
+    """Return this process's terminal width in columns, or 80 when unknown."""
+    return shutil.get_terminal_size((80, 24)).columns
+
+
+def duration(seconds: float) -> str:
+    """Render a span as a compact human duration such as 4m38s or 38s."""
+    total = int(seconds)
+    if total < 60:
+        return f"{total}s"
+    if total < 3600:
+        return f"{total // 60}m{total % 60:02d}s"
+    return f"{total // 3600}h{total % 3600 // 60:02d}m"
+
+
+def transient(text: str, *, stream: TextIO) -> None:
+    """Rewrite the one transient console line, or write nothing when redirected."""
+    if not _is_terminal(stream):
+        return
+    width = _terminal_width()
+    clipped = text if len(text) <= width - 1 else text[: width - 4] + "..."
+    write_text(stream, f"\r{_ERASE_LINE}{clipped}")
+
+
+def clear_transient(*, stream: TextIO) -> None:
+    """Erase the transient console line, or write nothing when redirected."""
+    if not _is_terminal(stream):
+        return
+    write_text(stream, f"\r{_ERASE_LINE}")
+
+
+def write_text(stream: TextIO, text: str) -> None:
+    """Write ``text`` to ``stream``, replacing what the stream cannot encode.
+
+    WHY not ``stream.write`` alone: child output is decoded as UTF-8 with
+    replacement, so one undecodable byte arrives as U+FFFD, and the console may
+    encode as cp1252 on Windows or as ascii under ``LANG=C``. Neither that byte
+    nor a check mark can be encoded back, and the strict write raises instead,
+    ending a run that had already done its work. Replacement is the policy the
+    capture already applies, so the console loses only the glyph.
+    """
+    encoding = getattr(stream, "encoding", None)
+    if not isinstance(encoding, str):
+        # WHY a missing encoding is not a failure: an in-memory sink records text
+        # as text, so it carries nothing to narrow and nothing to lose.
+        stream.write(text)
+    else:
+        stream.write(text.encode(encoding, errors="replace").decode(encoding))
+    stream.flush()
+
+
 def format_message(
     command: str,
     message: str,
@@ -208,10 +267,10 @@ def format_message(
 
     The command and the level marker are bold, the marker also coloured; an
     error and a warning follow the marker with a colon, a notice and a dry run
-    with a space. Styles follow the palette
-    of the stream ``level`` selects, so a line for stderr stays plain when only
-    stdout colour is enabled. The message takes the semantic pass: single-quoted
-    spans blue and URLs underline-cyan.
+    with a space. An empty command omits the ``<command>:`` prefix. Styles follow
+    the palette of the stream ``level`` selects, so a line for stderr stays plain
+    when only stdout colour is enabled. The message takes the semantic pass:
+    single-quoted spans blue and URLs underline-cyan.
     """
     active = paint if paint is not None else palette()
     enabled = (
@@ -220,7 +279,8 @@ def format_message(
     parts: list[str] = []
     if timestamp is not None:
         parts.append(f"{_paint(enabled, Style.DIM, timestamp)} ")
-    parts.append(f"{_paint(enabled, Style.BOLD, command)}: ")
+    if command:
+        parts.append(f"{_paint(enabled, Style.BOLD, command)}: ")
     if level is not None:
         marker = _paint_emphatic(enabled, _LEVEL_STYLE[level], _LEVEL_MARKER[level])
         parts.append(f"{marker}{': ' if level in _COLON_MARKERS else ' '}")
@@ -239,8 +299,9 @@ def emit(
 ) -> None:
     """Write one F1 line to stderr for errors and warnings, and to stdout otherwise."""
     stream = stderr if level in _STDERR_LEVELS else stdout
-    stream.write(format_message(command, message, level=level, paint=palette) + "\n")
-    stream.flush()
+    write_text(
+        stream, format_message(command, message, level=level, paint=palette) + "\n"
+    )
 
 
 def format_stream_line(label: str, text: str, palette: Palette) -> str:
@@ -261,11 +322,14 @@ def format_done(command: str, *, paint: Palette | None = None) -> str:
     """Return the closing ``done`` line: a bold label, then a bold green ``done``.
 
     ``done`` is not a level: it prints no message and no separator, so the
-    marker is the whole line after ``<command>: ``.
+    marker is the whole line after ``<command>: ``. An empty command prints the
+    marker alone, with no label and no colon.
     """
     active = paint if paint is not None else palette()
-    label = _paint(active.stdout_enabled, Style.BOLD, command)
     marker = _paint_emphatic(active.stdout_enabled, Style.GREEN, _DONE_MARKER)
+    if not command:
+        return marker
+    label = _paint(active.stdout_enabled, Style.BOLD, command)
     return f"{label}: {marker}"
 
 

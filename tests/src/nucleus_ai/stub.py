@@ -58,7 +58,6 @@ class FakeOllama:
 
     available: bool = True
     responding: bool = True
-    ready_answers: list[bool] = field(default_factory=list)
     installed_models: tuple[str, ...] = ()
     pull_status: int = 0
     remove_status: int = 0
@@ -76,9 +75,7 @@ class FakeOllama:
         monkeypatch.setattr(ollama, "stream", self.stream)
 
     def responds(self, _environment: context.Environment) -> bool:
-        """Return the next scripted readiness answer, or the steady one."""
-        if self.ready_answers:
-            return self.ready_answers.pop(0)
+        """Return the scripted readiness answer."""
         return self.responding
 
     def installed(self, _environment: context.Environment) -> tuple[str, ...]:

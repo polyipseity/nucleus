@@ -115,14 +115,14 @@ def resolve(
     source = options.windows_iso_source
     if source not in ("auto", "url", "mido"):
         raise console.VmError(
-            f"invalid --windows-iso-source value: {source}; "
+            f"invalid --windows-iso-source value: {source}, "
             "expected one of: auto, url, mido"
         )
     url = windows_iso_url(vm)
     if source == "url":
         if url is None:
             raise console.VmError(
-                "--windows-iso-source url requires a non-null Windows.isoUrl; "
+                "--windows-iso-source url requires a non-null Windows.isoUrl, "
                 "set Windows.isoUrl in VMs.json or pass --windows-iso PATH"
             )
         return _download_installer(cached, url, options)
@@ -163,14 +163,14 @@ def _resolve_backend(
         except console.VmError as failure:
             if not fido_path.is_file():
                 raise
-            console.warn(f"Mido failed: {failure}; falling back to Fido")
+            console.warn(f"Mido failed: {failure}, falling back to Fido")
     else:
         if not fido_path.is_file():
             raise console.VmError(
                 "--windows-iso PATH is required when Windows.isoUrl is null and "
-                f"no Mido or Fido backend is available: {mido_path}; {fido_path}"
+                f"no Mido or Fido backend is available: {mido_path}, {fido_path}"
             )
-        console.warn(f"Mido script not found at {mido_path}; falling back to Fido")
+        console.warn(f"Mido script not found at {mido_path}, falling back to Fido")
     if options.dry_run:
         console.dry_run(f"resolve Windows installer URL via Fido {fido_path}")
         return None
@@ -185,7 +185,7 @@ def _download_fido(
 ) -> Path | None:
     """Ask Fido for the download URL and fetch it over curl."""
     edition = _windows_edition(vm)
-    console.say(f"resolving Windows installer URL via Fido ({fido_path})...")
+    console.say(f"resolving Windows installer URL via Fido, {fido_path}...")
     completed = _run(
         [
             process.executable("pwsh"),
@@ -210,7 +210,7 @@ def _download_fido(
     )
     if not completed.ok:
         raise console.VmError(
-            f"Fido failed (exit {completed.returncode}): {_failure_detail(completed)}"
+            f"Fido failed, exit {completed.returncode}: {_failure_detail(completed)}"
         )
     url = _fido_url(completed)
     return _download_installer(cached, url, options)
@@ -237,7 +237,7 @@ def _download_mido(
     patch_path = mido_patch_path(resolved.vms_dir, options).absolute()
     if not patch_path.is_file():
         raise console.VmError(f"Mido patch file not found: {patch_path}")
-    console.say(f"resolving Windows installer via Mido ({mido_path})...")
+    console.say(f"resolving Windows installer via Mido, {mido_path}...")
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         script = work / "mido.sh"
@@ -253,7 +253,7 @@ def _download_mido(
         completed = _run(["sh", str(script), _MIDO_MEDIA], cwd=work)
         if not completed.ok:
             raise console.VmError(
-                f"Mido failed (exit {completed.returncode}): "
+                f"Mido failed, exit {completed.returncode}: "
                 f"{_failure_detail(completed)}"
             )
         produced = work / _MIDO_ISO
@@ -278,7 +278,7 @@ def _download_installer(cached: Path, url: str, options: Options) -> Path | None
         return None
     if options.windows_iso_retries < 0:
         raise console.VmError(
-            f"invalid --windows-iso-retries value: {options.windows_iso_retries}; "
+            f"invalid --windows-iso-retries value: {options.windows_iso_retries}, "
             "expected a non-negative integer"
         )
     attempts = options.windows_iso_retries + 1

@@ -62,7 +62,7 @@ def sync_caddy_service(
     binary = shutil.which("caddy.exe") or shutil.which("caddy")
     if binary is None:
         _report(
-            "caddy binary not found in PATH; skipping Caddy service convergence.",
+            "caddy binary not found in PATH, skipping Caddy service convergence",
             Level.WARNING,
         )
         return False
@@ -75,14 +75,14 @@ def sync_caddy_service(
     declaration = _services(repo_root / "src" / "nucleus_svc" / "services.json")
     if declaration is None:
         _report(
-            "failed to read services.json; skipping Caddy service convergence.",
+            "failed to read services.json, skipping Caddy service convergence",
             Level.WARNING,
         )
         return False
     blocks = _blocks(declaration)
     if not blocks:
         _report(
-            "no HTTPS virtual hosts discovered; Caddy service would have no sites.",
+            "no HTTPS virtual hosts discovered, Caddy service would have no sites",
             Level.WARNING,
         )
     admin = _address(_section(_section(declaration, "caddy"), "network"), "admin")
@@ -102,7 +102,7 @@ def sync_caddy_service(
         report=report,
         stage=stage,
     )
-    _report("ensured HTTPS proxy service (nucleus-caddy).")
+    _report("ensured HTTPS proxy service nucleus-caddy")
     return True
 
 
@@ -124,8 +124,8 @@ def _blocks(declaration: Mapping[str, object]) -> tuple[str, ...]:
         plain = next((item for item in endpoints if item.protocol != "https"), None)
         if plain is None:
             _report(
-                f"service '{name}' has HTTPS endpoint but no non-HTTPS endpoint; "
-                "skipping.",
+                f"service '{name}' has HTTPS endpoint but no non-HTTPS endpoint, "
+                "skipping",
                 Level.WARNING,
             )
             continue

@@ -2,16 +2,21 @@
 
 ``nucleus.core.stream.run`` is the one engine for every child process: it
 forwards child output immediately and unbuffered, prefixes every forwarded
-line with the caller's label, writes complete lines atomically, and still
-returns the raw captured streams as :class:`nucleus.core.process.Completed`.
+line with the caller's label unless that label is empty, writes complete lines
+atomically, and still returns the raw captured streams as
+:class:`nucleus.core.process.Completed`.
 ``Display.LIVE`` forwards child output immediately and unbuffered while
-``Display.HIDDEN`` stays silent and requires a :class:`HiddenReason`. A
-:class:`Report` gates console visibility by stage and appends every non-secret
-line to the run log while that stage is hidden. A :class:`LockWatch` starts only
-when the configured marker line appears, reports its elapsed time, and expires
-the whole child tree when the watched wait exceeds its deadline; prompts stay
-unbuffered, and expiry stops pump forwarding before terminating the child so
-termination output is never forwarded before or after the expiry callback.
+``Display.HIDDEN`` stays silent and requires a :class:`HiddenReason`. A stage a
+report hides runs silent, so ``progress_seconds`` draws the child's newest line
+as one transient line and reports a heartbeat on its interval; without the
+heartbeat a stage that runs for minutes looks hung. A
+:class:`Report` gates console visibility by stage and owns the run log, which
+never keeps text from a ``SECRET`` or ``PROTOCOL`` child and still archives a
+``BACKGROUND`` one. A :class:`LockWatch` starts only when the configured
+marker line appears, reports its elapsed time, and expires the whole child tree
+when the watched wait exceeds its deadline; prompts stay unbuffered, and expiry
+stops pump forwarding before terminating the child so termination output is
+never forwarded before or after the expiry callback.
 
 The module also owns writing captured child output to this process's console,
 which cannot always carry it: :func:`forward_text` picks the one replacement
@@ -84,7 +89,11 @@ class Display(StrEnum):
 
 
 class HiddenReason(StrEnum):
-    """Why a child is hidden; every hidden invocation names one."""
+    """Why a child is hidden; every hidden invocation names one.
+
+    ``SECRET`` and ``PROTOCOL`` text is key material or a machine-read answer, so
+    it never reaches the run log either; ``BACKGROUND`` text is archived there.
+    """
 
     SECRET = "secret"
     PROTOCOL = "protocol"
@@ -128,7 +137,7 @@ class Report:
 
     verbose_stages: frozenset[str]
     log_path: Path | None
-    """Where hidden child lines are appended, or ``None`` when no log is owned."""
+    """Where a hidden ``BACKGROUND`` child's lines are appended, or ``None``."""
     stream_failure_tail: bool = True
     """Whether ``stream.run`` prints its own hidden-failure summary and tail.
 
@@ -204,8 +213,14 @@ def run(
     err: TextIO | None = None,
     stage: str = "",
     report: Report | None = None,
+    progress_seconds: float | None = None,
 ) -> process.Completed:
-    """Run one child, forwarding LIVE child output immediately and unbuffered."""
+    """Run one child, forwarding LIVE child output immediately and unbuffered.
+
+    An empty ``label`` forwards each child line unmodified, for a child that
+    writes its own label. ``progress_seconds`` draws a hidden stage's newest
+    line as one transient console line and reports a heartbeat on that interval.
+    """
     if not argv:
         raise ValueError("argv must not be empty")
     command = tuple(argv)
@@ -222,6 +237,11 @@ def run(
             raise ValueError("lock watch deadline must not be negative")
         if watch.interval <= 0:
             raise ValueError("lock watch interval must be positive")
+    if progress_seconds is not None:
+        if progress_seconds <= 0:
+            raise ValueError("progress interval must be positive")
+        if not stage:
+            raise ValueError("progress needs a stage label")
 
     encoded_input = None if input is None else input.encode("utf-8")
     out_sink = out if out is not None else sys.stdout
@@ -234,12 +254,20 @@ def run(
     shown = live and stage_visible
     hidden_stage = live and report is not None and not stage_visible
     secret = display is Display.HIDDEN and reason is HiddenReason.SECRET
+    protocol = display is Display.HIDDEN and reason is HiddenReason.PROTOCOL
+    # WHY: a probe's answer is not a report.
     report_log_path = (
         report.log_path
         if report is not None
         and report.log_path is not None
         and not shown
         and not secret
+        and not protocol
+        else None
+    )
+    progress = (
+        _Progress(label=stage, interval=progress_seconds)
+        if progress_seconds is not None and hidden_stage
         else None
     )
 
@@ -287,6 +315,7 @@ def run(
             report is not None
             and report.log_path is not None
             and not secret
+            and not protocol
             and not same_log_path
         ):
             report_handle = _open_log(report.log_path)
@@ -353,6 +382,7 @@ def run(
             failure_hint=report.failure_hint if report is not None else None,
             out_paint=out_paint,
             err_paint=err_paint,
+            progress=progress,
             encoded_input=encoded_input,
             timeout=timeout,
             watch=watch,
@@ -367,21 +397,10 @@ def run(
 def forward_text(stream: TextIO, text: str) -> None:
     """Write captured child output to ``stream``, replacing what it cannot encode.
 
-    WHY not ``stream.write``: the capture decodes a child as UTF-8 with
-    replacement, so one undecodable byte arrives as U+FFFD, and the console may
-    encode as cp1252 on Windows or as ascii under ``LANG=C``. Neither that byte
-    nor a check mark can be encoded back, so the write raised and ended a run
-    that had already done its work. Replacement is the policy the capture already
-    applies, so the console loses only the glyph.
+    The replacement rule is ``nucleus.core.output.write_text``, which the
+    transient progress line shares.
     """
-    encoding = getattr(stream, "encoding", None)
-    if not isinstance(encoding, str):
-        # WHY a missing encoding is not a failure: an in-memory sink records text
-        # as text, so it carries nothing to narrow and nothing to lose.
-        stream.write(text)
-    else:
-        stream.write(text.encode(encoding, errors="replace").decode(encoding))
-    stream.flush()
+    output.write_text(stream, text)
 
 
 def _supervise(
@@ -399,6 +418,7 @@ def _supervise(
     failure_hint: str | None,
     out_paint: output.Palette,
     err_paint: output.Palette,
+    progress: _Progress | None,
     encoded_input: bytes | None,
     timeout: float | None,
     watch: LockWatch | None,
@@ -417,6 +437,39 @@ def _supervise(
     waiting_since: float | None = None
     next_report = 0.0
 
+    def clear_progress() -> None:
+        """Erase the transient line and forget it, before any other line is written."""
+        if progress is None or not progress.shown:
+            return
+        output.clear_transient(stream=err_sink)
+        progress.shown = False
+
+    def show_progress(now: float) -> None:
+        """Draw the newest child line and report the heartbeat on its interval."""
+        if progress is None:
+            return
+        text = activity.text()
+        if text is not None and text != "" and text != progress.last_text:
+            output.transient(f"{progress.label}: {text}", stream=err_sink)
+            progress.last_text = text
+            progress.shown = True
+        if now < progress.next_heartbeat:
+            return
+        clear_progress()
+        last = (
+            f"last output {output.duration(activity.age())} ago"
+            if activity.seen()
+            else "no output yet"
+        )
+        forward_text(
+            err_sink,
+            f"{progress.label}: still running, "
+            f"{output.duration(now - progress.started_at)}, {last}\n",
+        )
+        # WHY from the current read: catching up from the missed deadline emits
+        # one line per poll after a suspended host resumes.
+        progress.next_heartbeat = now + progress.interval
+
     def drain() -> None:
         """Run the watch callbacks queued since the last drain."""
         nonlocal waiting_since, next_report
@@ -426,11 +479,13 @@ def _supervise(
             if kind == "start":
                 waiting_since = at
                 next_report = at + watch.interval
+                clear_progress()
                 watch.on_wait(0)
             elif kind == "end" and waiting_since is not None:
                 elapsed = int(at - waiting_since)
                 waiting_since = None
                 if watch.on_end is not None:
+                    clear_progress()
                     watch.on_end(elapsed)
 
     expired_wait: float | None = None
@@ -493,8 +548,10 @@ def _supervise(
                 break
             if watch is not None and waiting_since is not None:
                 while now >= next_report:
+                    clear_progress()
                     watch.on_wait(int(now - waiting_since))
                     next_report += watch.interval
+            show_progress(now)
             if timeout is not None and now - started_at >= timeout:
                 timed_out = True
                 break
@@ -504,12 +561,14 @@ def _supervise(
             # WHY stop before terminating: output a signal handler emits while
             # shutting down is not live progress, and draining it could emit an
             # end marker or line after the watch had already expired.
+            clear_progress()
             for pump, _pump_thread, _reader in pumps:
                 pump.stop()
             process.end_tree(child, label=label, grace=_TERM_GRACE)
             _reap(child, label=label, err_sink=err_sink)
             _finish_pumps(pumps)
             pumps_finished = True
+            clear_progress()
             watch.on_expire(
                 WaitExpired(
                     argv=command,
@@ -520,6 +579,7 @@ def _supervise(
             )
             raise RuntimeError("lock watch expiry callback returned")
         if timed_out:
+            clear_progress()
             process.end_tree(child, label=label, grace=_TERM_GRACE)
             _reap(child, label=label, err_sink=err_sink)
             _finish_pumps(pumps)
@@ -537,6 +597,7 @@ def _supervise(
             stderr="".join(stderr_raw),
         )
         if tail is not None and not completed.ok:
+            clear_progress()
             _emit_failure_tail(
                 label=label,
                 command=command,
@@ -552,6 +613,7 @@ def _supervise(
             raise process.CommandFailed(completed)
         return completed
     except BaseException as error:
+        clear_progress()
         if child.poll() is None:
             # WHY the pumps keep running: the child's shutdown output and the
             # failure tail a hidden stage reports are part of this run's record,
@@ -562,25 +624,59 @@ def _supervise(
     finally:
         if not pumps_finished:
             _finish_pumps(pumps)
+        clear_progress()
 
 
 class _Activity:
-    """The most recent moment the child produced output."""
+    """The most recent child output: when it arrived and its newest line."""
 
     def __init__(self) -> None:
         """Record the start time until the first output arrives."""
         self._lock = threading.Lock()
         self._at = time.monotonic()
+        self._text: str | None = None
+        self._seen = False
 
     def touch(self) -> None:
         """Record the current time as the latest child output."""
         with self._lock:
             self._at = time.monotonic()
+            self._seen = True
+
+    def note(self, line: str) -> None:
+        """Record ``line`` as the newest child output at the current time."""
+        with self._lock:
+            self._at = time.monotonic()
+            self._text = line
+            self._seen = True
 
     def age(self) -> float:
         """Return how many seconds have passed since the latest child output."""
         with self._lock:
             return time.monotonic() - self._at
+
+    def text(self) -> str | None:
+        """Return the newest child line, or ``None`` before the child writes one."""
+        with self._lock:
+            return self._text
+
+    def seen(self) -> bool:
+        """Return whether the child produced any output, complete line or not."""
+        with self._lock:
+            return self._seen
+
+
+class _Progress:
+    """The transient line and heartbeat state of one hidden stage."""
+
+    def __init__(self, *, label: str, interval: float) -> None:
+        """Start the heartbeat one ``interval`` from now with no line shown."""
+        self.label = label
+        self.interval = interval
+        self.started_at = time.monotonic()
+        self.next_heartbeat = self.started_at + interval
+        self.last_text: str | None = None
+        self.shown = False
 
 
 class _Watcher:
@@ -744,6 +840,7 @@ class _Pump:
             self._watcher.observe(line)
         if self._tail is not None:
             self._tail.add(line)
+        self._activity.note(line)
         if (
             self._sink is None
             and self._log_handle is None
@@ -811,13 +908,17 @@ def _write_line(
     paint: output.Palette,
     stopped: threading.Event,
 ) -> None:
-    """Write one prefixed child line to every active sink atomically."""
-    plain = f"{label}: {line}\n" if line else f"{label}:\n"
-    console = (
-        f"{output.format_stream_line(label, line, paint)}\n"
-        if sink is not None
-        else None
-    )
+    """Write one child line to every active sink atomically, prefixed only when labelled."""
+    if label:
+        plain = f"{label}: {line}\n" if line else f"{label}:\n"
+        console = (
+            f"{output.format_stream_line(label, line, paint)}\n"
+            if sink is not None
+            else None
+        )
+    else:
+        plain = f"{line}\n"
+        console = f"{line}\n" if sink is not None else None
     with _LOCK:
         if stopped.is_set():
             return
@@ -852,14 +953,17 @@ def _emit_failure_tail(
     """Report one hidden child's failure with its bounded tail and optional hint."""
     summary = f"hidden child failed with status {status}: {shlex.join(command)}"
     if log_path is not None:
-        summary = f"{summary}; log: {log_path}"
+        summary = f"{summary}, log: {log_path}"
     lines: list[str] = []
     if tail:
-        lines.extend(
-            f"{label}: {line}" if line else f"{label}:" for line in tail.split("\n")
-        )
+        if label:
+            lines.extend(
+                f"{label}: {line}" if line else f"{label}:" for line in tail.split("\n")
+            )
+        else:
+            lines.extend(tail.split("\n"))
     if failure_hint is not None:
-        lines.append(f"{label}: {failure_hint}")
+        lines.append(f"{label}: {failure_hint}" if label else failure_hint)
     message = summary if not lines else f"{summary}\n" + "\n".join(lines)
     output.emit(
         label,
@@ -983,10 +1087,20 @@ def _reap(child: subprocess.Popen[bytes], *, label: str, err_sink: TextIO) -> No
     caller is about to re-raise. WHY the report: a process left behind is a fact
     the operator has to learn, and silence here is what hid the negative-pid bug.
     """
-    try:
-        child.wait(timeout=_REAP_GRACE)
-    except subprocess.TimeoutExpired:
-        forward_text(
-            err_sink,
-            f"{label}: process {child.pid} survived SIGKILL and was left behind\n",
-        )
+    deadline = time.monotonic() + _REAP_GRACE
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            child.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            break
+        except KeyboardInterrupt:
+            # WHY: a second operator interrupt while cleaning up must not leave
+            # the child uncollected or suppress the survivor report; the grace
+            # deadline still bounds the wait.
+            continue
+        return
+    survivor = f"process {child.pid} survived SIGKILL and was left behind"
+    forward_text(err_sink, f"{label}: {survivor}\n" if label else f"{survivor}\n")

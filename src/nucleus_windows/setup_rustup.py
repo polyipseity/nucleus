@@ -90,7 +90,7 @@ def setup_rustup(
     if not bool(rustup):
         _emit(
             _PROBE_COMMAND,
-            "rustup not found on PATH; ensure Rustlang.Rustup was installed by "
+            "rustup not found on PATH, ensure Rustlang.Rustup was installed by "
             "WinGet DSC before calling this function",
             Level.ERROR,
         )
@@ -115,8 +115,8 @@ def setup_rustup(
         if not completed.ok:
             _emit(
                 _COMMAND,
-                f"'rustup toolchain remove {toolchain}' failed "
-                f"(exit {completed.returncode})",
+                f"'rustup toolchain remove {toolchain}' failed, "
+                f"exit {completed.returncode}",
                 Level.ERROR,
             )
             return
@@ -136,8 +136,8 @@ def setup_rustup(
         if not completed.ok:
             _emit(
                 _COMMAND,
-                f"'rustup toolchain install {spec}' failed "
-                f"(exit {completed.returncode})",
+                f"'rustup toolchain install {spec}' failed, "
+                f"exit {completed.returncode}",
                 Level.ERROR,
             )
             return
@@ -160,7 +160,7 @@ def setup_rustup(
     if not completed.ok:
         _emit(
             _COMMAND,
-            f"'rustup default none' failed (exit {completed.returncode})",
+            f"'rustup default none' failed, exit {completed.returncode}",
             Level.ERROR,
         )
         return

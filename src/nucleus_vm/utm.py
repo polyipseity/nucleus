@@ -131,7 +131,7 @@ def sync_all(
     only be refreshed where UTM is installed.
     """
     if not utm_app.is_dir():
-        console.say(f"UTM not found at {utm_app}; skipping macOS VM sync")
+        console.say(f"UTM not found at {utm_app}, skipping macOS VM sync")
         return
     for vm in manifest.host_enabled(resolved.vms, resolved.host):
         sync_one(
@@ -176,7 +176,7 @@ def sync_one(
         return
     if not bundle.is_dir():
         console.notice(
-            f"UTM bundle not found for '{vm.name}'; run 'nucleus vm setup' to create it"
+            f"UTM bundle not found for '{vm.name}', run 'nucleus vm setup' to create it"
         )
         return
     _remove_screenshot(bundle, dry_run=dry_run)
@@ -194,7 +194,7 @@ def sync_one(
     )
     if drifted:
         console.say(
-            "detected config drift in existing bundle; VM will be re-registered "
+            "detected config drift in existing bundle, VM will be re-registered "
             f"to refresh runtime state: {vm.id}"
         )
     bundle_data = bundle / _BUNDLE_DATA
@@ -257,22 +257,22 @@ def _validated_template(vm_id: str, template_dir: Path) -> Path | None:
     template = template_dir / f"{vm_id}-config.plist"
     if not template.is_file():
         console.warn(
-            f"UTM config template not found at {template}; apply the macOS config first"
+            f"UTM config template not found at {template}, apply the macOS config first"
         )
         return None
     text = template.read_text(encoding="utf-8", errors="replace")
     if any(marker in text for marker in _STALE_MARKERS):
         console.warn(
-            f"stale UTM template detected at {template}; "
-            "run home-manager switch (or nucleus apply) before vm sync"
+            f"stale UTM template detected at {template}, "
+            "run home-manager switch or nucleus apply before vm sync"
         )
         return None
     missing = [key for key in _REQUIRED_KEYS if f"<key>{key}</key>" not in text]
     if missing:
         console.warn(
-            f"stale or incomplete UTM template detected at {template} "
-            f"(missing key(s): {' '.join(missing)}); "
-            "run home-manager switch (or nucleus apply) before vm sync"
+            f"stale or incomplete UTM template detected at {template}, "
+            f"missing keys: {' '.join(missing)}, "
+            "run home-manager switch or nucleus apply before vm sync"
         )
         return None
     return template
@@ -357,7 +357,7 @@ def _apply(
         console.say(f"opening UTM bundle in place: {bundle}")
         if not open_bundle(bundle):
             console.warn(
-                f"opening {bundle} failed; ensure UTM can access the managed "
+                f"opening {bundle} failed, ensure UTM can access the managed "
                 "VM directory and retry"
             )
             return
@@ -365,7 +365,7 @@ def _apply(
             console.say(f"UTM VM opened and registered: {name}")
             return
         console.warn(
-            f"UTM did not register VM '{name}' within timeout; "
+            f"UTM did not register VM '{name}' within timeout, "
             "open UTM and retry vm sync"
         )
         return
@@ -400,7 +400,7 @@ def _re_register(
     staging = bundle.with_name(bundle.name + _STAGING_SUFFIX)
     if not _discard(staging):
         console.warn(
-            f"failed to clear the staging copy {staging}; keeping current registration"
+            f"failed to clear the staging copy {staging}, keeping current registration"
         )
         return False
     try:
@@ -408,13 +408,13 @@ def _re_register(
     except OSError as error:
         sys.stderr.write(f"{error}\n")
         console.warn(
-            f"failed to stage re-registration backup for {name}; "
+            f"failed to stage re-registration backup for {name}, "
             "keeping current registration"
         )
         return False
     if not deregister(name):
         console.warn(
-            f"failed to delete stale UTM registration for {name}; "
+            f"failed to delete stale UTM registration for {name}, "
             "keeping current registration"
         )
         _discard(staging)
@@ -435,7 +435,7 @@ def _re_register(
     console.say(f"re-opening UTM bundle to refresh registration: {bundle}")
     if not open_bundle(bundle):
         console.warn(
-            f"opening {bundle} failed after re-registration; open it manually in UTM"
+            f"opening {bundle} failed after re-registration, open it manually in UTM"
         )
         return False
     if not wait_registered(name):

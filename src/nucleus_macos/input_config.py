@@ -66,7 +66,7 @@ def run(argv: Sequence[str]) -> int:
     if completed.returncode != 0:
         _support.fail(
             NAME,
-            "activateSettings -u failed; input settings may apply on next login.",
+            "activateSettings -u failed, input settings may apply on next login.",
         )
     _support.run((_support.KILLALL, "-HUP", "TISwitcher"))
     return 0

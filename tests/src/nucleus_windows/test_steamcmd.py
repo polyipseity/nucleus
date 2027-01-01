@@ -133,7 +133,7 @@ def test_a_user_without_the_key_is_skipped(
         )
         == ()
     )
-    assert reported == ["No steamcmd_install_path for poly; skipping."]
+    assert reported == ["No steamcmd_install_path for poly, skipping"]
 
 
 def test_disabling_provisions_nothing(tmp_path: pathlib.Path) -> None:

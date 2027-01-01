@@ -260,7 +260,7 @@ def _write_defaults(
     resolved = _console_user(report=report, stage=stage)
     if resolved is None:
         console.warn(
-            "no console user; skipping this icon until someone is logged in",
+            "no console user, skipping this icon until someone is logged in",
             label="menu-bar",
         )
         return
@@ -405,7 +405,7 @@ def converge(
     visible = status.get("iconVisible") is True
     if kind == "manual":
         console.warn(
-            f"{name}: manual icon entry; not auto-provisioned (set in the app's UI)",
+            f"{name}: manual icon entry, not auto-provisioned, set it in the app's UI",
             label="menu-bar",
         )
         return

@@ -95,7 +95,7 @@ def clear_sccache_cache(
     sccache = shutil.which(_SCCACHE)
     if sccache is None:
         _emit(
-            _SCCACHE, "sccache not installed; skipping sccache cache gc", Level.WARNING
+            _SCCACHE, "sccache not installed, skipping sccache cache gc", Level.WARNING
         )
         return
     _emit(_SCCACHE, "clearing cache", None)
@@ -304,7 +304,7 @@ def _required_environment(environ: Mapping[str, str], name: str) -> str:
     """Return ``environ[name]``, refusing to invent a value."""
     value = environ.get(name, "")
     if not value.strip():
-        raise ToolingError(f"{name} is unset; the Windows apply needs it")
+        raise ToolingError(f"{name} is unset, the Windows apply needs it")
     return value
 
 

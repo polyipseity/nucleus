@@ -132,7 +132,7 @@ def run_packer(
     """
     if os.environ.get("SANDBOX_RUNTIME") == "1":
         report.print_step_notice(
-            context, "Packer validation skipped (SRT sandbox blocks Unix sockets)"
+            context, "Packer validation skipped, SRT sandbox blocks Unix sockets"
         )
         return 0
     packer = shutil.which("packer")
@@ -191,7 +191,7 @@ def _validate_packer(context: StepContext) -> int:
     """
     if os.environ.get("SANDBOX_RUNTIME") == "1":
         report.print_step_notice(
-            context, "Packer validation skipped (SRT sandbox blocks Unix sockets)"
+            context, "Packer validation skipped, SRT sandbox blocks Unix sockets"
         )
         return 0
     packer = shutil.which("packer")
@@ -218,7 +218,7 @@ def _validate_packer(context: StepContext) -> int:
     )
     if failures:
         report.print_step_error(
-            context, f"Packer validation failed with {failures} error(s)"
+            context, f"Packer validation failed, error count {failures}"
         )
         return 1
     return 0
@@ -233,7 +233,7 @@ def _directories(context: StepContext) -> tuple[str, ...]:
         return (*_VM_DIRECTORIES, "src/nucleus_vm/macOS")
     report.print_step_message(
         context,
-        "skipping macOS Packer template validation (requires Tart plugin on macOS)",
+        "skipping macOS Packer template validation: requires Tart plugin on macOS",
     )
     return _VM_DIRECTORIES
 

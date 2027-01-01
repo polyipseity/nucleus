@@ -42,8 +42,8 @@ def system_drive_free_bytes(
     )
     if not completed.ok:
         raise SpaceCheckError(
-            f"Win32_LogicalDisk query failed for drive '{drive}' "
-            f"(exit {completed.returncode}): {completed.stderr.strip()}"
+            f"Win32_LogicalDisk query failed for drive '{drive}', "
+            f"exit {completed.returncode}: {completed.stderr.strip()}"
         )
     text = completed.stdout.strip()
     try:
@@ -61,7 +61,7 @@ def check_system_drive(
     if min_free_bytes == 0:
         output.emit(
             _LABEL,
-            "disk space check disabled (--min-free-bytes 0)",
+            "disk space check disabled by --min-free-bytes 0",
             level=None,
             palette=output.palette(),
             stdout=sys.stdout,
@@ -72,11 +72,11 @@ def check_system_drive(
         drive = os.environ["SystemDrive"]
     except KeyError as error:
         raise SpaceCheckError(
-            "SystemDrive is unset; cannot check system-drive free space"
+            "SystemDrive is unset, cannot check system-drive free space"
         ) from error
     if not drive.strip():
         raise SpaceCheckError(
-            "SystemDrive is unset; cannot check system-drive free space"
+            "SystemDrive is unset, cannot check system-drive free space"
         )
     free = system_drive_free_bytes(drive, report=report, stage=stage)
     if free < min_free_bytes:

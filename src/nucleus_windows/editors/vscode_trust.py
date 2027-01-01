@@ -45,13 +45,13 @@ def set_vscode_workspace_trust(*, repo_root: Path, enabled: bool = True) -> None
     A path that does not exist is reported and skipped.
     """
     if not enabled:
-        _emit("Set-VSCodeWorkspaceTrust: disabled; skipping", None)
+        _emit("Set-VSCodeWorkspaceTrust: disabled, skipping", None)
         return
     trust_paths_file = repo_root / trust_vscode.TRUST_PATHS
     if not trust_paths_file.exists():
         _emit(
             f"Set-VSCodeWorkspaceTrust: trust-paths.json not found at "
-            f"{trust_paths_file}; skipping",
+            f"{trust_paths_file}, skipping",
             Level.WARNING,
         )
         return
@@ -67,7 +67,7 @@ def set_vscode_workspace_trust(*, repo_root: Path, enabled: bool = True) -> None
     for raw in raw_paths:
         expanded = trust_vscode.expand_home(raw)
         if not expanded.exists():
-            _emit(f"skipping {expanded} (not a directory)", None)
+            _emit(f"skipping {expanded}, not a directory", None)
             continue
         uri_paths.append(trust_vscode.uri_path(expanded))
     if not uri_paths:
@@ -81,7 +81,7 @@ def set_vscode_workspace_trust(*, repo_root: Path, enabled: bool = True) -> None
             _emit(f"{database} - {error}", Level.WARNING)
             continue
         if written:
-            _emit(f"trusted {len(uri_paths)} path(s) in {database}", None)
+            _emit(f"trusted paths in {database}: {len(uri_paths)}", None)
 
 
 def _state_databases() -> tuple[Path, ...]:

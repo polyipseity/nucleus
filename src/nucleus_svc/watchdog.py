@@ -248,7 +248,7 @@ def test_instance(
         )
     if firing == "timer":
         return "timer-idle"
-    _notice(f"{instance} is not running; starting it")
+    _notice(f"{instance} is not running, starting it")
     adapter.start(target)
     return "started"
 
@@ -387,24 +387,24 @@ def _while_live(
     store.set_field(instance, "generation", generation, report=report, stage=stage)
     store.set_last_exit_code(instance, last_exit, report=report, stage=stage)
     if store.is_looping(instance):
-        _notice(f"{instance} is looping; stopping it")
+        _notice(f"{instance} is looping, stopping it")
         store.set_blocked(
             instance, "crash-loop", "restart-loop", report=report, stage=stage
         )
         adapter.stop(target)
         return "looping"
     if last_exit == EX_CONFIG:
-        _notice(f"{instance} exited {EX_CONFIG} (EX_CONFIG); repairing it")
+        _notice(f"{instance} exited {EX_CONFIG} with EX_CONFIG, repairing it")
         _repair(instance, target, adapter)
         return "repaired-config"
     if endpoint is not None and probe is not None:
         verdict = probe(endpoint)
         if verdict is False:
-            _notice(f"{instance} liveness probe failed; repairing it")
+            _notice(f"{instance} liveness probe failed, repairing it")
             _repair(instance, target, adapter)
             return "repaired-liveness"
         if verdict is None:
-            _warn(f"{instance} liveness probe unreadable; not restarting")
+            _warn(f"{instance} liveness probe unreadable, not restarting")
     return "live"
 
 
@@ -414,7 +414,7 @@ def _repair(instance: str, target: str, adapter: _Supervisor) -> None:
     if status == _TIMED_OUT:
         _warn(f"repair of {instance} timed out after {REPAIR_TIMEOUT_SECONDS}s")
     elif status != 0:
-        _warn(f"could not repair {instance} (status {status})")
+        _warn(f"could not repair {instance}, status {status}")
 
 
 def _bounded_repair(adapter: _Supervisor, target: str) -> int:
@@ -473,7 +473,7 @@ def _report_blocked(
     if store.reported(instance, expected):
         return
     remedy = store.field(instance, "remedy")
-    _notice(f"{instance} is blocked ({blocked_class}): {remedy}")
+    _notice(f"{instance} is blocked for {blocked_class}: {remedy}")
     store.set_reported(instance, expected, report=report, stage=stage)
 
 

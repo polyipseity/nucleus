@@ -60,7 +60,7 @@ def run(parsed: Parsed) -> int:
     target = _platform()
     if target not in _PINNED:
         console.say(
-            f"no pinned nix-index database for {target}; skipping", label=_LABEL
+            f"no pinned nix-index database for {target}, skipping", label=_LABEL
         )
         return 0
     url, want = _pin(Path(lockfile), target)

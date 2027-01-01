@@ -622,7 +622,7 @@ def test_provision_homebrew_gcc16_refuses_a_non_symlink(
     target = paths.apple_sdk_enhanced / "usr" / "bin" / "gcc"
     assert activation.provision_homebrew_gcc16(paths) == 1
     expected = (
-        f"activation: refusing to replace non-symlink {link}; "
+        f"activation: refusing to replace non-symlink {link}, "
         f"expected Homebrew-locatable gcc-16 symlink to {target}\n"
     )
     assert capsys.readouterr().err == expected
@@ -742,7 +742,7 @@ def test_configure_ssh_access_reports_removal_on_success(
     assert observed[0][1]["display"] is stream.Display.LIVE
     assert observed[0][1]["label"] == "activation"
     assert captured.out == (
-        "ssh: removed com.apple.access_ssh group; all users can now connect via SSH.\n"
+        "ssh: removed com.apple.access_ssh group, all users can now connect via SSH.\n"
     )
     assert captured.err.count("already allowing all users") == 0
 
@@ -770,7 +770,7 @@ def test_configure_ssh_access_reports_absence_on_group_not_found(
     assert captured.out == ""
     assert "activation: Group not found.\n" in captured.err
     assert (
-        "ssh: com.apple.access_ssh group does not exist (already allowing all users).\n"
+        "ssh: com.apple.access_ssh group does not exist, already allowing all users.\n"
         in captured.err
     )
     assert len(observed) == 1
@@ -941,7 +941,7 @@ def test_verify_services_warns_and_returns_zero_when_verify_fails(
     assert activation.verify_services(_paths(tmp_path)) == 0
     assert seen == [("svc", ("verify",), frozenset(), {})]
     assert capsys.readouterr().err == (
-        "svc: some services are inactive (non-fatal; check journalctl for details)\n"
+        "svc: some services are inactive, non-fatal, check journalctl for details\n"
     )
 
 
@@ -1058,8 +1058,8 @@ def test_nixos_verify_services_warns_and_returns_zero_when_verify_fails(
     assert activation.verify_nixos_services(_nixos_paths(tmp_path)) == 0
     assert seen == [("svc", ("verify",), frozenset(), {})]
     assert capsys.readouterr().err == (
-        "svc: warning: some services are inactive "
-        "(non-fatal; check journalctl for details)\n"
+        "svc: warning: some services are inactive, "
+        "non-fatal, check journalctl for details\n"
     )
 
 
@@ -1336,7 +1336,7 @@ def test_ssh_access_streams_dseditgroup_and_preserves_absent_result(
     assert results == [0]
     assert out.getvalue() == ""
     assert (
-        "ssh: com.apple.access_ssh group does not exist (already allowing all users).\n"
+        "ssh: com.apple.access_ssh group does not exist, already allowing all users.\n"
         in err.getvalue()
     )
     assert [argv for argv, _ in observed] == [

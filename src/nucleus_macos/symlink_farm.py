@@ -77,8 +77,8 @@ def run(argv: Sequence[str]) -> int:
     collected = _sweep(entries, farm, log_file)
     _support.say(
         _LABEL,
-        f"{active} active symlinks, {collected} GC'd, {broken} dangling "
-        f"(log: {log_file})",
+        f"{active} active symlinks, {collected} GC'd, {broken} dangling, "
+        f"log {log_file}",
     )
     return 0
 
@@ -118,7 +118,7 @@ def _converge(
                 broken += 1
                 _support.warn(
                     _LABEL,
-                    f"{name} → {target} does not exist; the mapping in "
+                    f"{name} → {target} does not exist, the mapping in "
                     "apple-sdk-tools.nix points at a missing store path",
                 )
             continue
@@ -126,7 +126,7 @@ def _converge(
         try:
             link.symlink_to(target)
         except OSError as cause:
-            _support.fail(_LABEL, f"failed to link {name} → {target} ({cause})")
+            _support.fail(_LABEL, f"failed to link {name} → {target}, {cause}")
         message = f"{name} → {target}"
         _log(log_file, message)
         _support.say(_LABEL, message)
@@ -159,7 +159,7 @@ def _remove(link: Path) -> None:
     try:
         link.unlink()
     except OSError as cause:
-        _support.fail(_LABEL, f"failed to remove {link} ({cause})")
+        _support.fail(_LABEL, f"failed to remove {link}, {cause}")
 
 
 def _default_log() -> Path:

@@ -83,13 +83,13 @@ def _write_text(
     if available:
         console.say("ollama: available")
     else:
-        console.say("ollama: not available (binary not found)")
+        console.say("ollama: not available, binary not found")
         return
     if not responding:
         console.say("ollama server: not responding")
         return
     console.say("ollama server: responding")
-    console.say(f"desired models ({environment.host} profile): {desired}")
+    console.say(f"desired models for {environment.host} profile: {desired}")
     console.say(f"installed models: {installed}")
     if installed < desired:
         console.warn("some models not yet installed — run 'nucleus ai sync'")

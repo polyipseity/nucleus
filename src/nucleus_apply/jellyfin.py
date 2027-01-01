@@ -59,7 +59,7 @@ def sync(
         return
     sops = shutil.which("sops")
     if sops is None:
-        console.say("sops is not available; skipping sync", label=_COMMAND)
+        console.say("sops is not available, skipping sync", label=_COMMAND)
         return
     records = _records(_registry(root))
     decrypt = _decryption(root, sops, report=report, stage=stage)

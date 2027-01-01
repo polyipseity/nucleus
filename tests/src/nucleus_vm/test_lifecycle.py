@@ -78,7 +78,12 @@ def test_size_grammar_rejects_every_malformed_spelling(
     """A malformed size abandons the run with the canonical message."""
     with pytest.raises(Exception, match="invalid size string"):
         sizes.parse_size(text)
-    assert f"invalid size string '{text}'" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"invalid size string '{text}'" in err
+    assert (
+        "expected a number, an optional space, "
+        "and one of kB, MB, GB, TB, kiB, MiB, GiB, or TiB, case-sensitive"
+    ) in err
 
 
 @posix_double
@@ -190,7 +195,7 @@ def test_resize_refuses_a_running_vm(
     monkeypatch.setenv("QEMU_SIZE", "1000")
     monkeypatch.setenv("TART_JSON", json.dumps([{"Name": "NixOS", "Running": True}]))
     assert _run(*_repo(tree), "resize", "NixOS", "2kB") == 1
-    assert "is running; stop it before resizing" in capsys.readouterr().err
+    assert "is running, stop it before resizing" in capsys.readouterr().err
 
 
 @posix_double

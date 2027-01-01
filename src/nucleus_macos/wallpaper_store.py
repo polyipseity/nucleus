@@ -220,7 +220,7 @@ def converge(store_path: Path, folder: str) -> int:
     """Sync the desktop and lock-screen surfaces in the store with the folder."""
     if not store_path.is_file():
         _fail(
-            f"wallpaper store not found at {store_path}; set the wallpaper folder once in System Settings"
+            f"wallpaper store not found at {store_path}, set the wallpaper folder once in System Settings"
         )
     original = cast("dict[str, Any]", plistlib.loads(store_path.read_bytes()))
 
@@ -232,7 +232,7 @@ def converge(store_path: Path, folder: str) -> int:
     template_surface = find_template(surfaces)
     if template_surface is None:
         _fail(
-            f"wallpaper store at {store_path} holds no image folder choice to copy; "
+            f"wallpaper store at {store_path} holds no image folder choice to copy, "
             "set the wallpaper folder once in System Settings"
         )
 
@@ -263,7 +263,8 @@ def converge(store_path: Path, folder: str) -> int:
 
     if updated == original:
         print(
-            f"wallpaper store already synced with the folder wallpaper ({len(surfaces)} surfaces)"
+            f"wallpaper store already synced with the folder wallpaper, "
+            f"surfaces: {len(surfaces)}"
         )
         return 0
 
@@ -271,7 +272,7 @@ def converge(store_path: Path, folder: str) -> int:
         write_atomically(store_path, plistlib.dumps(updated, fmt=plistlib.FMT_BINARY))
     except StoreNotWritable as error:
         print(
-            f"wallpaper-store: macOS refused write access to {store_path} ({error}); "
+            f"wallpaper-store: macOS refused write access to {store_path}, {error}, "
             "choose the wallpaper folder once under System Settings > Wallpaper > Screen Saver "
             "to sync the lock screen",
             file=sys.stderr,

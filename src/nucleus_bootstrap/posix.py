@@ -188,15 +188,15 @@ def install_nix(
             console.error(f"failed to download the Nix installer from {url}")
         if expected == _PLACEHOLDER_SHA256:
             console.warn(
-                "NUCLEUS_NIX_INSTALLER_SHA256 is not set; skipping installer "
-                "checksum verification."
+                "NUCLEUS_NIX_INSTALLER_SHA256 is not set, skipping installer "
+                "checksum verification"
             )
         else:
             actual = hashlib.sha256(installer.read_bytes()).hexdigest()
             if not versions.same_digest(expected, actual):
                 console.error(
-                    f"Nix installer checksum mismatch (expected: {expected}, "
-                    f"actual: {actual})"
+                    f"Nix installer checksum mismatch, expected {expected}, "
+                    f"actual {actual}"
                 )
         installed = run(
             ("sh", str(installer), "--yes", "--no-daemon"),
@@ -342,7 +342,7 @@ def _installer(
                 return Path(found)
         console.error(
             f"{dependency.name} was installed but none of its binaries "
-            f"({', '.join(dependency.binaries)}) is on PATH"
+            f"{', '.join(dependency.binaries)} is on PATH"
         )
 
     return install
@@ -366,7 +366,7 @@ def _platform_scope() -> str:
     if sys.platform == "linux":
         return "linux"
     console.error(
-        f"bootstrap has no dependency scope for platform '{sys.platform}'; "
+        f"bootstrap has no dependency scope for platform '{sys.platform}', "
         "only macOS and Linux are supported"
     )
 

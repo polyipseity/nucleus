@@ -76,8 +76,8 @@ def resolve_user_config_source(
         return default
     raise ConfigResolveError(
         "Resolve-UserConfigSource: no source found for user "
-        f"'{user}', config '{config_name}', extension '{extension}' "
-        f"(tried '{per_user}' and '{default}')"
+        f"'{user}', config '{config_name}', extension '{extension}', "
+        f"tried '{per_user}' and '{default}'"
     )
 
 
@@ -109,16 +109,16 @@ def resolve_user_config_file(
     else:
         raise ConfigResolveError(
             "Resolve-UserConfigFile: no first-level entry for user "
-            f"'{user}', config '{config_name}', relative path '{relative_path}' "
-            f"(tried '{per_user_entry}' and '{default_entry}')"
+            f"'{user}', config '{config_name}', relative path '{relative_path}', "
+            f"tried '{per_user_entry}' and '{default_entry}'"
         )
     resolved = entry_root / rest_path if rest_path else entry_root
     if resolved.exists():
         return resolved
     raise ConfigResolveError(
         "Resolve-UserConfigFile: no source found for user "
-        f"'{user}', config '{config_name}', relative path '{relative_path}' "
-        f"(resolved '{resolved}')"
+        f"'{user}', config '{config_name}', relative path '{relative_path}', "
+        f"resolved '{resolved}'"
     )
 
 
@@ -137,8 +137,8 @@ def resolve_user_config_first_level_entry(
         return default
     raise ConfigResolveError(
         "Resolve-UserConfigFirstLevelEntry: no source found for user "
-        f"'{user}', config '{config_name}', entry '{entry_name}' "
-        f"(tried '{per_user}' and '{default}')"
+        f"'{user}', config '{config_name}', entry '{entry_name}', "
+        f"tried '{per_user}' and '{default}'"
     )
 
 

@@ -133,7 +133,7 @@ def committed_skills(
         return
     if _is_whole_dir_symlink(skills_dir, applied):
         raise SkillsError(
-            f"{skills_dir} is a whole-dir symlink; remove it manually and re-run apply"
+            f"{skills_dir} is a whole-dir symlink, remove it manually and re-run apply"
         )
     created = not skills_dir.is_dir()
     skills_dir.mkdir(parents=True, exist_ok=True)
@@ -170,12 +170,12 @@ def clawhub_skills(
         _report(
             _CLAWHUB_LABEL,
             Level.NOTICE,
-            "disabled; skipping fetched skill sync",
+            "disabled, skipping fetched skill sync",
         )
         return
     slugs = _slugs(manifest, applied)
     if not slugs:
-        _report(_CLAWHUB_LABEL, Level.NOTICE, "no fetched skills in manifest; skipping")
+        _report(_CLAWHUB_LABEL, Level.NOTICE, "no fetched skills in manifest, skipping")
         return
     skills_dir.mkdir(parents=True, exist_ok=True)
     for slug in slugs:
@@ -226,8 +226,8 @@ def _by_skill_name(sources: Sequence[Path], effects: Effects) -> dict[str, Path]
             previous = by_name.get(entry.name)
             if previous is not None:
                 raise SkillsError(
-                    f"skill {entry.name!r} is provided by more than one source "
-                    f"({previous} and {entry}); keep it in one place"
+                    f"skill {entry.name!r} is provided by more than one source, "
+                    f"{previous} and {entry}, keep it in one place"
                 )
             by_name[entry.name] = entry
     return by_name
@@ -300,7 +300,7 @@ def _prune_stale(
         _report(
             _SKILLS_LABEL,
             Level.NOTICE,
-            f"removed {what} for {child.name} (source removed)",
+            f"removed {what} for {child.name}, source removed",
         )
 
 
@@ -360,7 +360,7 @@ def _install(skill_path: Path, slug: str, effects: Effects) -> None:
             _report(
                 _CLAWHUB_LABEL,
                 Level.WARNING,
-                f"skipping {slug!r} — a committed-skill symlink exists at {skill_path}; "
+                f"skipping {slug!r} — a committed-skill symlink exists at {skill_path}, "
                 "remove it from clawhub-skills.json or from the agents overlay skills tree",
             )
             return
@@ -386,7 +386,7 @@ def _prune_unlisted(skills_dir: Path, slugs: Sequence[str], effects: Effects) ->
         _report(
             _CLAWHUB_LABEL,
             Level.NOTICE,
-            f"removing stale fetched skill {child.name!r} (removed from manifest)",
+            f"removing stale fetched skill {child.name!r}, removed from manifest",
         )
         effects.remove(child)
     _report(_CLAWHUB_LABEL, Level.NOTICE, "fetched skill sync complete")

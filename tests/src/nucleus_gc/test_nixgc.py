@@ -108,12 +108,12 @@ def test_gc_reports_elapsed_wait_zero_and_each_interval(
     assert nixgc.collect_garbage("7d") == 0
     out = capsys.readouterr().out
     assert (
-        "gc: waiting for the Nix garbage collector lock "
-        "(elapsed 0s, deadline 30s)" in out
+        "gc: waiting for the Nix garbage collector lock, "
+        "elapsed 0s, deadline 30s" in out
     )
     assert (
-        "gc: waiting for the Nix garbage collector lock "
-        "(elapsed 1s, deadline 30s)" in out
+        "gc: waiting for the Nix garbage collector lock, "
+        "elapsed 1s, deadline 30s" in out
     )
 
 
@@ -140,8 +140,8 @@ def test_gc_expiry_reports_the_bounded_wait_and_returns_one(
     assert nixgc.collect_garbage("7d") == 1
     err = capsys.readouterr().err
     assert (
-        "timed out waiting for the Nix store lock after 1s "
-        "(deadline 1s, last output 0s ago)" in err
+        "timed out waiting for the Nix store lock after 1s, "
+        "deadline 1s, last output 0s ago" in err
     )
 
 
@@ -246,7 +246,7 @@ def test_expire_generations_skips_a_missing_profile(
     profile = tmp_path / "home-manager"
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
     assert capsys.readouterr().out == (
-        f"gc: profile '{profile}' not found; skipping generation expiry\n"
+        f"gc: profile '{profile}' not found, skipping generation expiry\n"
     )
 
 
@@ -290,8 +290,8 @@ def test_expire_generations_dry_run(
     )
     assert calls == []
     assert capsys.readouterr().out == (
-        f"gc: [dry-run] would expire generations on '{profile}' "
-        f"(keep newest 7 AND newer than 7d){hint}\n"
+        f"gc: [dry-run] would expire generations on '{profile}', "
+        f"keep newest 7 AND newer than 7d{hint}\n"
     )
 
 

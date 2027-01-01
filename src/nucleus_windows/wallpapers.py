@@ -144,7 +144,7 @@ def sync_inventory(
         if not blobs and not plain:
             _emit(
                 _SYNC_COMMAND,
-                f"No overlay wallpaper sources found for user {user}; skipping.",
+                f"No overlay wallpaper sources found for user {user}, skipping.",
                 None,
             )
             continue
@@ -180,7 +180,7 @@ def sync_inventory(
     if active is None:
         _emit(
             _SYNC_COMMAND,
-            "No overlay wallpaper sources found for specified users; "
+            "No overlay wallpaper sources found for specified users, "
             "skipping wallpaper sync.",
             None,
         )
@@ -230,8 +230,8 @@ def _resolve_entry(repo_root: Path, user: str, entry_name: str) -> Path:
             return candidate
     raise WallpaperError(
         f"Resolve-UserConfigFirstLevelEntry: no source found for user '{user}', "
-        f"config '{_CONFIG}', entry '{entry_name}' "
-        f"(tried '{per_user}' and '{default}')"
+        f"config '{_CONFIG}', entry '{entry_name}', "
+        f"tried '{per_user}' and '{default}'"
     )
 
 
@@ -251,15 +251,15 @@ def _resolve_file(repo_root: Path, user: str, relative: str) -> Path:
     else:
         raise WallpaperError(
             f"Resolve-UserConfigFile: no first-level entry for user '{user}', "
-            f"config '{_CONFIG}', relative path '{relative}' "
-            f"(tried '{per_user}' and '{default}')"
+            f"config '{_CONFIG}', relative path '{relative}', "
+            f"tried '{per_user}' and '{default}'"
         )
     resolved = entry / rest if rest else entry
     if resolved.exists():
         return resolved
     raise WallpaperError(
         f"Resolve-UserConfigFile: no source found for user '{user}', config "
-        f"'{_CONFIG}', relative path '{relative}' (resolved '{resolved}')"
+        f"'{_CONFIG}', relative path '{relative}', resolved '{resolved}'"
     )
 
 

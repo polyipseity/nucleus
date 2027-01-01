@@ -150,7 +150,7 @@ def _link_icloud(path: Path, native_target: Path, display: str) -> None:
             "fix manually and re-apply"
         )
     path.symlink_to(native_target)
-    _report(f"linked {path} -> {native_target} (native iCloud replica path).", display)
+    _report(f"linked {path} -> {native_target}, native iCloud replica path", display)
 
 
 def _report_blocked(svc_command: Sequence[str], label: str, local: str) -> None:
@@ -172,7 +172,7 @@ def _report_blocked(svc_command: Sequence[str], label: str, local: str) -> None:
         )
         return
     _report(
-        f"the last mount attempt was blocked ({blocked_class or 'unknown'}); {remedy}",
+        f"the last mount attempt was blocked, {blocked_class or 'unknown'}, {remedy}",
         local,
         level=Level.WARNING,
     )

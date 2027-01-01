@@ -13,11 +13,12 @@ import shlex
 import shutil
 import signal
 import sys
+import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from types import FrameType
+from types import FrameType, TracebackType
 from typing import NoReturn
 
 from nucleus import Invocation
@@ -524,7 +525,7 @@ def _report_failure(error: Exception, state: _RunState) -> int:
 def _failure_summary(detail: str, state: _RunState) -> None:
     """Emit the final F1 error line naming the stage, detail, and run log."""
     phase = state.history.phase if state.history is not None else state.stage
-    suffix = f"; log: {state.log.path}" if state.log is not None else ""
+    suffix = f", log: {state.log.path}" if state.log is not None else ""
     _write_error(f"{phase}: {detail}{suffix}")
 
 
@@ -533,7 +534,7 @@ def _report_command_failure(error: process.CommandFailed, state: _RunState) -> i
     completed = error.completed
     operation = shlex.join(completed.argv)
     phase = state.history.phase if state.history is not None else state.stage
-    suffix = f"; log: {state.log.path}" if state.log is not None else ""
+    suffix = f", log: {state.log.path}" if state.log is not None else ""
     _write_error(
         f"{phase}: {operation} failed with exit status {completed.returncode}{suffix}"
     )
@@ -766,14 +767,14 @@ def _apply(
     system = platform.system()
     match system:
         case "Darwin":
-            return _with_signals(
+            status = _with_signals(
                 run,
                 lambda: _darwin(
                     run, options, report=report, stage="preflight", state=state
                 ),
             )
         case "Linux":
-            return _with_signals(
+            status = _with_signals(
                 run,
                 lambda: _linux(
                     run, options, report=report, stage="preflight", state=state
@@ -781,6 +782,9 @@ def _apply(
             )
         case _:
             console.error(f"unsupported OS '{system}'")
+    if status == 0:
+        console.done()
+    return status
 
 
 def _report(
@@ -797,7 +801,7 @@ def _report(
         )
     except ValueError as error:
         _usage_error(
-            f"invalid --verbose value: {error}; valid stages: {', '.join(stages)}",
+            f"invalid --verbose value: {error}, valid stages: {', '.join(stages)}",
             command,
         )
 
@@ -851,6 +855,32 @@ def _set_stage(run: _HistoryState, state: _RunState | None, stage: str) -> None:
         state.stage = stage
 
 
+class _Stage:
+    """Print one stage's start line and, on success, its result line."""
+
+    def __init__(self, name: str, message: str) -> None:
+        """Keep the stage label and its start message."""
+        self._name = name
+        self._message = message
+        self._started = 0.0
+
+    def __enter__(self) -> None:
+        """Print the start line and mark the monotonic start."""
+        console.say(self._message, label=self._name)
+        self._started = time.monotonic()
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        _exc: BaseException | None,
+        _tb: TracebackType | None,
+    ) -> None:
+        """Print the result line only when the stage raised nothing."""
+        if exc_type is None:
+            elapsed = output.duration(time.monotonic() - self._started)
+            console.say(f"done in {elapsed}", label=self._name)
+
+
 def _darwin(
     run: _HistoryState,
     options: _Options,
@@ -862,69 +892,71 @@ def _darwin(
     """Run the nix-darwin order: keys, health, pre-build, pins, rebuild, post-apply."""
     if options.target_user:
         console.say(
-            "--user is ignored on Darwin system rebuilds (host-level "
-            "configuration selects the Home Manager user)."
+            "--user is ignored on Darwin system rebuilds, host-level "
+            "configuration selects the Home Manager user"
         )
     session = _sudo_session(report=report, stage="preflight")
     started = False
     try:
         _set_stage(run, state, "preflight")
-        console.say(_PREFLIGHT_MESSAGE, label="preflight")
-        preflight.install_host_keys(
-            run.root,
-            prefix=session.prefix,
-            report=report,
-            stage="preflight",
-        )
-        _pre_rebuild(
-            run,
-            options,
-            prefix=session.prefix,
-            report=report,
-            stage="preflight",
-        )
-        started = preflight.linux_builder(run.root, report=report, stage="preflight")
-        rebuild.install_repo_root(
-            run.root,
-            run.host,
-            prefix=session.prefix,
-            report=report,
-            stage="preflight",
-        )
-        cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
+        with _Stage("preflight", _PREFLIGHT_MESSAGE):
+            preflight.install_host_keys(
+                run.root,
+                prefix=session.prefix,
+                report=report,
+                stage="preflight",
+            )
+            _pre_rebuild(
+                run,
+                options,
+                prefix=session.prefix,
+                report=report,
+                stage="preflight",
+            )
+            started = preflight.linux_builder(
+                run.root, report=report, stage="preflight"
+            )
+            rebuild.install_repo_root(
+                run.root,
+                run.host,
+                prefix=session.prefix,
+                report=report,
+                stage="preflight",
+            )
+            cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
         _set_stage(run, state, "rebuild")
-        console.say(_REBUILD_MESSAGE, label="rebuild")
-        session.verify(stage="rebuild")
-        rebuild.rebuild(
-            run.root,
-            as_root=True,
-            app="darwin-rebuild",
-            flake="MacBook",
-            prefix=session.prefix,
-            report=report,
-            stage="rebuild",
-        )
-        gates.repair(
-            run.root,
-            run.host,
-            cleared,
-            prefix=session.prefix,
-            report=report,
-            stage="rebuild",
-        )
+        with _Stage("rebuild", _REBUILD_MESSAGE):
+            session.verify(stage="rebuild")
+            rebuild.rebuild(
+                run.root,
+                as_root=True,
+                app="darwin-rebuild",
+                flake="MacBook",
+                prefix=session.prefix,
+                report=report,
+                stage="rebuild",
+            )
+            gates.repair(
+                run.root,
+                run.host,
+                cleared,
+                prefix=session.prefix,
+                report=report,
+                stage="rebuild",
+            )
         _set_stage(run, state, "post-apply")
-        console.say(_POST_APPLY_MESSAGE, label="post-apply")
-        session.verify(stage="post-apply")
-        _post_rebuild(
-            run,
-            options,
-            "sudo",
-            "MacBook",
-            session.prefix,
-            report=report,
-            stage="post-apply",
-            state=state,
-        )
+        with _Stage("post-apply", _POST_APPLY_MESSAGE):
+            session.verify(stage="post-apply")
+            _post_rebuild(
+                run,
+                options,
+                "sudo",
+                "MacBook",
+                session.prefix,
+                report=report,
+                stage="post-apply",
+                state=state,
+            )
     finally:
         if started:
             preflight.stop_linux_builder(run.root, report=report, stage="preflight")
@@ -943,19 +975,77 @@ def _linux(
     if _nixos():
         if options.target_user:
             console.say(
-                "--user is ignored on NixOS system rebuilds (host-level "
-                "configuration selects the Home Manager user)."
+                "--user is ignored on NixOS system rebuilds, host-level "
+                "configuration selects the Home Manager user"
             )
         session = _sudo_session(report=report, stage="preflight")
         try:
             _set_stage(run, state, "preflight")
-            console.say(_PREFLIGHT_MESSAGE, label="preflight")
-            preflight.install_host_keys(
-                run.root,
-                prefix=session.prefix,
-                report=report,
-                stage="preflight",
-            )
+            with _Stage("preflight", _PREFLIGHT_MESSAGE):
+                preflight.install_host_keys(
+                    run.root,
+                    prefix=session.prefix,
+                    report=report,
+                    stage="preflight",
+                )
+                _pre_rebuild(
+                    run,
+                    options,
+                    prefix=session.prefix,
+                    report=report,
+                    stage="preflight",
+                )
+                rebuild.install_repo_root(
+                    run.root,
+                    run.host,
+                    prefix=session.prefix,
+                    report=report,
+                    stage="preflight",
+                )
+                cleared = gates.clear(
+                    run.root, run.host, report=report, stage="preflight"
+                )
+            _set_stage(run, state, "rebuild")
+            with _Stage("rebuild", _REBUILD_MESSAGE):
+                session.verify(stage="rebuild")
+                rebuild.rebuild(
+                    run.root,
+                    as_root=True,
+                    app="nixos-rebuild",
+                    flake="NixOS",
+                    prefix=session.prefix,
+                    report=report,
+                    stage="rebuild",
+                )
+                gates.repair(
+                    run.root,
+                    run.host,
+                    cleared,
+                    prefix=session.prefix,
+                    report=report,
+                    stage="rebuild",
+                )
+            _set_stage(run, state, "post-apply")
+            with _Stage("post-apply", _POST_APPLY_MESSAGE):
+                session.verify(stage="post-apply")
+                _post_rebuild(
+                    run,
+                    options,
+                    "sudo",
+                    "NixOS",
+                    session.prefix,
+                    report=report,
+                    stage="post-apply",
+                    state=state,
+                )
+        finally:
+            session.stop()
+        return
+    user = options.target_user or os.environ.get("NUCLEUS_USERNAME") or run.user
+    session = _sudo_session(report=report, stage="preflight")
+    try:
+        _set_stage(run, state, "preflight")
+        with _Stage("preflight", _PREFLIGHT_MESSAGE):
             _pre_rebuild(
                 run,
                 options,
@@ -963,22 +1053,14 @@ def _linux(
                 report=report,
                 stage="preflight",
             )
-            rebuild.install_repo_root(
-                run.root,
-                run.host,
-                prefix=session.prefix,
-                report=report,
-                stage="preflight",
-            )
             cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
-            _set_stage(run, state, "rebuild")
-            console.say(_REBUILD_MESSAGE, label="rebuild")
-            session.verify(stage="rebuild")
-            rebuild.rebuild(
+        _set_stage(run, state, "rebuild")
+        with _Stage("rebuild", _REBUILD_MESSAGE):
+            rebuild.switch(
                 run.root,
-                as_root=True,
-                app="nixos-rebuild",
-                flake="NixOS",
+                as_root=False,
+                app="home-manager",
+                flake=user,
                 prefix=session.prefix,
                 report=report,
                 stage="rebuild",
@@ -991,67 +1073,19 @@ def _linux(
                 report=report,
                 stage="rebuild",
             )
-            _set_stage(run, state, "post-apply")
-            console.say(_POST_APPLY_MESSAGE, label="post-apply")
+        _set_stage(run, state, "post-apply")
+        with _Stage("post-apply", _POST_APPLY_MESSAGE):
             session.verify(stage="post-apply")
             _post_rebuild(
                 run,
                 options,
-                "sudo",
+                "user",
                 "NixOS",
                 session.prefix,
                 report=report,
                 stage="post-apply",
                 state=state,
             )
-        finally:
-            session.stop()
-        return
-    user = options.target_user or os.environ.get("NUCLEUS_USERNAME") or run.user
-    session = _sudo_session(report=report, stage="preflight")
-    try:
-        _set_stage(run, state, "preflight")
-        console.say(_PREFLIGHT_MESSAGE, label="preflight")
-        _pre_rebuild(
-            run,
-            options,
-            prefix=session.prefix,
-            report=report,
-            stage="preflight",
-        )
-        cleared = gates.clear(run.root, run.host, report=report, stage="preflight")
-        _set_stage(run, state, "rebuild")
-        console.say(_REBUILD_MESSAGE, label="rebuild")
-        rebuild.switch(
-            run.root,
-            as_root=False,
-            app="home-manager",
-            flake=user,
-            prefix=session.prefix,
-            report=report,
-            stage="rebuild",
-        )
-        gates.repair(
-            run.root,
-            run.host,
-            cleared,
-            prefix=session.prefix,
-            report=report,
-            stage="rebuild",
-        )
-        _set_stage(run, state, "post-apply")
-        console.say(_POST_APPLY_MESSAGE, label="post-apply")
-        session.verify(stage="post-apply")
-        _post_rebuild(
-            run,
-            options,
-            "user",
-            "NixOS",
-            session.prefix,
-            report=report,
-            stage="post-apply",
-            state=state,
-        )
     finally:
         session.stop()
 
@@ -1122,7 +1156,9 @@ def _post_rebuild(
         failed_post_rebuild = error
         run.record_failure()
     _prek_hooks(run.root, report=report, stage=stage)
-    _caddy_trust(trust, prefix, report=report, stage=stage)
+    # WHY no status check: the step writes its own failure line, and apply
+    # succeeds without local CA trust.
+    caddy_trust.run((trust,), sudo_prefix=prefix, report=report, stage=stage)
     outcome = post_apply.run(
         run.root,
         ai_sync=options.ai_sync,
@@ -1134,8 +1170,9 @@ def _post_rebuild(
         stage=stage,
     )
     if not outcome.ok:
-        run.phase = f"post-apply:{','.join(outcome.failed)}"
-        raise ApplyError(f"post-apply steps failed: {', '.join(outcome.failed)}", 1)
+        # WHY the phase stays ``post-apply``: the record and the summary below
+        # both name the phase, and the step belongs in the detail once.
+        raise ApplyError(f"{outcome.failed[0]} failed", 1)
     if failed_post_rebuild is not None:
         # WHY the error's own text: it already names every failed job or the registry
         # that could not supply them, so the run reports it rather than a second text.
@@ -1155,7 +1192,7 @@ def _jobs_for(root: Path, host: str) -> tuple[str, tuple[post_activation.Job, ..
     try:
         platform = platform_registry.platform_for_host(registry, host)
     except OSError as error:
-        raise ApplyError(f"cannot read {registry} ({error})") from error
+        raise ApplyError(f"cannot read {registry}, {error}") from error
     except (platform_registry.RegistryError, ValueError) as error:
         raise ApplyError(str(error)) from error
     selection = _JOBS.get(platform)
@@ -1167,22 +1204,6 @@ def _jobs_for(root: Path, host: str) -> tuple[str, tuple[post_activation.Job, ..
 def _prek_hooks(root: Path, *, report: stream.Report, stage: str) -> None:
     """Install the prek hooks the rebuild's activation expects."""
     prek.install_hooks(root, report=report, stage=stage)
-
-
-def _caddy_trust(
-    mode: str,
-    prefix: tuple[str, ...],
-    *,
-    report: stream.Report | None = None,
-    stage: str = "post-apply",
-) -> None:
-    """Trust the local CA, warning rather than failing when it does not take."""
-    if caddy_trust.run((mode,), sudo_prefix=prefix, report=report, stage=stage) != 0:
-        # WHY a warning: apply succeeds without local CA trust.
-        console.warn(
-            "local CA trust did not take (continuing without failing apply)",
-            label="caddy-trust",
-        )
 
 
 def _sudo_session(

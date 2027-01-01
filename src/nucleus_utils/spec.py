@@ -21,7 +21,7 @@ def require_action(parsed: Parsed, actions: Sequence[str]) -> str:
     """Return the last parsed command token or raise a shared missing-action error."""
     if not parsed.command or parsed.command[-1] not in actions:
         raise UsageError(
-            f"missing action ({', '.join(actions)})",
+            f"missing action, {', '.join(actions)}",
             render_usage(COMMAND_SPEC, command=parsed.command),
         )
     return parsed.command[-1]

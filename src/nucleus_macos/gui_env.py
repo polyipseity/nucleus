@@ -72,7 +72,7 @@ def configure_user_path(launchctl: str, desired: str) -> None:
     if _user_config_path() == desired:
         _support.say(NAME, "user PATH already up-to-date.")
         return
-    _support.say(NAME, "updating user PATH (current differs from desired).")
+    _support.say(NAME, "updating user PATH, current differs from desired")
     completed = _support.run((launchctl, "config", "user", "path", desired))
     if completed.returncode != 0:
         _support.fail(NAME, "failed to update user PATH.")

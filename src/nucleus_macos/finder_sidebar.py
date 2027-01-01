@@ -42,7 +42,7 @@ def run(argv: Sequence[str]) -> int:
     if not _executable(mysides):
         _support.warn(
             NAME,
-            "mysides is unavailable; Finder favorites were not updated automatically.",
+            "mysides is unavailable, Finder favorites were not updated automatically",
         )
         return 0
     entries = favorites(document)
@@ -55,8 +55,8 @@ def run(argv: Sequence[str]) -> int:
     if actual != expected_order:
         _support.warn(
             NAME,
-            f"mysides reported sidebar order mismatch "
-            f"(expected: {expected_order}, actual: {actual}).",
+            f"mysides reported sidebar order mismatch, "
+            f"expected {expected_order}, actual {actual}",
         )
         failed = True
     _support.run((_support.KILLALL, "sharedfilelistd"))
@@ -64,7 +64,7 @@ def run(argv: Sequence[str]) -> int:
     if failed:
         _support.fail(
             NAME,
-            "Finder favorites were partially updated; if stale entries persist, "
+            "Finder favorites were partially updated, if stale entries persist, "
             "log out and log back in once.",
         )
     _support.say(NAME, "Finder favorites updated automatically.")
@@ -125,7 +125,7 @@ def _reconcile_strict(entries: Sequence[dict[str, str]], mysides: str) -> bool:
         if completed.returncode != 0:
             _support.warn(
                 NAME,
-                f"failed to add Finder favorite '{entry['name']}' ({entry['url']}).",
+                f"failed to add Finder favorite '{entry['name']}', {entry['url']}",
             )
             failed = True
     _remove_default_extras(mysides, names)
@@ -190,8 +190,8 @@ def _list(mysides: str) -> str:
     reason = f": {detail}" if detail else ""
     _support.warn(
         NAME,
-        f"mysides list failed (exit {completed.returncode}{reason}); "
-        "the current sidebar could not be read.",
+        f"mysides list failed, exit {completed.returncode}{reason}, "
+        "the current sidebar could not be read",
     )
     return ""
 
@@ -208,7 +208,7 @@ def _managed_count(value: str) -> int:
     except ValueError:
         _support.fail(NAME, f"managed-count must be a whole number, not '{value}'.")
     if count < 0:
-        _support.fail(NAME, f"managed-count must not be negative (got {count}).")
+        _support.fail(NAME, f"managed-count must not be negative, got {count}.")
     return count
 
 
@@ -227,7 +227,7 @@ def _id(flag: str) -> str:
     reason = f": {detail}" if detail else ""
     _support.fail(
         NAME,
-        f"/usr/bin/id {flag} produced no value (exit {completed.returncode}){reason}.",
+        f"/usr/bin/id {flag} produced no value, exit {completed.returncode}{reason}.",
     )
 
 

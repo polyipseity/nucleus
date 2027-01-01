@@ -66,7 +66,7 @@ def test_a_writable_symlink_without_a_source_is_an_error_naming_it(
             "app", repo, "configs/app/missing.toml", tmp_path / "target.toml"
         )
     assert str(raised.value) == (
-        "Deploy-WritableSymlink (app): source not found at "
+        "Deploy-WritableSymlink, app: source not found at "
         f"{repo / 'configs/app/missing.toml'}"
     )
 
@@ -77,7 +77,7 @@ def test_a_directory_is_not_a_source(tmp_path: Path) -> None:
     with pytest.raises(ConfigDeployError) as raised:
         deploy_writable_symlink("app", repo, "configs/app", tmp_path / "target")
     assert str(raised.value) == (
-        f"Deploy-WritableSymlink (app): source not found at {repo / 'configs/app'}"
+        f"Deploy-WritableSymlink, app: source not found at {repo / 'configs/app'}"
     )
 
 
@@ -181,7 +181,7 @@ def test_a_read_only_deployment_without_a_source_is_an_error_naming_it(
     with pytest.raises(ConfigDeployError) as raised:
         deploy_read_only("app", repo, "configs/app/missing.toml", tmp_path / "target")
     assert str(raised.value) == (
-        f"Deploy-ReadOnly (app): source not found at {repo / 'configs/app/missing.toml'}"
+        f"Deploy-ReadOnly, app: source not found at {repo / 'configs/app/missing.toml'}"
     )
 
 
@@ -230,8 +230,8 @@ def test_a_user_writable_symlink_without_a_source_keeps_the_resolver_error(
     default_entry = repo / "src/users/default/starship/missing.toml"
     assert str(raised.value) == (
         "Resolve-UserConfigFile: no first-level entry for user 'test-user', "
-        "config 'starship', relative path 'missing.toml' "
-        f"(tried '{user_entry}' and '{default_entry}')"
+        "config 'starship', relative path 'missing.toml', "
+        f"tried '{user_entry}' and '{default_entry}'"
     )
 
 

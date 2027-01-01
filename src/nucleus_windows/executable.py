@@ -146,5 +146,5 @@ def _required_environment(environ: Mapping[str, str], name: str) -> str:
     """Return ``environ[name]``, refusing to invent a value."""
     value = environ.get(name, "")
     if not value.strip():
-        raise ExecutableError(f"{name} is unset; the Windows apply needs it")
+        raise ExecutableError(f"{name} is unset, the Windows apply needs it")
     return value

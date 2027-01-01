@@ -82,7 +82,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
         errors += _per_user(context, registry)
     if errors:
         report.print_step_error(
-            context, f"services.json validation failed with {errors} error(s)"
+            context, f"services.json validation failed, error count {errors}"
         )
         return 1
     report.print_step_message(context, "services.json validation passed")

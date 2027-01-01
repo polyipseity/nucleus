@@ -40,7 +40,7 @@ class _Jellyfin:
         """Answer one call the way the server would."""
         self.calls.append((method, path))
         if path == "/System/Info/Public":
-            return 200, {}
+            return 200, {"StartupWizardCompleted": True}
         if path == "/Users/AuthenticateByName":
             if self.authenticates != 200:
                 return self.authenticates, {}
@@ -228,7 +228,7 @@ def test_a_missing_sops_skips_the_sync(
     server = _Jellyfin()
     _patched(monkeypatch, server)
     jellyfin.sync(_checkout(tmp_path), wait=lambda _s: None)
-    assert "jellyfin: sops is not available; skipping sync" in capsys.readouterr().out
+    assert "jellyfin: sops is not available, skipping sync" in capsys.readouterr().out
     assert server.calls == []
     assert secrets == []
 
@@ -365,13 +365,17 @@ def test_the_secret_comes_from_the_shared_decryptor(
     assert created["Password"] == "secret"
 
 
-def test_no_administrator_is_an_error(
+def test_an_account_that_cannot_sign_in_is_an_error(
     tmp_path: Path, secrets: list[Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A declared account that cannot administer stops the step before libraries."""
+    """A completed server rejects the declared password, which the operator must fix.
+
+    The server reports a finished startup wizard, so no bootstrap account can be
+    created and the step stops before libraries.
+    """
     server = _Jellyfin()
     server.authenticates = 401
     _patched(monkeypatch, server)
-    with pytest.raises(console.ApplyError, match="no admin Jellyfin"):
+    with pytest.raises(console.ApplyError, match="cannot sign in to Jellyfin as poly"):
         jellyfin.sync(_checkout(tmp_path), wait=lambda _s: None)
     assert not [call for call in server.calls if call[1].startswith("/Library")]

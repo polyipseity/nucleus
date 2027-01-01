@@ -25,10 +25,11 @@ __all__: tuple[str, ...] = ()
 
 @pytest.fixture(autouse=True)
 def _local_log_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Keep every Windows apply run log inside the test's temporary directory."""
+    """Keep every Windows apply run log and environment toggle inside the test."""
     monkeypatch.setattr(
         apply_module.runlog.env, "log_dir", lambda _root: tmp_path / "logs"
     )
+    monkeypatch.setenv(sudo.NONINTERACTIVE_ENV, "0")
 
 
 """The checkout root, three levels above this test module."""
@@ -522,7 +523,7 @@ def test_preflight_zero_min_free_skips_the_windows_space_probe(
     }
     apply_module._preflight(document, options)
     assert (
-        "health: disk space check disabled (--min-free-bytes 0)\n"
+        "health: disk space check disabled by --min-free-bytes 0\n"
         in capsys.readouterr().out
     )
 
@@ -734,6 +735,35 @@ def test_apply_threads_one_report_and_phase_stage_into_every_step(
     ]
 
 
+def test_a_converging_windows_apply_closes_with_done(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A successful Windows apply ends with the closing done line."""
+    _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
+    assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 0
+    out = capsys.readouterr().out
+    assert out.rstrip().endswith("apply: done")
+
+
+def test_a_failed_windows_apply_prints_no_done(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed Windows apply prints no closing done line."""
+
+    def services(*_args: object, **_kwargs: object) -> None:
+        """Fail the rebuild stage."""
+        raise apply_module._ApplyError("rebuild broke")
+
+    _failure_phases(monkeypatch, tmp_path, services=services)
+    assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 1
+    out = capsys.readouterr().out
+    assert "apply: done" not in out
+
+
 def test_a_service_step_receives_the_report_and_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -811,7 +841,7 @@ def test_a_hidden_service_failure_has_one_summary_and_console_only_tail(
     captured = capsys.readouterr()
     log = next((tmp_path / "logs").glob("apply-*.log"))
     content = log.read_text(encoding="utf-8")
-    summary = "rebuild: caddy: caddy --enabled true failed with exit status 3"
+    summary = "rebuild: caddy --enabled true failed with exit status 3"
     assert captured.err.count(summary) == 1
     assert captured.err.count("failed with exit status 3") == 1
     assert "exited with status" not in captured.err
@@ -823,6 +853,57 @@ def test_a_hidden_service_failure_has_one_summary_and_console_only_tail(
     assert content.count("line-one") == 0
     assert content.count("line-two") == 0
     assert f"see the full log: {log}" in captured.err
+
+
+def test_a_shown_failure_summary_names_the_log_after_a_comma(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A verbose stage's summary joins the log path with a comma, never a semicolon."""
+    completed = process.Completed(
+        argv=("caddy", "--enabled", "true"), returncode=3, stdout="", stderr=""
+    )
+
+    def fail(argv: object, *, report: object = None, stage: str = "") -> int:
+        """Raise the child failure a failing service step sees."""
+        del argv, report, stage
+        raise process.CommandFailed(completed)
+
+    def services(
+        *_args: object, report: stream.Report | None = None, stage: str = ""
+    ) -> None:
+        """Run one failing service through the real Windows service wrapper."""
+        assert report is not None
+        apply_module._service("caddy", "--enabled", "true", report=report, stage=stage)
+
+    _failure_phases(monkeypatch, tmp_path, services=services)
+    monkeypatch.setattr(apply_module.service_entries, "run", fail)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    arguments = Invocation("apply", ("--verbose=rebuild",), frozenset(), {})
+    assert apply_module.main(arguments) == 1
+    err = capsys.readouterr().err
+    log = next((tmp_path / "logs").glob("apply-*.log"))
+    assert f"rebuild: caddy --enabled true failed with exit status 3, log: {log}" in err
+
+
+def test_the_post_apply_summary_names_the_phase_and_step_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed post-apply entry names the failed step and the log once each."""
+    post_apply_entry = apply_module._post_apply
+    _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
+    monkeypatch.setattr(apply_module, "_post_apply", post_apply_entry)
+    monkeypatch.setattr(apply_module.service_entries, "run", lambda *_a, **_k: 1)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    arguments = Invocation("apply", ("--verbose=post-apply",), frozenset(), {})
+    assert apply_module.main(arguments) == 1
+    err = capsys.readouterr().err
+    log = next((tmp_path / "logs").glob("apply-*.log"))
+    assert f"apply: error: post-apply failed, log: {log}" in err
+    assert err.count("post-apply") == 1
 
 
 @pytest.mark.parametrize(

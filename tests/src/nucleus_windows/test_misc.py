@@ -20,7 +20,7 @@ _HOST_PLATFORM = sys.platform
 
 """The line a host with no 7-Zip CLI reports."""
 _NO_SEVEN_ZIP = (
-    "archiving-stack: error: warning — 7z.exe not found in PATH; "
+    "archiving-stack: error: warning — 7z.exe not found in PATH, "
     "archive extraction may fail.\n"
 )
 
@@ -112,7 +112,7 @@ def test_a_missing_cli_and_application_report_both_warnings(
     assert misc.check_archiving_stack() is False
     assert capsys.readouterr().err == (
         _NO_SEVEN_ZIP + f"archiving-stack: error: warning — 7-Zip not found in "
-        f"{tmp_path / 'Program Files'}; GUI archive handler may be unavailable.\n"
+        f"{tmp_path / 'Program Files'}, GUI archive handler may be unavailable.\n"
         + _WARNED
     )
 
@@ -361,8 +361,8 @@ def test_the_hub_is_created_with_both_junctions(
         (hub / "system", system, None, "rebuild"),
     ]
     assert capsys.readouterr().out == (
-        f"New-NucleusHub: created hub at '{hub}' (user -> '{user}', "
-        f"system -> '{system}')\n"
+        f"New-NucleusHub: created hub at '{hub}', user -> '{user}', "
+        f"system -> '{system}'\n"
     )
 
 

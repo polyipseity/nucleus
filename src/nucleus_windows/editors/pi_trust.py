@@ -46,12 +46,12 @@ def set_pi_project_trust(*, repo_root: Path, enabled: bool = True) -> None:
     empty, or when every entry is already trusted.
     """
     if not enabled:
-        _emit("Set-PiProjectTrust: disabled; skipping", None)
+        _emit("Set-PiProjectTrust: disabled, skipping", None)
         return
     trust_paths_file = repo_root / trust_pi.TRUST_PATHS
     if not trust_paths_file.exists():
         _emit(
-            f"Set-PiProjectTrust: trust-paths.json not found at {trust_paths_file}; "
+            f"Set-PiProjectTrust: trust-paths.json not found at {trust_paths_file}, "
             "skipping",
             Level.WARNING,
         )
@@ -67,7 +67,7 @@ def set_pi_project_trust(*, repo_root: Path, enabled: bool = True) -> None:
     for raw in raw_paths:
         canonical = trust_pi.canonical_path(raw, resolve_symlinks=False)
         if not canonical.is_dir():
-            _emit(f"Set-PiProjectTrust: skipping {canonical} (not a directory)", None)
+            _emit(f"Set-PiProjectTrust: skipping {canonical}, not a directory", None)
             continue
         if trust_data.get(str(canonical)) is not True:
             trust_data[str(canonical)] = True
@@ -80,7 +80,7 @@ def set_pi_project_trust(*, repo_root: Path, enabled: bool = True) -> None:
         _emit(f"Set-PiProjectTrust: {trust_path} - {error}", Level.WARNING)
         return
     _emit(
-        f"Set-PiProjectTrust: trusted {len(trust_data)} path(s) in {trust_path}",
+        f"Set-PiProjectTrust: trusted paths in {trust_path}: {len(trust_data)}",
         None,
     )
 

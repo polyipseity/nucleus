@@ -367,7 +367,7 @@ def _audit(
             payload_digest=harness_audit.digest(payload),
         )
     except (OSError, ValueError, console.SvcError, LogsError) as cause:
-        _warn(f"could not write the harness audit log ({cause})")
+        _warn(f"could not write the harness audit log, {cause}")
 
 
 def _describe(payload: str) -> tuple[str, str]:

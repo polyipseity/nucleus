@@ -110,7 +110,17 @@ def end_tree(
     if leads is None:
         return
     _signal_one(child, label=label, leads=leads, number=signal.SIGTERM)
-    time.sleep(grace)
+    grace_deadline = time.monotonic() + grace
+    while True:
+        remaining = grace_deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            time.sleep(remaining)
+        except KeyboardInterrupt:
+            # WHY: a second operator interrupt during cleanup must not skip the
+            # SIGKILL below or replace the first error the caller re-raises.
+            continue
     # WHY the lookup: `signal` omits SIGKILL on Windows, where this path never
     # runs, so the member is resolved by name on POSIX only.
     _signal_one(child, label=label, leads=leads, number=signal.Signals["SIGKILL"])

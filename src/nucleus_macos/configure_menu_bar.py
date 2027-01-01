@@ -97,7 +97,7 @@ def run(argv: Sequence[str]) -> int:
     _support.say(_LABEL, "hiding default menu bar items...")
     user = _support.console_user()
     if user is None:
-        _support.say(_LABEL, "skipped (no GUI session).")
+        _support.say(_LABEL, "skipped, no GUI session")
     else:
         for defaults_args, failure in _WRITES:
             completed = _support.run(

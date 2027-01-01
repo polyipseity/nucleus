@@ -151,7 +151,7 @@ def test_blocked_mount_warns_with_its_remedy(
     _provision(tmp_path, _LABELED, _NO_REPLICAS)
     err = capsys.readouterr().err
     assert "cloud-drives (clouds/GoogleDrive): warning" in err
-    assert "the last mount attempt was blocked (fskit-provider)" in err
+    assert "the last mount attempt was blocked, fskit-provider" in err
     assert "stale marker from the pre-rewrite era" in err
 
 

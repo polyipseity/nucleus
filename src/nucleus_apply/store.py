@@ -81,9 +81,9 @@ def audit(
 
 def _closures(*, report: stream.Report | None = None, stage: str = "health") -> None:
     """List the biggest closures overall and grouped by path prefix."""
-    console.say("nix store closures (top 20 by closure size)")
+    console.say("nix store closures, top 20 by closure size")
     if shutil.which("nix") is None:
-        console.error("nix unavailable; cannot audit store closures")
+        console.error("nix unavailable, cannot audit store closures")
     listing = stream.run(
         ("nix", "path-info", "--json-format", "1", "--json", "--all", "--closure-size"),
         display=stream.Display.LIVE,
@@ -97,14 +97,14 @@ def _closures(*, report: stream.Report | None = None, stage: str = "health") -> 
     )
     if not listing.ok:
         _fail_with_output(
-            "nix path-info --json --all --closure-size failed; "
+            "nix path-info --json --all --closure-size failed, "
             "output was streamed above"
         )
     parsed = _parsed(listing.stdout)
     sizes = _sizes(parsed)
     for path, size in _top(sizes, _TOP_CLOSURES):
         console.say(f"{_human_size(size)}\t{path}")
-    console.say("nix store closures (grouped by path prefix)")
+    console.say("nix store closures, grouped by path prefix")
     for prefix, total in _grouped(sizes):
         console.say(f"{_human_size(total)}\t{prefix}")
 
@@ -219,7 +219,7 @@ def _capture_generations(
         )
         if not listing.ok:
             _fail_with_output(
-                "darwin-rebuild --list-generations failed; output was streamed above"
+                "darwin-rebuild --list-generations failed, output was streamed above"
             )
         text = listing.stdout + listing.stderr
         return text, len(text.splitlines())
@@ -249,7 +249,7 @@ def _reclaim_hint(
     stage: str = "health",
 ) -> None:
     """Print how many generations the intersection retention policy could reclaim."""
-    console.say("generation reclaim hint (intersection retention)")
+    console.say("generation reclaim hint, intersection retention")
     keep = _whole(os.environ.get("NUCLEUS_GC_GENERATIONS_KEEP"), 7)
     age = os.environ.get("NUCLEUS_GC_EXPIRY") or "7d"
     captured = _capture_generations(prefix, report=report, stage=stage)
@@ -267,7 +267,7 @@ def _reclaim_hint(
     recent = [generation for generation, epoch in newest_first if epoch >= cutoff]
     kept = min(len(recent), keep)
     reclaimable = len(parsed) - kept
-    console.say(f"policy: keep newest {keep} AND newer than {age} (intersection)")
+    console.say(f"policy: keep newest {keep} AND newer than {age}, intersection")
     console.say(
         f"system generations: {len(parsed)} total, {kept} kept, {reclaimable} "
         "reclaimable via nucleus gc"
@@ -318,7 +318,7 @@ def _gc_roots(*, report: stream.Report | None = None, stage: str = "health") -> 
     """Print the store's GC roots bucketed by what keeps them alive."""
     console.say("gc roots by category")
     if shutil.which("nix-store") is None:
-        console.error("nix-store unavailable; cannot audit gc roots")
+        console.error("nix-store unavailable, cannot audit gc roots")
     listing = stream.run(
         ("nix-store", "--gc", "--print-roots"),
         display=stream.Display.LIVE,
@@ -332,7 +332,7 @@ def _gc_roots(*, report: stream.Report | None = None, stage: str = "health") -> 
     )
     if not listing.ok:
         _fail_with_output(
-            "nix-store --gc --print-roots failed; output was streamed above"
+            "nix-store --gc --print-roots failed, output was streamed above"
         )
     roots = listing.stdout.splitlines()
     for bucket in _BUCKETS:
@@ -362,7 +362,7 @@ def _bucket(path: str) -> str:
 
 def _stale_results(root: Path) -> None:
     """Report every ``result`` symlink left in the checkout, and warn on non-symlinks."""
-    console.say("stale result symlinks (repo scan)")
+    console.say("stale result symlinks, repo scan")
     stale = 0
     for path in _results(root):
         if path.is_symlink():
@@ -395,12 +395,12 @@ def _builder_store(
     stage: str = "health",
 ) -> None:
     """Report the linux-builder's own store on macOS, starting the builder when needed."""
-    console.say("linux-builder vm store (MacBook only)")
+    console.say("linux-builder vm store, MacBook only")
     if platform.system() != "Darwin":
-        console.say("skipped (not macOS)")
+        console.say("skipped, not macOS")
         return
     if shutil.which("ssh") is None:
-        console.error("ssh unavailable; cannot audit linux-builder store")
+        console.error("ssh unavailable, cannot audit linux-builder store")
     started = _start_builder(root, report=report, stage=stage)
     try:
         if not _builder_ready(root, prefix, report=report, stage=stage):
@@ -423,13 +423,13 @@ def _start_builder(
     if _builder(root, "status", report=report, stage=stage).ok:
         return False
     console.notice(
-        "starting linux-builder for store audit (takes ~30-60s)...",
+        "starting linux-builder for store audit, takes ~30-60s...",
         label="linux-builder",
     )
     if _builder(root, "start", report=report, stage=stage).ok:
         return True
     console.warn(
-        "failed to start linux-builder; store audit may fail", label="linux-builder"
+        "failed to start linux-builder, store audit may fail", label="linux-builder"
     )
     return False
 
@@ -441,11 +441,11 @@ def _builder(
     report: stream.Report | None = None,
     stage: str = "health",
 ) -> process.Completed:
-    """Run one ``svc`` action against the linux-builder instance."""
+    """Run one ``svc`` action against the linux-builder instance unlabelled."""
     return stream.run(
         command_argv(root / "src", "svc", action, "linux-builder"),
         display=stream.Display.LIVE,
-        label=_LABEL,
+        label="",
         env=sudo.with_noninteractive_env({}),
         check=False,
         report=report,
@@ -477,7 +477,7 @@ def _builder_ready(
     if loaded.ok:
         return True
     console.say(
-        "linux-builder launchd job not running; attempting: sudo launchctl "
+        "linux-builder launchd job not running, attempting: sudo launchctl "
         f"kickstart -k system/{_BUILDER_LABEL}"
     )
     kicked = stream.run(
@@ -496,7 +496,7 @@ def _builder_ready(
     )
     if not kicked.ok:
         console.error(
-            "failed to start linux-builder; run 'sudo launchctl kickstart -k "
+            "failed to start linux-builder, run 'sudo launchctl kickstart -k "
             f"system/{_BUILDER_LABEL}' then retry"
         )
     return True
@@ -527,10 +527,10 @@ def _ssh_store(*, report: stream.Report | None = None, stage: str = "health") ->
         if listing.ok:
             return listing.stdout
         if attempt < 3:
-            console.say(f"linux-builder ssh attempt {attempt} failed; retrying in 5s")
+            console.say(f"linux-builder ssh attempt {attempt} failed, retrying in 5s")
             time.sleep(5)
     _fail_with_output(
-        "linux-builder store audit failed after 3 attempts; output was streamed above"
+        "linux-builder store audit failed after 3 attempts, output was streamed above"
     )
     return ""
 

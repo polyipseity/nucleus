@@ -318,7 +318,7 @@ def _write(path: Path, document: JSON) -> None:
     # deployed file from a user-owned one.
     if target.exists() and not os.access(target, os.W_OK):
         raise console.ConfigError(
-            f"{target} is read-only; refusing to overwrite a deployed file"
+            f"{target} is read-only, refusing to overwrite a deployed file"
         )
     try:
         fs.write_text_atomic(target, pretty(document) + "\n")

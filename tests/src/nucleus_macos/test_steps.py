@@ -312,7 +312,7 @@ def test_finder_sidebar_reports_a_failed_listing_probe(
     )
     with pytest.raises(_support.ActivationError):
         finder_sidebar.run((document, "jq", str(mysides), "Projects", "1"))
-    assert "mysides list failed (exit 3: segmentation fault)" in capsys.readouterr().err
+    assert "mysides list failed, exit 3: segmentation fault" in capsys.readouterr().err
 
 
 def test_finder_sidebar_keeps_a_managed_user_named_favorite(
@@ -418,7 +418,7 @@ def test_relaunch_desktop_services_reports_a_failed_id(
     document = json.dumps([])
     with pytest.raises(_support.ActivationError):
         relaunch_desktop_services.run((document, "jq", str(mysides)))
-    assert "/usr/bin/id -u produced no value (exit 1): no such user" in (
+    assert "/usr/bin/id -u produced no value, exit 1: no such user" in (
         capsys.readouterr().err
     )
 

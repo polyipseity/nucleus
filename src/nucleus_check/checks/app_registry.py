@@ -60,7 +60,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
         errors += _icon_rules(context, apps, icon_kinds)
     if errors:
         report.print_step_error(
-            context, f"app registry validation failed with {errors} error(s)"
+            context, f"app registry validation failed, error count {errors}"
         )
         return 1
     report.print_step_message(context, "app registry validation passed.")
@@ -190,7 +190,7 @@ def _host_rules(
                 report.print_step_error(
                     context,
                     f"apps.json: '{name}' host '{host_name}' autostartEnabled must "
-                    f"be boolean (got '{enabled}')",
+                    f"be boolean, got '{enabled}'",
                 )
                 errors += 1
             if kind != "missing" and kind not in kinds:

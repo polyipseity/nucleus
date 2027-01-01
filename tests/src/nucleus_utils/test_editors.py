@@ -163,7 +163,7 @@ def test_a_corrupt_file_is_replaced_from_the_repo_source(
     (base / "chatLanguageModels.json").write_text("{ this is not valid json ")
     assert invoke_utils(editors, _arguments(repo, base)) == 0
     assert _models(base) == _REPO_MODELS
-    assert "is not valid JSON; replacing from repo source." in capsys.readouterr().err
+    assert "is not valid JSON, replacing from repo source" in capsys.readouterr().err
 
 
 def test_an_absent_file_is_copied_verbatim(
@@ -407,7 +407,7 @@ def test_an_extension_directory_that_is_a_symlink_is_refused(
     (channel / "extensions").symlink_to(elsewhere)
     assert _sync_extensions("sync-cursor-extensions", store) == 1
     assert (
-        f"Cursor extensions: {channel / 'extensions'} is a symlink; "
+        f"Cursor extensions: {channel / 'extensions'} is a symlink, "
         "remove it, recreate a directory, and re-apply"
     ) in capsys.readouterr().err
 

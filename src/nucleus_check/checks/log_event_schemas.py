@@ -56,7 +56,7 @@ def run(context: StepContext, paths: tuple[str, ...]) -> int:
                 errors += 1
     if errors:
         report.print_step_error(
-            context, f"log event schema validation failed with {errors} error(s)"
+            context, f"log event schema validation failed, error count {errors}"
         )
         return 1
     report.print_step_message(context, "log event schema validation passed.")

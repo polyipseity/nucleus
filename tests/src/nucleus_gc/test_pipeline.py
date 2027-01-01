@@ -202,7 +202,7 @@ def test_failed_steps_are_summarised_and_exit_nonzero(
     assert _run(*arguments) == 1
     captured = capsys.readouterr()
     assert captured.err.splitlines() == [
-        "gc: warning: nix-collect-garbage exited 1 (expiry=7d)",
+        "gc: warning: nix-collect-garbage exited 1, expiry 7d",
         "gc: warning: vm-artifacts exited 2",
         "gc: warning: logs exited 3",
         "gc: error: failed steps: nix-collect-garbage (expiry=7d), vm-artifacts, logs",
@@ -361,6 +361,23 @@ def test_root_scheduler_forwards_its_flags_to_the_user_pass(
         "NUCLEUS_NONINTERACTIVE=1",
     )
     assert dispatch[11:] == command_argv(repo / "src", "gc", *arguments)
+
+
+def test_user_pass_child_keeps_its_own_gc_label(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dispatched gc pass runs unlabelled so its own lines stand once."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
+    labels: list[object] = []
+
+    def run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the child label and answer success."""
+        labels.append(options["label"])
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(cli.stream, "run", run)
+    assert cli._dispatch_user(repo, (), ("sudo", "-n")) == 0
+    assert labels == [""]
 
 
 def test_dispatched_pass_keeps_a_spaced_argument_whole(

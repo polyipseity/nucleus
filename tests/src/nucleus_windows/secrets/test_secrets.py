@@ -74,7 +74,7 @@ def test_the_type_error_names_the_offending_type(line: str, got: str) -> None:
     """A caller reading the failure learns which type it actually passed."""
     expected = (
         "ConvertFrom-SshEd25519PublicKeyToAgePubKey: input must be an "
-        f"ssh-ed25519 public key line; got '{got}'."
+        f"ssh-ed25519 public key line, got '{got}'."
     )
     with pytest.raises(ssh_age.SshAgeError) as error:
         ssh_age.age_recipient(line)
@@ -217,7 +217,7 @@ def test_a_missing_host_key_only_warns(
     assert paths["sops_yaml_path"].read_text(encoding="utf-8") == _SOPS_YAML
     err = capsys.readouterr().err
     assert (
-        f"sops: warning: {paths['host_key']} not found; "
+        f"sops: warning: {paths['host_key']} not found, "
         "skipping machine age key auto-registration."
     ) in err
 
@@ -234,7 +234,7 @@ def test_an_already_registered_key_skips_rewrapping(
     _register(paths)
     assert paths["sops_yaml_path"].read_text(encoding="utf-8") == registered
     assert (
-        "machine age key already registered in .sops.yaml; skipping auto-registration."
+        "machine age key already registered in .sops.yaml, skipping auto-registration."
     ) in capsys.readouterr().out
 
 
@@ -244,7 +244,7 @@ def test_a_missing_marker_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(host_age_key.HostAgeKeyError) as raised:
         _register(paths)
     assert str(raised.value) == (
-        "sops: ERROR — .sops.yaml marker comment not found; "
+        "sops: ERROR — .sops.yaml marker comment not found, "
         "cannot insert machine age key.  "
         f"Expected: '{_MARKER}'.  "
         "Ensure the marker is present in .sops.yaml."
@@ -260,7 +260,7 @@ def test_a_failed_insertion_is_an_error(
     with pytest.raises(host_age_key.HostAgeKeyError) as raised:
         _register(paths)
     assert str(raised.value) == (
-        "sops: ERROR — failed to insert machine age key into .sops.yaml; "
+        "sops: ERROR — failed to insert machine age key into .sops.yaml, "
         "verify the marker comment is present and the file encoding is UTF-8."
     )
 
@@ -1137,8 +1137,8 @@ def test_a_rotated_fingerprint_flushes_the_agent(
     _sync(paths)
     assert calls == [("/usr/bin/ssh-add", "-D")]
     assert (
-        "  Flushed SSH agent due to key rotation "
-        f"(SHA256:old -> {_PUBLIC_FINGERPRINT})" in capsys.readouterr().out
+        "  Flushed SSH agent due to key rotation, "
+        f"SHA256:old -> {_PUBLIC_FINGERPRINT}" in capsys.readouterr().out
     )
 
 
@@ -1519,15 +1519,15 @@ def test_a_materialized_tree_passes_every_check(
         "verification: [1/5] checking secret materialization...\n"
         "verification: [1/5] materialization sanity: OK\n"
         "verification: [2/5] checking GPG key presence...\n"
-        f"verification: [2/5] GPG key presence: OK ({_MANAGED_FPR})\n"
+        f"verification: [2/5] GPG key presence: OK, {_MANAGED_FPR}\n"
         "verification: [3/5] checking GPG recipient registration in all SOPS "
         "files...\n"
         "verification: [3/5] GPG SOPS recipient check: OK\n"
         "verification: [4/5] checking personal SSH age recipient registration in "
         "all SOPS files...\n"
-        f"verification: [4/5] SSH age SOPS recipient check: OK ({_RECIPIENT})\n"
+        f"verification: [4/5] SSH age SOPS recipient check: OK, {_RECIPIENT}\n"
         "verification: [5/5] checking machine SSH host key...\n"
-        f"verification: [5/5] machine SSH host key: present ({paths['host_key']})\n"
+        f"verification: [5/5] machine SSH host key: present, {paths['host_key']}\n"
         "verification: post-apply secret verification passed.\n"
     )
 
@@ -1678,7 +1678,7 @@ def test_a_directory_is_not_a_private_key(
         )
     assert str(raised.value) == (
         f"verification: ERROR — managed SSH private key at '{paths['ssh_dir']}' does "
-        "not exist or is not a regular file; fix the SOPS value or re-run the secret "
+        "not exist or is not a regular file, fix the SOPS value or re-run the secret "
         "materialization."
     )
 
@@ -1698,8 +1698,8 @@ def test_a_public_key_file_is_rejected_before_the_probe(
         )
     assert str(raised.value) == (
         f"verification: ERROR — managed SSH private key at "
-        f"'{paths['public_key']}' does not start with an OpenSSH private key header "
-        f"(found: '{_SSH_KEY}'); ssh-keygen -l would accept a public key file here, "
+        f"'{paths['public_key']}' does not start with an OpenSSH private key header, "
+        f"found: '{_SSH_KEY}', ssh-keygen -l would accept a public key file here, "
         "so this is rejected before the probe. Fix the SOPS value or re-run the "
         "secret materialization."
     )
@@ -1719,8 +1719,8 @@ def test_an_unparsable_key_reports_the_probe_diagnostic(
         )
     assert str(raised.value) == (
         f"verification: ERROR — managed SSH private key at "
-        f"'{paths['private_key']}' is not a valid OpenSSH private key (ssh-keygen -l "
-        "reported no fingerprint, so OpenSSH cannot read it): invalid format; fix "
+        f"'{paths['private_key']}' is not a valid OpenSSH private key, ssh-keygen -l "
+        "reported no fingerprint, so OpenSSH cannot read it: invalid format, fix "
         "the SOPS value or re-run the secret materialization."
     )
 
@@ -1762,7 +1762,7 @@ def test_a_probe_that_does_not_exit_is_an_error(
         )
     assert str(raised.value) == (
         f"verification: ERROR — ssh-keygen did not exit within 15 s while probing "
-        f"managed SSH private key '{paths['private_key']}'; refusing to continue, "
+        f"managed SSH private key '{paths['private_key']}', refusing to continue, "
         "because an unbounded wait would stall apply."
     )
 
@@ -1778,7 +1778,7 @@ def test_an_empty_gpg_manifest_is_an_error(
     with pytest.raises(verification.SecretVerificationError) as raised:
         _verify(paths)
     assert str(raised.value) == (
-        "verification: ERROR — managed-gpg-keys manifest is empty; gpg-import may "
+        "verification: ERROR — managed-gpg-keys manifest is empty, gpg-import may "
         "have failed."
     )
 
@@ -1817,7 +1817,7 @@ def test_an_unregistered_gpg_recipient_is_an_error(
     with pytest.raises(verification.SecretVerificationError) as raised:
         _verify(paths)
     assert str(raised.value) == (
-        "verification: ERROR — GPG SOPS decryption check failed for: alpha.yml; "
+        "verification: ERROR — GPG SOPS decryption check failed for: alpha.yml, "
         "managed GPG key may not be registered in .sops.yaml."
     )
 
@@ -1836,7 +1836,7 @@ def test_an_unregistered_age_recipient_is_an_error(
         _verify(paths)
     assert str(raised.value) == (
         "verification: ERROR — personal SSH key age-backend SOPS decryption check "
-        "failed for: system.yml; SSH key may not be registered in .sops.yaml as "
+        "failed for: system.yml, SSH key may not be registered in .sops.yaml as "
         "an age recipient."
     )
 
@@ -1854,7 +1854,7 @@ def test_a_missing_machine_host_key_only_warns(
     captured = capsys.readouterr()
     assert "verification: post-apply secret verification passed." in captured.out
     assert (
-        f"verification: warning: {paths['host_key']} missing; this machine cannot be "
+        f"verification: warning: {paths['host_key']} missing, this machine cannot be "
         "the primary SOPS age recipient until the host key is registered in "
         ".sops.yaml.\n"
     ) in captured.err

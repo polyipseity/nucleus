@@ -328,7 +328,7 @@ def _dispatch(parsed: Parsed) -> int:
                 sys.stdout.write(name + "\n")
             return 0
         raise core_cli.UsageError(
-            "missing action (append, expire, gc, label, provision-tree, rotate, show, stats, tail)",
+            "missing action, append, expire, gc, label, provision-tree, rotate, show, stats, tail",
             core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         )
     action = parsed.command[0]
@@ -365,7 +365,7 @@ def _tree(parsed: Parsed) -> tree.Tree:
 def _require_scope(scope: str) -> None:
     """Refuse a scope the log roots do not carry, before any arm reads it."""
     if scope not in context.SCOPES:
-        raise console.LogsError(f"unknown scope '{scope}' (expected user or system)")
+        raise console.LogsError(f"unknown scope '{scope}', expected user or system")
 
 
 def _run(action: str, parsed: Options) -> int:

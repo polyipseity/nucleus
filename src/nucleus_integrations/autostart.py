@@ -549,7 +549,7 @@ def _report_manual(current: State, enabled: bool) -> None:
     if not enabled:
         return
     if current.actual == "enabled":
-        console.say(f"{key}: system extension present (approved).", label="autostart")
+        console.say(f"{key}: system extension present, approved", label="autostart")
         return
     message = current.approval or (
         "system extension not yet approved — enable it in System Settings → "

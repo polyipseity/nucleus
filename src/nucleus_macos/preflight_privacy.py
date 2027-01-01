@@ -37,7 +37,7 @@ def run(argv: Sequence[str]) -> int:
     else:
         _support.warn(
             NAME,
-            f"privacy preflight probe failed unexpectedly ({detail}); "
-            "continuing with best-effort defaults writes.",
+            f"privacy preflight probe failed unexpectedly, {detail}, "
+            "continuing with best-effort defaults writes",
         )
     return 0

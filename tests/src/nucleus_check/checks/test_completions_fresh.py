@@ -280,7 +280,7 @@ def test_a_cached_ok_result_is_reused(
     assert completions_fresh._manifest_matches(context) is True
 
     out, _ = _lines(capsys)
-    assert any(line.endswith("(reused)") for line in out)
+    assert any(line.endswith(", reused") for line in out)
 
 
 def test_a_cached_stale_result_fails(
@@ -327,7 +327,7 @@ def test_a_built_manifest_that_matches_passes(
     assert completions_fresh._manifest_matches(context) is True
 
     out, _ = _lines(capsys)
-    assert any(line.endswith("(built)") for line in out)
+    assert any(line.endswith(", built") for line in out)
     assert (
         (context.wave / "nucleus-apps-manifest.result")
         .read_text(encoding="utf-8")
@@ -771,7 +771,7 @@ def test_a_context_dependent_provider_without_a_service_is_skipped(
     out, err = _lines(capsys)
     assert err == []
     assert any(
-        "nucleus demo: skipped provider (no service answers --list-endpoints)" in line
+        "nucleus demo: skipped provider, no service answers --list-endpoints:" in line
         for line in out
     )
 
@@ -791,7 +791,7 @@ def test_a_provider_with_no_concrete_words_value_is_named(
     out, err = _lines(capsys)
     assert err == []
     assert any(
-        "nucleus demo: skipped provider (no concrete $words value)" in line
+        "nucleus demo: skipped provider, no concrete $words value:" in line
         for line in out
     )
 

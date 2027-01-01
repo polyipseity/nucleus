@@ -247,7 +247,7 @@ def _darwin_running_ids() -> tuple[str, ...]:
         )
         if not completed.ok:
             console.error(
-                "tart list --format json failed; upgrade Tart to a release that "
+                "tart list --format json failed, upgrade Tart to a release that "
                 "supports --format json"
             )
         names.extend(_tart_running_names(completed.stdout))

@@ -165,7 +165,7 @@ def run(
     # hard-errors, because that is a broken install rather than a deliberate one.
     if not _PROVIDER_LIB.is_file():
         _support.notice(
-            _LABEL, "build skipped: fuse-t absent (install the Homebrew cask fuse-t)"
+            _LABEL, "build skipped: fuse-t absent, install the Homebrew cask fuse-t"
         )
         return 0
     try:
@@ -179,12 +179,12 @@ def run(
         identity = provider_identity(PROVIDER_ROOT, provider_version(PROVIDER_ROOT))
     except ProviderError as cause:
         _support.fail(_LABEL, str(cause))
-    _support.say(_LABEL, f"building from source: {reason} (log: {LOG_FILE})")
+    _support.say(_LABEL, f"building from source: {reason}, log {LOG_FILE}")
     code = _build(build, digest, identity, report=report, stage=stage)
     if code != 0:
-        _support.error(_LABEL, f"BUILD FAILED (exit {code}); see {LOG_FILE.resolve()}")
+        _support.error(_LABEL, f"BUILD FAILED, exit {code}, see {LOG_FILE.resolve()}")
         return code
-    _support.say(_LABEL, f"build complete; log at {LOG_FILE.resolve()}")
+    _support.say(_LABEL, f"build complete, log at {LOG_FILE.resolve()}")
     return 0
 
 
@@ -305,14 +305,14 @@ def provider_version(provider_root: Path) -> str:
         lines = pkgconfig.read_text(encoding="utf-8").splitlines()
     except OSError as cause:
         raise ProviderError(
-            f"fuse-t pkg-config file cannot be read ({pkgconfig}): {cause}"
+            f"fuse-t pkg-config file cannot be read, {pkgconfig}: {cause}"
         ) from cause
     for line in lines:
         if line.startswith("Version:"):
             version = line.removeprefix("Version:").strip()
             if version:
                 return version
-    raise ProviderError(f"fuse-t pkg-config file carries no Version line ({pkgconfig})")
+    raise ProviderError(f"fuse-t pkg-config file carries no Version line, {pkgconfig}")
 
 
 def _provider_files(root: Path) -> list[Path]:
@@ -397,7 +397,7 @@ def _build(
         try:
             shutil.copytree(build.source, tree, symlinks=True)
         except OSError as cause:
-            _support.fail(_LABEL, f"cannot copy {build.source} into {tree} ({cause}).")
+            _support.fail(_LABEL, f"cannot copy {build.source} into {tree}, {cause}.")
         _support.make_writable(tree, _LABEL, False)
         _support.create_directory(LOG_FILE.parent, _LABEL, False)
         code = _stages(
@@ -475,7 +475,7 @@ def _stages(
     CoreFoundation and fails on the nfconv calls.
     """
     with LOG_FILE.open("a", encoding="utf-8") as log:
-        _status(log, f"build started (provider {identity}, digest {digest})")
+        _status(log, f"build started, provider {identity}, digest {digest}")
         _status(log, "patching...")
         patches = (
             build.crypto_patch,
@@ -543,8 +543,8 @@ def _configure(tree: Path, source: Path) -> Path:
     configure = tree / "configure"
     if not configure.is_file() or not os.access(configure, os.X_OK):
         raise BuildError(
-            f"configure is missing or not executable at {configure} "
-            f"(downloaded source {source})"
+            f"configure is missing or not executable at {configure}, "
+            f"downloaded source {source}"
         )
     return configure
 

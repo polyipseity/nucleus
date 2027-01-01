@@ -135,15 +135,15 @@ def _refuse_elevated(options: Options) -> None:
     if current_host() == Host.WINDOWS:
         if privilege.is_administrator():
             console.error(
-                "this script must not be run as Administrator. Run as a regular "
-                "user (elevation is managed internally when needed)."
+                "this script must not be run as Administrator, run as a regular "
+                "user, elevation is managed internally when needed"
             )
         return
     geteuid = getattr(os, "geteuid", None)
     if geteuid is not None and geteuid() == 0:
         console.error(
-            "this command must not be run as root. Run as a regular user "
-            "(sudo is used internally when needed)."
+            "this command must not be run as root, run as a regular user, "
+            "sudo is used internally when needed"
         )
 
 

@@ -55,7 +55,7 @@ def run(argv: Sequence[str]) -> int:
         # that cannot be removed now is not a configuration failure.
         _support.warn(
             _LABEL,
-            f"failed to clear cached state at {cache} (user may need manual restart).",
+            f"failed to clear cached state at {cache}, the user may need a manual restart",
         )
         return 0
     _support.say(_LABEL, f"cleared cached application state from {cache}")

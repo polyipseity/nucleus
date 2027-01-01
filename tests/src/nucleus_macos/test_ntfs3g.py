@@ -418,8 +418,7 @@ def test_an_absent_provider_skips_the_build(
     )
     assert build_ntfs3g.run((json.dumps(_document(tmp_path)),)) == 0
     assert (
-        "ntfs-3g: [notice] build skipped: fuse-t absent "
-        "(install the Homebrew cask fuse-t)"
+        "ntfs-3g: [notice] build skipped: fuse-t absent, install the Homebrew cask fuse-t"
     ) in capsys.readouterr().out
 
 
@@ -545,7 +544,7 @@ def test_a_failing_stage_stops_the_build_and_records_nothing(
     assert build_ntfs3g.run((json.dumps(_document(tmp_path)),)) == 3
     assert len(stages.calls) == 2
     assert record.read_text(encoding="utf-8") == before
-    assert "ntfs-3g: error: BUILD FAILED (exit 3); see " in capsys.readouterr().err
+    assert "ntfs-3g: error: BUILD FAILED, exit 3, see " in capsys.readouterr().err
 
 
 def test_exec_drops_inherited_developer_dir_and_serves_eof_without_a_patch(

@@ -150,8 +150,8 @@ def test_rotate_dry_run_reports_the_settings(
         == 0
     )
     assert capsys.readouterr().out == (
-        f"logs: [dry-run] would rotate logs in '{logs_dir}' larger than 1024 bytes "
-        "(keeping 2 archives, compress=true)\n"
+        f"logs: [dry-run] would rotate logs in '{logs_dir}' larger than 1024 bytes, "
+        "keeping 2 archives, compress=true\n"
     )
     assert live.read_bytes() == b"x" * 2048
 
@@ -182,9 +182,9 @@ def test_rotate_falls_back_with_a_warning(
     assert _invoke(["rotate", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert captured.err.startswith(
-        "logs: warning: repo root unresolvable; using the built-in maxSize default"
+        "logs: warning: repo root unresolvable, using the built-in maxSize default"
     )
-    assert "larger than 10000000 bytes (keeping 4 archives, compress=true)" in (
+    assert "larger than 10000000 bytes, keeping 4 archives, compress=true" in (
         captured.out
     )
 

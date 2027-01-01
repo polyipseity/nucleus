@@ -60,8 +60,8 @@ def run(
             raise console.SvcError(f"logs: {row.instance} — {row.error}")
         if row.row_class == "pseudo":
             console.warn(
-                f"{row.instance} — no instances found "
-                f"(prefix '{_text(row.entry, 'service')}')"
+                f"{row.instance} — no instances found, "
+                f"prefix '{_text(row.entry, 'service')}'"
             )
             continue
         _one_log(document, row, qualifier, lines, raw, since, sudo_prefix=sudo_prefix)
@@ -159,7 +159,7 @@ def _one_log(
         if not _show_files(document, row.key, lines, raw, qualifier):
             if row.row_class == "configured":
                 console.warn(
-                    f"{row.instance} — no log files found (configured but not loaded)"
+                    f"{row.instance} — no log files found, configured but not loaded"
                 )
             else:
                 console.warn(f"{row.instance} — no log files found")
@@ -169,13 +169,13 @@ def _one_log(
         if not _show_journald(unit, lines, raw, since, sudo_prefix=prefix):
             if row.row_class == "configured":
                 console.warn(
-                    f"{row.instance} — no journald logs (configured but not loaded)"
+                    f"{row.instance} — no journald logs, configured but not loaded"
                 )
             else:
                 console.warn(f"{row.instance} — no journald logs")
         return
     if row.row_class == "configured":
-        console.warn(f"{row.instance} — no journald logs (configured but not loaded)")
+        console.warn(f"{row.instance} — no journald logs, configured but not loaded")
     elif not _show_files(document, row.key, lines, raw, qualifier):
         console.warn(f"{row.instance} — no log files found")
 

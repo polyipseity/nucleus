@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import process, repo, stream
+from nucleus.core.command import command_argv
 from nucleus_windows import misc, post_apply, service_entries
 
 """Public API of this test module (empty)."""
@@ -92,6 +93,33 @@ def test_post_apply_accepts_all_bare_switches_together(
     assert options.replica_sync
     assert options.vm_setup
     assert options.no_vm_sync
+
+
+def test_post_apply_fails_the_entry_when_a_step_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed post-apply step answers non-zero instead of reading as a success."""
+    monkeypatch.setattr(post_apply, "post_apply", lambda *_args, **_options: ("gc",))
+    assert service_entries.post_apply_main(("--repo-root", str(tmp_path))) == 1
+
+
+def test_the_verification_step_runs_the_verify_verb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The verification step asks ``nucleus svc verify`` instead of bare help."""
+    seen: list[tuple[str, ...]] = []
+
+    def fake_child(
+        argv: tuple[str, ...], *, report: stream.Report | None, stage: str
+    ) -> process.Completed:
+        """Record the child argv and answer the inactive-service status."""
+        del report, stage
+        seen.append(argv)
+        return process.Completed(argv=argv, returncode=1, stdout="", stderr="")
+
+    monkeypatch.setattr(service_entries, "_run_post_apply_child", fake_child)
+    assert service_entries._run_step("svc", tmp_path) is False
+    assert seen == [command_argv(tmp_path / "src", "svc", "verify")]
 
 
 @pytest.mark.parametrize(
@@ -1392,7 +1420,7 @@ def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(
         lambda _src, *_args: (
             sys.executable,
             "-c",
-            "import sys; sys.stdout.write('post-apply-child\\n')",
+            "import sys; sys.stdout.write('gc: 2 paths collected\\n')",
         ),
     )
     log = tmp_path / "apply.log"
@@ -1406,10 +1434,11 @@ def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(
     captured_out = capsys.readouterr()
     assert captured["step"] is True
     assert captured["gc_status"] == 0
-    assert "post-apply-child" not in captured_out.out
+    assert "gc: 2 paths collected" not in captured_out.out
     assert "running" not in captured_out.out + captured_out.err
     hidden_log = log.read_text(encoding="utf-8")
-    assert hidden_log.count("post-apply: post-apply-child") == 2
+    assert hidden_log.count("gc: 2 paths collected") == 2
+    assert "post-apply: gc:" not in hidden_log
 
     shown_log = tmp_path / "shown.log"
     shown = stream.Report(frozenset({"post-apply"}), shown_log)
@@ -1420,7 +1449,8 @@ def test_post_apply_child_uses_report_and_stage_for_hidden_and_shown_stages(
         == 0
     )
     captured_out = capsys.readouterr()
-    assert captured_out.out.count("post-apply: post-apply-child") == 2
+    assert captured_out.out.count("gc: 2 paths collected") == 2
+    assert "post-apply: gc:" not in captured_out.out
     assert "running" not in captured_out.out + captured_out.err
     assert sys.executable not in captured_out.out + captured_out.err
     assert shown_log.read_text(encoding="utf-8") == ""

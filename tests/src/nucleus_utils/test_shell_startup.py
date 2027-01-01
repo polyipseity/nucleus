@@ -142,11 +142,11 @@ _BANNED_EXPECTED: Mapping[str, str] = {
     "npm": (
         "nucleus: shell: error: system-wide npm is not used in this environment.\n"
         "         Use bun equivalents instead:\n"
-        "         - bun install     (install packages)\n"
-        "         - bun add <pkg>   (add a dependency)\n"
-        "         - bun x <cmd>     (run one-shot package commands, replaces npx)\n"
-        "         - bun run         (run package.json scripts)\n"
-        "         Shell shortcuts -n* (bun) also work.\n"
+        "         - bun install     install packages\n"
+        "         - bun add <pkg>   add a dependency\n"
+        "         - bun x <cmd>     run one-shot package commands, replacing npx\n"
+        "         - bun run         run package.json scripts\n"
+        "         Shell shortcuts -n* for bun also work.\n"
     ),
     "npx": (
         "nucleus: shell: error: system-wide npx is not used in this environment.\n"
@@ -155,8 +155,8 @@ _BANNED_EXPECTED: Mapping[str, str] = {
     "node": (
         "nucleus: shell: error: system-wide Node.js is not used in this environment.\n"
         "         Use bun as the JavaScript runtime instead:\n"
-        "         - bun <script>   (run a script)\n"
-        "         - bun run        (run package.json scripts)\n"
+        "         - bun <script>   run a script\n"
+        "         - bun run        run package.json scripts\n"
     ),
     "corepack": (
         "nucleus: shell: error: corepack is not used in this environment.\n"
@@ -177,31 +177,31 @@ _DEV_TOOL_WARNINGS: Mapping[str, str] = {
     "bun": (
         "nucleus: shell: warning: managed bun is unavailable right now.\n"
         "         For development, use one of these managed entrypoints:\n"
-        "         - Enter a project directory with .envrc "
-        "(direnv auto-loads the devShell)\n"
+        "         - Enter a project directory with .envrc, "
+        "direnv auto-loads the devShell\n"
         "         - Or use the user-scoped default toolchain installed by "
         "nucleus apply\n"
-        "         Shell shortcuts -n* (bun) also work inside a devShell.\n"
+        "         Shell shortcuts -n* for bun also work inside a devShell.\n"
     ),
     "cargo": (
         "nucleus: shell: warning: managed cargo is unavailable right now.\n"
         "         For Rust development, use one of these managed entrypoints:\n"
-        "         - Enter a project directory with .envrc "
-        "(direnv auto-loads the devShell)\n"
+        "         - Enter a project directory with .envrc, "
+        "direnv auto-loads the devShell\n"
         "         - Or add a rust-toolchain.toml file to this directory\n"
     ),
     "rustc": (
         "nucleus: shell: warning: managed rustc is unavailable right now.\n"
         "         For Rust development, use one of these managed entrypoints:\n"
-        "         - Enter a project directory with .envrc "
-        "(direnv auto-loads the devShell)\n"
+        "         - Enter a project directory with .envrc, "
+        "direnv auto-loads the devShell\n"
         "         - Or add a rust-toolchain.toml file to this directory\n"
     ),
     "uv": (
         "nucleus: shell: warning: managed uv is unavailable right now.\n"
         "         For Python development, use one of these managed entrypoints:\n"
-        "         - Enter a project directory with .envrc "
-        "(direnv auto-loads the devShell)\n"
+        "         - Enter a project directory with .envrc, "
+        "direnv auto-loads the devShell\n"
         "         - Or use the user-scoped default toolchain installed by "
         "nucleus apply\n"
     ),
@@ -211,26 +211,26 @@ _DEV_TOOL_WARNINGS: Mapping[str, str] = {
 _PYTHON_BAN = (
     "nucleus: shell: error: system-wide Python is banned to prevent accidental modifications.\n"
     "         Use one of these approaches instead:\n"
-    "         - nix develop     (activate project devShell with scoped Python)\n"
-    "         - uv run <cmd>    (run Python via uv package manager)\n"
-    "         - uv venv         (create per-project venv managed by uv)\n"
-    "         - ./venv/bin/python (use pre-existing project venv)\n"
+    "         - nix develop, activate project devShell with scoped Python\n"
+    "         - uv run <cmd>, run Python via uv package manager\n"
+    "         - uv venv, create per-project venv managed by uv\n"
+    "         - ./venv/bin/python, use pre-existing project venv\n"
 )
 
 """Exact pip ban message."""
 _PIP_BAN = (
     "nucleus: shell: error: system-wide pip is banned to prevent breaking system dependencies.\n"
-    "         pip is allowed only with an active virtual environment "
-    "(VIRTUAL_ENV or CONDA_PREFIX).\n"
+    "         pip is allowed only with an active virtual environment, "
+    "VIRTUAL_ENV or CONDA_PREFIX.\n"
     "         Use one of these approaches instead:\n"
-    "         - uv pip install  (use uv to manage project dependencies)\n"
-    "         - uv venv         (create per-project venv managed by uv)\n"
-    "         - ./venv/bin/pip  (use pre-existing project venv)\n"
+    "         - uv pip install, use uv to manage project dependencies\n"
+    "         - uv venv, create per-project venv managed by uv\n"
+    "         - ./venv/bin/pip, use pre-existing project venv\n"
 )
 
 """Exact error message when srt is absent."""
 _SRT_REQUIRED = (
-    "nucleus: shell: error: srt (sandbox-runtime) is required but not installed. "
+    "nucleus: shell: error: srt, the sandbox runtime, is required but not installed. "
     "Run 'nucleus apply' to install it.\n"
 )
 
@@ -361,12 +361,12 @@ def test_scrub_removes_dead_scalar_with_report_and_devshell_remedy() -> None:
     assert result.actions == (Unset("NIX_CC"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist, dropped: "
             f"NIX_CC={_DEAD_STORE}/bin/cc"
         ),
         (
-            "those devShell tools are gone; re-enter the devShell "
-            "(direnv reload, or exit and re-enter) to restore them."
+            "those devShell tools are gone, re-enter the devShell with direnv "
+            "reload or by exiting and re-entering to restore them."
         ),
     )
 
@@ -391,12 +391,12 @@ def test_scrub_scans_past_live_bare_entry_to_later_dead_path() -> None:
     assert result.actions == (Unset("NIX_FLAGS"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist, dropped: "
             f"NIX_FLAGS={_DEAD_STORE}/bin/ld"
         ),
         (
-            "those devShell tools are gone; re-enter the devShell "
-            "(direnv reload, or exit and re-enter) to restore them."
+            "those devShell tools are gone, re-enter the devShell with direnv "
+            "reload or by exiting and re-entering to restore them."
         ),
     )
 
@@ -455,12 +455,12 @@ def test_scrub_scans_past_nix_placeholder_to_later_dead_scalar() -> None:
     assert result.actions == (Unset("NIX_CFLAGS_COMPILE"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist, dropped: "
             f"NIX_CFLAGS_COMPILE={_DEAD_STORE}/b"
         ),
         (
-            "those devShell tools are gone; re-enter the devShell "
-            "(direnv reload, or exit and re-enter) to restore them."
+            "those devShell tools are gone, re-enter the devShell with direnv "
+            "reload or by exiting and re-entering to restore them."
         ),
     )
 
@@ -496,8 +496,8 @@ def test_scrub_filters_path_preserving_order_deduping_and_counting() -> None:
     assert result.actions == (Export("PATH", "/usr/bin:/bin:/usr/local/bin"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
-            "PATH (1 of 6 entries)"
+            "this shell inherited nix store paths that no longer exist, dropped: "
+            "PATH, 1 of 6 entries"
         ),
     )
 
@@ -510,8 +510,8 @@ def test_scrub_preserves_empty_colon_entries_and_non_hash_store_components() -> 
     assert result.actions == (Export("PATH", ":/nix/store/not-a-hash/bin:/usr/bin"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
-            "PATH (1 of 4 entries)"
+            "this shell inherited nix store paths that no longer exist, dropped: "
+            "PATH, 1 of 4 entries"
         ),
     )
 
@@ -535,10 +535,10 @@ def test_scrub_reports_toolchain_remedy_without_devshell_remedy() -> None:
     assert result.actions == (Export("LIBRARY_PATH", "/usr/lib"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
-            "LIBRARY_PATH (1 of 2 entries)"
+            "this shell inherited nix store paths that no longer exist, dropped: "
+            "LIBRARY_PATH, 1 of 2 entries"
         ),
-        "toolchain paths are stale; run nucleus apply to converge stable symlinks.",
+        "toolchain paths are stale, run nucleus apply to converge stable symlinks.",
     )
 
 
@@ -552,14 +552,14 @@ def test_scrub_reports_both_remedies_for_nix_toolchain_scalar() -> None:
     assert result.actions == (Unset("NIX_SSL_CERT_FILE"),)
     assert result.messages == (
         (
-            "this shell inherited nix store paths that no longer exist; dropped: "
+            "this shell inherited nix store paths that no longer exist, dropped: "
             f"NIX_SSL_CERT_FILE={_DEAD_STORE}/certs/ca.pem"
         ),
         (
-            "those devShell tools are gone; re-enter the devShell "
-            "(direnv reload, or exit and re-enter) to restore them."
+            "those devShell tools are gone, re-enter the devShell with direnv "
+            "reload or by exiting and re-entering to restore them."
         ),
-        "toolchain paths are stale; run nucleus apply to converge stable symlinks.",
+        "toolchain paths are stale, run nucleus apply to converge stable symlinks.",
     )
 
 
@@ -580,8 +580,8 @@ def test_scrub_orders_colon_exports_before_scalar_unsets() -> None:
         "ZED",
     ]
     assert result.messages[0] == (
-        "this shell inherited nix store paths that no longer exist; dropped: "
-        f"PATH (1 of 2 entries), ALPHA={_DEAD_OTHER}/bin/a, "
+        "this shell inherited nix store paths that no longer exist, dropped: "
+        f"PATH, 1 of 2 entries, ALPHA={_DEAD_OTHER}/bin/a, "
         f"ZED={_DEAD_OTHER}/bin/z"
     )
 
@@ -658,7 +658,7 @@ def test_zsh_scrub_env_reads_inherited_environment_as_actions(
     captured = capsys.readouterr()
     assert captured.out == "unset\x00NIX_CC\x00"
     assert captured.err.startswith(
-        "nucleus: shell: warning: this shell inherited nix store paths that no longer exist; dropped: "
+        "nucleus: shell: warning: this shell inherited nix store paths that no longer exist, dropped: "
     )
 
 
@@ -1262,8 +1262,8 @@ def test_shell_scrub_env_logs_each_warning_plain_line(
     captured = capsys.readouterr()
     assert captured.out == "export\x00PATH\x00/usr/bin\x00"
     message = (
-        "this shell inherited nix store paths that no longer exist; "
-        "dropped: PATH (1 of 2 entries)"
+        "this shell inherited nix store paths that no longer exist, "
+        "dropped: PATH, 1 of 2 entries"
     )
     assert captured.err == f"nucleus: shell: warning: {message}\n"
     records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
@@ -1330,7 +1330,7 @@ def test_git_hook_missing_prek_logs_skip_and_warns_without_prek_child(
     assert shell_startup.hook("startup", repo, "session") == 0
 
     captured = capsys.readouterr()
-    message = f"prek binary not found; skipped hook installation for {repo}"
+    message = f"prek binary not found, skipped hook installation for {repo}"
     assert captured.out == ""
     assert captured.err == f"nucleus: git-hook-installation: warning: {message}\n"
     assert calls == [("/fake/git", "-C", str(repo), "rev-parse", "--show-toplevel")]
@@ -1457,7 +1457,7 @@ def test_git_hook_failure_logs_attempt_error_and_plain_error(
     assert shell_startup.hook("startup", repo, "session") == 0
 
     captured = capsys.readouterr()
-    message = f"failed to install hooks in {repo} (exit 3)"
+    message = f"failed to install hooks in {repo}, exit 3"
     assert captured.out == ""
     assert captured.err == f"nucleus: git-hook-installation: error: {message}\n"
     events = _event_records(tmp_path, _GIT_HOOK_EVENT_IDENTITY, _GIT_HOOK_EVENT_LOG)
@@ -1554,7 +1554,7 @@ def test_hook_prek_failure_reports_once(
         options.get("display") is stream.Display.HIDDEN for options in options_seen
     )
     assert capsys.readouterr().err == (
-        f"nucleus: git-hook-installation: error: failed to install hooks in {repo} (exit 3)\n"
+        f"nucleus: git-hook-installation: error: failed to install hooks in {repo}, exit 3\n"
     )
 
 
@@ -1700,7 +1700,7 @@ def test_hook_prek_skips_repo_without_config(
     ]
     plain = _plain_records(tmp_path, _GIT_HOOK_PLAIN_IDENTITY, _GIT_HOOK_PLAIN_LOG)
     assert [(record.level, record.message) for record in plain] == [
-        ("notice", f"no prek.toml in {repo}; skipped hook installation")
+        ("notice", f"no prek.toml in {repo}, skipped hook installation")
     ]
 
 
@@ -1736,7 +1736,7 @@ def test_git_hook_missing_git_logs_skip_without_probe_or_terminal(
     ]
     plain = _plain_records(tmp_path, _GIT_HOOK_PLAIN_IDENTITY, _GIT_HOOK_PLAIN_LOG)
     assert [(record.level, record.message) for record in plain] == [
-        ("notice", f"git binary not found; skipped hook installation for {workdir}")
+        ("notice", f"git binary not found, skipped hook installation for {workdir}")
     ]
 
 
@@ -2099,7 +2099,7 @@ def test_scrub_env_writes_surrogate_paths_as_bytes(
 
     assert shell_startup.run_zsh_scrub_env() == 0
     assert stdout.buffer.getvalue() == b"export\x00PATH\x00\xff\x00"
-    assert b"PATH (1 of 2 entries)" in stderr.buffer.getvalue()
+    assert b"PATH, 1 of 2 entries" in stderr.buffer.getvalue()
 
 
 def test_scrub_env_surrogate_scalar_logs_valid_utf8_and_reaches_stderr(
@@ -2124,7 +2124,7 @@ def test_scrub_env_surrogate_scalar_logs_valid_utf8_and_reaches_stderr(
 
     assert stdout.buffer.getvalue() == b"unset\x00CUSTOM_VALUE\x00"
     terminal_message = (
-        "this shell inherited nix store paths that no longer exist; "
+        "this shell inherited nix store paths that no longer exist, "
         f"dropped: CUSTOM_VALUE={_DEAD_STORE}\udcff"
     )
     assert stderr.buffer.getvalue() == (
@@ -2134,7 +2134,7 @@ def test_scrub_env_surrogate_scalar_logs_valid_utf8_and_reaches_stderr(
     )
     records = _plain_records(tmp_path, _SHELL_PLAIN_IDENTITY, _SHELL_PLAIN_LOG)
     log_message = (
-        "this shell inherited nix store paths that no longer exist; "
+        "this shell inherited nix store paths that no longer exist, "
         f"dropped: CUSTOM_VALUE={_DEAD_STORE}\\udcff"
     )
     assert [(record.level, record.message) for record in records] == [

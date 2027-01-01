@@ -9,7 +9,6 @@ stderr stays available for the signature check. The repair's ordering is
 
 import os
 import shlex
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
@@ -41,13 +40,17 @@ def run(
     as_root: bool,
     prefix: tuple[str, ...],
     watch: stream.LockWatch | None = None,
+    label: str = "apply",
     report: stream.Report | None = None,
     stage: str = "",
+    progress_seconds: float | None = None,
 ) -> process.Completed:
     """Run ``nix arguments`` and return its completed result, repairing the eval cache once.
 
     A non-zero status whose stderr carries the keep-derivations GC signature is
-    retried once with ``eval-cache = false``, and only then.
+    retried once with ``eval-cache = false``, and only then. ``label`` is the
+    child's console label, empty for a nucleus child that labels its own lines.
+    ``progress_seconds`` is the hidden stage's heartbeat interval.
     """
     pinned = _nixpkgs(root, report=report, stage=stage)
 
@@ -61,8 +64,10 @@ def run(
             prefix=prefix,
             watch=watch,
             nixpkgs=pinned,
+            label=label,
             report=report,
             stage=stage,
+            progress_seconds=progress_seconds,
         )
 
     return run_repairing_eval_cache(attempt, warn=warn)
@@ -124,12 +129,11 @@ def _nixpkgs(
     try:
         completed = stream.run(
             ("nix", "eval", "--raw", "--impure", installable),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
             label="apply",
             env=sudo.with_noninteractive_env({}),
             check=True,
-            out=sys.stderr,
-            err=sys.stderr,
             report=report,
             stage=stage,
         )
@@ -154,8 +158,10 @@ def _attempt(
     prefix: tuple[str, ...],
     watch: stream.LockWatch | None = None,
     nixpkgs: str | None = None,
+    label: str = "apply",
     report: stream.Report | None = None,
     stage: str = "",
+    progress_seconds: float | None = None,
 ) -> process.Completed:
     """Run one attempt with the configuration that attempt needs.
 
@@ -182,12 +188,13 @@ def _attempt(
             stage=stage,
         ),
         display=stream.Display.LIVE,
-        label="apply",
+        label=label,
         env=environment,
         watch=watch,
         check=False,
         report=report,
         stage=stage,
+        progress_seconds=progress_seconds,
     )
 
 
@@ -200,7 +207,7 @@ def expired(wait: stream.WaitExpired) -> NoReturn:
     """Report the observed store-lock wait and end the run with status 124."""
     error(
         f"Nix store lock wait exceeded {wait.deadline}s after {wait.waited}s "
-        f"for {shlex.join(wait.argv)}; last output {wait.last_output_age:.0f}s ago; "
-        "aborting the command (NUCLEUS_STORE_LOCK_DEADLINE)",
+        f"for {shlex.join(wait.argv)}, last output {wait.last_output_age:.0f}s ago, "
+        "aborting the command, raise NUCLEUS_STORE_LOCK_DEADLINE to allow a longer wait",
         code=124,
     )

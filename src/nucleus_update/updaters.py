@@ -118,7 +118,7 @@ def winget(root: Path, state: State) -> None:
         manifest = _winget_manifest_path(package_dir, package)
         if manifest is None:
             console.warn(
-                f"winget: {package}: no manifest in microsoft/winget-pkgs; "
+                f"winget: {package}: no manifest in microsoft/winget-pkgs, "
                 "left unpinned"
             )
             continue
@@ -136,7 +136,7 @@ def winget(root: Path, state: State) -> None:
         new = _package_version(raw)
         if not new:
             console.warn(
-                f"winget: {package}: no PackageVersion in {path}; left unpinned"
+                f"winget: {package}: no PackageVersion in {path}, left unpinned"
             )
             continue
         old = document.as_text(section.get(package))
@@ -266,8 +266,8 @@ def cargo_binstall(root: Path, state: State) -> None:
             new = _cargo_search(key)
         if not new:
             console.warn(
-                f"cargo-binstall.{key}: no version source (crates.io API and cargo "
-                "search both failed, or none older than the minimum release age)"
+                f"cargo-binstall.{key}: no version source, crates.io API and cargo "
+                "search both failed, or none older than the minimum release age"
             )
             continue
         if new != old:
@@ -432,7 +432,7 @@ def psgallery(state: State) -> None:
             continue
         if not context.available("nix"):
             console.warn(
-                f"psgallery.{key}: nix is not installed; leaving the entry unchanged"
+                f"psgallery.{key}: nix is not installed, leaving the entry unchanged"
             )
             continue
         new_hash = _psgallery_hash(key, new)
@@ -582,7 +582,7 @@ def nixos_iso(state: State) -> None:
         checksum = _run(("curl", "-sL", checksum_url)).stdout
         new_sha = _checksum(checksum)
         if not new_sha:
-            console.warn(f"could not fetch checksum for {arch} ({checksum_url})")
+            console.warn(f"could not fetch checksum for {arch}, {checksum_url}")
             continue
         new_digest = f"sha256:{new_sha}"
         if old_url == resolved and old_digest == new_digest:

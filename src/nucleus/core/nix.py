@@ -62,8 +62,8 @@ def run_repairing_eval_cache(
     if EVAL_CACHE_SIGNATURE not in first.stderr:
         return first
     warn(
-        f"detected {EVAL_CACHE_SIGNATURE} (NixOS/nix PR #15616, keep-derivations "
-        "GC); retrying once with eval-cache = false"
+        f"detected {EVAL_CACHE_SIGNATURE}, NixOS/nix PR #15616, keep-derivations "
+        "GC, retrying once with eval-cache = false"
     )
     retry = attempt(True)
     return retry if retry.ok else first

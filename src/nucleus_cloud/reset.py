@@ -55,7 +55,7 @@ def run(parsed: core_cli.Parsed) -> int:
     failures = _clear_replicas(rows, replica_filter, dry_run, host)
     failures += _clear_caches(dry_run)
     if failures:
-        console.error(f"completed with {failures} failure(s)")
+        console.error(f"completed with failure count {failures}")
     console.say("completed successfully")
     return 0
 
@@ -106,7 +106,7 @@ def _clear_replicas(
             elif local_root.exists():
                 console.warn(
                     f"[{mount_id}] expected iCloud drive symlink at "
-                    f"'{local_root}'; leaving non-symlink path untouched"
+                    f"'{local_root}', leaving non-symlink path untouched"
                 )
             continue
         if local_root.exists() or local_root.is_symlink():

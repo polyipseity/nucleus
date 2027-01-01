@@ -59,8 +59,8 @@ def run(argv: Sequence[str]) -> int:
     if user is None:
         _support.warn(
             _LABEL,
-            f"no console user session; skipped {CHARGE_LIMIT_PERCENT}% "
-            "charge-limit convergence.",
+            f"no console user session, skipped {CHARGE_LIMIT_PERCENT}% "
+            "charge-limit convergence",
         )
         return 0
     cli = _battery_cli()
@@ -68,15 +68,15 @@ def run(argv: Sequence[str]) -> int:
         if _BATTERY_APP.is_dir():
             _support.warn(
                 _LABEL,
-                "battery.app is installed but the battery CLI is unavailable; "
+                "battery.app is installed but the battery CLI is unavailable, "
                 "open battery.app once and complete setup to install the helper "
-                "command.",
+                "command",
             )
         else:
             _support.warn(
                 _LABEL,
-                "no supported battery charge-limit tool found (expected "
-                "/usr/local/bin/battery).",
+                "no supported battery charge-limit tool found, expected "
+                "/usr/local/bin/battery",
             )
         return 0
     # WHY -H: without it the helper inherits the root home and writes its state

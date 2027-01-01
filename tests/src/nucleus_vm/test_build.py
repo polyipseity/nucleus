@@ -421,7 +421,7 @@ def test_macos_build_rebuilds_on_drift(
     build._build_macos(resolved, Options(dry_run=True), vm)
 
     out = capsys.readouterr().out
-    assert "drift detected; rebuilding" in out
+    assert "drift detected, rebuilding" in out
     assert "tart delete macOS" in out
     assert "packer build" in out
     assert "guest_password=<redacted>" in out
@@ -610,7 +610,7 @@ def test_android_build_creates_the_userdata_disk(
 
     assert ("qemu-img", f"create -f qcow2 {userdata} {wanted}") in tree.calls()
     out = capsys.readouterr().out
-    assert f"creating userdata disk ({wanted} bytes)..." in out
+    assert f"creating userdata disk, {wanted} bytes..." in out
     assert "Android image build complete for 'Android'" in out
 
 

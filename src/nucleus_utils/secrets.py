@@ -345,7 +345,7 @@ def _import_gpg_keys(keyring: Path, gpg: str, secret_paths: Sequence[Path]) -> N
     are public.
     """
     if not secret_paths:
-        raise SecretsError("no GPG secret paths provided; nothing to import.")
+        raise SecretsError("no GPG secret paths provided, nothing to import.")
     keyring.mkdir(parents=True, exist_ok=True)
     keyring.chmod(_DIRECTORY_MODE)
     config_dir = sops.default_user_root()
@@ -354,7 +354,7 @@ def _import_gpg_keys(keyring: Path, gpg: str, secret_paths: Sequence[Path]) -> N
     for path in secret_paths:
         if not path.is_file():
             raise SecretsError(
-                f"missing decrypted GPG secret at '{path}'; cannot import key material."
+                f"missing decrypted GPG secret at '{path}', cannot import key material."
             )
         fingerprint = _gpg_fingerprint(gpg, path)
         if fingerprint is None:
@@ -386,7 +386,7 @@ def _import_gpg_keys(keyring: Path, gpg: str, secret_paths: Sequence[Path]) -> N
         if not completed.ok:
             raise SecretsError(
                 "failed to enforce ultimate ownertrust for managed primary "
-                f"fingerprint {fingerprint}; key is imported and tracked but "
+                f"fingerprint {fingerprint}, key is imported and tracked but "
                 "trust state may require manual repair."
             )
 
@@ -476,7 +476,7 @@ def _configure_git_identity(payload: str, git: str) -> None:
         )
         if not completed.ok:
             raise SecretsError(
-                f"git config failed for {identity_file} ({option}); the identity "
+                f"git config failed for {identity_file}, {option}, the identity "
                 "include file is incomplete."
             )
     identity_file.chmod(_PRIVATE_KEY_MODE)
@@ -514,13 +514,13 @@ def _adopt_ssh_key(public_key: Path, ssh_keygen: str, ssh_add: str) -> None:
     """
     if not public_key.is_file():
         warn(
-            f"managed SSH public key not found at '{public_key}'; skipping "
-            "fingerprint adoption."
+            f"managed SSH public key not found at '{public_key}', skipping "
+            "fingerprint adoption"
         )
         return
     fingerprint = _ssh_fingerprint(public_key, ssh_keygen)
     if fingerprint is None:
-        warn(f"could not extract fingerprint from '{public_key}'; skipping adoption.")
+        warn(f"could not extract fingerprint from '{public_key}', skipping adoption")
         return
     manifest = sops.default_user_root() / _MANAGED_SSH_KEYS
     previous = (
@@ -528,8 +528,8 @@ def _adopt_ssh_key(public_key: Path, ssh_keygen: str, ssh_add: str) -> None:
     )
     if previous != fingerprint:
         warn(
-            f"managed SSH key fingerprint changed ({previous} -> {fingerprint}); "
-            "flushing SSH agent."
+            f"managed SSH key fingerprint changed from {previous} to {fingerprint}, "
+            "flushing SSH agent"
         )
         # WHY the status is ignored: ssh-add refuses when no agent is running,
         # which means nothing needs flushing and the next connection loads the
@@ -587,9 +587,9 @@ def _derive_identity(ssh_to_age: str, owner_spec: str, destination: Path) -> Non
     """
     if not _HOST_KEY.is_file():
         warn(
-            f"{_HOST_KEY} absent; skipping age key derivation. This machine "
+            f"{_HOST_KEY} absent, skipping age key derivation. This machine "
             "cannot decrypt SOPS secrets as a device age recipient until the "
-            "host key is present and registered in .sops.yaml."
+            "host key is present and registered in .sops.yaml"
         )
         return
     owner = _owner(owner_spec)
@@ -604,7 +604,7 @@ def _derive_identity(ssh_to_age: str, owner_spec: str, destination: Path) -> Non
     age_key = completed.stdout.strip()
     if not completed.ok or not age_key:
         raise SecretsError(
-            f"ssh-to-age failed (exit {completed.returncode}) reading {_HOST_KEY}; "
+            f"ssh-to-age failed, exit {completed.returncode} reading {_HOST_KEY}, "
             f"{destination} not written."
         )
     _write(destination, f"{age_key}\n", owner.mode)
@@ -629,14 +629,14 @@ def _owner(spec: str) -> _Owner:
     if kind == "user" and name:
         return _Owner(name=name, mode=_PRIVATE_KEY_MODE)
     raise SecretsError(
-        f"invalid owner spec '{spec}'; expected user:<name> or group:<name>"
+        f"invalid owner spec '{spec}', expected user:<name> or group:<name>"
     )
 
 
 def _wait_for_sops(paths: Sequence[str]) -> int:
     """Wait for every named path to exist, or fail at the deadline."""
     if not paths:
-        error("no secret paths given; nothing to wait for")
+        error("no secret paths given, nothing to wait for")
         return 1
     try:
         deadline = int(os.environ.get(_WAIT_ENV, str(_DEFAULT_WAIT_SECONDS)))
@@ -647,7 +647,7 @@ def _wait_for_sops(paths: Sequence[str]) -> int:
     while True:
         missing = [path for path in paths if not os.path.exists(path)]
         if not missing:
-            say(f"materialized {len(paths)} secret file(s) after {waited} s")
+            say(f"materialized secret files, count {len(paths)}, after {waited} s")
             return 0
         if waited >= deadline:
             names = "".join(f" {path}" for path in missing)

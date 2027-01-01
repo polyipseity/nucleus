@@ -78,7 +78,7 @@ def run(parsed: Parsed) -> int:
                 unprocessed,
             )
         elif suffix in _OLE2:
-            warn(f"skipping legacy OLE2 (no CLI tool can write this format): {raw}")
+            warn(f"skipping legacy OLE2, no CLI tool can write this format: {raw}")
             unprocessed.append(("legacy OLE2 is not supported", raw))
             if not dialog:
                 notify(
@@ -86,7 +86,7 @@ def run(parsed: Parsed) -> int:
                     f"Skipped legacy OLE2 (unsupported format): {raw}",
                 )
         elif suffix == ".pdf":
-            warn(f"skipping PDF (strip-metadata does not support PDF files): {raw}")
+            warn(f"skipping PDF, strip-metadata does not support PDF files: {raw}")
             unprocessed.append(("PDF files are not supported", raw))
             if not dialog:
                 notify("strip metadata", f"Skipped PDF (not supported): {raw}")

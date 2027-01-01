@@ -187,7 +187,7 @@ def test_sync_dry_run_reports_the_transfer_without_running_it(
     captured = capsys.readouterr()
     assert tree.is_dir()
     assert (
-        f"cloud: [dry-run] unlock replica tree {tree} (owner write for sync run)\n"
+        f"cloud: [dry-run] unlock replica tree {tree}, owner write for sync run\n"
         in captured.out
     )
     assert (
@@ -195,7 +195,7 @@ def test_sync_dry_run_reports_the_transfer_without_running_it(
         "--log-level ERROR --exclude *.tmp\n" in captured.out
     )
     assert (
-        f"cloud: [dry-run] lock replica tree {tree} (remove write perms)\n"
+        f"cloud: [dry-run] lock replica tree {tree}, remove write perms\n"
         in captured.out
     )
     assert not runner.ran("rclone", "sync")
@@ -232,10 +232,10 @@ def test_sync_refuses_an_empty_local_path(
     assert _run("sync") == 1
     captured = capsys.readouterr()
     assert (
-        "cloud: error: [Google Drive] replica declares no localPath; sync is refused\n"
+        "cloud: error: [Google Drive] replica declares no localPath, sync is refused\n"
         in captured.err
     )
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with failure count 1\n" in captured.err
     assert not runner.ran("chmod")
     assert not runner.ran("rclone", "sync")
 
@@ -253,10 +253,10 @@ def test_sync_refuses_an_absolute_local_path(
     assert _run("sync") == 1
     captured = capsys.readouterr()
     assert (
-        f"cloud: error: [Google Drive] localPath '{escaped}' is absolute; "
+        f"cloud: error: [Google Drive] localPath '{escaped}' is absolute, "
         "sync is refused\n" in captured.err
     )
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with failure count 1\n" in captured.err
     assert not escaped.exists()
     assert not runner.ran("chmod")
     assert not runner.ran("rclone", "sync")
@@ -272,10 +272,10 @@ def test_sync_refuses_a_direction_other_than_pull(
     assert _run("sync", "--replica-id", "Push") == 1
     captured = capsys.readouterr()
     assert (
-        "cloud: warning: [Push] unsupported direction 'push'; "
+        "cloud: warning: [Push] unsupported direction 'push', "
         "replicas are pull-only by policy\n" in captured.err
     )
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with failure count 1\n" in captured.err
     assert not runner.ran("rclone", "sync")
 
 
@@ -298,7 +298,7 @@ def test_sync_fails_when_a_filters_file_is_missing(
     )
     assert runner.ran("chmod", "-R", "a-w", tree)
     assert not runner.ran("rclone", "sync")
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with failure count 1\n" in captured.err
 
 
 def test_sync_passes_the_provider_excludes(
@@ -413,7 +413,7 @@ def test_sync_skips_native_icloud_on_macos(
         in captured.out
     )
     assert (
-        "cloud: [iCloud Drive] skipping on macOS (native iCloud handles sync)\n"
+        "cloud: [iCloud Drive] skipping on macOS, native iCloud handles sync\n"
         in captured.out
     )
     assert not runner.ran("rclone", "sync")
@@ -431,10 +431,10 @@ def test_sync_reports_a_missing_native_icloud_target(
     assert _run("sync", "--replica-id", "iCloud") == 1
     captured = capsys.readouterr()
     assert (
-        f"cloud: error: [iCloud] native target missing at {native}; "
+        f"cloud: error: [iCloud] native target missing at {native}, "
         "cannot protect iCloudReplica symlink\n" in captured.err
     )
-    assert "cloud: error: completed with 1 failure(s)\n" in captured.err
+    assert "cloud: error: completed with failure count 1\n" in captured.err
     assert "skipping on macOS" not in captured.out
 
 
@@ -456,7 +456,7 @@ def test_an_already_linked_icloud_replica_is_accepted(
     assert _run("sync", "--replica-id", "iCloud") == 0
     assert not runner.ran("ln")
     assert (
-        "cloud: [iCloud Drive] skipping on macOS (native iCloud handles sync)\n"
+        "cloud: [iCloud Drive] skipping on macOS, native iCloud handles sync\n"
         in capsys.readouterr().out
     )
 
@@ -476,7 +476,7 @@ def test_sync_reports_a_foreign_symlink_target(
     assert _run("sync", "--replica-id", "iCloud") == 1
     assert (
         f"cloud: error: [iCloud] {home / 'clouds' / 'iCloud'} must symlink to "
-        f"{native} (found {(home / 'elsewhere').resolve()}); "
+        f"{native}, found {(home / 'elsewhere').resolve()}, "
         "fix manually and re-run sync\n" in capsys.readouterr().err
     )
 
@@ -543,11 +543,11 @@ def test_sync_windows_dry_run_names_the_acl_lock_and_unlock(
     tree = home / "clouds" / "GoogleDrive"
     captured = capsys.readouterr()
     assert (
-        f"cloud: [dry-run] unlock replica tree {tree} "
-        "(remove deny + clear read-only attributes)\n" in captured.out
+        f"cloud: [dry-run] unlock replica tree {tree}, "
+        "remove deny + clear read-only attributes\n" in captured.out
     )
     assert (
-        f"cloud: [dry-run] lock replica tree {tree} (deny write/create/delete)\n"
+        f"cloud: [dry-run] lock replica tree {tree}, deny write/create/delete\n"
         in captured.out
     )
     assert not runner.ran("icacls.exe")

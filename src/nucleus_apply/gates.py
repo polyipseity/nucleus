@@ -6,7 +6,6 @@ gate before the rebuild and starts each missing job after it. The probes mirror 
 """
 
 import shutil
-import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -50,17 +49,16 @@ def clear(
     for target in targets:
         enabled = stream.run(
             command_argv(root / "src", "svc", "enable", target),
-            display=stream.Display.LIVE,
-            label=_LABEL,
+            display=stream.Display.HIDDEN,
+            label="",
+            reason=stream.HiddenReason.BACKGROUND,
             env=sudo.with_noninteractive_env({}),
             check=False,
             report=report,
             stage=stage,
         )
         if not enabled.ok:
-            console.die(
-                f"could not clear managed service enable gates for {host}", label=_LABEL
-            )
+            console.die(f"could not enable {target}", label=_LABEL)
     return targets
 
 
@@ -93,15 +91,16 @@ def repair(
             console.say(f"starting {target} after rebuild", label=_LABEL)
             started = stream.run(
                 command_argv(root / "src", "svc", "start", target),
-                display=stream.Display.LIVE,
-                label=_LABEL,
+                display=stream.Display.HIDDEN,
+                label="",
+                reason=stream.HiddenReason.BACKGROUND,
                 env=sudo.with_noninteractive_env({}),
                 check=False,
                 report=report,
                 stage=stage,
             )
             if not started.ok:
-                console.die(f"could not start {target} after rebuild", label=_LABEL)
+                console.die(f"could not start {target}", label=_LABEL)
 
 
 def _registry(root: Path) -> Mapping[str, jsonio.JSON]:
@@ -181,7 +180,7 @@ def _launchd_loaded(
 ) -> bool:
     """Return whether launchd knows ``target``, telling absence from a failed probe."""
     if shutil.which("launchctl") is None:
-        console.die(f"launchctl is unavailable; cannot probe {target}", label=_LABEL)
+        console.die(f"launchctl is unavailable, cannot probe {target}", label=_LABEL)
     effective = prefix if scope == "system" else ()
     domain = entry.get("launchdDomain")
     resolved = _resolve_target(
@@ -218,7 +217,7 @@ def _systemd_loaded(
 ) -> bool:
     """Return whether systemd holds ``target`` loaded, failing closed when unknown."""
     if shutil.which("systemctl") is None:
-        console.die(f"systemctl is unavailable; cannot probe {target}", label=_LABEL)
+        console.die(f"systemctl is unavailable, cannot probe {target}", label=_LABEL)
     scope_flag = "--system" if scope == "system" else "--user"
     unit = _instance(entry, target)
     if not _systemd_enabled(unit, scope_flag, report=report, stage=stage):
@@ -246,9 +245,14 @@ def _systemd_enabled(
     stage: str = "rebuild",
 ) -> bool:
     """Return whether ``unit`` has install information, as ``service_enabled`` asks."""
-    state = _probe(
+    probe = _probe(
         ("systemctl", scope_flag, "is-enabled", unit), report=report, stage=stage
-    ).stdout.strip()
+    )
+    state = probe.stdout.strip()
+    # WHY the answer decides, not the status: ``is-enabled`` reports a switched-off
+    # unit with a non-zero status, so only a run that answered nothing is unreadable.
+    if not probe.ok and not state:
+        console.die(f"could not read the enabled state of {unit}", label=_LABEL)
     return bool(state) and state not in _DISABLED_STATES
 
 
@@ -283,7 +287,10 @@ def _resolve_target(
 
 def _session_uid(*, report: stream.Report | None = None, stage: str = "rebuild") -> str:
     """Return the session owner's uid, the console user when this process is root."""
-    uid = _probe(("id", "-u"), report=report, stage=stage).stdout.strip()
+    probe = _probe(("id", "-u"), report=report, stage=stage)
+    if not probe.ok:
+        console.die("could not read the session uid", label=_LABEL)
+    uid = probe.stdout.strip()
     if uid != "0":
         return uid
     # WHY: /dev/console is unreadable when nobody is logged in, and root is
@@ -300,15 +307,14 @@ def _probe(
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> process.Completed:
-    """Run one state probe live, keeping its parsed output off parent stdout."""
+    """Run one state probe hidden, keeping its parsed output off every sink."""
     return stream.run(
         argv,
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
         label=_PROBE_LABEL,
+        reason=stream.HiddenReason.PROTOCOL,
         env=sudo.with_noninteractive_env({}),
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
         report=report,
         stage=stage,
     )

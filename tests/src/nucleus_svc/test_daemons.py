@@ -580,7 +580,7 @@ def test_missing_daemon_verb_is_a_usage_error(
     assert cli.main(invocation) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "svc: error: missing action (" in captured.err
+    assert "svc: error: missing action, " in captured.err
     assert "usage: nucleus svc daemon " in captured.err
 
 
@@ -598,5 +598,5 @@ def test_health_missing_verb_is_a_usage_error(
     assert cli.main(invocation) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "svc: error: missing action (" in captured.err
+    assert "svc: error: missing action, " in captured.err
     assert "usage: nucleus svc health " in captured.err

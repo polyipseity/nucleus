@@ -98,7 +98,7 @@ def test_a_failed_tart_probe_is_reported_and_reads_as_stopped(
     assert "vm: running" not in captured.err
     assert "vm: broken" in captured.err
     assert (
-        "vm: error: tart list --format json failed; upgrade Tart to a release "
+        "vm: error: tart list --format json failed, upgrade Tart to a release "
         "that supports --format json"
     ) in captured.err
     assert "stopped" in captured.out

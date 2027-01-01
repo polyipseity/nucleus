@@ -46,7 +46,7 @@ def run(argv: Sequence[str]) -> int:
     _support.say(_LABEL, "disabling...")
     user = _support.console_user()
     if user is None:
-        _support.say(_LABEL, "skipped hotkey disable (no active non-root GUI session).")
+        _support.say(_LABEL, "skipped hotkey disable, no active non-root GUI session")
     else:
         for hotkey in HOTKEYS:
             completed = _support.run(
@@ -70,7 +70,7 @@ def run(argv: Sequence[str]) -> int:
         )
         if applied.returncode != 0:
             _support.fail(
-                _LABEL, "hotkey changes applied; log out/in once to fully activate."
+                _LABEL, "hotkey changes applied, log out/in once to fully activate."
             )
     disabled = _support.run(("/usr/bin/mdutil", "-i", "off", "/"))
     if disabled.returncode != 0:

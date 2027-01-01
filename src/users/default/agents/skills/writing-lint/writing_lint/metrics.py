@@ -91,7 +91,7 @@ def require_corpus() -> None:
         nltk.data.find("corpora/cmudict")
     except LookupError as exc:
         raise WritingLintError(
-            "cmudict corpus not found; set NLTK_DATA to a directory containing corpora/cmudict"
+            "cmudict corpus not found, set NLTK_DATA to a directory containing corpora/cmudict"
         ) from exc
 
 

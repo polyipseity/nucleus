@@ -106,8 +106,7 @@ def test_no_virtual_hosts_warns(
     )
     assert caddy_service.sync_caddy_service(root, tmp_path, enabled=True) is True
     assert (
-        "no HTTPS virtual hosts discovered; Caddy service would have no sites."
-        in warned
+        "no HTTPS virtual hosts discovered, Caddy service would have no sites" in warned
     )
 
 
@@ -136,7 +135,7 @@ def test_a_missing_binary_warns(
     )
     assert caddy_service.sync_caddy_service(services, tmp_path, enabled=True) is False
     assert warned == [
-        "caddy binary not found in PATH; skipping Caddy service convergence."
+        "caddy binary not found in PATH, skipping Caddy service convergence"
     ]
 
 
@@ -164,7 +163,7 @@ def test_an_unreadable_declaration_warns(
     )
     assert caddy_service.sync_caddy_service(root, tmp_path, enabled=True) is False
     assert warned == [
-        "failed to read services.json; skipping Caddy service convergence."
+        "failed to read services.json, skipping Caddy service convergence"
     ]
 
 

@@ -224,8 +224,8 @@ def _install(
     if completed.ok:
         return
     message = (
-        f"VS Code extension install failed: {extension_id} "
-        f"(exit {completed.returncode}) — {_reported_output(completed)}"
+        f"VS Code extension install failed: {extension_id}, "
+        f"exit {completed.returncode} — {_reported_output(completed)}"
     )
     _emit(message, Level.ERROR)
     raise ExtensionManifestError(message)
@@ -250,8 +250,8 @@ def _uninstall(
     if completed.ok:
         return
     message = (
-        f"VS Code extension uninstall failed: {extension_id} "
-        f"(exit {completed.returncode}) — {_reported_output(completed)}"
+        f"VS Code extension uninstall failed: {extension_id}, "
+        f"exit {completed.returncode} — {_reported_output(completed)}"
     )
     _emit(message, Level.ERROR)
     raise ExtensionManifestError(message)
@@ -280,7 +280,7 @@ def _prune(extensions_dir: Path, channel_name: str, pins: Mapping[str, str]) -> 
         if matched_id is None:
             _remove_folder(folder)
             _emit(
-                f"pruned non-managed folder: {folder_name} ({channel_name})",
+                f"pruned non-managed folder: {folder_name}, {channel_name}",
                 None,
             )
             continue
@@ -294,7 +294,7 @@ def _prune(extensions_dir: Path, channel_name: str, pins: Mapping[str, str]) -> 
             continue
         _remove_folder(folder)
         _emit(
-            f"pruned stale version folder: {folder_name} ({channel_name})",
+            f"pruned stale version folder: {folder_name}, {channel_name}",
             None,
         )
 

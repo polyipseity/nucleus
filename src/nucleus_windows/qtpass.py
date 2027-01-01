@@ -297,7 +297,7 @@ def _powershell(
     )
     if not completed.ok:
         raise QtPassError(
-            f"registry update failed (exit {completed.returncode}): {completed.stderr}"
+            f"registry update failed, exit {completed.returncode}: {completed.stderr}"
         )
 
 

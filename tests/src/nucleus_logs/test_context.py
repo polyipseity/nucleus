@@ -49,7 +49,7 @@ def test_an_unresolvable_checkout_warns_and_keeps_the_fallback(
     monkeypatch.setattr(context, "repository_root", fail)
     assert context.rotation_default("maxSize", "10000000") == "10000000"
     assert capsys.readouterr().err == (
-        "logs: warning: repo root unresolvable; using the built-in maxSize default"
+        "logs: warning: repo root unresolvable, using the built-in maxSize default"
         " 10000000\n"
     )
 

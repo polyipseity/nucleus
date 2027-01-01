@@ -19,6 +19,6 @@ def run(argv: Sequence[str]) -> int:
     if completed.returncode != 0:
         _support.fail(
             NAME,
-            "activateSettings -u failed; some preference updates may require relogin.",
+            "activateSettings -u failed, some preference updates may require relogin.",
         )
     return 0

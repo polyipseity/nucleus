@@ -39,7 +39,7 @@ def run(argv: Sequence[str]) -> int:
         return 2
     user = _support.console_user()
     if user is None:
-        _support.say(_LABEL, "no active non-root console user; skipping write.")
+        _support.say(_LABEL, "no active non-root console user, skipping write")
         return 0
     # WHY no sudo -u hop: this domain belongs to the session, not to the user's
     # home, so entering the session is enough and root's write lands where the

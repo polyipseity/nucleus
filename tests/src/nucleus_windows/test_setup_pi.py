@@ -164,7 +164,7 @@ def test_a_missing_lockfile_is_reported(
     assert str(raised.value).startswith("Invoke-PiSetup: lockfile not found at ")
     assert capsys.readouterr().err == (
         "pi-setup: error: lockfile not found at "
-        f"'{root / 'src' / 'lockfiles' / 'lockfile.json'}'; "
+        f"'{root / 'src' / 'lockfiles' / 'lockfile.json'}', "
         "cannot resolve pi extension versions\n"
     )
 
@@ -253,7 +253,7 @@ def test_a_missing_bun_is_reported(
     with pytest.raises(setup_pi.PiSetupError):
         setup_pi.setup_pi(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "pi-setup: error: bun not found on PATH; ensure Oven-sh.Bun was "
+        "pi-setup: error: bun not found on PATH, ensure Oven-sh.Bun was "
         "installed before this step\n"
     )
 
@@ -302,7 +302,7 @@ def test_a_missing_pi_is_reported(
     with pytest.raises(setup_pi.PiSetupError):
         setup_pi.setup_pi(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "pi-setup: error: pi not found on PATH; ensure Invoke-BunSetup "
+        "pi-setup: error: pi not found on PATH, ensure Invoke-BunSetup "
         "installed @earendil-works/pi-coding-agent before this step\n"
     )
 
@@ -418,7 +418,7 @@ def test_a_failed_removal_is_reported(
         setup_pi.setup_pi(repo_root=_repo(tmp_path, desired=[]))
     assert _actions(calls) == ["remove npm:pi-extmgr"]
     assert capsys.readouterr().err == (
-        "pi: error: 'pi remove npm:pi-extmgr' failed (exit 3)\n"
+        "pi: error: 'pi remove npm:pi-extmgr' failed, exit 3\n"
     )
 
 
@@ -509,7 +509,7 @@ def test_a_failed_install_is_reported(
     with pytest.raises(setup_pi.PiSetupError):
         setup_pi.setup_pi(repo_root=_repo(tmp_path))
     assert capsys.readouterr().err == (
-        "pi: error: 'pi install npm:@scope/pi-plan-mode@0.63.3' failed (exit 1)\n"
+        "pi: error: 'pi install npm:@scope/pi-plan-mode@0.63.3' failed, exit 1\n"
     )
 
 

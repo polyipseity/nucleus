@@ -33,12 +33,12 @@ def _write_threshold(path: Path, value: int) -> None:
     try:
         path.write_text(f"{value}\n", encoding="utf-8")
     except OSError as cause:
-        _support.fail(NAME, f"failed to write '{value}' to {path} ({cause}).")
+        _support.fail(NAME, f"failed to write '{value}' to {path}, {cause}.")
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError as cause:
         _support.fail(
-            NAME, f"failed to read back {path} after writing '{value}' ({cause})."
+            NAME, f"failed to read back {path} after writing '{value}', {cause}."
         )
     current, separator, _rest = raw.partition("\n")
     # WHY no separator: an unterminated line is an incomplete readback, which is
@@ -78,14 +78,14 @@ def run(argv: Sequence[str]) -> int:
     if not present:
         _support.notice(
             NAME,
-            f"no battery (BAT*) is present under {root}; the charge limit is "
-            "not supported on this hardware.",
+            f"no battery BAT* is present under {root}, the charge limit is "
+            "not supported on this hardware",
         )
     elif batteries == 0:
         _support.notice(
             NAME,
             "charge_control_end_threshold is missing from every battery supply "
-            f"under {root} ({', '.join(present)}); the charge limit is not "
-            "supported on this hardware.",
+            f"under {root}, present: {', '.join(present)}, the charge limit is not "
+            "supported on this hardware",
         )
     return 0

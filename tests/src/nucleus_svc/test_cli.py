@@ -89,7 +89,7 @@ def test_missing_action_reports_it_and_the_usage(
     """
     assert _run("--json") == 2
     captured = capsys.readouterr()
-    assert "missing action (list, status, start, stop" in captured.err
+    assert "missing action, list, status, start, stop" in captured.err
     assert "usage: nucleus svc " in captured.err
 
 
@@ -230,6 +230,7 @@ def test_user_filter_keeps_user_rows_and_notes_the_narrowing(
     macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``--user`` hides the system daemon and says so in the footer."""
+    runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n")
     assert _run("list", "--user") == 0
     captured = capsys.readouterr()
     assert "demo-daemon" not in captured.out
@@ -241,6 +242,7 @@ def test_system_filter_keeps_system_rows(
     macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``--system`` shows only the system daemon."""
+    runner.rule(("launchctl", "list"), out="PID\tStatus\tLabel\n")
     assert _run("status", "--system") == 0
     captured = capsys.readouterr()
     assert "demo-daemon" in captured.out
@@ -334,7 +336,7 @@ def test_start_warns_when_the_job_is_not_enabled(
     runner.rule(("launchctl", "start", "local.demo-agent"), code=0)
     assert _run("start", "demo-agent") == 0
     assert (
-        "the service is not enabled, so it will not start on its own; use --enable"
+        "the service is not enabled, so it will not start on its own, use --enable"
         in capsys.readouterr().err
     )
 
@@ -360,7 +362,7 @@ def test_stop_warns_that_launchd_restarts_a_persistent_job(
     assert _run("stop", "demo-agent") == 1
     captured = capsys.readouterr()
     assert (
-        "launchd restarts a persistent job after a stop; use --disable" in captured.err
+        "launchd restarts a persistent job after a stop, use --disable" in captured.err
     )
     assert runner.ran("launchctl", "kill", "SIGTERM", "gui/501/local.demo-agent")
 
@@ -461,7 +463,8 @@ def test_verify_treats_an_unconfigured_prefix_as_not_a_service(
     assert _run("verify") == 1
     captured = capsys.readouterr()
     assert (
-        "cloud-drive — no instances found (prefix 'local.cloud-mount.')" in captured.out
+        "cloud-drive — no instances found for prefix 'local.cloud-mount.'"
+        in captured.out
     )
     assert "verify summary: 2 changed, 0 unchanged" in captured.out
 
@@ -502,7 +505,7 @@ def test_verbose_start_reports_the_active_pid(
     _running_agent(runner)
     runner.rule(("launchctl", "start", "local.demo-agent"), code=0)
     assert _run("start", "demo-agent", "--verbose") == 0
-    assert "svc: start demo-agent → active (pid 4242)" in capsys.readouterr().out
+    assert "svc: start demo-agent → active, pid 4242" in capsys.readouterr().out
 
 
 def test_start_unblock_clears_the_record_first(

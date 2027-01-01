@@ -278,7 +278,7 @@ class _ApplyError(RuntimeError):
         message: str,
         *,
         step: str = "",
-        operation: str = "",
+        operation: str | None = None,
         status: int | None = None,
         completed: process.Completed | None = None,
     ) -> None:
@@ -472,7 +472,9 @@ def _report_failure(error: Exception, state: _RunState) -> int:
         detail: str | None = None
     elif isinstance(error, _ApplyError):
         completed = error.completed
-        operation = error.operation or error.step or state.step
+        operation = (
+            error.operation if error.operation is not None else error.step or state.step
+        )
         status = error.status
         message = str(error)
         step = error.step or state.step
@@ -497,15 +499,24 @@ def _report_failure(error: Exception, state: _RunState) -> int:
         and state.report.shows(state.stage)
     ):
         _traceback(error)
-    prefix = f"{state.stage}: "
-    if step:
-        prefix += f"{step}: "
     if detail is None and status is not None:
-        detail = f"{operation} failed with exit status {status}"
+        detail = (
+            f"{operation} failed with exit status {status}"
+            if operation
+            else f"{step} failed"
+        )
     if detail is None:
         detail = message
+    # WHY a name the detail opens with is dropped from the prefix: the detail
+    # already names the failed phase or step, so prefixing it names one thing twice.
+    labels = tuple(dict.fromkeys((state.stage, step)))
+    prefix = "".join(
+        f"{name}: "
+        for name in labels
+        if name and detail != name and not detail.startswith(f"{name} ")
+    )
     hidden = state.report is None or not state.report.shows(state.stage)
-    suffix = f"; log: {state.log.path}" if state.log is not None and not hidden else ""
+    suffix = f", log: {state.log.path}" if state.log is not None and not hidden else ""
     _emit(f"{prefix}{detail}{suffix}", Level.ERROR)
     if hidden and state.log is not None:
         if completed is not None:
@@ -570,7 +581,7 @@ def _apply_options(parsed: Parsed) -> _Options:
         stream.Report.for_command(_STAGES, verbose, None)
     except ValueError as error:
         raise UsageError(
-            f"invalid --verbose value: {error}; valid stages: {', '.join(_STAGES)}",
+            f"invalid --verbose value: {error}, valid stages: {', '.join(_STAGES)}",
             core_cli.render_usage(COMMAND_SPEC, command=parsed.command),
         ) from error
     users = core_cli.values(parsed, "user")
@@ -698,6 +709,7 @@ def _apply(
         record.record_failure()
         raise
     record.record_success()
+    _emit("done", None)
 
 
 def _preflight(
@@ -720,12 +732,12 @@ def _preflight(
                 f"{', '.join(sorted(known))}"
             )
     if not bool(document.get("primaryUser")):
-        raise _ApplyError("no primary user marked (isPrimary=true) in user registry")
+        raise _ApplyError("no primary user marked, isPrimary=true in user registry")
     session = getpass.getuser()
     wanted = options.users or (session,)
     if session not in wanted:
         raise _ApplyError(
-            f"current user '{session}' must be included in -Users ({', '.join(wanted)})"
+            f"current user '{session}' must be included in -Users, {', '.join(wanted)}"
         )
     selected = tuple(record for record in records if record.name in wanted)
     try:
@@ -1122,7 +1134,7 @@ def _bun(
     bun = setup_pi.installed_bun_executable()
     if not bun.strip():
         raise _ApplyError(
-            "bun not found in the process PATH or the persisted User/Machine PATH; "
+            "bun not found in the process PATH or the persisted User/Machine PATH, "
             "ensure the Oven-sh.Bun DSC package was installed before this setup step"
         )
     _prepend_path(str(Path(bun).parent))
@@ -1761,7 +1773,10 @@ def _post_apply(
     report: stream.Report | None = None,
     stage: str = "rebuild",
 ) -> None:
-    """Run the best-effort post-apply steps: verification, syncs, and GC."""
+    """Run the post-apply steps: verification, syncs, and GC.
+
+    A failing step raises ``_ApplyError`` and fails the apply.
+    """
     arguments = ["--repo-root", str(paths.repo_root)]
     for flag, wanted in (
         ("--no-ai-sync", options.no_ai_sync),
@@ -1771,7 +1786,7 @@ def _post_apply(
     ):
         if wanted:
             arguments.append(flag)
-    _service("post-apply", *arguments, report=report, stage=stage)
+    _service("post-apply", *arguments, report=report, stage=stage, operation="")
 
 
 def _identity_arguments(paths: _Paths) -> tuple[str, ...]:
@@ -1828,14 +1843,18 @@ def _service(
     *arguments: str,
     report: stream.Report | None = None,
     stage: str = "rebuild",
+    operation: str | None = None,
 ) -> None:
     """Converge one service step, failing the apply when it does not answer zero.
+
+    ``operation`` overrides the argv text the summary shows. The post-apply entry
+    passes an empty one, because its name already is the phase.
 
     Raises:
         _ApplyError: When the step reported a non-zero status.
     """
     argv = (service, *arguments)
-    operation = shlex.join(argv)
+    described = shlex.join(argv) if operation is None else operation
     try:
         status = service_entries.run(argv, report=report, stage=stage)
     except process.CommandFailed as error:
@@ -1851,7 +1870,7 @@ def _service(
         raise _ApplyError(
             f"{service} failed with status {status}",
             step=service,
-            operation=operation,
+            operation=described,
             status=status,
         )
 
@@ -1868,7 +1887,7 @@ def _environment(name: str) -> str:
     """Return the environment variable ``name``, refusing to invent a value."""
     value = os.environ.get(name, "")
     if not value.strip():
-        raise _ApplyError(f"{name} is unset; the Windows apply needs it")
+        raise _ApplyError(f"{name} is unset, the Windows apply needs it")
     return value
 
 

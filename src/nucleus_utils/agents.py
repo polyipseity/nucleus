@@ -12,9 +12,9 @@ The committed skills are not here: :mod:`nucleus.core.skills` owns ``~/.agents/s
 because the Windows apply converges the same directory, and the fetched ClawHub
 half already lives behind ``nucleus utils skills``.
 
-WHY ``~/.agents/skills`` and ``~/.agents/pi-extensions`` are skipped: skills are
-a real directory so ClawHub downloads land outside the tracked tree, and Pi
-discovers skills natively, so neither is a first-level link this step owns.
+WHY ``~/.agents/skills`` is skipped: skills are a real directory so ClawHub
+downloads land outside the tracked tree, and Pi discovers skills natively, so it
+is not a first-level link this step owns.
 
 WHY the live checkout rather than the store snapshot Nix passed: the links have
 to survive a rebuild, so they point at the resolved checkout, exactly as
@@ -48,8 +48,8 @@ __all__ = ("run",)
 """The overlay config directory the shared agent tree is resolved from."""
 _AGENTS = "agents"
 
-"""The ``~/.agents`` entries another step owns, so this one leaves them alone."""
-_AGENTS_SKIPS = frozenset({"pi-extensions", "skills"})
+"""The ``~/.agents`` entry another step owns, so this one leaves it alone."""
+_AGENTS_SKIPS = frozenset({"skills"})
 
 """The overlay config directory holding the opencode config."""
 _OPENCODE = "opencode"
@@ -210,11 +210,11 @@ def _link_superpowers(parsed: Parsed, printer: Printer) -> int:
     # WHY the resolve: Windows reports a link's absolute target in its
     # extended-length form, so the stored text never equals the source there.
     if target.is_symlink() and target.resolve() == source.resolve():
-        printer.say("superpowers symlink already converged; skipping")
+        printer.say("superpowers symlink already converged, skipping")
         return 0
     if target.exists() and not target.is_symlink():
         raise AgentStepError(
-            f"{target} exists and is not a symlink; remove it and re-run apply."
+            f"{target} exists and is not a symlink, remove it and re-run apply."
         )
     fs.ensure_dir(target.parent)
     if target.is_symlink():
@@ -250,7 +250,7 @@ def _link_superpowers_opencode(printer: Printer) -> int:
             unprotect_symlink(printer.command, link)
             link.unlink()
     elif link.exists():
-        printer.warn(f"{link} exists and is not a managed symlink; skipping")
+        printer.warn(f"{link} exists and is not a managed symlink, skipping")
     if link.exists() or link.is_symlink():
         return 0
     if _checkout_carries(plugin, _SUPERPOWERS_OPENCODE):
@@ -269,7 +269,7 @@ def _ensure_directory(directory: Path, printer: Printer) -> None:
         return
     if directory.exists() or directory.is_symlink():
         raise AgentStepError(
-            f"{directory} exists but is not a directory; remove it and re-run apply."
+            f"{directory} exists but is not a directory, remove it and re-run apply."
         )
     directory.mkdir()
     printer.say(f"created {directory}")
@@ -333,7 +333,7 @@ def _link_superpowers_extension(printer: Printer, link: Path) -> None:
             unprotect_symlink(printer.command, link)
             link.unlink()
     elif link.exists():
-        printer.warn(f"{link} exists and is not a managed symlink; skipping")
+        printer.warn(f"{link} exists and is not a managed symlink, skipping")
     if link.exists() or link.is_symlink():
         return
     if _checkout_carries(source, _SUPERPOWERS_PI):
@@ -360,7 +360,7 @@ def _checkout_carries(source: Path, subpath: tuple[str, ...]) -> bool:
     if not checkout.is_dir():
         return False
     raise AgentStepError(
-        f"{checkout} does not carry {Path(*subpath).as_posix()}; "
+        f"{checkout} does not carry {Path(*subpath).as_posix()}, "
         "the pinned superpowers revision is missing it"
     )
 

@@ -113,7 +113,7 @@ def test_setup_creates_a_missing_remote(
     captured = capsys.readouterr()
     assert "cloud: missing rclone remotes: iCloud\n" in captured.out
     assert (
-        "cloud: setting up remote 'iCloud' (provider: iclouddrive)...\n" in captured.out
+        "cloud: setting up remote 'iCloud', provider iclouddrive...\n" in captured.out
     )
     assert "cloud: setup complete\n" in captured.out
 
@@ -157,7 +157,7 @@ def test_setup_recreates_a_remote_whose_listing_fails(
     assert runner.ran("rclone", "config", "create", "iCloud", "iclouddrive")
     captured = capsys.readouterr()
     assert (
-        "cloud: warning: ✗ iCloud credentials stale or unreachable; will recreate...\n"
+        "cloud: warning: ✗ iCloud credentials stale or unreachable, will recreate...\n"
         in captured.err
     )
     assert "cloud: deleting and recreating remote 'iCloud'...\n" in captured.out
@@ -183,8 +183,8 @@ def test_setup_fails_when_a_recreated_remote_stays_invalid(
         in captured.err
     )
     assert (
-        "cloud: error: credential validation failed after recreation; "
-        "recheck in 'rclone config'.\n" in captured.err
+        "cloud: error: credential validation failed after recreation, "
+        "recheck in 'rclone config'\n" in captured.err
     )
 
 
@@ -204,7 +204,7 @@ def test_setup_warns_when_a_remote_cannot_be_deleted(
     runner.rule(("rclone", "config", "create"), out="")
     assert _run("setup", "--no-apply") == 0
     assert (
-        "cloud: warning: could not delete 'iCloud' config entry; continuing.\n"
+        "cloud: warning: could not delete 'iCloud' config entry, continuing\n"
         in capsys.readouterr().err
     )
 
@@ -297,8 +297,8 @@ def test_setup_warns_when_a_description_cannot_be_updated(
     runner.rule(("rclone", "config", "update"), code=1)
     assert _run("setup", "--no-apply") == 0
     assert (
-        "cloud: warning: failed to update GoogleDrive description; "
-        "continuing with mount restart.\n" in capsys.readouterr().err
+        "cloud: warning: failed to update GoogleDrive description, "
+        "continuing with mount restart\n" in capsys.readouterr().err
     )
 
 
@@ -326,10 +326,10 @@ def test_setup_restarts_the_managed_mounts_and_skips_icloud(
     captured = capsys.readouterr()
     assert "cloud: restarting managed macOS cloud mount services...\n" in captured.out
     assert (
-        "cloud: skipping launchctl restart for iCloud mount (iCloud); "
-        "restart via nucleus apply if needed.\n" in captured.out
+        "cloud: skipping launchctl restart for iCloud mount iCloud, "
+        "restart via nucleus apply if needed\n" in captured.out
     )
-    assert "cloud: restarted local.cloud-mount.GoogleDrive (GoogleDrive)\n" in (
+    assert "cloud: restarted local.cloud-mount.GoogleDrive for GoogleDrive\n" in (
         captured.out
     )
     assert "cloud: restarted local.cloud-mount.iCloud" not in captured.out
@@ -361,7 +361,7 @@ def test_setup_restarts_a_linux_unit_through_systemctl(
     assert runner.ran(
         "systemctl", "--user", "restart", "cloud-mount-GoogleDrive.service"
     )
-    assert "cloud: restarted cloud-mount-GoogleDrive.service (GoogleDrive)\n" in (
+    assert "cloud: restarted cloud-mount-GoogleDrive.service for GoogleDrive\n" in (
         captured.out
     )
 
@@ -387,8 +387,8 @@ def test_setup_warns_about_a_missing_mount_service(
     runner.rule(("launchctl", "print"), code=1)
     assert _run("setup", "--no-apply") == 0
     assert (
-        "cloud: warning: mount service local.cloud-mount.GoogleDrive (GoogleDrive) "
-        "is not loaded; run nucleus apply to create/load it.\n"
+        "cloud: warning: mount service local.cloud-mount.GoogleDrive for GoogleDrive "
+        "is not loaded, run nucleus apply to create/load it\n"
         in capsys.readouterr().err
     )
 
@@ -554,8 +554,8 @@ def test_setup_warns_when_two_icloud_services_disagree(
     captured = capsys.readouterr()
     assert (
         "cloud: warning: multiple iCloud services are configured for remote "
-        "'iCloud'; defaulting remote setup to 'drive' and letting mount commands "
-        "override per entry.\n" in captured.err
+        "'iCloud', defaulting remote setup to 'drive' and letting mount commands "
+        "override per entry\n" in captured.err
     )
     assert runner.ran(
         "rclone", "config", "create", "iCloud", "iclouddrive", "service", "drive"

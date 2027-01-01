@@ -91,7 +91,7 @@ def run(context: RunContext, paths: tuple[str, ...]) -> int:
             ok = False
     if ok:
         report.print_step_message(
-            context, f"system-config-eval: checked {len(targets)} target(s)"
+            context, f"system-config-eval: checked targets: {len(targets)}"
         )
     return 0 if ok else 1
 
@@ -136,7 +136,7 @@ def provision_ci_sops(repo_root: Path) -> int:
     generated = _hidden_secret((_AGE_KEYGEN, "-o", str(machine)))
     if not generated.ok:
         report.print_error(
-            "ci sops: age-keygen failed; age must be a nucleus test runtime input"
+            "ci sops: age-keygen failed, age must be a nucleus test runtime input"
         )
         return 1
     machine.chmod(stat.S_IRUSR)
@@ -301,7 +301,7 @@ def _primary_user(context: RunContext) -> str | None:
 def _eval_and_dry_run(context: RunContext, attribute: str, label: str) -> bool:
     """Evaluate ``attribute``'s derivation and dry-run its graph."""
     report.print_step_message(
-        context, f"system-config-eval: checking {label} ({attribute})"
+        context, f"system-config-eval: checking {label}: {attribute}"
     )
     evaluated = stream.run(
         ("nix", "eval", "--raw", f"./src#{attribute}.drvPath"),
@@ -316,7 +316,7 @@ def _eval_and_dry_run(context: RunContext, attribute: str, label: str) -> bool:
     derivation = evaluated.stdout.strip()
     if not evaluated.ok:
         report.print_step_error(
-            context, f"system-config-eval: nix eval failed for {label} ({attribute})"
+            context, f"system-config-eval: nix eval failed for {label}: {attribute}"
         )
         _show(context, evaluated.stderr)
         return False
@@ -324,7 +324,7 @@ def _eval_and_dry_run(context: RunContext, attribute: str, label: str) -> bool:
         report.print_step_error(
             context,
             f"system-config-eval: nix eval returned an empty drvPath for "
-            f"{label} ({attribute})",
+            f"{label}: {attribute}",
         )
         return False
     report.print_step_message(
@@ -334,7 +334,7 @@ def _eval_and_dry_run(context: RunContext, attribute: str, label: str) -> bool:
     if not dry_run.ok:
         report.print_step_error(
             context,
-            f"system-config-eval: nix build --dry-run failed for {label} ({attribute})",
+            f"system-config-eval: nix build --dry-run failed for {label}: {attribute}",
         )
         return False
     report.print_step_message(context, f"system-config-eval: ok {label}")
