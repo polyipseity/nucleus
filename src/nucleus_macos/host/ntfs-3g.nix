@@ -26,12 +26,17 @@ let
   };
 
   # Build tools referenced by nix store path so they resolve during activation.
+  # WHY gm4, gnused, and gnugrep: libtoolize runs gm4 --version, and the autotools
+  # probes call GNU sed and grep, which the build otherwise looks for on the host.
   buildToolsPath = lib.makeBinPath (
     with pkgs;
     [
       autoconf
       automake
+      gm4
       gnumake
+      gnugrep
+      gnused
       libtool
       llvmPackages.clang
       pkg-config
