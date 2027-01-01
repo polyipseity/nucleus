@@ -147,9 +147,9 @@ def managed_services(
     """Return ``(key, service, host entry)`` for every watchdog-managed entry.
 
     Registry-level blocks (``$schema``, ``$logging``), entries with no host
-    section for the resolved host, omitted entries, and socket-activated ones
-    are excluded. A prefix-match entry is kept, and expanded per instance during
-    the iteration.
+    section for the resolved host, omitted entries, and socket-activated or
+    on-demand ones are excluded. A prefix-match entry is kept, and expanded per
+    instance during the iteration.
     """
     kept: list[tuple[str, Mapping[str, jsonio.JSON], Mapping[str, jsonio.JSON]]] = []
     for key, value in document.items():
@@ -172,6 +172,8 @@ def managed_services(
         if scope is not None and registry.scope_of_entry(host_entry) != scope:
             continue
         if host_entry.get("socketActivated") is True:
+            continue
+        if host_entry.get("onDemand") is True:
             continue
         kept.append((key, service, host_entry))
     return tuple(kept)

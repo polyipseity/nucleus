@@ -253,7 +253,9 @@ def render_verify(
         # WHY: a timer between runs, a socket-activated job between connections,
         # and an on-demand job report no exit yet or exit 0 after a clean run,
         # and all three are their steady state, never a verify failure.
-        idle = exit_code is None or exit_code == 0
+        idle = status.get("status") != "unknown" and (
+            exit_code is None or exit_code == 0
+        )
         if status.get("running") is True or (_idles_between_runs(row) and idle):
             active += 1
             continue

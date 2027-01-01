@@ -376,6 +376,42 @@ def test_first_observation_adopts_the_token(
     assert store.restart_count("redis") == 0
 
 
+def test_managed_services_skips_an_on_demand_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An on-demand entry never reaches the watchdog for any scope filter."""
+    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
+    document = {
+        "builder": {
+            "hosts": {
+                "MacBook": {
+                    "type": "macos-launchctl",
+                    "service": "org.nixos.linux-builder",
+                    "scope": "system",
+                    "onDemand": True,
+                }
+            }
+        },
+        "kept": {
+            "hosts": {
+                "MacBook": {
+                    "type": "macos-launchctl",
+                    "service": "local.kept",
+                    "scope": "user",
+                }
+            }
+        },
+    }
+
+    for scope in ("system", None):
+        kept = watchdog.managed_services(document, scope=scope)
+
+        assert "builder" not in [key for key, _, _ in kept], scope
+    assert [key for key, _, _ in watchdog.managed_services(document, scope=None)] == [
+        "kept"
+    ]
+
+
 def test_managed_services_skips_registry_blocks(
     store: health_records.HealthStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

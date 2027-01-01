@@ -334,11 +334,28 @@ def test_verify_counts_a_socket_activated_service_as_active(
         "socket-listener",
         host_entry={"service": "local.socket-listener", "socketActivated": True},
     )
+    _exited(runner, "local.socket-listener", 0)
     assert _run("verify", "socket-listener") == 0
     captured = capsys.readouterr()
     assert "socket-listener" not in captured.err
     assert "verify summary: 0 inactive, 1 active" in captured.out
     assert "all services active" in captured.out
+
+
+def test_verify_reports_a_socket_activated_nonzero_exit_as_inactive(
+    macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A socket-activated job whose last exit failed is inactive, not active."""
+    _register(
+        repo,
+        "socket-listener",
+        host_entry={"service": "local.socket-listener", "socketActivated": True},
+    )
+    _exited(runner, "local.socket-listener", 1)
+    assert _run("verify", "socket-listener") == 1
+    captured = capsys.readouterr()
+    assert "socket-listener — inactive, state=not running, exit=1" in captured.err
+    assert "verify summary: 1 inactive, 0 active" in captured.out
 
 
 def test_verify_counts_an_on_demand_service_as_active(

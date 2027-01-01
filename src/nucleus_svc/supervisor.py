@@ -650,6 +650,7 @@ def _macos_status(
         status_text = "active"
     elif socket_activated:
         status_text = "listening"
+        exit_code = _exit_of(print_output)
     else:
         status_text = "inactive"
         state_text = _state_of(print_output)
