@@ -34,8 +34,8 @@ let
       autoconf
       automake
       gm4
-      gnumake
       gnugrep
+      gnumake
       gnused
       libtool
       llvmPackages.clang

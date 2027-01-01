@@ -132,7 +132,7 @@ def sccache() -> None:
         entry for entry in cache.iterdir() if not entry.name.startswith(".")
     )
     if deletion.remove_entries(entries) != len(entries):
-        console.error(f"failed to clear sccache cache at '{cache}'")
+        console.warn(f"failed to clear sccache cache at '{cache}'")
 
 
 def ollama(root: Path) -> int:

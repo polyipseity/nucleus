@@ -578,8 +578,7 @@ def _write_traceback(error: Exception) -> None:
     for line in traceback.format_exception(error):
         for part in line.rstrip("\n").splitlines():
             rendered = output.format_message(_COMMAND, part, paint=paint) + "\n"
-            sys.stderr.write(rendered)
-    sys.stderr.flush()
+            output.write_text(sys.stderr, rendered)
 
 
 def _internal(arguments: Sequence[str]) -> int:
@@ -876,8 +875,8 @@ class _Stage:
         out = sys.stdout
         output.write_line(
             out,
-            output.format_stage_header(
-                self._identity,
+            output.format_rule(
+                self._identity.name,
                 paint=output.palette(),
                 columns=output.terminal_columns(out),
                 glyphs=output.glyphs_for(out),
@@ -1268,7 +1267,9 @@ def _post_rebuild(
     if not outcome.ok:
         # WHY the phase stays ``post-apply``: the record and the summary below
         # both name the phase, and the step belongs in the detail once.
-        failed = stages.POST_APPLY_FAILURE_NAMES[outcome.failed[0]]
+        failed = stages.POST_APPLY_FAILURE_NAMES.get(
+            outcome.failed[0], outcome.failed[0]
+        )
         raise ApplyError(f"failed at {failed}", 1)
     if failed_post_rebuild is not None:
         # WHY the error's own text: it already names every failed job or the registry

@@ -436,9 +436,14 @@ def _supervise(
 
     def clear_progress() -> None:
         """Erase the stage's transient row when one is on screen."""
-        if progress is None or not output.has_transient(err_sink):
+        if progress is None:
             return
-        output.clear_transient(err_sink)
+        # WHY under the line lock: the erase is a console write like any forward,
+        # so a pump must not print a complete line between it and the row.
+        with _LOCK:
+            if not output.has_transient(err_sink):
+                return
+            output.clear_transient(err_sink)
 
     def last_output_age() -> float:
         """Return how many seconds passed since the latest child output."""
@@ -454,17 +459,20 @@ def _supervise(
             return
         text = progress.newest()
         if text and text != drawn:
-            output.transient(
-                err_sink,
-                progress.identity,
-                text,
-                elapsed=progress.elapsed(),
-                age=progress.age(),
-                frame=int(now * 8),
-                paint=err_paint,
-                columns=output.terminal_columns(err_sink),
-                glyphs=output.glyphs_for(err_sink),
-            )
+            # WHY under the line lock: a row redraw is a console write, so a pump
+            # must not write a complete line into the middle of the row.
+            with _LOCK:
+                output.transient(
+                    err_sink,
+                    progress.identity,
+                    text,
+                    elapsed=progress.elapsed(),
+                    age=progress.age(),
+                    frame=int(now * 8),
+                    paint=err_paint,
+                    columns=output.terminal_columns(err_sink),
+                    glyphs=output.glyphs_for(err_sink),
+                )
             drawn = text
         heartbeat = progress.due_heartbeat()
         if heartbeat is None:

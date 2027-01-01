@@ -7,7 +7,7 @@ import pathlib
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Self
+from typing import Self, TextIO
 
 import pytest
 
@@ -1635,6 +1635,40 @@ def test_the_summary_names_the_failed_post_apply_step_once(
     assert err[-1].startswith("apply: error: post-apply: failed at jellyfin, log: ")
     assert err[-1].count("jellyfin") == 1
     assert ";" not in err[-1]
+
+
+def test_an_unmapped_post_apply_failure_id_is_reported_verbatim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failure id outside the display table names itself instead of raising."""
+    _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_args, **_options: cli.post_apply.PostApply(False, ("new-step",)),
+    )
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert "failed at new-step" in err[-1]
+
+
+def test_the_verbose_traceback_goes_through_the_shared_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The verbose traceback reaches the console through the encoding-safe writer."""
+    _stream_stub(monkeypatch, tmp_path, unexpected=True)
+    written: list[str] = []
+    original = output.write_text
+
+    def record(stream_sink: TextIO, text: str) -> None:
+        """Record the text and write it through the real shared writer."""
+        written.append(text)
+        original(stream_sink, text)
+
+    monkeypatch.setattr(cli.output, "write_text", record)
+    assert cli.main(_invocation("--verbose=preflight")) == 1
+    assert any("Traceback" in text for text in written)
+    assert "Traceback" in capsys.readouterr().err
 
 
 def test_rebuild_failure_reports_command_status_tail_and_log_without_empty_detail(

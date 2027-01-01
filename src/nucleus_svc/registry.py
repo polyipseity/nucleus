@@ -40,6 +40,9 @@ _ACCEPTED_TYPES = frozenset(
     }
 )
 
+"""The firing models the services schema enum declares."""
+_FIRING_KINDS = frozenset({"daemon", "timer"})
+
 
 @dataclass(frozen=True, slots=True)
 class Row:
@@ -442,14 +445,25 @@ def _error_row(name: str, message: str) -> Row:
 def firing_kind(value: jsonio.JSON) -> str:
     """Return one filtered service row's firing model, ``daemon`` when it declares none.
 
-    WHY the default: services.schema.json declares ``firing`` optional with the
-    default ``daemon``, so an absent field means a persistent daemon.
+    Only the schema enum values are accepted; a declared value outside the enum is
+    an error rather than a silent default. WHY a ``None`` firing is ``daemon``: the
+    host filter carries ``firing: None`` for a service that declares the optional
+    field not at all, and services.schema.json gives it the default ``daemon``.
+
+    Raises:
+        SvcError: When the row declares a firing value outside the schema enum.
     """
     service = context.object_of(value)
     if service is None:
         return "daemon"
     firing = service.get("firing")
-    return firing if isinstance(firing, str) and firing else "daemon"
+    if firing is None:
+        return "daemon"
+    if isinstance(firing, str) and firing in _FIRING_KINDS:
+        return firing
+    raise console.SvcError(
+        f"service row declares firing {firing!r}, expected 'daemon' or 'timer'"
+    )
 
 
 def _display(value: jsonio.JSON) -> str:

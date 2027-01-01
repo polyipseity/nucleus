@@ -9,7 +9,7 @@ from nucleus.core import process, stream
 from nucleus.core.command import command_argv
 from nucleus.core.identity import Identity
 from nucleus.core.progress import Progress
-from nucleus_apply import console, post_apply
+from nucleus_apply import console, post_apply, stages
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -182,6 +182,29 @@ def test_a_required_post_apply_step_is_never_downgraded(
     assert outcome.ok is False
     assert outcome.failed == ("jellyfin-sync",)
     assert capsys.readouterr().err == ""
+
+
+def test_every_recorded_failure_id_has_a_display_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every failure id the post-apply steps record is in the display-name table."""
+
+    def fail(_root: Path, **kwargs: object) -> None:
+        """Raise the reported failure the convergence already diagnosed."""
+        raise console.ApplyError("no Jellyfin account is declared", reported=True)
+
+    monkeypatch.setattr(post_apply.jellyfin, "sync", fail)
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result(1))
+    outcome = post_apply.run(tmp_path, replica_sync=True, vm_setup=True)
+    assert outcome.failed == (
+        "jellyfin-sync",
+        "ai-sync",
+        "replica-sync",
+        "vm",
+        "gc",
+    )
+    assert set(outcome.failed) <= set(stages.POST_APPLY_FAILURE_NAMES)
 
 
 def test_an_unreported_jellyfin_failure_still_reaches_the_run(

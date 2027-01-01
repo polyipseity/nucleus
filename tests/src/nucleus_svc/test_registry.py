@@ -251,6 +251,27 @@ def test_a_resolved_row_carries_the_service_firing_model(
     }
 
 
+@pytest.mark.parametrize("firing", ("daemon", "timer"))
+def test_firing_kind_accepts_the_schema_values(firing: str) -> None:
+    """A declared firing value is the one the row carries."""
+    assert registry.firing_kind({"firing": firing}) == firing
+
+
+@pytest.mark.parametrize("firing", ("", "oneshot", 1))
+def test_firing_kind_refuses_a_value_outside_the_schema(firing: jsonio.JSON) -> None:
+    """A declared firing value outside the schema enum is an error, never a default."""
+    with pytest.raises(registry.console.SvcError, match="firing"):
+        registry.firing_kind({"firing": firing})
+
+
+@pytest.mark.parametrize("value", ({}, {"firing": None}))
+def test_firing_kind_defaults_only_a_row_that_declares_no_firing(
+    value: Mapping[str, jsonio.JSON],
+) -> None:
+    """A row that declares no firing, or carries the filter's null, is a daemon."""
+    assert registry.firing_kind(value) == "daemon"
+
+
 def test_uses_system_launchd_refuses_a_row_without_scope() -> None:
     """A missing launchd scope is an error, never an implicit system row."""
     document: Mapping[str, jsonio.JSON] = {

@@ -152,6 +152,28 @@ def test_sccache_missing_warns(
     assert "sccache unavailable, skipping sccache cache gc" in capsys.readouterr().err
 
 
+def test_a_failed_sccache_clear_warns_like_its_sibling(
+    home: Path,
+    removal: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A surviving sccache entry is a warning, the same level as the other clears."""
+    removal.result = False
+    cache = home / "Library" / "Caches" / "Mozilla.sccache"
+    _touch(cache / "entry")
+    monkeypatch.setattr(context, "is_darwin", lambda: True)
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
+    monkeypatch.setattr(
+        caches.stream, "run", lambda argv, **_options: _completed(tuple(argv))
+    )
+    caches.sccache()
+    assert (
+        f"gc: warning: failed to clear sccache cache at '{cache}'"
+        in capsys.readouterr().err
+    )
+
+
 def test_sccache_clears_visible_entries_only(
     home: Path,
     removal: Recorder,

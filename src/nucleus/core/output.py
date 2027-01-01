@@ -39,7 +39,6 @@ __all__ = (
     "format_message",
     "format_progress",
     "format_rule",
-    "format_stage_header",
     "format_stage_result",
     "format_stream_line",
     "format_usage",
@@ -472,37 +471,6 @@ def format_stream_line(label: str, text: str, palette: Palette) -> str:
         marker = _paint_emphatic(enabled, _LEVEL_STYLE[level], _LEVEL_MARKER[level])
         return f"{_label(label, palette)}: {marker}: {body}"
     return f"{_label(label, palette)}: {body}"
-
-
-def format_stage_header(
-    identity: Identity,
-    *,
-    paint: Palette,
-    columns: int,
-    glyphs: Glyphs,
-    elapsed: float | None = None,
-) -> str:
-    """Return a stage header rule naming ``identity`` and its elapsed time.
-
-    Without ``elapsed`` the title is centred like :func:`format_rule`; with it
-    the timer sits at the right end after the one wide middle fill.
-    """
-    if elapsed is None:
-        return format_rule(identity.name, paint=paint, columns=columns, glyphs=glyphs)
-    timer = duration(elapsed)
-    fixed = len(identity.name) + len(timer) + 6
-    available = columns - fixed
-    if available < 6:
-        return format_rule(
-            f"{identity.name} {timer}", paint=paint, columns=columns, glyphs=glyphs
-        )
-    left = max(3, available // 3)
-    middle = available - left
-    line = (
-        f"{glyphs.rule * left} {identity.name} {glyphs.rule * middle} "
-        f"{timer} {glyphs.rule * 2}"
-    )
-    return _paint_emphatic(paint.stdout_enabled, Style.CYAN, line)
 
 
 def format_stage_result(

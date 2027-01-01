@@ -53,19 +53,25 @@ class _PlainLines:
         """Buffer ``text`` and write every complete plain line it finishes."""
         if not text:
             return 0
-        if "\r" in text:
-            self._pending = text.rsplit("\r", 1)[-1]
-            self._transient = True
-        else:
-            if self._transient:
-                self._pending = ""
-                self._transient = False
-            self._pending += text
-        while "\n" in self._pending:
-            line, self._pending = self._pending.split("\n", 1)
+        *complete, tail = text.split("\n")
+        for segment in complete:
+            self._merge(segment)
+            line, self._pending = self._pending, ""
             self._transient = False
             self._write_line(line)
+        self._merge(tail)
         return len(text)
+
+    def _merge(self, segment: str) -> None:
+        """Fold one newline-free ``segment`` into the pending line."""
+        if "\r" in segment:
+            self._pending = segment.rsplit("\r", 1)[-1]
+            self._transient = True
+        elif self._transient:
+            self._pending = segment
+            self._transient = False
+        else:
+            self._pending += segment
 
     def _write_line(self, line: str) -> None:
         """Write one line with every CSI sequence removed and no escape byte left."""

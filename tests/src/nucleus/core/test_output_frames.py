@@ -52,12 +52,8 @@ class _Utf8(io.StringIO):
 def _frame(paint: output.Palette, *, columns: int, glyphs: output.Glyphs) -> str:
     """Return one scripted console frame built from the shared formatters."""
     lines = (
-        output.format_stage_header(
-            _PREFLIGHT,
-            paint=paint,
-            columns=columns,
-            glyphs=glyphs,
-            elapsed=77.0,
+        output.format_rule(
+            _PREFLIGHT.name, paint=paint, columns=columns, glyphs=glyphs
         ),
         output.format_stream_line("preflight", "checking disk space", paint),
         output.format_progress(
@@ -77,7 +73,7 @@ def _frame(paint: output.Palette, *, columns: int, glyphs: output.Glyphs) -> str
             _JELLYFIN,
             ok=False,
             elapsed=0.0,
-            detail="cannot sign in as polyipseity",
+            detail="cannot sign in as operator",
             paint=paint,
             glyphs=glyphs,
         ),
@@ -96,13 +92,13 @@ def _frame(paint: output.Palette, *, columns: int, glyphs: output.Glyphs) -> str
 
 """The exact 80-column colour frame, escapes included."""
 _EXPECTED_COLOUR = (
-    "\x1b[1m\x1b[36m━━━━━━━━━━━━━━━━━━━━ preflight"
-    " ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1m17s ━━\x1b[0m\n"
+    "\x1b[1m\x1b[36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ preflight"
+    " ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\x1b[0m\n"
     "\x1b[1m\x1b[36mpreflight\x1b[0m: \x1b[2mchecking disk space\x1b[0m\n"
     "\x1b[2m⠋\x1b[0m \x1b[1m\x1b[36mrebuild\x1b[0m"
     "\x1b[2m  2m00s  last output 13s ago\x1b[0m\n"
     "\x1b[32m✓\x1b[0m \x1b[1m\x1b[32mpreflight\x1b[0m done in 1m17s\n"
-    "\x1b[31m✗\x1b[0m \x1b[1m\x1b[31mjellyfin\x1b[0m cannot sign in as polyipseity\n"
+    "\x1b[31m✗\x1b[0m \x1b[1m\x1b[31mjellyfin\x1b[0m cannot sign in as operator\n"
     "\x1b[1m\x1b[36m━━━━━━━━━━━━━━━━━━━━━━━━ manual: steps apply cannot run"
     " ━━━━━━━━━━━━━━━━━━━━━━━━\x1b[0m\n"
     "\x1b[1m\x1b[36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ end of manual"
@@ -111,12 +107,12 @@ _EXPECTED_COLOUR = (
 
 """The exact 80-column plain frame, with no escapes."""
 _EXPECTED_PLAIN = (
-    "━━━━━━━━━━━━━━━━━━━━ preflight"
-    " ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1m17s ━━\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ preflight"
+    " ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
     "preflight: checking disk space\n"
     "⠋ rebuild  2m00s  last output 13s ago\n"
     "✓ preflight done in 1m17s\n"
-    "✗ jellyfin cannot sign in as polyipseity\n"
+    "✗ jellyfin cannot sign in as operator\n"
     "━━━━━━━━━━━━━━━━━━━━━━━━ manual: steps apply cannot run"
     " ━━━━━━━━━━━━━━━━━━━━━━━━\n"
     "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ end of manual"
@@ -125,23 +121,23 @@ _EXPECTED_PLAIN = (
 
 """The exact 40-column plain frame."""
 _EXPECTED_40 = (
-    "━━━━━━ preflight ━━━━━━━━━━━━━━ 1m17s ━━\n"
+    "━━━━━━━━━━━━━━ preflight ━━━━━━━━━━━━━━━\n"
     "preflight: checking disk space\n"
     "⠋ rebuild  2m00s  last output 13s ago\n"
     "✓ preflight done in 1m17s\n"
-    "✗ jellyfin cannot sign in as polyipseity\n"
+    "✗ jellyfin cannot sign in as operator\n"
     "━━━━ manual: steps apply cannot run ━━━━\n"
     "━━━━━━━━━━━━ end of manual ━━━━━━━━━━━━━\n"
 )
 
 """The exact 80-column ASCII-glyph frame."""
 _EXPECTED_ASCII = (
-    "-------------------- preflight"
-    " ---------------------------------------- 1m17s --\n"
+    "---------------------------------- preflight"
+    " -----------------------------------\n"
     "preflight: checking disk space\n"
     "| rebuild  2m00s  last output 13s ago\n"
     "+ preflight done in 1m17s\n"
-    "x jellyfin cannot sign in as polyipseity\n"
+    "x jellyfin cannot sign in as operator\n"
     "------------------------ manual: steps apply cannot run"
     " ------------------------\n"
     "-------------------------------- end of manual"

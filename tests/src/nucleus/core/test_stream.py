@@ -528,6 +528,86 @@ def test_concurrent_streams_write_atomic_prefixed_lines() -> None:
     assert len(results) == 2
 
 
+class _SlowSink(io.StringIO):
+    """A sink that holds each write open long enough for an unlocked writer to overlap it."""
+
+    def __init__(self) -> None:
+        """Start with no write in flight and no overlap counted."""
+        super().__init__()
+        self._guard = threading.Lock()
+        self._active = 0
+        self.overlaps = 0
+
+    @override
+    def write(self, text: str) -> int:
+        """Yield mid-write and count any write another thread starts meanwhile."""
+        with self._guard:
+            self._active += 1
+            if self._active > 1:
+                self.overlaps += 1
+        try:
+            _REAL_SLEEP(0.005)
+            return super().write(text)
+        finally:
+            with self._guard:
+                self._active -= 1
+
+
+def test_a_transient_row_never_overlaps_a_pumped_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hidden stage's row write and a live stage's line write never interleave."""
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    sink = _SlowSink()
+
+    def live() -> None:
+        """Stream one live child's lines to the shared sink."""
+        stream.run(
+            _python(
+                "import time\n"
+                "for i in range(60):\n"
+                "    print(f'b{i}', flush=True)\n"
+                "    time.sleep(0.004)\n"
+            ),
+            display=stream.Display.LIVE,
+            label="b",
+            out=sink,
+            err=sink,
+        )
+
+    def hidden() -> None:
+        """Draw one hidden stage's transient rows to the same shared sink."""
+        stream.run(
+            _python(
+                "import time\n"
+                "for i in range(15):\n"
+                "    print(f'building {i}', flush=True)\n"
+                "    time.sleep(0.02)\n"
+            ),
+            display=stream.Display.LIVE,
+            label="apply",
+            stage="rebuild",
+            report=stream.Report(frozenset(), None),
+            progress=Progress(Identity("rebuild", "rebuild")),
+            out=sink,
+            err=sink,
+        )
+
+    threads = [threading.Thread(target=live), threading.Thread(target=hidden)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=15)
+    assert not any(thread.is_alive() for thread in threads)
+    assert sink.overlaps == 0
+    lines = [
+        segment.rsplit("\r", 1)[-1].removeprefix("\x1b[K")
+        for segment in sink.getvalue().split("\n")[:-1]
+    ]
+    assert set(lines) == {f"b: b{i}" for i in range(60)}
+
+
 def test_live_partial_line_and_carriage_return_are_forwarded() -> None:
     """A partial line buffers until its terminator and a carriage return ends a line."""
     argv = _python(

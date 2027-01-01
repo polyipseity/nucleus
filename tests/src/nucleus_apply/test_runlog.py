@@ -97,6 +97,17 @@ def test_a_split_write_keeps_the_complete_line(tmp_path: Path) -> None:
     ]
 
 
+def test_a_newline_before_a_carriage_return_keeps_the_complete_line(
+    tmp_path: Path,
+) -> None:
+    """A completed line survives a later carriage-return overwrite in the same write."""
+    path = tmp_path / "log"
+    tee = _tee_for_test(path)
+    tee.write("kept\noverwritten\rpartial\n")
+    tee.close()
+    assert path.read_text(encoding="utf-8").splitlines() == ["kept", "partial"]
+
+
 def test_a_pending_partial_line_is_dropped_at_close(tmp_path: Path) -> None:
     """A complete line lands in the log and a trailing partial line vanishes at close."""
     path = tmp_path / "log"

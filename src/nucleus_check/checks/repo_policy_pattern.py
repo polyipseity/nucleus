@@ -478,11 +478,24 @@ _LOGGING_EXTENSION = re.compile(r"\.(sh|zsh|py|ps1|psm1|ps1\.in)$")
 """The subtree whose Python sources the logging scan reads."""
 _LOGGING_PYTHON_PREFIX = "src/"
 
-"""A raw SGR or erase escape literal in a Python source line."""
-_LOGGING_PYTHON_SGR = re.compile(r"\\x1b\[[0-9;?]*m|\\x1b\[K")
+"""A raw CSI escape literal in a Python source line."""
+_LOGGING_PYTHON_ESCAPE = re.compile(r"\\x1b\[")
 
-"""The Python helper that may carry only the erase sequence outside the renderer."""
-_LOGGING_STREAM_HELPER = "src/nucleus/core/stream.py"
+"""The exact raw CSI literals each Python file outside the renderer may still carry.
+
+Each entry names the whole literal, so the allowance covers that one sequence and
+never any other escape the same file might add: the stream helper carries only the
+erase sequence, ``terminal_state`` only the two machine modes it switches back on,
+and the two svc log readers only the OSC and DCS introducers their regexes match.
+"""
+_PYTHON_ESCAPE_ALLOWANCE: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "src/nucleus/core/stream.py": ("\\x1b[K",),
+        "src/nucleus/core/terminal_state.py": ("\\x1b[?7h", "\\x1b[?25h"),
+        "src/nucleus_svc/log_management.py": ("\\x1b[PX^_]",),
+        "src/nucleus_svc/logview.py": ("\\x1b[PX^_]",),
+    }
+)
 
 """A raw ANSI escape spelled out instead of going through the colour helpers."""
 _LOGGING_ANSI = re.compile(r"\\033\[|\\e\[|\\x1b\[")
@@ -580,9 +593,11 @@ _COLOR_HELPER_PATHS = frozenset(path for path, _ in _COLOR_GUARDS)
 
 def _python_logging_messages(path: str, line: str) -> list[str]:
     """Return the raw escape findings one Python line carries."""
-    checked = line.replace("\\x1b[K", "") if path == _LOGGING_STREAM_HELPER else line
-    if _LOGGING_PYTHON_SGR.search(checked):
-        return ["raw SGR escape literal (use the shared renderer)"]
+    checked = line
+    for literal in _PYTHON_ESCAPE_ALLOWANCE.get(path, ()):
+        checked = checked.replace(literal, "")
+    if _LOGGING_PYTHON_ESCAPE.search(checked):
+        return ["raw escape literal (use the shared renderer)"]
     return []
 
 

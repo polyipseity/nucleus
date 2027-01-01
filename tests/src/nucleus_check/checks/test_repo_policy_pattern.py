@@ -404,8 +404,8 @@ def test_logging_format_a_mention_in_prose_is_not_the_guard(tmp_path: Path) -> N
     ]
 
 
-def test_logging_format_reports_a_python_sgr_literal(tmp_path: Path) -> None:
-    """A Python module outside the renderer carrying a raw SGR escape is reported."""
+def test_logging_format_reports_a_python_escape_literal(tmp_path: Path) -> None:
+    """A Python module outside the renderer carrying a raw escape is reported."""
     _write(tmp_path, "src/nucleus_x/y.py", 'write("\\x1b[1mhi\\x1b[0m")\n')
 
     scanned = repo_policy_pattern._logging_format(
@@ -413,7 +413,20 @@ def test_logging_format_reports_a_python_sgr_literal(tmp_path: Path) -> None:
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "src/nucleus_x/y.py:1: raw SGR escape literal (use the shared renderer)"
+        "src/nucleus_x/y.py:1: raw escape literal (use the shared renderer)"
+    ]
+
+
+def test_logging_format_reports_a_non_sgr_python_csi_literal(tmp_path: Path) -> None:
+    """A Python CSI literal that is neither SGR nor erase is reported too."""
+    _write(tmp_path, "src/nucleus_x/y.py", 'write("\\x1b[2J")\n')
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/nucleus_x/y.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        "src/nucleus_x/y.py:1: raw escape literal (use the shared renderer)"
     ]
 
 
@@ -448,7 +461,29 @@ def test_logging_format_reports_sgr_in_the_stream_outside_the_erase(
     )
 
     assert [finding.message for finding in scanned.report.findings] == [
-        "src/nucleus/core/stream.py:1: raw SGR escape literal (use the shared renderer)"
+        "src/nucleus/core/stream.py:1: raw escape literal (use the shared renderer)"
+    ]
+
+
+def test_logging_format_reports_an_unlisted_escape_in_an_allowance_file(
+    tmp_path: Path,
+) -> None:
+    """An allowance grants only its named literals, never any escape in the file."""
+    _write(
+        tmp_path,
+        "src/nucleus/core/terminal_state.py",
+        '_AUTOWRAP_ON = "\\x1b[?7h"\n_CLEAR = "\\x1b[2J"\n',
+    )
+
+    scanned = repo_policy_pattern._logging_format(
+        _tree(tmp_path), True, ("src/nucleus/core/terminal_state.py",)
+    )
+
+    assert [finding.message for finding in scanned.report.findings] == [
+        (
+            "src/nucleus/core/terminal_state.py:2: raw escape literal "
+            "(use the shared renderer)"
+        )
     ]
 
 
