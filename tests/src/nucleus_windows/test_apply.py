@@ -568,11 +568,11 @@ def test_preflight_reports_system_drive_space_errors_as_apply_errors(
     (
         ((("user", "alice"),), "users", ("alice",)),
         ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
-        ((("verbose", True),), "verbose", ("preflight", "rebuild", "post-apply")),
+        ((("verbose", True),), "verbose", ("pre-apply", "apply", "post-apply")),
         (
-            (("verbose", "preflight"), ("verbose", "rebuild")),
+            (("verbose", "pre-apply"), ("verbose", "apply")),
             "verbose",
-            ("preflight", "rebuild"),
+            ("pre-apply", "apply"),
         ),
     ),
 )
@@ -632,18 +632,25 @@ def test_verbose_and_min_free_options_parse() -> None:
     """The Windows apply accepts --verbose, its stage list, and --min-free-bytes."""
     options = apply_module._options(("--verbose", "--min-free-bytes", "007"))
     assert options is not None
-    assert options.verbose == ("preflight", "rebuild", "post-apply")
+    assert options.verbose == ("pre-apply", "apply", "post-apply")
     assert options.min_free_bytes == "7"
-    selected = apply_module._options(("--verbose=preflight,rebuild",))
+    selected = apply_module._options(("--verbose=pre-apply,apply",))
     assert selected is not None
-    assert selected.verbose == ("preflight", "rebuild")
+    assert selected.verbose == ("pre-apply", "apply")
+
+
+def test_windows_apply_publishes_the_three_phases_in_order() -> None:
+    """The Windows phases are pre-apply, apply, and post-apply, starting pre-apply."""
+    assert apply_module._STAGES == ("pre-apply", "apply", "post-apply")
+    record = apply_module._History(Path("/repo"), "admin")
+    assert record.phase == "pre-apply"
 
 
 @pytest.mark.parametrize(
     "arguments",
     (
-        ("--verbose", "--verbose=preflight"),
-        ("--verbose=preflight", "--verbose"),
+        ("--verbose", "--verbose=pre-apply"),
+        ("--verbose=pre-apply", "--verbose"),
     ),
 )
 def test_mixed_bare_and_valued_verbose_keeps_all_stages(
@@ -652,10 +659,10 @@ def test_mixed_bare_and_valued_verbose_keeps_all_stages(
     """A bare --verbose mixed with a stage value still selects every stage."""
     options = apply_module._options(arguments)
     assert options is not None
-    assert options.verbose == ("preflight", "rebuild", "post-apply")
+    assert options.verbose == ("pre-apply", "apply", "post-apply")
 
 
-@pytest.mark.parametrize("value", ("", " ", "preflight,unknown", "unknown,unknown"))
+@pytest.mark.parametrize("value", ("", " ", "pre-apply,unknown", "unknown,unknown"))
 def test_invalid_verbose_stage_is_refused_with_valid_stages(
     value: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -665,7 +672,7 @@ def test_invalid_verbose_stage_is_refused_with_valid_stages(
         == 2
     )
     err = capsys.readouterr().err
-    assert "valid stages: preflight, rebuild, post-apply" in err
+    assert "valid stages: pre-apply, apply, post-apply" in err
     assert "usage: nucleus apply" in err
 
 
@@ -673,7 +680,7 @@ def test_apply_threads_one_report_and_phase_stage_into_every_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every Windows apply phase receives the same non-None report and its stage."""
-    options = apply_module._options(("--verbose=rebuild",))
+    options = apply_module._options(("--verbose=apply",))
     assert options is not None
     root = tmp_path / "repo"
     root.mkdir()
@@ -722,15 +729,15 @@ def test_apply_threads_one_report_and_phase_stage_into_every_step(
     reports = [report for _name, report, _stage in calls]
     assert all(report is not None for report in reports)
     assert len({id(report) for report in reports}) == 1
-    assert reports[0] is not None and reports[0].shows("rebuild")
+    assert reports[0] is not None and reports[0].shows("apply")
     assert [(name, stage) for name, _report, stage in calls] == [
-        ("preflight", "preflight"),
-        ("identity", "preflight"),
-        ("wallpapers", "preflight"),
-        ("dsc", "rebuild"),
-        ("toolchains", "rebuild"),
-        ("user-surfaces", "rebuild"),
-        ("services", "rebuild"),
+        ("preflight", "pre-apply"),
+        ("identity", "pre-apply"),
+        ("wallpapers", "pre-apply"),
+        ("dsc", "apply"),
+        ("toolchains", "apply"),
+        ("user-surfaces", "apply"),
+        ("services", "apply"),
         ("post-apply", "post-apply"),
     ]
 
@@ -768,7 +775,7 @@ def test_a_service_step_receives_the_report_and_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The service dispatcher keeps the caller's non-None report and stage."""
-    report = stream.Report(frozenset({"rebuild"}), tmp_path / "apply.log")
+    report = stream.Report(frozenset({"apply"}), tmp_path / "apply.log")
     seen: list[tuple[stream.Report | None, str]] = []
 
     def run(
@@ -781,9 +788,9 @@ def test_a_service_step_receives_the_report_and_stage(
 
     monkeypatch.setattr(apply_module.service_entries, "run", run)
     apply_module._service(
-        "caddy", "--enabled", "true", report=report, stage="preflight"
+        "caddy", "--enabled", "true", report=report, stage="pre-apply"
     )
-    assert seen == [(report, "preflight")]
+    assert seen == [(report, "pre-apply")]
 
 
 def _failure_phases(
@@ -841,7 +848,7 @@ def test_a_hidden_service_failure_has_one_summary_and_console_only_tail(
     captured = capsys.readouterr()
     log = next((tmp_path / "logs").glob("apply-*.log"))
     content = log.read_text(encoding="utf-8")
-    summary = "rebuild: caddy --enabled true failed with exit status 3"
+    summary = "apply: caddy --enabled true failed with exit status 3"
     assert captured.err.count(summary) == 1
     assert captured.err.count("failed with exit status 3") == 1
     assert "exited with status" not in captured.err
@@ -880,11 +887,11 @@ def test_a_shown_failure_summary_names_the_log_after_a_comma(
     _failure_phases(monkeypatch, tmp_path, services=services)
     monkeypatch.setattr(apply_module.service_entries, "run", fail)
     monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
-    arguments = Invocation("apply", ("--verbose=rebuild",), frozenset(), {})
+    arguments = Invocation("apply", ("--verbose=apply",), frozenset(), {})
     assert apply_module.main(arguments) == 1
     err = capsys.readouterr().err
     log = next((tmp_path / "logs").glob("apply-*.log"))
-    assert f"rebuild: caddy --enabled true failed with exit status 3, log: {log}" in err
+    assert f"apply: caddy --enabled true failed with exit status 3, log: {log}" in err
 
 
 def test_the_post_apply_summary_names_the_phase_and_step_once(
@@ -908,7 +915,7 @@ def test_the_post_apply_summary_names_the_phase_and_step_once(
 
 @pytest.mark.parametrize(
     ("verbose", "shown"),
-    (("--verbose=preflight", False), ("--verbose=rebuild", True)),
+    (("--verbose=pre-apply", False), ("--verbose=apply", True)),
 )
 def test_traceback_gating_uses_the_current_stage_report(
     tmp_path: Path,
@@ -927,7 +934,7 @@ def test_traceback_gating_uses_the_current_stage_report(
     monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
     assert apply_module.main(Invocation("apply", (verbose,), frozenset(), {})) == 1
     captured = capsys.readouterr()
-    assert "rebuild: services: RuntimeError: surprise" in captured.err
+    assert "apply: services: RuntimeError: surprise" in captured.err
     assert ("Traceback (most recent call last)" in captured.err) is shown
 
 
@@ -970,7 +977,7 @@ def test_a_run_log_that_fails_to_close_reports_one_line_and_status_one(
     monkeypatch.setattr(logs_settings.CappedLog, "close", fail_close)
     assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 1
     err = capsys.readouterr().err
-    summary = "preflight: ApplyError: the run log is unwritable"
+    summary = "pre-apply: ApplyError: the run log is unwritable"
     assert err.count(summary) == 1
     assert "Traceback (most recent call last)" not in err
 
@@ -990,6 +997,6 @@ def test_a_run_log_that_fails_to_open_reports_one_line_and_status_one(
     monkeypatch.setattr(runlog.logs_settings, "claim", fail_claim)
     assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 1
     err = capsys.readouterr().err
-    summary = "preflight: ApplyError: run log: the log directory is not writable"
+    summary = "pre-apply: ApplyError: run log: the log directory is not writable"
     assert err.count(summary) == 1
     assert "Traceback (most recent call last)" not in err

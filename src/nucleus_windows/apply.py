@@ -58,7 +58,7 @@ _HOST = "Windows"
 """The usage text ``-h`` and ``--help`` print."""
 
 """The verbose stages an apply run selects between."""
-_STAGES = ("preflight", "rebuild", "post-apply")
+_STAGES = ("pre-apply", "apply", "post-apply")
 
 """The maximum child lines the hidden failure tail carries."""
 _TAIL_LINES = 20
@@ -296,7 +296,7 @@ class _RunState:
 
     log: runlog.RunLog | None = None
     report: stream.Report | None = None
-    stage: str = "preflight"
+    stage: str = "pre-apply"
     step: str = ""
 
 
@@ -395,10 +395,10 @@ class _History:
     """The apply-history record the run appends, and the phase it is in."""
 
     def __init__(self, root: Path, user: str) -> None:
-        """Hold the record's identity and start in the pre-flight phase."""
+        """Hold the record's identity and start in the pre-apply phase."""
         self._root = root
         self._user = user
-        self.phase = "preflight"
+        self.phase = "pre-apply"
         self.report: stream.Report | None = None
 
     def record_success(self) -> None:
@@ -684,25 +684,25 @@ def _apply(
     record.report = report
     if state is not None:
         state.report = report
-        state.stage = "preflight"
+        state.stage = "pre-apply"
         state.step = "preflight"
     try:
-        _set_phase(record, state, "preflight", "preflight")
+        _set_phase(record, state, "pre-apply", "preflight")
         selected, config_files = _preflight(
-            document, options, report=report, stage="preflight"
+            document, options, report=report, stage="pre-apply"
         )
-        _set_phase(record, state, "preflight", "identity")
-        _identity(paths, options, selected, report=report, stage="preflight")
-        _set_phase(record, state, "preflight", "wallpapers")
-        wallpaper = _wallpapers(paths, selected, report=report, stage="preflight")
-        _set_phase(record, state, "rebuild", "dsc")
-        cleared = _dsc(paths, config_files, wallpaper, report=report, stage="rebuild")
-        _set_phase(record, state, "rebuild", "toolchains")
-        _toolchains(paths, options, report=report, stage="rebuild")
-        _set_phase(record, state, "rebuild", "user-surfaces")
-        _user_surfaces(paths, options, selected, report=report, stage="rebuild")
-        _set_phase(record, state, "rebuild", "services")
-        _services(paths, options, selected, cleared, report=report, stage="rebuild")
+        _set_phase(record, state, "pre-apply", "identity")
+        _identity(paths, options, selected, report=report, stage="pre-apply")
+        _set_phase(record, state, "pre-apply", "wallpapers")
+        wallpaper = _wallpapers(paths, selected, report=report, stage="pre-apply")
+        _set_phase(record, state, "apply", "dsc")
+        cleared = _dsc(paths, config_files, wallpaper, report=report, stage="apply")
+        _set_phase(record, state, "apply", "toolchains")
+        _toolchains(paths, options, report=report, stage="apply")
+        _set_phase(record, state, "apply", "user-surfaces")
+        _user_surfaces(paths, options, selected, report=report, stage="apply")
+        _set_phase(record, state, "apply", "services")
+        _services(paths, options, selected, cleared, report=report, stage="apply")
         _set_phase(record, state, "post-apply", "post-apply")
         _post_apply(paths, options, report=report, stage="post-apply")
     except BaseException:
@@ -717,7 +717,7 @@ def _preflight(
     options: _Options,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[tuple[user_registry.UserRecord, ...], tuple[str, ...]]:
     """Validate the requested users and return them with the DSC files to apply."""
     try:
@@ -763,7 +763,7 @@ def _identity(
     users: tuple[user_registry.UserRecord, ...],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Prove the machine identity, create each hub, and materialize secrets."""
     if options.system:
@@ -829,7 +829,7 @@ def _identity(
 
 
 def _register_host_key(
-    paths: _Paths, *, report: stream.Report | None = None, stage: str = "rebuild"
+    paths: _Paths, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Register the machine's SSH host key as a SOPS age recipient."""
     _service(
@@ -856,7 +856,7 @@ def _sync_user_secret(
     user: user_registry.UserRecord,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Materialize one user's secrets from their own SSH key, else the primary's."""
     own_key = user.home / ".ssh" / f"ssh_personal_{user.name}"
@@ -885,7 +885,7 @@ def _wallpapers(
     users: tuple[user_registry.UserRecord, ...],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> str:
     """Deploy the decrypted wallpapers and return the one that is now active.
 
@@ -937,7 +937,7 @@ def _dsc(
     wallpaper: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> tuple[str, ...]:
     """Pin the DSC files from the lockfile, then apply them through DSC v3.
 
@@ -975,7 +975,7 @@ def _dsc(
 
 
 def _locked_documents(
-    paths: _Paths, *, report: stream.Report | None = None, stage: str = "rebuild"
+    paths: _Paths, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Write every lockfile-pinned copy of a DSC file the engine will apply."""
     lockfile = str(paths.repo_root / _LOCKFILE)
@@ -1028,7 +1028,7 @@ def _pinned_name(config_file: str) -> str:
 
 
 def _resize_application_log(
-    *, report: stream.Report | None = None, stage: str = "rebuild"
+    *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Raise the Application event log's maximum size to 200 MiB.
 
@@ -1041,7 +1041,7 @@ def _resize_application_log(
         label=_COMMAND,
         check=False,
         report=report,
-        stage="rebuild",
+        stage="apply",
     )
 
 
@@ -1050,7 +1050,7 @@ def _toolchains(
     options: _Options,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Provision every toolchain the user-state steps below depend on."""
     root = str(paths.repo_root)
@@ -1123,7 +1123,7 @@ def _toolchains(
 
 
 def _bun(
-    paths: _Paths, *, report: stream.Report | None = None, stage: str = "rebuild"
+    paths: _Paths, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Install the declared bun globals, after making DSC's bun resolve.
 
@@ -1150,7 +1150,7 @@ def _bun(
 
 
 def _prek_hook(
-    paths: _Paths, *, report: stream.Report | None = None, stage: str = "rebuild"
+    paths: _Paths, *, report: stream.Report | None = None, stage: str = "apply"
 ) -> None:
     """Create ``~/dev`` and install the declared repository's Git hooks."""
     arguments = [
@@ -1173,7 +1173,7 @@ def _user_surfaces(
     users: tuple[user_registry.UserRecord, ...],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge every per-user surface: skills, editors, configs, and clones."""
     root = str(paths.repo_root)
@@ -1491,7 +1491,7 @@ def _steamcmd(
     users: tuple[user_registry.UserRecord, ...],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Provision SteamCMD where each selected user's RimSort settings expect it."""
     arguments = [
@@ -1527,7 +1527,7 @@ def _services(
     cleared: tuple[str, ...],
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Converge the daemons, then restore the gates the DSC pass cleared."""
     root = str(paths.repo_root)
@@ -1771,7 +1771,7 @@ def _post_apply(
     options: _Options,
     *,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
 ) -> None:
     """Run the post-apply steps: verification, syncs, and GC.
 
@@ -1842,7 +1842,7 @@ def _service(
     service: str,
     *arguments: str,
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
     operation: str | None = None,
 ) -> None:
     """Converge one service step, failing the apply when it does not answer zero.

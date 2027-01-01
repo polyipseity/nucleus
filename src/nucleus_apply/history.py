@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, process, stream
-from nucleus_apply import env
+from nucleus_apply import env, stages
 
 """Public API of this module."""
 __all__ = (
@@ -118,7 +118,7 @@ def record(
     user: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "post-apply",
+    stage: str = stages.POST_APPLY.id,
 ) -> None:
     """Append one record for ``result`` at ``phase`` and trim to the retention count."""
     keep = limit()
@@ -211,7 +211,7 @@ def _entry(
     user: str,
     *,
     report: stream.Report | None = None,
-    stage: str = "post-apply",
+    stage: str = stages.POST_APPLY.id,
 ) -> dict[str, jsonio.JSON]:
     """Return one record with the documented key order and value shapes."""
     git = _git_fields(root, report=report, stage=stage)
@@ -246,7 +246,7 @@ def _git_fields(
     root: Path,
     *,
     report: stream.Report | None = None,
-    stage: str = "post-apply",
+    stage: str = stages.POST_APPLY.id,
 ) -> dict[str, jsonio.JSON]:
     """Return the git-derived fields, every one null when git cannot answer."""
     nulls: dict[str, jsonio.JSON] = {
@@ -303,7 +303,7 @@ def _git(
     root: Path,
     *arguments: str,
     report: stream.Report | None = None,
-    stage: str = "post-apply",
+    stage: str = stages.POST_APPLY.id,
 ) -> process.Completed:
     """Run one ``git -C root`` probe as a protocol read whose failure is an answer,
     not an error.

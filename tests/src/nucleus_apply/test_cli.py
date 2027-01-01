@@ -65,7 +65,7 @@ def test_live_checkout_re_exec_replays_pre_command_options(
         ("user", "alice"),
         ("min-free-bytes", "123"),
         ("verbose", True),
-        ("verbose", "preflight"),
+        ("verbose", "pre-apply"),
     )
     invocation = Invocation(
         "apply",
@@ -80,7 +80,7 @@ def test_live_checkout_re_exec_replays_pre_command_options(
         "--user=alice",
         "--min-free-bytes=123",
         "--verbose",
-        "--verbose=preflight",
+        "--verbose=pre-apply",
         "--no-health-check",
     ]
 
@@ -175,22 +175,22 @@ def test_status_history_selects_the_newest_records(
     empty_history: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``--history 1`` prints only the newest record."""
-    for phase in ("preflight", "rebuild"):
+    for phase in ("pre-apply", "apply"):
         history.record("failure", phase, Path("/nonexistent"), "MacBook", "admin")
     assert cli.main(_invocation("status", "--history", "1")) == 0
     out = capsys.readouterr().out
-    assert "phase: rebuild" in out
-    assert "phase: preflight" not in out
+    assert "phase: apply" in out
+    assert "phase: pre-apply" not in out
     assert cli.main(_invocation("status", "--json", "--history=2")) == 0
     payload = capsys.readouterr().out
-    assert payload.count('"phase":"rebuild"') == 1
+    assert payload.count('"phase":"apply"') == 1
 
 
 def test_status_history_zero_prints_the_no_history_line(
     empty_history: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """``--history 0`` selects no records and prints the no-history line."""
-    history.record("failure", "rebuild", Path("/nonexistent"), "MacBook", "admin")
+    history.record("failure", "apply", Path("/nonexistent"), "MacBook", "admin")
     assert cli.main(_invocation("status", "--history", "0")) == 0
     assert capsys.readouterr().out == "No apply history yet.\n"
 
@@ -200,11 +200,9 @@ def test_status_history_zero_prints_the_no_history_line(
     (
         pytest.param(0, (), id="zero"),
         pytest.param(1, ("post-apply",), id="one"),
-        pytest.param(2, ("post-apply", "rebuild"), id="less-than-length"),
-        pytest.param(3, ("post-apply", "rebuild", "preflight"), id="equal-to-length"),
-        pytest.param(
-            5, ("post-apply", "rebuild", "preflight"), id="greater-than-length"
-        ),
+        pytest.param(2, ("post-apply", "apply"), id="less-than-length"),
+        pytest.param(3, ("post-apply", "apply", "pre-apply"), id="equal-to-length"),
+        pytest.param(5, ("post-apply", "apply", "pre-apply"), id="greater-than-length"),
     ),
 )
 def test_status_history_bounds_output_to_the_available_records(
@@ -214,7 +212,7 @@ def test_status_history_bounds_output_to_the_available_records(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """``--history N`` returns ``min(N, len(entries))`` records in both views."""
-    for phase in ("preflight", "rebuild", "post-apply"):
+    for phase in ("pre-apply", "apply", "post-apply"):
         history.record("failure", phase, Path("/nonexistent"), "MacBook", "admin")
     assert cli.main(_invocation("status", "--history", str(count))) == 0
     out = capsys.readouterr().out
@@ -239,22 +237,22 @@ def test_an_empty_history_value_falls_back_to_the_newest_record(
     args: tuple[str, ...], empty_history: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An empty value counts as absent, so the newest record prints and status is 0."""
-    history.record("failure", "preflight", Path("/nonexistent"), "MacBook", "admin")
-    history.record("failure", "rebuild", Path("/nonexistent"), "MacBook", "admin")
+    history.record("failure", "pre-apply", Path("/nonexistent"), "MacBook", "admin")
+    history.record("failure", "apply", Path("/nonexistent"), "MacBook", "admin")
     assert cli.main(_invocation(*args)) == 0
     out = capsys.readouterr().out
-    assert "phase: rebuild" in out
-    assert "phase: preflight" not in out
+    assert "phase: apply" in out
+    assert "phase: pre-apply" not in out
 
 
 def test_the_newest_history_value_wins(
     empty_history: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The last ``--history`` value decides, so a trailing empty one is absent."""
-    history.record("failure", "preflight", Path("/nonexistent"), "MacBook", "admin")
-    history.record("failure", "rebuild", Path("/nonexistent"), "MacBook", "admin")
+    history.record("failure", "pre-apply", Path("/nonexistent"), "MacBook", "admin")
+    history.record("failure", "apply", Path("/nonexistent"), "MacBook", "admin")
     assert cli.main(_invocation("status", "--history=1", "--history=")) == 0
-    assert "phase: rebuild" in capsys.readouterr().out
+    assert "phase: apply" in capsys.readouterr().out
 
 
 def _stub_sudo(
@@ -740,10 +738,10 @@ def test_plain_linux_home_manager_starts_sudo_session(
     monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
     monkeypatch.setattr(cli.env, "user_root", lambda: empty_history)
     assert cli.main(_invocation("--user=admin")) == 0
-    assert "✓ rebuild done in " in capsys.readouterr().out
+    assert "✓ apply done in " in capsys.readouterr().out
     assert order == [
         "sudo-start",
-        "pre:preflight",
+        "pre:pre-apply",
         "clear",
         "switch",
         "repair",
@@ -909,7 +907,7 @@ def test_an_integration_error_during_phases_returns_status_one(
         cli._with_signals(run, phases)
     entry = history.read_entries()[-1]
     assert entry["result"] == "failure"
-    assert entry["phase"] == "preflight"
+    assert entry["phase"] == "pre-apply"
 
 
 def test_an_escaping_error_is_recorded_as_a_failure(empty_history: Path) -> None:
@@ -924,7 +922,7 @@ def test_an_escaping_error_is_recorded_as_a_failure(empty_history: Path) -> None
         cli._with_signals(run, phases)
     entry = history.read_entries()[-1]
     assert entry["result"] == "failure"
-    assert entry["phase"] == "preflight"
+    assert entry["phase"] == "pre-apply"
 
 
 @pytest.mark.parametrize(
@@ -1132,10 +1130,10 @@ def test_apply_phase_announcements(
     _stub_darwin(monkeypatch, root, empty_history)
     assert cli.main(_invocation()) == 0
     out = capsys.readouterr().out
-    preflight_at = out.index("preflight: checking pre-flight prerequisites...")
-    rebuild_at = out.index("rebuild: switching host configuration...")
+    preflight_at = out.index("pre-apply: checking pre-flight prerequisites...")
+    apply_at = out.index("apply: switching host configuration...")
     post_apply_at = out.index("post-apply: applying post-apply steps")
-    assert preflight_at < rebuild_at < post_apply_at
+    assert preflight_at < apply_at < post_apply_at
     assert "running" not in out
 
 
@@ -1149,8 +1147,8 @@ def test_each_stage_reports_its_result(
     _stub_darwin(monkeypatch, root, empty_history)
     assert cli.main(_invocation()) == 0
     out = capsys.readouterr().out
-    assert "✓ preflight done in " in out
-    assert "✓ rebuild done in " in out
+    assert "✓ pre-apply done in " in out
+    assert "✓ apply done in " in out
     assert "✓ post-apply done in " in out
     assert out.rstrip().endswith("apply: done")
 
@@ -1168,8 +1166,8 @@ def test_a_nixos_run_reports_each_stage_result(
     monkeypatch.setattr(cli.env, "host_name", lambda: "NixOS")
     assert cli.main(_invocation()) == 0
     out = capsys.readouterr().out
-    assert "✓ preflight done in " in out
-    assert "✓ rebuild done in " in out
+    assert "✓ pre-apply done in " in out
+    assert "✓ apply done in " in out
     assert "✓ post-apply done in " in out
     assert out.rstrip().endswith("apply: done")
 
@@ -1190,9 +1188,9 @@ def test_a_failed_stage_reports_a_cross_result_and_no_done(
     monkeypatch.setattr(cli.rebuild, "rebuild", fail)
     assert cli.main(_invocation()) == 1
     out = capsys.readouterr().out
-    assert "✓ preflight done in " in out
-    assert "✗ rebuild failed after " in out
-    assert "✓ rebuild done in" not in out
+    assert "✓ pre-apply done in " in out
+    assert "✗ apply failed after " in out
+    assert "✓ apply done in" not in out
     assert "apply: done" not in out
 
 
@@ -1212,9 +1210,9 @@ def test_an_interrupted_stage_reports_a_cross_result_and_no_done(
     monkeypatch.setattr(cli.rebuild, "rebuild", interrupt)
     assert cli.main(_invocation()) == 130
     out = capsys.readouterr().out
-    assert "✓ preflight done in " in out
-    assert "✗ rebuild failed after " in out
-    assert "✓ rebuild done in" not in out
+    assert "✓ pre-apply done in " in out
+    assert "✗ apply failed after " in out
+    assert "✓ apply done in" not in out
     assert "apply: done" not in out
 
 
@@ -1252,8 +1250,8 @@ def test_apply_announces_phases_and_rebuild_argv(
     monkeypatch.setattr(sys, "stderr", sink)
     assert cli.main(_invocation()) == 0
     written = sink.getvalue()
-    assert written.index("rebuild: switching host configuration...") < written.index(
-        "rebuild: rebuild-child"
+    assert written.index("apply: switching host configuration...") < written.index(
+        "switch configuration: rebuild-child"
     )
     assert argv_seen[-1] == (
         "run",
@@ -1312,7 +1310,7 @@ def _stream_stub(
         min_free_bytes: str,
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
-        stage: str = "preflight",
+        stage: str = "pre-apply",
         progress: object = None,
     ) -> None:
         """Run one short child through the shared report."""
@@ -1341,7 +1339,7 @@ def _stream_stub(
     def rebuild_child(
         *args: object,
         report: stream.Report | None = None,
-        stage: str = "rebuild",
+        stage: str = "apply",
         **options: object,
     ) -> None:
         """Run one rebuild child through the shared report."""
@@ -1403,9 +1401,9 @@ def test_verbose_all_stages_streams_every_child_live_and_logs_once(
 def test_verbose_selected_stage_shows_only_that_stage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """--verbose=preflight shows preflight children while rebuild stays hidden."""
+    """--verbose=pre-apply shows its children while the apply phase stays hidden."""
     _root, _logs, reports = _stream_stub(monkeypatch, tmp_path)
-    assert cli.main(_invocation("--verbose=preflight")) == 0
+    assert cli.main(_invocation("--verbose=pre-apply")) == 0
     captured = capsys.readouterr()
     assert "apply: preflight-child" in captured.out
     assert "apply: rebuild-child" not in captured.out
@@ -1422,7 +1420,7 @@ def test_repeated_verbose_flags_accumulate_stages(
 ) -> None:
     """Repeated --verbose values accumulate into one stage selection."""
     _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
-    assert cli.main(_invocation("--verbose=preflight", "--verbose=rebuild")) == 0
+    assert cli.main(_invocation("--verbose=pre-apply", "--verbose=apply")) == 0
     captured = capsys.readouterr()
     assert "apply: preflight-child" in captured.out
     assert "apply: rebuild-child" in captured.out
@@ -1433,11 +1431,15 @@ def test_repeated_verbose_flags_accumulate_stages(
     (
         ((("user", "alice"),), "target_user", "alice"),
         ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
-        ((("verbose", True),), "verbose", ("preflight", "rebuild", "post-apply")),
         (
-            (("verbose", "preflight"), ("verbose", "rebuild")),
+            (("verbose", True),),
             "verbose",
-            ("preflight", "rebuild"),
+            ("pre-apply", "apply", "post-apply", "manual"),
+        ),
+        (
+            (("verbose", "pre-apply"), ("verbose", "apply")),
+            "verbose",
+            ("pre-apply", "apply"),
         ),
     ),
 )
@@ -1476,8 +1478,8 @@ def test_pre_command_options_reach_the_real_apply_handler(
 @pytest.mark.parametrize(
     "flags",
     (
-        ("--verbose", "--verbose=preflight"),
-        ("--verbose=preflight", "--verbose"),
+        ("--verbose", "--verbose=pre-apply"),
+        ("--verbose=pre-apply", "--verbose"),
     ),
 )
 def test_mixed_bare_and_valued_verbose_keeps_all_stages(
@@ -1494,7 +1496,7 @@ def test_mixed_bare_and_valued_verbose_keeps_all_stages(
     assert "apply: rebuild-child" in captured.out
 
 
-@pytest.mark.parametrize("value", ("", " ", "preflight,unknown", "unknown,unknown"))
+@pytest.mark.parametrize("value", ("", " ", "pre-apply,unknown", "unknown,unknown"))
 def test_invalid_verbose_stage_is_a_usage_error_listing_valid_stages(
     value: str,
     tmp_path: Path,
@@ -1507,7 +1509,7 @@ def test_invalid_verbose_stage_is_a_usage_error_listing_valid_stages(
     monkeypatch.setattr(cli.env, "log_dir", lambda _root: tmp_path / "logs")
     assert cli.main(_invocation(f"--verbose={value}")) == 2
     err = capsys.readouterr().err
-    assert "valid stages: preflight, rebuild, post-apply" in err
+    assert "valid stages: pre-apply, apply, post-apply, manual" in err
     assert "usage: nucleus apply" in err
 
 
@@ -1561,7 +1563,7 @@ def test_failure_summary_names_phase_operation_status_and_log(
     captured = capsys.readouterr()
     report = reports[0]
     assert isinstance(report, stream.Report)
-    assert "preflight: cmd arg failed with exit status 3" in captured.err
+    assert "pre-apply: cmd arg failed with exit status 3" in captured.err
     assert captured.err.count("failed with exit status 3") == 1
     assert "exited with status" not in captured.err
     log = _report_log(report)
@@ -1571,7 +1573,7 @@ def test_failure_summary_names_phase_operation_status_and_log(
     assert "apply: boom" in captured.err
     assert "apply: line-two" in captured.err
     content = _report_log(report).read_text(encoding="utf-8")
-    assert content.count("preflight: cmd arg failed with exit status 3") == 1
+    assert content.count("pre-apply: cmd arg failed with exit status 3") == 1
     assert content.count("apply: boom") == 0
     assert content.count("line-two") == 0
 
@@ -1581,11 +1583,11 @@ def test_failure_summary_still_appears_when_the_stage_is_verbose(
 ) -> None:
     """A verbose stage reports the failure line without a hidden tail."""
     _root, _logs, reports = _stream_stub(monkeypatch, tmp_path, fail=True)
-    assert cli.main(_invocation("--verbose=preflight")) == 1
+    assert cli.main(_invocation("--verbose=pre-apply")) == 1
     captured = capsys.readouterr()
     report = reports[0]
     assert isinstance(report, stream.Report)
-    assert "preflight: cmd arg failed with exit status 3" in captured.err
+    assert "pre-apply: cmd arg failed with exit status 3" in captured.err
     assert "apply: boom" not in captured.err
     log = _report_log(report)
     assert f"log: {log}" in captured.err
@@ -1593,7 +1595,7 @@ def test_failure_summary_still_appears_when_the_stage_is_verbose(
     assert (
         _report_log(report)
         .read_text(encoding="utf-8")
-        .count("preflight: cmd arg failed with exit status 3")
+        .count("pre-apply: cmd arg failed with exit status 3")
         == 1
     )
 
@@ -1666,7 +1668,7 @@ def test_the_verbose_traceback_goes_through_the_shared_writer(
         original(stream_sink, text)
 
     monkeypatch.setattr(cli.output, "write_text", record)
-    assert cli.main(_invocation("--verbose=preflight")) == 1
+    assert cli.main(_invocation("--verbose=pre-apply")) == 1
     assert any("Traceback" in text for text in written)
     assert "Traceback" in capsys.readouterr().err
 
@@ -1700,7 +1702,7 @@ def test_rebuild_failure_reports_command_status_tail_and_log_without_empty_detai
     assert len(error_lines) == 1
     summary = error_lines[0]
     assert (
-        "rebuild: darwin-rebuild switch --flake MacBook failed with exit status 7"
+        "apply: darwin-rebuild switch --flake MacBook failed with exit status 7"
         in summary
     )
     assert summary.count("failed with exit status 7") == 1
@@ -1730,7 +1732,7 @@ def test_hidden_failure_tail_keeps_last_twenty_lines(
         min_free_bytes: str,
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
-        stage: str = "preflight",
+        stage: str = "pre-apply",
         progress: object = None,
     ) -> None:
         """Run a hidden child that prints 25 lines and exits non-zero."""
@@ -1784,7 +1786,7 @@ def test_hidden_failure_tail_respects_the_4096_byte_bound(
         min_free_bytes: str,
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
-        stage: str = "preflight",
+        stage: str = "pre-apply",
         progress: object = None,
     ) -> None:
         """Run a hidden child that prints one 5000-character line."""
@@ -1837,7 +1839,7 @@ def test_unexpected_exception_adds_a_prefixed_traceback_only_when_verbose(
 ) -> None:
     """A verbose stage writes prefixed Traceback lines before the failure line."""
     _stream_stub(monkeypatch, tmp_path, unexpected=True)
-    assert cli.main(_invocation("--verbose=preflight")) == 1
+    assert cli.main(_invocation("--verbose=pre-apply")) == 1
     err = capsys.readouterr().err
     assert "Traceback" in err
     assert "apply: Traceback" in err
@@ -2134,7 +2136,7 @@ def _test_report_reference(expr: ast.expr) -> bool:
 """Return one stream.run call's stage keyword validity."""
 
 
-_TEST_ALLOWED_STAGES = frozenset({"preflight", "rebuild", "post-apply", "health"})
+_TEST_ALLOWED_STAGES = frozenset({"pre-apply", "apply", "post-apply", "health"})
 
 """Call edges whose callee creates or owns the report instead of receiving one."""
 _TEST_EDGE_ALLOWLIST = {
@@ -2451,7 +2453,7 @@ def test_hidden_failure_emits_one_summary_and_console_only_tail(
         min_free_bytes: str,
         prefix: tuple[str, ...] = (),
         report: stream.Report | None = None,
-        stage: str = "preflight",
+        stage: str = "pre-apply",
         progress: object = None,
     ) -> None:
         """Run a hidden child failure with check true or false."""
@@ -2534,17 +2536,42 @@ def test_audit_store_prints_no_closing_line(
     assert capsys.readouterr().out == ""
 
 
+def test_apply_publishes_the_four_phases_in_order() -> None:
+    """The apply roster is pre-apply, apply, post-apply, and manual."""
+    assert tuple(phase.id for phase in stages.APPLY_PHASES) == (
+        "pre-apply",
+        "apply",
+        "post-apply",
+        "manual",
+    )
+    assert tuple(phase.name for phase in stages.APPLY_PHASES) == (
+        "pre-apply",
+        "apply",
+        "post-apply",
+        "manual",
+    )
+
+
+def test_every_step_has_a_unique_id_and_lower_case_name() -> None:
+    """Every apply step carries a unique kebab id and one plain display name."""
+    ids = [step.id for step in stages.APPLY_STEPS]
+    assert len(ids) == len(set(ids))
+    for step in stages.APPLY_STEPS:
+        assert step.id == step.id.lower()
+        assert ":" not in step.name and "(" not in step.name
+
+
 def test_the_stage_frame_prints_the_stage_name_and_elapsed(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The stage frame prints its display name on the start and result lines."""
     monkeypatch.setattr(cli.time, "monotonic", lambda: 10.0)
-    with cli._Stage(stages.PREFLIGHT, "checking pre-flight prerequisites..."):
+    with cli._Stage(stages.PRE_APPLY, "checking pre-flight prerequisites..."):
         pass
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == f"{'━' * 34} preflight {'━' * 35}"
-    assert lines[1] == "preflight: checking pre-flight prerequisites..."
-    assert lines[2] == "✓ preflight done in 0s"
+    assert lines[0] == f"{'━' * 34} pre-apply {'━' * 35}"
+    assert lines[1] == "pre-apply: checking pre-flight prerequisites..."
+    assert lines[2] == "✓ pre-apply done in 0s"
 
 
 def test_a_failed_stage_prints_a_cross_result(
@@ -2554,11 +2581,11 @@ def test_a_failed_stage_prints_a_cross_result(
     monkeypatch.setattr(cli.time, "monotonic", lambda: 10.0)
     with (
         pytest.raises(RuntimeError, match="boom"),
-        cli._Stage(stages.REBUILD, "rebuilding..."),
+        cli._Stage(stages.APPLY, "rebuilding..."),
     ):
         raise RuntimeError("boom")
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-1] == "✗ rebuild failed after 0s"
+    assert lines[-1] == "✗ apply failed after 0s"
 
 
 def _draw_row(progress: Progress) -> None:
@@ -2582,13 +2609,13 @@ def test_the_stage_clears_its_row_on_normal_return(
     """A stage that returns erases its transient row before the result line."""
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
     monkeypatch.setenv("NO_COLOR", "1")
-    with cli._Stage(stages.REBUILD, "rebuilding...") as progress:
+    with cli._Stage(stages.APPLY, "rebuilding...") as progress:
         _draw_row(progress)
     captured = capsys.readouterr()
     assert captured.err.endswith("\r\x1b[K")
-    assert "⠋ rebuild" in captured.err
+    assert "⠋ apply" in captured.err
     assert "⠋" not in captured.out
-    assert captured.out.splitlines()[2] == "✓ rebuild done in 0s"
+    assert captured.out.splitlines()[2] == "✓ apply done in 0s"
 
 
 def test_the_stage_clears_its_row_when_the_body_raises(
@@ -2599,7 +2626,7 @@ def test_the_stage_clears_its_row_when_the_body_raises(
     monkeypatch.setenv("NO_COLOR", "1")
     with (
         pytest.raises(RuntimeError, match="boom"),
-        cli._Stage(stages.REBUILD, "rebuilding...") as progress,
+        cli._Stage(stages.APPLY, "rebuilding...") as progress,
     ):
         _draw_row(progress)
         raise RuntimeError("boom")
@@ -2607,7 +2634,7 @@ def test_the_stage_clears_its_row_when_the_body_raises(
     assert captured.err.endswith("\r\x1b[K")
     assert "⠋" not in captured.out
     assert len(captured.out.splitlines()) == 3
-    assert captured.out.splitlines()[-1] == "✗ rebuild failed after 0s"
+    assert captured.out.splitlines()[-1] == "✗ apply failed after 0s"
 
 
 def test_the_stage_clears_its_row_on_operator_interrupt(
@@ -2618,7 +2645,7 @@ def test_the_stage_clears_its_row_on_operator_interrupt(
     monkeypatch.setenv("NO_COLOR", "1")
     with (
         pytest.raises(KeyboardInterrupt),
-        cli._Stage(stages.REBUILD, "rebuilding...") as progress,
+        cli._Stage(stages.APPLY, "rebuilding...") as progress,
     ):
         _draw_row(progress)
         raise KeyboardInterrupt
@@ -2626,7 +2653,7 @@ def test_the_stage_clears_its_row_on_operator_interrupt(
     assert captured.err.endswith("\r\x1b[K")
     assert "⠋" not in captured.out
     assert len(captured.out.splitlines()) == 3
-    assert captured.out.splitlines()[-1] == "✗ rebuild failed after 0s"
+    assert captured.out.splitlines()[-1] == "✗ apply failed after 0s"
 
 
 def test_the_verbose_error_lists_stage_display_names(

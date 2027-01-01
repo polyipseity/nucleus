@@ -79,10 +79,10 @@ _COMMAND = "apply"
 _USAGE_EXIT = 2
 
 """The phase status line the pre-flight portion opens with."""
-_PREFLIGHT_MESSAGE = "checking pre-flight prerequisites..."
+_PRE_APPLY_MESSAGE = "checking pre-flight prerequisites..."
 
-"""The phase status line the rebuild portion opens with."""
-_REBUILD_MESSAGE = "switching host configuration..."
+"""The phase status line the apply portion opens with."""
+_APPLY_MESSAGE = "switching host configuration..."
 
 """The phase status line the post-apply portion opens with."""
 _POST_APPLY_MESSAGE = "applying post-apply steps"
@@ -97,7 +97,7 @@ _SIGTERM_STATUS = 143
 _NONNEGATIVE = re.compile(r"[0-9]+")
 
 """The ids of the apply stages, in the order a report lists them."""
-_APPLY_STAGE_IDS = tuple(identity.id for identity in stages.APPLY_STAGES)
+_APPLY_PHASE_IDS = tuple(identity.id for identity in stages.APPLY_PHASES)
 
 """The maximum child lines the failure tail carries."""
 _TAIL_LINES = 20
@@ -380,7 +380,7 @@ class _RunState:
 
     log: runlog.RunLog | None = None
     report: stream.Report | None = None
-    stage: str = stages.PREFLIGHT.id
+    stage: str = stages.PRE_APPLY.id
     history: _HistoryState | None = None
 
 
@@ -391,7 +391,7 @@ class _HistoryState:
     root: Path
     host: str
     user: str
-    phase: str = stages.PREFLIGHT.id
+    phase: str = stages.PRE_APPLY.id
     recorded: bool = False
     report: stream.Report | None = None
 
@@ -419,7 +419,7 @@ class _HistoryState:
         WHY nothing is reported: the run is already ending with the failure that
         matters, and a record that cannot be written must not replace it.
         """
-        stage = self.phase if self.phase in _APPLY_STAGE_IDS else stages.POST_APPLY.id
+        stage = self.phase if self.phase in _APPLY_PHASE_IDS else stages.POST_APPLY.id
         try:
             history.record(
                 "failure",
@@ -628,7 +628,7 @@ def _health_check(
     """Run the standalone health check the apply pre-flight calls."""
     root = env.repository_root()
     options = _health_options(parsed)
-    report = _report(stages.HEALTH_STAGES, options.verbose, log, parsed.command)
+    report = _report(stages.HEALTH_PHASES, options.verbose, log, parsed.command)
     if state is not None:
         state.report = report
         state.stage = stages.HEALTH.id
@@ -752,11 +752,11 @@ def _apply(
 ) -> int:
     """Run the host's phase order for the options ``parsed`` carries."""
     options = _apply_options(parsed)
-    report = _report(stages.APPLY_STAGES, options.verbose, log, parsed.command)
+    report = _report(stages.APPLY_PHASES, options.verbose, log, parsed.command)
     if state is not None:
         state.report = report
-        state.stage = stages.PREFLIGHT.id
-    preflight.ensure_not_root(report=report, stage=stages.PREFLIGHT.id)
+        state.stage = stages.PRE_APPLY.id
+    preflight.ensure_not_root(report=report, stage=stages.PRE_APPLY.id)
     run = _HistoryState(
         root=env.repository_root(),
         host=env.host_name(),
@@ -771,14 +771,14 @@ def _apply(
             status = _with_signals(
                 run,
                 lambda: _darwin(
-                    run, options, report=report, stage=stages.PREFLIGHT.id, state=state
+                    run, options, report=report, stage=stages.PRE_APPLY.id, state=state
                 ),
             )
         case "Linux":
             status = _with_signals(
                 run,
                 lambda: _linux(
-                    run, options, report=report, stage=stages.PREFLIGHT.id, state=state
+                    run, options, report=report, stage=stages.PRE_APPLY.id, state=state
                 ),
             )
         case _:
@@ -921,24 +921,24 @@ def _darwin(
     stage: str,
     state: _RunState | None,
 ) -> None:
-    """Run the nix-darwin order: keys, health, pre-build, pins, rebuild, post-apply."""
+    """Run the nix-darwin order: keys, health, pre-build, pins, switch, repair, post-apply."""
     if options.target_user:
         console.say(
             "--user is ignored on Darwin system rebuilds, host-level "
             "configuration selects the Home Manager user"
         )
-    session = _sudo_session(report=report, stage=stages.PREFLIGHT.id)
+    session = _sudo_session(report=report, stage=stages.PRE_APPLY.id)
     started = False
     preflight_progress: Progress | None = None
     try:
-        _set_stage(run, state, stages.PREFLIGHT.id)
-        with _Stage(stages.PREFLIGHT, _PREFLIGHT_MESSAGE) as progress:
+        _set_stage(run, state, stages.PRE_APPLY.id)
+        with _Stage(stages.PRE_APPLY, _PRE_APPLY_MESSAGE) as progress:
             preflight_progress = progress
             preflight.install_host_keys(
                 run.root,
                 prefix=session.prefix,
                 report=report,
-                stage=stages.PREFLIGHT.id,
+                stage=stages.PRE_APPLY.id,
                 progress=progress,
             )
             _pre_rebuild(
@@ -946,13 +946,13 @@ def _darwin(
                 options,
                 prefix=session.prefix,
                 report=report,
-                stage=stages.PREFLIGHT.id,
+                stage=stages.PRE_APPLY.id,
                 progress=progress,
             )
             started = preflight.linux_builder(
                 run.root,
                 report=report,
-                stage=stages.PREFLIGHT.id,
+                stage=stages.PRE_APPLY.id,
                 progress=progress,
             )
             rebuild.install_repo_root(
@@ -960,19 +960,19 @@ def _darwin(
                 run.host,
                 prefix=session.prefix,
                 report=report,
-                stage=stages.PREFLIGHT.id,
+                stage=stages.PRE_APPLY.id,
                 progress=progress,
             )
             cleared = gates.clear(
                 run.root,
                 run.host,
                 report=report,
-                stage=stages.PREFLIGHT.id,
+                stage=stages.PRE_APPLY.id,
                 progress=progress,
             )
-        _set_stage(run, state, stages.REBUILD.id)
-        with _Stage(stages.REBUILD, _REBUILD_MESSAGE) as progress:
-            session.verify(stage=stages.REBUILD.id)
+        _set_stage(run, state, stages.APPLY.id)
+        with _Stage(stages.APPLY, _APPLY_MESSAGE) as progress:
+            session.verify(stage=stages.APPLY.id)
             rebuild.rebuild(
                 run.root,
                 as_root=True,
@@ -980,7 +980,7 @@ def _darwin(
                 flake="MacBook",
                 prefix=session.prefix,
                 report=report,
-                stage=stages.REBUILD.id,
+                stage=stages.APPLY.id,
                 progress=progress,
             )
             gates.repair(
@@ -989,7 +989,7 @@ def _darwin(
                 cleared,
                 prefix=session.prefix,
                 report=report,
-                stage=stages.REBUILD.id,
+                stage=stages.APPLY.id,
                 progress=progress,
             )
         _set_stage(run, state, stages.POST_APPLY.id)
@@ -1011,7 +1011,7 @@ def _darwin(
             preflight.stop_linux_builder(
                 run.root,
                 report=report,
-                stage=stages.PREFLIGHT.id,
+                stage=stages.PRE_APPLY.id,
                 progress=preflight_progress,
             )
         session.stop()
@@ -1032,15 +1032,15 @@ def _linux(
                 "--user is ignored on NixOS system rebuilds, host-level "
                 "configuration selects the Home Manager user"
             )
-        session = _sudo_session(report=report, stage=stages.PREFLIGHT.id)
+        session = _sudo_session(report=report, stage=stages.PRE_APPLY.id)
         try:
-            _set_stage(run, state, stages.PREFLIGHT.id)
-            with _Stage(stages.PREFLIGHT, _PREFLIGHT_MESSAGE) as progress:
+            _set_stage(run, state, stages.PRE_APPLY.id)
+            with _Stage(stages.PRE_APPLY, _PRE_APPLY_MESSAGE) as progress:
                 preflight.install_host_keys(
                     run.root,
                     prefix=session.prefix,
                     report=report,
-                    stage=stages.PREFLIGHT.id,
+                    stage=stages.PRE_APPLY.id,
                     progress=progress,
                 )
                 _pre_rebuild(
@@ -1048,7 +1048,7 @@ def _linux(
                     options,
                     prefix=session.prefix,
                     report=report,
-                    stage=stages.PREFLIGHT.id,
+                    stage=stages.PRE_APPLY.id,
                     progress=progress,
                 )
                 rebuild.install_repo_root(
@@ -1056,19 +1056,19 @@ def _linux(
                     run.host,
                     prefix=session.prefix,
                     report=report,
-                    stage=stages.PREFLIGHT.id,
+                    stage=stages.PRE_APPLY.id,
                     progress=progress,
                 )
                 cleared = gates.clear(
                     run.root,
                     run.host,
                     report=report,
-                    stage=stages.PREFLIGHT.id,
+                    stage=stages.PRE_APPLY.id,
                     progress=progress,
                 )
-            _set_stage(run, state, stages.REBUILD.id)
-            with _Stage(stages.REBUILD, _REBUILD_MESSAGE) as progress:
-                session.verify(stage=stages.REBUILD.id)
+            _set_stage(run, state, stages.APPLY.id)
+            with _Stage(stages.APPLY, _APPLY_MESSAGE) as progress:
+                session.verify(stage=stages.APPLY.id)
                 rebuild.rebuild(
                     run.root,
                     as_root=True,
@@ -1076,7 +1076,7 @@ def _linux(
                     flake="NixOS",
                     prefix=session.prefix,
                     report=report,
-                    stage=stages.REBUILD.id,
+                    stage=stages.APPLY.id,
                     progress=progress,
                 )
                 gates.repair(
@@ -1085,7 +1085,7 @@ def _linux(
                     cleared,
                     prefix=session.prefix,
                     report=report,
-                    stage=stages.REBUILD.id,
+                    stage=stages.APPLY.id,
                     progress=progress,
                 )
             _set_stage(run, state, stages.POST_APPLY.id)
@@ -1106,27 +1106,27 @@ def _linux(
             session.stop()
         return
     user = options.target_user or os.environ.get("NUCLEUS_USERNAME") or run.user
-    session = _sudo_session(report=report, stage=stages.PREFLIGHT.id)
+    session = _sudo_session(report=report, stage=stages.PRE_APPLY.id)
     try:
-        _set_stage(run, state, stages.PREFLIGHT.id)
-        with _Stage(stages.PREFLIGHT, _PREFLIGHT_MESSAGE) as progress:
+        _set_stage(run, state, stages.PRE_APPLY.id)
+        with _Stage(stages.PRE_APPLY, _PRE_APPLY_MESSAGE) as progress:
             _pre_rebuild(
                 run,
                 options,
                 prefix=session.prefix,
                 report=report,
-                stage=stages.PREFLIGHT.id,
+                stage=stages.PRE_APPLY.id,
                 progress=progress,
             )
             cleared = gates.clear(
                 run.root,
                 run.host,
                 report=report,
-                stage=stages.PREFLIGHT.id,
+                stage=stages.PRE_APPLY.id,
                 progress=progress,
             )
-        _set_stage(run, state, stages.REBUILD.id)
-        with _Stage(stages.REBUILD, _REBUILD_MESSAGE) as progress:
+        _set_stage(run, state, stages.APPLY.id)
+        with _Stage(stages.APPLY, _APPLY_MESSAGE) as progress:
             rebuild.switch(
                 run.root,
                 as_root=False,
@@ -1134,7 +1134,7 @@ def _linux(
                 flake=user,
                 prefix=session.prefix,
                 report=report,
-                stage=stages.REBUILD.id,
+                stage=stages.APPLY.id,
                 progress=progress,
             )
             gates.repair(
@@ -1143,7 +1143,7 @@ def _linux(
                 cleared,
                 prefix=session.prefix,
                 report=report,
-                stage=stages.REBUILD.id,
+                stage=stages.APPLY.id,
                 progress=progress,
             )
         _set_stage(run, state, stages.POST_APPLY.id)
@@ -1313,7 +1313,7 @@ def _prek_hooks(
 def _sudo_session(
     *,
     report: stream.Report | None = None,
-    stage: str = stages.PREFLIGHT.id,
+    stage: str = stages.PRE_APPLY.id,
 ) -> sudo.SudoSession:
     """Start the apply's one sudo session, reporting authentication failure."""
     try:
@@ -1390,7 +1390,7 @@ def _apply_options(parsed: Parsed) -> _Options:
         health_check=not core_cli.flag(parsed, "no_health_check"),
         min_free_bytes=min_free,
         target_user=target_user,
-        verbose=_verbose_values(parsed, stages.APPLY_STAGES),
+        verbose=_verbose_values(parsed, stages.APPLY_PHASES),
     )
 
 
@@ -1411,7 +1411,7 @@ def _health_options(parsed: Parsed) -> _HealthOptions:
         secret_health=secret_health,
         log_health=core_cli.flag(parsed, "log_health"),
         store_audit=core_cli.flag(parsed, "store_audit"),
-        verbose=_verbose_values(parsed, stages.HEALTH_STAGES),
+        verbose=_verbose_values(parsed, stages.HEALTH_PHASES),
     )
 
 

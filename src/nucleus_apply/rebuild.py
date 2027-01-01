@@ -54,7 +54,7 @@ def run_health_check(
     min_free_bytes: str,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> None:
     """Run the pre-build health check through the app this command provides."""
@@ -86,7 +86,7 @@ def pre_build(
     *,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> None:
     """Build the closure the activation will build, and stop when it cannot.
@@ -159,7 +159,7 @@ def pin_flake_inputs(
     *,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> None:
     """Pin the flake-input sources into a profile so daily GC keeps them alive."""
@@ -195,7 +195,7 @@ def pin_devshell(
     *,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> None:
     """Pin the devShell closure into a profile so daily GC keeps the toolchain alive."""
@@ -240,7 +240,7 @@ def install_repo_root(
     *,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "preflight",
+    stage: str = "pre-apply",
     progress: Progress | None = None,
 ) -> None:
     """Record the live checkout where activation's ``derive_repo_root`` finds it.
@@ -286,7 +286,7 @@ def switch(
     flake: str,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
     progress: Progress | None = None,
 ) -> None:
     """Switch the host to ``flake`` through ``app``, without the store-lock bound."""
@@ -303,7 +303,7 @@ def switch(
             ),
             as_root=as_root,
             prefix=prefix,
-            label=stages.REBUILD.name,
+            label=stages.SWITCH.name,
             report=report,
             stage=stage,
             progress=progress,
@@ -319,7 +319,7 @@ def rebuild(
     flake: str,
     prefix: tuple[str, ...],
     report: stream.Report | None = None,
-    stage: str = "rebuild",
+    stage: str = "apply",
     progress: Progress | None = None,
 ) -> None:
     """Switch the host to ``flake`` through ``app`` under the marker-watched store lock wait.
@@ -366,7 +366,7 @@ def rebuild(
         ),
         as_root=as_root,
         prefix=prefix,
-        label=stages.REBUILD.name,
+        label=stages.SWITCH.name,
         watch=watch,
         report=report,
         stage=stage,

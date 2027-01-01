@@ -298,13 +298,13 @@ def test_rebuild_passes_the_store_lock_bound(
     assert watch.on_expire is nix.expired
     assert watch.on_end is not None
     assert options["progress"] is stage_progress
-    assert options["label"] == stages.REBUILD.name
+    assert options["label"] == stages.SWITCH.name
 
 
 def test_the_rebuild_child_wears_the_stage_display_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The rebuild child carries the stage display name and its id."""
+    """The switch child carries its display name and the apply phase id."""
     calls = _Calls()
     monkeypatch.setattr(rebuild.nix, "run", calls)
     rebuild.rebuild(
@@ -315,8 +315,8 @@ def test_the_rebuild_child_wears_the_stage_display_name(
         prefix=sudo.SUDO_PREFIX,
     )
     _, options = calls.entries[0]
-    assert options["label"] == stages.REBUILD.name
-    assert options["stage"] == stages.REBUILD.id
+    assert options["label"] == stages.SWITCH.name
+    assert options["stage"] == stages.APPLY.id
 
 
 def test_the_flake_inputs_pin_child_wears_the_display_name(
@@ -491,7 +491,7 @@ def test_repo_root_is_recorded_at_the_system_root(
         env = options["env"]
         assert isinstance(env, Mapping)
         assert env[sudo.NONINTERACTIVE_ENV] == "1"
-        assert options["label"] == stages.PREFLIGHT.name
+        assert options["label"] == stages.PRE_APPLY.name
 
 
 def test_install_repo_root_passes_only_repo_path_to_tee(
@@ -520,7 +520,7 @@ def test_install_repo_root_passes_only_repo_path_to_tee(
         str(system_root),
     )
     assert install_options["display"] is stream.Display.LIVE
-    assert install_options["label"] == stages.PREFLIGHT.name
+    assert install_options["label"] == stages.PRE_APPLY.name
     assert install_options["check"] is False
     assert tee_argv == (
         *sudo.SUDO_PREFIX,
@@ -529,7 +529,7 @@ def test_install_repo_root_passes_only_repo_path_to_tee(
         str(system_root / "repo-root"),
     )
     assert tee_options["display"] is stream.Display.LIVE
-    assert tee_options["label"] == stages.PREFLIGHT.name
+    assert tee_options["label"] == stages.PRE_APPLY.name
     assert tee_options["check"] is False
     assert tee_options["input"] == f"{tmp_path}\n"
     assert "shown_input" not in tee_options

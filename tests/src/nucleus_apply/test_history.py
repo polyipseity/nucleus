@@ -87,14 +87,14 @@ def test_history_path_is_under_the_user_root(roots: Path) -> None:
 
 def test_record_appends_one_line_with_the_documented_fields(roots: Path) -> None:
     """A record carries every field, in the recorded order."""
-    _record("failure", "rebuild")
+    _record("failure", "apply")
     lines = history.history_path().read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
     entry = json.loads(lines[0])
     assert tuple(entry) == _RECORD_ORDER
     assert entry["version"] == 1
     assert entry["result"] == "failure"
-    assert entry["phase"] == "rebuild"
+    assert entry["phase"] == "apply"
     assert entry["host"] == "MacBook"
 
 
@@ -112,10 +112,10 @@ def test_records_older_than_the_limit_are_dropped(
     config = Path.home() / ".local" / "state" / "nucleus"
     config.mkdir(parents=True)
     (config / "config.json").write_text('{"applyHistoryLimit":2}', encoding="utf-8")
-    for phase in ("preflight", "rebuild", "post-apply"):
+    for phase in ("pre-apply", "apply", "post-apply"):
         _record("failure", phase)
     assert [entry["phase"] for entry in history.read_entries()] == [
-        "rebuild",
+        "apply",
         "post-apply",
     ]
 
@@ -125,7 +125,7 @@ def test_zero_disables_writes(roots: Path, tmp_path: Path) -> None:
     config = Path.home() / ".local" / "state" / "nucleus"
     config.mkdir(parents=True)
     (config / "config.json").write_text('{"applyHistoryLimit":0}', encoding="utf-8")
-    _record("failure", "rebuild")
+    _record("failure", "apply")
     assert not history.history_path().exists()
 
 
@@ -185,7 +185,7 @@ def test_the_history_probes_stay_out_of_the_run_log(
 
 def test_human_rendering_lists_every_field_in_order(roots: Path) -> None:
     """The newest record prints one ``key: value`` line per field, nulls included."""
-    _record("failure", "rebuild")
+    _record("failure", "apply")
     text = history.latest_human()
     assert text.endswith("\n")
     assert not text.endswith("\n\n")
@@ -199,19 +199,19 @@ def test_multiple_entries_are_newest_first_and_blank_line_separated(
     roots: Path,
 ) -> None:
     """``--history N`` prints the newest first with one blank line between blocks."""
-    _record("failure", "preflight")
-    _record("failure", "rebuild")
+    _record("failure", "pre-apply")
+    _record("failure", "apply")
     text = history.entries_human(2)
     blocks = text.split("\n\n")
     assert len(blocks) == 2
-    assert "phase: rebuild" in blocks[0]
-    assert "phase: preflight" in blocks[1]
+    assert "phase: apply" in blocks[0]
+    assert "phase: pre-apply" in blocks[1]
     assert text.endswith("\n")
 
 
 def test_a_zero_or_negative_count_prints_the_no_history_line(roots: Path) -> None:
     """A count below one selects no records, the same as an empty history file."""
-    _record("failure", "rebuild")
+    _record("failure", "apply")
     assert history.entries_human(0) == f"{history.NO_HISTORY}\n"
     assert history.entries_human(-1) == f"{history.NO_HISTORY}\n"
 

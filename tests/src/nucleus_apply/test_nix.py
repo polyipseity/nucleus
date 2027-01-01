@@ -47,14 +47,14 @@ def test_a_clean_run_is_one_attempt(
             ("build", "./src#probe"),
             as_root=False,
             prefix=sudo.SUDO_PREFIX,
-            label=stages.REBUILD.name,
+            label=stages.APPLY.name,
         ).returncode
         == 0
     )
     assert len(attempts) == 1
     options = attempts[0]
     assert options["display"] is stream.Display.LIVE
-    assert options["label"] == "rebuild"
+    assert options["label"] == "apply"
     assert isinstance(options["env"], dict)
     assert options["env"]["NIX_PATH"] == "nixpkgs=/nix/store/pinned-nixpkgs"
     assert options["env"][sudo.NONINTERACTIVE_ENV] == "1"
@@ -82,7 +82,7 @@ def test_the_stage_progress_reaches_the_child(
         ("build", "./src#probe"),
         as_root=False,
         prefix=sudo.SUDO_PREFIX,
-        label=stages.REBUILD.name,
+        label=stages.APPLY.name,
         progress=stage_progress,
     )
     assert attempts[0]["progress"] is stage_progress
@@ -107,7 +107,7 @@ def test_an_unrelated_failure_is_not_retried(
             ("build", "./src#probe"),
             as_root=False,
             prefix=sudo.SUDO_PREFIX,
-            label=stages.REBUILD.name,
+            label=stages.APPLY.name,
         ).returncode
         == 42
     )
@@ -142,7 +142,7 @@ def test_the_signature_gets_exactly_one_repair_attempt(
             ("build", "./src#probe"),
             as_root=False,
             prefix=sudo.SUDO_PREFIX,
-            label=stages.REBUILD.name,
+            label=stages.APPLY.name,
         ).returncode
         == 0
     )
@@ -168,7 +168,7 @@ def test_a_failed_repair_reports_the_original_status(
         ("build", "./src#probe"),
         as_root=False,
         prefix=sudo.SUDO_PREFIX,
-        label=stages.REBUILD.name,
+        label=stages.APPLY.name,
     )
     assert returned is first
     assert returned.returncode == 42
@@ -206,7 +206,7 @@ def test_the_watch_reaches_the_runner(
             ("build", "./src#probe"),
             as_root=False,
             prefix=sudo.SUDO_PREFIX,
-            label=stages.REBUILD.name,
+            label=stages.APPLY.name,
             watch=watch,
         ).returncode
         == 0
@@ -224,7 +224,7 @@ def test_the_unprivileged_argv_is_nix_with_the_dirty_warning(
         ("build", "./src#probe"),
         as_root=False,
         prefix=sudo.SUDO_PREFIX,
-        label=stages.REBUILD.name,
+        label=stages.APPLY.name,
     ) == (
         "nix",
         "--option",
@@ -248,7 +248,7 @@ def test_the_privileged_argv_forwards_the_configuration(
         as_root=True,
         config="max-jobs = 4",
         prefix=sudo.SUDO_PREFIX,
-        label=stages.REBUILD.name,
+        label=stages.APPLY.name,
     )
     assert argv[:4] == (*sudo.SUDO_PREFIX, "-H", "env")
     assert f"{sudo.NONINTERACTIVE_ENV}=1" in argv
@@ -292,7 +292,7 @@ def test_the_pin_environment_wins_over_the_eval(
         lambda argv, **options: calls.append(tuple(argv)) or _completed(0),
     )
     assert (
-        nix._nixpkgs(tmp_path, label=stages.REBUILD.name) == "/nix/store/pinned-nixpkgs"
+        nix._nixpkgs(tmp_path, label=stages.APPLY.name) == "/nix/store/pinned-nixpkgs"
     )
     assert calls == []
 
@@ -312,7 +312,7 @@ def test_a_missing_pin_evaluates_hidden_and_keeps_its_answer_off_the_console(
 
     monkeypatch.setattr(nix.stream, "run", fake)
     assert (
-        nix._nixpkgs(tmp_path, label=stages.REBUILD.name)
+        nix._nixpkgs(tmp_path, label=stages.APPLY.name)
         == "/nix/store/evaluated-nixpkgs"
     )
     argv, options = calls[0]
@@ -326,7 +326,7 @@ def test_a_missing_pin_evaluates_hidden_and_keeps_its_answer_off_the_console(
     assert "cwd" not in options
     assert options["display"] is stream.Display.HIDDEN
     assert options["reason"] is stream.HiddenReason.PROTOCOL
-    assert options["label"] == "rebuild"
+    assert options["label"] == "apply"
     assert options["check"] is True
     assert "out" not in options and "err" not in options
     assert options["report"] is None
@@ -353,7 +353,7 @@ def test_a_missing_pin_eval_failure_reports_the_concrete_error(
 
     monkeypatch.setattr(nix.stream, "run", fail)
     with pytest.raises(nix.ApplyError, match="path does not contain a flake"):
-        nix._nixpkgs(tmp_path, label=stages.REBUILD.name)
+        nix._nixpkgs(tmp_path, label=stages.APPLY.name)
 
 
 def test_nix_run_returns_completed_and_fatal_caller_raises_command_failed(
@@ -373,7 +373,7 @@ def test_nix_run_returns_completed_and_fatal_caller_raises_command_failed(
         ("build", "./src#probe"),
         as_root=False,
         prefix=sudo.SUDO_PREFIX,
-        label=stages.REBUILD.name,
+        label=stages.APPLY.name,
     )
     assert returned is completed
     with pytest.raises(process.CommandFailed) as raised:
