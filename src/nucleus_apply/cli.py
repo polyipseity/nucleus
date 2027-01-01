@@ -18,13 +18,14 @@ import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from types import FrameType, TracebackType
+from types import FrameType
 from typing import NoReturn
 
 from nucleus import Invocation
 from nucleus.core import activation as core_activation
 from nucleus.core import cli as core_cli
 from nucleus.core import (
+    frames,
     jsonio,
     output,
     platform_,
@@ -86,6 +87,9 @@ _APPLY_MESSAGE = "switching host configuration..."
 
 """The phase status line the post-apply portion opens with."""
 _POST_APPLY_MESSAGE = "applying post-apply steps"
+
+"""The phase status line the manual portion opens with."""
+_MANUAL_MESSAGE = "reading the host manual"
 
 """The status a SIGINT reports."""
 _SIGINT_STATUS = 130
@@ -765,6 +769,10 @@ def _apply(
     )
     if state is not None:
         state.history = run
+    log_path = log.path if log is not None else None
+    if log_path is not None:
+        console.log_path(log_path, opening=True)
+    started = time.monotonic()
     system = platform.system()
     match system:
         case "Darwin":
@@ -783,8 +791,11 @@ def _apply(
             )
         case _:
             console.error(f"unsupported OS '{system}'")
+    elapsed = time.monotonic() - started
     if status == 0:
-        console.done()
+        if log_path is not None:
+            console.log_path(log_path, opening=False)
+        console.done(elapsed=elapsed, log=log_path)
     return status
 
 
@@ -860,59 +871,6 @@ def _set_stage(run: _HistoryState, state: _RunState | None, stage: str) -> None:
         state.stage = stage
 
 
-class _Stage:
-    """Print one stage's start line, own its progress, and print its result line."""
-
-    def __init__(self, identity: Identity, message: str) -> None:
-        """Keep the stage identity and its start message."""
-        self._identity = identity
-        self._message = message
-        self._started = 0.0
-        self._progress: Progress | None = None
-
-    def __enter__(self) -> Progress:
-        """Print the stage rule and message, mark the start, and open the stage's one progress."""
-        out = sys.stdout
-        output.write_line(
-            out,
-            output.format_rule(
-                self._identity.name,
-                paint=output.palette(),
-                columns=output.terminal_columns(out),
-                glyphs=output.glyphs_for(out),
-            )
-            + "\n",
-        )
-        console.say(self._message, label=self._identity.name)
-        self._started = time.monotonic()
-        self._progress = Progress(self._identity)
-        return self._progress
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        _exc: BaseException | None,
-        _tb: TracebackType | None,
-    ) -> None:
-        """Clear the progress row and print the tick or cross result line."""
-        if self._progress is not None:
-            if output.has_transient(sys.stderr):
-                output.clear_transient(sys.stderr)
-            self._progress.close()
-        out = sys.stdout
-        output.write_line(
-            out,
-            output.format_stage_result(
-                self._identity,
-                ok=exc_type is None,
-                elapsed=time.monotonic() - self._started,
-                paint=output.palette(),
-                glyphs=output.glyphs_for(out),
-            )
-            + "\n",
-        )
-
-
 def _darwin(
     run: _HistoryState,
     options: _Options,
@@ -932,15 +890,16 @@ def _darwin(
     preflight_progress: Progress | None = None
     try:
         _set_stage(run, state, stages.PRE_APPLY.id)
-        with _Stage(stages.PRE_APPLY, _PRE_APPLY_MESSAGE) as progress:
+        with frames.Phase(stages.PRE_APPLY, _PRE_APPLY_MESSAGE) as progress:
             preflight_progress = progress
-            preflight.install_host_keys(
-                run.root,
-                prefix=session.prefix,
-                report=report,
-                stage=stages.PRE_APPLY.id,
-                progress=progress,
-            )
+            with frames.Step(stages.HOST_KEYS, progress):
+                preflight.install_host_keys(
+                    run.root,
+                    prefix=session.prefix,
+                    report=report,
+                    stage=stages.PRE_APPLY.id,
+                    progress=progress,
+                )
             _pre_rebuild(
                 run,
                 options,
@@ -949,51 +908,57 @@ def _darwin(
                 stage=stages.PRE_APPLY.id,
                 progress=progress,
             )
-            started = preflight.linux_builder(
-                run.root,
-                report=report,
-                stage=stages.PRE_APPLY.id,
-                progress=progress,
-            )
-            rebuild.install_repo_root(
-                run.root,
-                run.host,
-                prefix=session.prefix,
-                report=report,
-                stage=stages.PRE_APPLY.id,
-                progress=progress,
-            )
-            cleared = gates.clear(
-                run.root,
-                run.host,
-                report=report,
-                stage=stages.PRE_APPLY.id,
-                progress=progress,
-            )
+            with frames.Step(stages.LINUX_BUILDER, progress):
+                started = preflight.linux_builder(
+                    run.root,
+                    report=report,
+                    stage=stages.PRE_APPLY.id,
+                    progress=progress,
+                )
+            with frames.Step(stages.REPO_ROOT, progress):
+                rebuild.install_repo_root(
+                    run.root,
+                    run.host,
+                    prefix=session.prefix,
+                    report=report,
+                    stage=stages.PRE_APPLY.id,
+                    progress=progress,
+                )
+            cleared: tuple[str, ...] = ()
+            with frames.Step(stages.SERVICE_GATES, progress):
+                cleared = gates.clear(
+                    run.root,
+                    run.host,
+                    report=report,
+                    stage=stages.PRE_APPLY.id,
+                    progress=progress,
+                )
         _set_stage(run, state, stages.APPLY.id)
-        with _Stage(stages.APPLY, _APPLY_MESSAGE) as progress:
+        with frames.Phase(stages.APPLY, _APPLY_MESSAGE) as progress:
             session.verify(stage=stages.APPLY.id)
-            rebuild.rebuild(
-                run.root,
-                as_root=True,
-                app="darwin-rebuild",
-                flake="MacBook",
-                prefix=session.prefix,
-                report=report,
-                stage=stages.APPLY.id,
-                progress=progress,
-            )
-            gates.repair(
-                run.root,
-                run.host,
-                cleared,
-                prefix=session.prefix,
-                report=report,
-                stage=stages.APPLY.id,
-                progress=progress,
-            )
+            with frames.Step(stages.SWITCH, progress):
+                rebuild.rebuild(
+                    run.root,
+                    as_root=True,
+                    app="darwin-rebuild",
+                    flake="MacBook",
+                    prefix=session.prefix,
+                    report=report,
+                    stage=stages.APPLY.id,
+                    progress=progress,
+                )
+            with frames.Step(stages.REPAIR_GATES, progress):
+                gates.repair(
+                    run.root,
+                    run.host,
+                    cleared,
+                    prefix=session.prefix,
+                    report=report,
+                    stage=stages.APPLY.id,
+                    progress=progress,
+                )
         _set_stage(run, state, stages.POST_APPLY.id)
-        with _Stage(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
+        with frames.Phase(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
             session.verify(stage=stages.POST_APPLY.id)
             _post_rebuild(
                 run,
@@ -1035,14 +1000,15 @@ def _linux(
         session = _sudo_session(report=report, stage=stages.PRE_APPLY.id)
         try:
             _set_stage(run, state, stages.PRE_APPLY.id)
-            with _Stage(stages.PRE_APPLY, _PRE_APPLY_MESSAGE) as progress:
-                preflight.install_host_keys(
-                    run.root,
-                    prefix=session.prefix,
-                    report=report,
-                    stage=stages.PRE_APPLY.id,
-                    progress=progress,
-                )
+            with frames.Phase(stages.PRE_APPLY, _PRE_APPLY_MESSAGE) as progress:
+                with frames.Step(stages.HOST_KEYS, progress):
+                    preflight.install_host_keys(
+                        run.root,
+                        prefix=session.prefix,
+                        report=report,
+                        stage=stages.PRE_APPLY.id,
+                        progress=progress,
+                    )
                 _pre_rebuild(
                     run,
                     options,
@@ -1051,45 +1017,50 @@ def _linux(
                     stage=stages.PRE_APPLY.id,
                     progress=progress,
                 )
-                rebuild.install_repo_root(
-                    run.root,
-                    run.host,
-                    prefix=session.prefix,
-                    report=report,
-                    stage=stages.PRE_APPLY.id,
-                    progress=progress,
-                )
-                cleared = gates.clear(
-                    run.root,
-                    run.host,
-                    report=report,
-                    stage=stages.PRE_APPLY.id,
-                    progress=progress,
-                )
+                with frames.Step(stages.REPO_ROOT, progress):
+                    rebuild.install_repo_root(
+                        run.root,
+                        run.host,
+                        prefix=session.prefix,
+                        report=report,
+                        stage=stages.PRE_APPLY.id,
+                        progress=progress,
+                    )
+                cleared: tuple[str, ...] = ()
+                with frames.Step(stages.SERVICE_GATES, progress):
+                    cleared = gates.clear(
+                        run.root,
+                        run.host,
+                        report=report,
+                        stage=stages.PRE_APPLY.id,
+                        progress=progress,
+                    )
             _set_stage(run, state, stages.APPLY.id)
-            with _Stage(stages.APPLY, _APPLY_MESSAGE) as progress:
+            with frames.Phase(stages.APPLY, _APPLY_MESSAGE) as progress:
                 session.verify(stage=stages.APPLY.id)
-                rebuild.rebuild(
-                    run.root,
-                    as_root=True,
-                    app="nixos-rebuild",
-                    flake="NixOS",
-                    prefix=session.prefix,
-                    report=report,
-                    stage=stages.APPLY.id,
-                    progress=progress,
-                )
-                gates.repair(
-                    run.root,
-                    run.host,
-                    cleared,
-                    prefix=session.prefix,
-                    report=report,
-                    stage=stages.APPLY.id,
-                    progress=progress,
-                )
+                with frames.Step(stages.SWITCH, progress):
+                    rebuild.rebuild(
+                        run.root,
+                        as_root=True,
+                        app="nixos-rebuild",
+                        flake="NixOS",
+                        prefix=session.prefix,
+                        report=report,
+                        stage=stages.APPLY.id,
+                        progress=progress,
+                    )
+                with frames.Step(stages.REPAIR_GATES, progress):
+                    gates.repair(
+                        run.root,
+                        run.host,
+                        cleared,
+                        prefix=session.prefix,
+                        report=report,
+                        stage=stages.APPLY.id,
+                        progress=progress,
+                    )
             _set_stage(run, state, stages.POST_APPLY.id)
-            with _Stage(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
+            with frames.Phase(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
                 session.verify(stage=stages.POST_APPLY.id)
                 _post_rebuild(
                     run,
@@ -1109,7 +1080,7 @@ def _linux(
     session = _sudo_session(report=report, stage=stages.PRE_APPLY.id)
     try:
         _set_stage(run, state, stages.PRE_APPLY.id)
-        with _Stage(stages.PRE_APPLY, _PRE_APPLY_MESSAGE) as progress:
+        with frames.Phase(stages.PRE_APPLY, _PRE_APPLY_MESSAGE) as progress:
             _pre_rebuild(
                 run,
                 options,
@@ -1118,36 +1089,49 @@ def _linux(
                 stage=stages.PRE_APPLY.id,
                 progress=progress,
             )
-            cleared = gates.clear(
-                run.root,
-                run.host,
-                report=report,
-                stage=stages.PRE_APPLY.id,
-                progress=progress,
-            )
+            with frames.Step(stages.REPO_ROOT, progress):
+                rebuild.install_repo_root(
+                    run.root,
+                    run.host,
+                    prefix=session.prefix,
+                    report=report,
+                    stage=stages.PRE_APPLY.id,
+                    progress=progress,
+                )
+            cleared: tuple[str, ...] = ()
+            with frames.Step(stages.SERVICE_GATES, progress):
+                cleared = gates.clear(
+                    run.root,
+                    run.host,
+                    report=report,
+                    stage=stages.PRE_APPLY.id,
+                    progress=progress,
+                )
         _set_stage(run, state, stages.APPLY.id)
-        with _Stage(stages.APPLY, _APPLY_MESSAGE) as progress:
-            rebuild.switch(
-                run.root,
-                as_root=False,
-                app="home-manager",
-                flake=user,
-                prefix=session.prefix,
-                report=report,
-                stage=stages.APPLY.id,
-                progress=progress,
-            )
-            gates.repair(
-                run.root,
-                run.host,
-                cleared,
-                prefix=session.prefix,
-                report=report,
-                stage=stages.APPLY.id,
-                progress=progress,
-            )
+        with frames.Phase(stages.APPLY, _APPLY_MESSAGE) as progress:
+            with frames.Step(stages.SWITCH, progress):
+                rebuild.switch(
+                    run.root,
+                    as_root=False,
+                    app="home-manager",
+                    flake=user,
+                    prefix=session.prefix,
+                    report=report,
+                    stage=stages.APPLY.id,
+                    progress=progress,
+                )
+            with frames.Step(stages.REPAIR_GATES, progress):
+                gates.repair(
+                    run.root,
+                    run.host,
+                    cleared,
+                    prefix=session.prefix,
+                    report=report,
+                    stage=stages.APPLY.id,
+                    progress=progress,
+                )
         _set_stage(run, state, stages.POST_APPLY.id)
-        with _Stage(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
+        with frames.Phase(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
             session.verify(stage=stages.POST_APPLY.id)
             _post_rebuild(
                 run,
@@ -1174,31 +1158,35 @@ def _pre_rebuild(
     progress: Progress | None = None,
 ) -> None:
     """Run the phases that precede the rebuild, in order."""
-    rebuild.run_health_check(
-        run.root,
-        enabled=options.health_check,
-        store_audit=options.store_audit,
-        min_free_bytes=options.min_free_bytes,
-        prefix=prefix,
-        report=report,
-        stage=stage,
-        progress=progress,
-    )
-    rebuild.pre_build(
-        run.root,
-        run.host,
-        options.target_user,
-        prefix=prefix,
-        report=report,
-        stage=stage,
-        progress=progress,
-    )
-    rebuild.pin_flake_inputs(
-        run.root, prefix=prefix, report=report, stage=stage, progress=progress
-    )
-    rebuild.pin_devshell(
-        run.root, prefix=prefix, report=report, stage=stage, progress=progress
-    )
+    with frames.Step(stages.HEALTH_CHECK, progress):
+        rebuild.run_health_check(
+            run.root,
+            enabled=options.health_check,
+            store_audit=options.store_audit,
+            min_free_bytes=options.min_free_bytes,
+            prefix=prefix,
+            report=report,
+            stage=stage,
+            progress=progress,
+        )
+    with frames.Step(stages.PRE_BUILD, progress):
+        rebuild.pre_build(
+            run.root,
+            run.host,
+            options.target_user,
+            prefix=prefix,
+            report=report,
+            stage=stage,
+            progress=progress,
+        )
+    with frames.Step(stages.FLAKE_INPUTS, progress):
+        rebuild.pin_flake_inputs(
+            run.root, prefix=prefix, report=report, stage=stage, progress=progress
+        )
+    with frames.Step(stages.DEVSHELL, progress):
+        rebuild.pin_devshell(
+            run.root, prefix=prefix, report=report, stage=stage, progress=progress
+        )
 
 
 def _post_rebuild(
@@ -1214,26 +1202,19 @@ def _post_rebuild(
     progress: Progress | None = None,
 ) -> None:
     """Run the phases that follow the rebuild, ending with the success record."""
-    rebuild.install_repo_root(
-        run.root,
-        run.host,
-        prefix=prefix,
-        report=report,
-        stage=stage,
-        progress=progress,
-    )
     failed_post_rebuild: (
         post_activation.PostActivationError | OSError | ApplyError | None
     ) = None
     try:
-        package, jobs = _jobs_for(run.root, run.host)
-        post_activation.run(
-            jobs,
-            package=package,
-            report=report,
-            stage=stage,
-            progress=progress,
-        )
+        with frames.Step(stages.POST_ACTIVATION, progress):
+            package, jobs = _jobs_for(run.root, run.host)
+            post_activation.run(
+                jobs,
+                package=package,
+                report=report,
+                stage=stage,
+                progress=progress,
+            )
     except (ApplyError, post_activation.PostActivationError, OSError) as error:
         # WHY caught and continued: one failed job, or a job list the registry
         # cannot supply, must not skip the hooks, the CA trust or the post-apply
@@ -1243,32 +1224,35 @@ def _post_rebuild(
         # the same.
         failed_post_rebuild = error
         run.record_failure()
-    _prek_hooks(run.root, report=report, stage=stage, progress=progress)
-    # WHY no status check: the step writes its own failure line, and apply
-    # succeeds without local CA trust.
-    caddy_trust.run(
-        (trust,),
-        sudo_prefix=prefix,
-        report=report,
-        stage=stage,
-        progress=progress,
-    )
+    with frames.Step(stages.GIT_HOOKS, progress):
+        _prek_hooks(run.root, report=report, stage=stage, progress=progress)
+    with frames.Step(stages.CADDY_TRUST, progress):
+        # WHY no status check: the step writes its own failure line, and apply
+        # succeeds without local CA trust.
+        caddy_trust.run(
+            (trust,),
+            sudo_prefix=prefix,
+            report=report,
+            stage=stage,
+            progress=progress,
+        )
     outcome = post_apply.run(
         run.root,
         ai_sync=options.ai_sync,
         replica_sync=options.replica_sync,
         vm_sync=options.vm_sync,
         vm_setup=options.vm_setup,
-        manual_host=manual_host,
         report=report,
         stage=stage,
         progress=progress,
     )
+    with frames.Phase(stages.MANUAL, _MANUAL_MESSAGE):
+        post_apply.manual(run.root, manual_host)
     if not outcome.ok:
         # WHY the phase stays ``post-apply``: the record and the summary below
-        # both name the phase, and the step belongs in the detail once.
-        failed = stages.POST_APPLY_FAILURE_NAMES.get(
-            outcome.failed[0], outcome.failed[0]
+        # both name the phase, and every failed step belongs in the detail once.
+        failed = ", ".join(
+            stages.POST_APPLY_FAILURE_NAMES.get(name, name) for name in outcome.failed
         )
         raise ApplyError(f"failed at {failed}", 1)
     if failed_post_rebuild is not None:

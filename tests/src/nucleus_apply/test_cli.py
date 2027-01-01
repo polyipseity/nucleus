@@ -13,7 +13,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import output, process, space, stream, sudo
+from nucleus.core import frames, output, process, space, stream, sudo
 from nucleus.core.post_activation import Job
 from nucleus.core.progress import Progress
 from nucleus_apply import cli, history, stages
@@ -375,7 +375,6 @@ def test_darwin_runs_every_phase_in_order(
         "rebuild",
         "repair",
         "sudo-verify",
-        "repo-root",
         "post-activation",
         "prek",
         "caddy",
@@ -386,7 +385,7 @@ def test_darwin_runs_every_phase_in_order(
     assert delivered[0]["replica_sync"] is False
     assert delivered[0]["vm_sync"] is True
     assert delivered[0]["vm_setup"] is False
-    assert delivered[0]["manual_host"] == "MacBook"
+    assert "manual_host" not in delivered[0]
     assert isinstance(delivered[0]["report"], stream.Report)
 
 
@@ -484,7 +483,7 @@ def test_a_nixos_post_rebuild_runs_the_nixos_job_list(
         stage="post-apply",
         state=None,
     )
-    assert order == ["repo-root", "post-activation", "prek", "caddy", "post-apply"]
+    assert order == ["post-activation", "prek", "caddy", "post-apply"]
     assert runs == [(nixos_post_activation.JOBS, "nucleus_nixos")]
 
 
@@ -562,7 +561,7 @@ def test_a_host_registry_the_phase_cannot_use_still_runs_the_later_phases(
         )
     # WHY no `post-activation`: the job list no longer resolves, and the phases after
     # it are still owed, so only those three run.
-    assert order == ["repo-root", "prek", "caddy", "post-apply"]
+    assert order == ["prek", "caddy", "post-apply"]
     entries = history.read_entries()
     assert [(entry["result"], entry["phase"]) for entry in entries] == [
         ("failure", "post-apply")
@@ -645,7 +644,6 @@ def test_darwin_threads_the_session_prefix_to_privileged_phases(
         ("repo-root", prefix),
         ("rebuild", prefix),
         ("repair", prefix),
-        ("repo-root", prefix),
         ("caddy", prefix),
     ]
 
@@ -686,7 +684,7 @@ def test_darwin_delivers_every_sync_flag_to_the_post_apply_steps(
     assert delivered[0]["replica_sync"] is True
     assert delivered[0]["vm_sync"] is False
     assert delivered[0]["vm_setup"] is True
-    assert delivered[0]["manual_host"] == "MacBook"
+    assert "manual_host" not in delivered[0]
 
 
 def test_plain_linux_home_manager_starts_sudo_session(
@@ -706,6 +704,9 @@ def test_plain_linux_home_manager_starts_sudo_session(
         ),
     )
     monkeypatch.setattr(cli.gates, "clear", lambda *a, **k: order.append("clear") or ())
+    monkeypatch.setattr(
+        cli.rebuild, "install_repo_root", lambda *a, **k: order.append("repo-root")
+    )
     monkeypatch.setattr(cli.rebuild, "switch", lambda *a, **k: order.append("switch"))
     monkeypatch.setattr(
         cli.gates,
@@ -742,6 +743,7 @@ def test_plain_linux_home_manager_starts_sudo_session(
     assert order == [
         "sudo-start",
         "pre:pre-apply",
+        "repo-root",
         "clear",
         "switch",
         "repair",
@@ -1133,7 +1135,8 @@ def test_apply_phase_announcements(
     preflight_at = out.index("pre-apply: checking pre-flight prerequisites...")
     apply_at = out.index("apply: switching host configuration...")
     post_apply_at = out.index("post-apply: applying post-apply steps")
-    assert preflight_at < apply_at < post_apply_at
+    manual_at = out.index("manual: reading the host manual")
+    assert preflight_at < apply_at < post_apply_at < manual_at
     assert "running" not in out
 
 
@@ -1150,7 +1153,9 @@ def test_each_stage_reports_its_result(
     assert "✓ pre-apply done in " in out
     assert "✓ apply done in " in out
     assert "✓ post-apply done in " in out
-    assert out.rstrip().endswith("apply: done")
+    final = out.splitlines()[-1]
+    assert final.startswith("apply: done in ")
+    assert "full log: " in final
 
 
 def test_a_nixos_run_reports_each_stage_result(
@@ -1169,7 +1174,9 @@ def test_a_nixos_run_reports_each_stage_result(
     assert "✓ pre-apply done in " in out
     assert "✓ apply done in " in out
     assert "✓ post-apply done in " in out
-    assert out.rstrip().endswith("apply: done")
+    final = out.splitlines()[-1]
+    assert final.startswith("apply: done in ")
+    assert "full log: " in final
 
 
 def test_a_failed_stage_reports_a_cross_result_and_no_done(
@@ -1192,6 +1199,7 @@ def test_a_failed_stage_reports_a_cross_result_and_no_done(
     assert "✗ apply failed after " in out
     assert "✓ apply done in" not in out
     assert "apply: done" not in out
+    assert "manual: reading the host manual" not in out
 
 
 def test_an_interrupted_stage_reports_a_cross_result_and_no_done(
@@ -1652,6 +1660,102 @@ def test_an_unmapped_post_apply_failure_id_is_reported_verbatim(
     assert cli.main(_invocation()) == 1
     err = capsys.readouterr().err.splitlines()
     assert "failed at new-step" in err[-1]
+
+
+def test_the_log_path_is_announced_before_the_first_phase_and_after_the_last(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The full log path is printed before the first rule and again after the last result."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    assert cli.main(_invocation()) == 0
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    log = next((empty_history / "logs").glob("apply-*.log"))
+    opening = lines.index(f"apply: writing the full log to {log}")
+    first_rule = lines.index(f"{'━' * 34} pre-apply {'━' * 35}")
+    last_result = max(
+        index for index, line in enumerate(lines) if line.startswith(("✓ ", "✗ "))
+    )
+    closing = lines.index(f"apply: full log at {log}")
+    assert opening < first_rule
+    assert last_result < closing
+    assert lines[-1].startswith("apply: done in ")
+    assert lines[-1].endswith(f"full log: {log}")
+    assert out.count(str(log)) == 3
+
+
+def test_the_failure_summary_names_every_failed_post_apply_step_and_the_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two failed post-apply steps are named in order in the one final error line."""
+    _root, logs, _reports = _stream_stub(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_args, **_options: cli.post_apply.PostApply(
+            False, ("jellyfin-sync", "vm")
+        ),
+    )
+    assert cli.main(_invocation()) == 1
+    captured = capsys.readouterr()
+    log = next(logs.glob("apply-*.log"))
+    errors = [
+        line for line in captured.err.splitlines() if line.startswith("apply: error:")
+    ]
+    assert len(errors) == 1
+    summary = errors[0]
+    assert "post-apply: failed at jellyfin, vm, log: " in summary
+    assert summary.endswith(str(log))
+    assert summary.count(str(log)) == 1
+    assert "✓ manual done in " in captured.out
+    assert "apply: full log at" not in captured.out
+
+
+def test_verbose_accepts_every_phase_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--verbose accepts the four apply phase ids together."""
+    _stream_stub(monkeypatch, tmp_path)
+    assert cli.main(_invocation("--verbose=pre-apply,apply,post-apply,manual")) == 0
+    captured = capsys.readouterr()
+    assert "apply: preflight-child" in captured.out
+    assert "apply: rebuild-child" in captured.out
+
+
+def test_install_repo_root_runs_once_per_apply(
+    empty_history: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The repository root record is written in pre-apply and not again in post-apply."""
+    root = empty_history.parent / "repo"
+    order, _delivered = _stub_darwin(monkeypatch, root, empty_history)
+    assert cli.main(_invocation()) == 0
+    assert order.count("repo-root") == 1
+    assert order.index("repo-root") < order.index("rebuild")
+
+
+def test_the_manual_phase_frames_the_host_manual_after_post_apply(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The manual body prints inside the manual phase after the post-apply result."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    manual = root / "src" / "nucleus_macos" / "host" / "MANUAL.md"
+    manual.parent.mkdir(parents=True)
+    manual.write_text("manual body\n", encoding="utf-8")
+    assert cli.main(_invocation()) == 0
+    out = capsys.readouterr().out
+    assert out.index("post-apply: applying post-apply steps") < out.index(
+        "manual: reading the host manual"
+    )
+    assert "manual: steps apply cannot run" in out
+    assert "manual body" in out
+    assert out.index("end of manual") < out.index("✓ manual done in ")
+    assert out.index("✓ manual done in ") < out.index("✓ post-apply done in ")
 
 
 def test_the_verbose_traceback_goes_through_the_shared_writer(
@@ -2561,31 +2665,31 @@ def test_every_step_has_a_unique_id_and_lower_case_name() -> None:
         assert ":" not in step.name and "(" not in step.name
 
 
-def test_the_stage_frame_prints_the_stage_name_and_elapsed(
+def test_the_phase_frame_prints_the_phase_name_and_elapsed(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The stage frame prints its display name on the start and result lines."""
-    monkeypatch.setattr(cli.time, "monotonic", lambda: 10.0)
-    with cli._Stage(stages.PRE_APPLY, "checking pre-flight prerequisites..."):
+    """The phase frame prints its display name on the start and result lines."""
+    monkeypatch.setattr(frames.time, "monotonic", lambda: 10.0)
+    with frames.Phase(stages.PRE_APPLY, "checking pre-flight prerequisites..."):
         pass
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == f"{'━' * 34} pre-apply {'━' * 35}"
     assert lines[1] == "pre-apply: checking pre-flight prerequisites..."
-    assert lines[2] == "✓ pre-apply done in 0s"
+    assert lines[2] == "✓ pre-apply done in 0.0s"
 
 
-def test_a_failed_stage_prints_a_cross_result(
+def test_a_failed_phase_prints_a_cross_result(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A stage that raises prints the cross result with its elapsed time."""
-    monkeypatch.setattr(cli.time, "monotonic", lambda: 10.0)
+    """A phase that raises prints the cross result with its elapsed time."""
+    monkeypatch.setattr(frames.time, "monotonic", lambda: 10.0)
     with (
         pytest.raises(RuntimeError, match="boom"),
-        cli._Stage(stages.APPLY, "rebuilding..."),
+        frames.Phase(stages.APPLY, "rebuilding..."),
     ):
         raise RuntimeError("boom")
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-1] == "✗ apply failed after 0s"
+    assert lines[-1] == "✗ apply failed after 0.0s"
 
 
 def _draw_row(progress: Progress) -> None:
@@ -2606,27 +2710,27 @@ def _draw_row(progress: Progress) -> None:
 def test_the_stage_clears_its_row_on_normal_return(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A stage that returns erases its transient row before the result line."""
+    """A phase that returns erases its transient row before the result line."""
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
     monkeypatch.setenv("NO_COLOR", "1")
-    with cli._Stage(stages.APPLY, "rebuilding...") as progress:
+    with frames.Phase(stages.APPLY, "rebuilding...") as progress:
         _draw_row(progress)
     captured = capsys.readouterr()
     assert captured.err.endswith("\r\x1b[K")
     assert "⠋ apply" in captured.err
     assert "⠋" not in captured.out
-    assert captured.out.splitlines()[2] == "✓ apply done in 0s"
+    assert captured.out.splitlines()[2].startswith("✓ apply done in ")
 
 
 def test_the_stage_clears_its_row_when_the_body_raises(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An exception inside the stage still erases the transient row."""
+    """An exception inside the phase still erases the transient row."""
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
     monkeypatch.setenv("NO_COLOR", "1")
     with (
         pytest.raises(RuntimeError, match="boom"),
-        cli._Stage(stages.APPLY, "rebuilding...") as progress,
+        frames.Phase(stages.APPLY, "rebuilding...") as progress,
     ):
         _draw_row(progress)
         raise RuntimeError("boom")
@@ -2634,18 +2738,18 @@ def test_the_stage_clears_its_row_when_the_body_raises(
     assert captured.err.endswith("\r\x1b[K")
     assert "⠋" not in captured.out
     assert len(captured.out.splitlines()) == 3
-    assert captured.out.splitlines()[-1] == "✗ apply failed after 0s"
+    assert captured.out.splitlines()[-1] == "✗ apply failed after 0.0s"
 
 
 def test_the_stage_clears_its_row_on_operator_interrupt(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An interrupt inside the stage erases the transient row and propagates."""
+    """An interrupt inside the phase erases the transient row and propagates."""
     monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
     monkeypatch.setenv("NO_COLOR", "1")
     with (
         pytest.raises(KeyboardInterrupt),
-        cli._Stage(stages.APPLY, "rebuilding...") as progress,
+        frames.Phase(stages.APPLY, "rebuilding...") as progress,
     ):
         _draw_row(progress)
         raise KeyboardInterrupt
@@ -2653,7 +2757,7 @@ def test_the_stage_clears_its_row_on_operator_interrupt(
     assert captured.err.endswith("\r\x1b[K")
     assert "⠋" not in captured.out
     assert len(captured.out.splitlines()) == 3
-    assert captured.out.splitlines()[-1] == "✗ apply failed after 0s"
+    assert captured.out.splitlines()[-1] == "✗ apply failed after 0.0s"
 
 
 def test_the_verbose_error_lists_stage_display_names(

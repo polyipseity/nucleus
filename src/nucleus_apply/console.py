@@ -3,6 +3,7 @@
 """
 
 import sys
+from pathlib import Path
 from typing import NoReturn
 
 from nucleus.core import output
@@ -14,6 +15,7 @@ __all__ = (
     "die",
     "done",
     "error",
+    "log_path",
     "notice",
     "say",
     "warn",
@@ -69,9 +71,28 @@ def notice(message: str, *, label: str | None = None) -> None:
     _emit(message, level=Level.NOTICE, label=label)
 
 
-def done(*, label: str | None = None) -> None:
-    """Write the closing ``done`` line, which carries no message."""
-    _emit("done", level=None, label=label)
+def done(
+    *,
+    label: str | None = None,
+    elapsed: float | None = None,
+    log: Path | None = None,
+) -> None:
+    """Write the closing ``done`` line, carrying elapsed time and log path when given."""
+    parts: list[str] = []
+    if elapsed is not None:
+        parts.append(f"in {output.result_duration(elapsed)}")
+    if log is not None:
+        parts.append(f"full log: {log}")
+    message = "done" if not parts else f"done {', '.join(parts)}"
+    _emit(message, level=None, label=label)
+
+
+def log_path(path: Path, *, opening: bool) -> None:
+    """Write the run-log path announcement before or after the phases."""
+    if opening:
+        say(f"writing the full log to {path}")
+        return
+    say(f"full log at {path}")
 
 
 def die(message: str, *, label: str | None = None) -> NoReturn:

@@ -39,14 +39,15 @@ __all__ = (
     "format_done",
     "format_message",
     "format_progress",
+    "format_result",
     "format_rule",
-    "format_stage_result",
     "format_stream_line",
     "format_usage",
     "glyphs_for",
     "has_transient",
     "palette",
     "palette_for",
+    "result_duration",
     "terminal_columns",
     "transient",
     "write_json",
@@ -300,6 +301,17 @@ def duration(seconds: float) -> str:
     return f"{total // 3600}h{total % 3600 // 60:02d}m"
 
 
+def result_duration(seconds: float) -> str:
+    """Render a result line's span: one decimal below a minute, then :func:`duration`.
+
+    WHY the tenth below a minute: a step that finishes in one second still shows
+    a measured time instead of the same ``0s`` every short step would print.
+    """
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    return duration(seconds)
+
+
 def transient(
     stream: TextIO,
     name: str,
@@ -353,18 +365,23 @@ def write_line(stream: TextIO, text: str) -> None:
 def write_rule(
     stream: TextIO,
     identity: Identity,
-    text: str,
+    text: str | None = None,
     *,
     paint: Palette,
 ) -> None:
     """Write one full-width rule on ``stream`` framing ``identity``.
 
-    A non-empty ``text`` reads as ``<identity.name>: <text>``, the rule that opens
-    a block; an empty ``text`` writes the closing ``end of <identity.name>`` rule.
-    A non-terminal stream keeps the 80-column width so a captured log carries the
-    same frame.
+    An absent ``text`` writes the bare identity name, the rule that opens a phase;
+    a non-empty ``text`` reads as ``<identity.name>: <text>``; an empty ``text``
+    writes the closing ``end of <identity.name>`` rule. A non-terminal stream keeps
+    the 80-column width so a captured log carries the same frame.
     """
-    heading = f"{identity.name}: {text}" if text else f"end of {identity.name}"
+    if text is None:
+        heading = identity.name
+    elif text:
+        heading = f"{identity.name}: {text}"
+    else:
+        heading = f"end of {identity.name}"
     write_line(
         stream,
         format_rule(
@@ -477,7 +494,7 @@ def format_stream_line(label: str, text: str, palette: Palette) -> str:
     return f"{_label(label, palette)}: {body}"
 
 
-def format_stage_result(
+def format_result(
     identity: Identity,
     *,
     ok: bool,
@@ -486,7 +503,7 @@ def format_stage_result(
     paint: Palette,
     glyphs: Glyphs,
 ) -> str:
-    """Return one stage or step result line with its tick or cross and name."""
+    """Return one phase or step result line with its tick or cross and name."""
     enabled = paint.stdout_enabled
     marker = glyphs.tick if ok else glyphs.cross
     colour = Style.GREEN if ok else Style.RED
@@ -494,10 +511,10 @@ def format_stage_result(
         f"{_paint(enabled, colour, marker)} {_label(identity.name, paint, colour)}"
     )
     if ok:
-        return f"{painted} done in {duration(elapsed)}"
+        return f"{painted} done in {result_duration(elapsed)}"
     if detail:
         return f"{painted} {detail}"
-    return f"{painted} failed after {duration(elapsed)}"
+    return f"{painted} failed after {result_duration(elapsed)}"
 
 
 def format_rule(text: str, *, paint: Palette, columns: int, glyphs: Glyphs) -> str:

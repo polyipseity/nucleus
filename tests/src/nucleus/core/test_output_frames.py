@@ -71,10 +71,10 @@ def _frame(paint: output.Palette, *, columns: int, glyphs: output.Glyphs) -> str
             glyphs=glyphs,
             columns=columns,
         ),
-        output.format_stage_result(
+        output.format_result(
             _PREFLIGHT, ok=True, elapsed=77.0, paint=paint, glyphs=glyphs
         ),
-        output.format_stage_result(
+        output.format_result(
             _JELLYFIN,
             ok=False,
             elapsed=0.0,

@@ -247,44 +247,59 @@ def test_the_jellyfin_sync_runs_first(
 def test_the_manual_is_framed_by_two_full_width_rules(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
     body: str,
 ) -> None:
     """The dispatched manual is framed by two full-width rules."""
     manual = tmp_path / "src" / "nucleus_macos" / "host" / "MANUAL.md"
     manual.parent.mkdir(parents=True)
     manual.write_text(body, encoding="utf-8")
-    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
-    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
-    post_apply.run(tmp_path, ai_sync=False, vm_sync=False, manual_host="MacBook")
+    post_apply.manual(tmp_path, "MacBook")
     out = capsys.readouterr().out
-    assert out == (
-        "ai: --no-ai-sync set, skipping post-apply model sync\n"
-        "replica sync: skipping post-apply replica sync, "
-        "pass --replica-sync to run now\n"
-        "vm: --no-vm-sync set, skipping post-apply VM config refresh\n"
-        "gc: post-apply garbage collection\n"
-        f"{_MANUAL_OPEN_RULE}\n"
-        "manual body\n"
-        f"{_MANUAL_CLOSE_RULE}\n"
-    )
+    assert out == (f"{_MANUAL_OPEN_RULE}\nmanual body\n{_MANUAL_CLOSE_RULE}\n")
 
 
 def test_an_empty_manual_prints_no_rules(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An empty manual prints neither rule nor body."""
     manual = tmp_path / "src" / "nucleus_macos" / "host" / "MANUAL.md"
     manual.parent.mkdir(parents=True)
     manual.write_text("", encoding="utf-8")
-    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
-    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
-    post_apply.run(tmp_path, ai_sync=False, vm_sync=False, manual_host="MacBook")
+    post_apply.manual(tmp_path, "MacBook")
     out = capsys.readouterr().out
     assert _MANUAL_OPEN_RULE not in out
     assert _MANUAL_CLOSE_RULE not in out
+
+
+def test_each_post_apply_step_prints_its_result_line(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every post-apply step that runs closes with its elapsed result line."""
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
+    assert outcome.ok is True
+    out = capsys.readouterr().out
+    assert "✓ jellyfin done in " in out
+    assert "✓ gc done in " in out
+
+
+def test_a_failed_post_apply_step_prints_a_cross_result(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed step prints its cross result and the next step still runs."""
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result(1))
+    outcome = post_apply.run(tmp_path, ai_sync=True, vm_sync=True)
+    assert outcome.ok is False
+    out = capsys.readouterr().out
+    assert "✗ ai failed after " in out
+    assert "✗ gc failed after " in out
 
 
 def test_a_post_apply_step_gets_the_stage_progress(
