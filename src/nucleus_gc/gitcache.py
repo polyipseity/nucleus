@@ -43,6 +43,9 @@ _STATE_PREFIXES = ("BISECT_", "AUTO_MERGE", "SQUASH_MSG")
 """The ref namespace a filter-branch run leaves behind."""
 _ORIGINAL_REFS = "refs/original/"
 
+"""The Git store directories the cache sweep never descends into."""
+_SKIPPED_DIRS = frozenset({"objects", "modules"})
+
 
 def sweep(home: Path, *, dry_run: bool) -> None:
     """Clean every ``.git`` directory under ``home``/``dev``."""
@@ -63,10 +66,12 @@ def _clean_repository(repo: Path, *, dry_run: bool) -> None:
             console.dry_run(f"would remove '{relative}' in '{repo}'")
         elif not deletion.remove(path):
             console.warn(f"failed to remove '{relative}' in '{repo}'")
-    for lock in sorted((repo / ".git").rglob("*.lock")):
-        if lock.name == "index.lock" or not lock.is_file():
-            # WHY: index.lock protects a concurrent Git process, never stale.
-            continue
+    for lock in sorted(
+        path
+        for path in _git_entries(repo / ".git")
+        if path.name.endswith(".lock") and path.name != "index.lock"
+    ):
+        # WHY: index.lock protects a concurrent Git process, never stale.
         relative = lock.relative_to(repo).as_posix()
         if dry_run:
             console.dry_run(f"would remove lock file '{relative}' in '{repo}'")
@@ -112,6 +117,8 @@ def _clean_repository(repo: Path, *, dry_run: bool) -> None:
 
 def _drop_original_refs(repo: Path, *, dry_run: bool) -> None:
     """Drop ``refs/original/`` and its now-empty directory when it has refs."""
+    if not _original_refs_possible(repo):
+        return
     listed = stream.run(
         ("git", "for-each-ref", "--format=%(refname)", _ORIGINAL_REFS),
         display=stream.Display.HIDDEN,
@@ -143,14 +150,32 @@ def _drop_original_refs(repo: Path, *, dry_run: bool) -> None:
         console.warn(f"failed to remove empty '{_ORIGINAL_REFS}' in '{repo}'")
 
 
+def _original_refs_possible(repo: Path) -> bool:
+    """Return whether the checkout can hold a ref under ``refs/original/``."""
+    git = repo / ".git"
+    if (git / "refs" / "original").exists():
+        return True
+    packed = git / "packed-refs"
+    if not packed.is_file():
+        return False
+    return _ORIGINAL_REFS.encode("utf-8") in packed.read_bytes()
+
+
 def _state_files(repo: Path) -> Iterator[Path]:
     """Yield the operation-state files Git leaves behind after a clean finish."""
-    for path in sorted((repo / ".git").rglob("*")):
-        if not path.is_file():
-            continue
+    for path in _git_entries(repo / ".git"):
         name = path.name
         if name.endswith(_STATE_SUFFIXES) or name.startswith(_STATE_PREFIXES):
             yield path
+
+
+def _git_entries(git_dir: Path) -> Iterator[Path]:
+    """Yield files under ``git_dir`` without descending into object stores."""
+    for directory, children, files in os.walk(git_dir):
+        base = Path(directory)
+        for name in sorted(files):
+            yield base / name
+        children[:] = sorted(child for child in children if child not in _SKIPPED_DIRS)
 
 
 def _git_dirs(root: Path) -> Iterator[Path]:

@@ -175,7 +175,9 @@ def test_unwritable_system_scope_escalates(
         )
         == 0
     )
-    assert "escalating to root" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "escalating" not in out
+    assert "retrying with sudo" in out
     assert calls[-1] == (
         *sudo.SUDO_PREFIX,
         "env",

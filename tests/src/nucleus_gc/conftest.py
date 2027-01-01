@@ -50,6 +50,7 @@ def removal(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     """Replace the deletion transport with a recorder no test can regret."""
     recorder = Recorder()
     monkeypatch.setattr(deletion, "remove", recorder)
+    monkeypatch.setattr(deletion, "remove_entries", recorder.remove_entries)
     return recorder
 
 

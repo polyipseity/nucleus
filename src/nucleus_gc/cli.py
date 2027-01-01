@@ -338,24 +338,20 @@ def _pipeline(
             if status:
                 console.warn(f"logs exited {status}")
                 failures.append("logs")
-    if flags.journald_gc:
+    if flags.journald_gc and caches.journald_available():
         if flags.dry_run:
             console.dry_run(
                 f"would vacuum journald logs older than {schedule.system_expiry}"
             )
         else:
             caches.journald(schedule.system_expiry)
-    if not skip_user and flags.scoop_gc:
-        if context.is_windows():
-            if flags.dry_run:
-                console.dry_run("would run 'scoop cleanup *'")
-            else:
-                status = caches.scoop()
-                if status:
-                    console.warn(f"scoop cleanup exited with code {status}")
-        elif not flags.dry_run:
-            # WHY: a flag set shared across hosts should learn it did nothing here.
-            console.say("scoop unavailable, skipping scoop gc")
+    if not skip_user and flags.scoop_gc and context.is_windows():
+        if flags.dry_run:
+            console.dry_run("would run 'scoop cleanup *'")
+        else:
+            status = caches.scoop()
+            if status:
+                console.warn(f"scoop cleanup exited with code {status}")
     if failures:
         console.die(f"failed steps: {', '.join(failures)}")
     console.done()

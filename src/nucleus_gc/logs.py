@@ -58,17 +58,14 @@ def rotate_and_expire(
         return status
     if context.is_root():
         console.warn(
-            f"system log dir '{system_dir}' not writable and cannot escalate, skipping"
+            f"system log dir '{system_dir}' is not writable and sudo is unavailable, skipping"
         )
         return status
     if not sudo_prefix:
         raise console.GcError(
             f"system log dir '{system_dir}' is not writable and no sudo session is active"
         )
-    console.say(
-        f"system log dir '{system_dir}' not writable by current user, "
-        "escalating to root"
-    )
+    console.say(f"system log dir '{system_dir}' is not writable, retrying with sudo")
     return (
         _escalate(
             root,

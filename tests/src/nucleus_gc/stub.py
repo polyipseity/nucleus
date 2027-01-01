@@ -1,5 +1,6 @@
 """Shared test doubles for the gc suites."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,6 +19,12 @@ class Recorder:
         """Record one attempt and return the configured answer."""
         self.calls.append((path, recursive))
         return self.result
+
+    def remove_entries(self, paths: Sequence[Path]) -> int:
+        """Record every entry and return how many the configured answer leaves."""
+        entries = tuple(paths)
+        self.calls.extend((path, True) for path in entries)
+        return len(entries) if self.result else 0
 
     @property
     def paths(self) -> list[Path]:
