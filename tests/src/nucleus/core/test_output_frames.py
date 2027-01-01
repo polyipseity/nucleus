@@ -15,8 +15,8 @@ __all__ = ()
 """The stage identity the header and result lines name."""
 _PREFLIGHT = Identity("preflight", "preflight")
 
-"""The stage identity the progress row names."""
-_REBUILD = Identity("rebuild", "rebuild")
+"""The stage display name the progress row carries."""
+_REBUILD = "rebuild"
 
 """The step identity the failed result names."""
 _JELLYFIN = Identity("jellyfin", "jellyfin")
@@ -26,6 +26,11 @@ _COLOUR = output.Palette(stdout_enabled=True, stderr_enabled=True)
 
 """A palette that carries no escape on either stream."""
 _PLAIN = output.Palette(stdout_enabled=False, stderr_enabled=False)
+
+
+def _colour_palette() -> output.Palette:
+    """Return a palette that colours both streams."""
+    return _COLOUR
 
 
 class _Tty(io.StringIO):
@@ -216,6 +221,22 @@ def test_progress_clips_the_newest_line_at_the_columns() -> None:
     assert len(row) == 40
     assert row.endswith("...")
     assert row.startswith("⠋ rebuild  2m00s  last output 13s ago")
+
+
+def test_the_newest_text_is_not_dim_while_elapsed_and_age_are_dim() -> None:
+    row = output.format_progress(
+        "switch configuration",
+        elapsed=120.0,
+        age=13.0,
+        newest="copying path '/nix/store/x'",
+        frame=0,
+        paint=_colour_palette(),
+        glyphs=output.UTF8_GLYPHS,
+        columns=200,
+    )
+    assert "\x1b[2m  2m00s  last output 13s ago\x1b[0m" in row
+    assert "\x1b[2m  copying path" not in row
+    assert "  copying path '/nix/store/x'" in row
 
 
 def test_progress_reports_no_output_yet_when_the_age_is_missing() -> None:

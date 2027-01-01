@@ -25,6 +25,7 @@ from nucleus.core.jsonio import JSON
 """Public API of this module."""
 __all__ = (
     "ASCII_GLYPHS",
+    "SPINNER_HZ",
     "UTF8_GLYPHS",
     "Glyphs",
     "Level",
@@ -155,6 +156,9 @@ _MIN_COLUMNS = 40
 
 """The widest terminal column count a rendered row uses."""
 _MAX_COLUMNS = 160
+
+"""How many spinner frames one second of progress advances."""
+SPINNER_HZ = 8.0
 
 """The streams that currently show a transient row."""
 _ROWS: weakref.WeakSet[TextIO] = weakref.WeakSet()
@@ -298,7 +302,7 @@ def duration(seconds: float) -> str:
 
 def transient(
     stream: TextIO,
-    identity: Identity,
+    name: str,
     text: str,
     *,
     paint: Palette,
@@ -308,11 +312,11 @@ def transient(
     age: float | None,
     frame: int,
 ) -> None:
-    """Rewrite the one transient console row for ``identity`` when ``stream`` is a terminal."""
+    """Rewrite the one transient console row for ``name`` when ``stream`` is a terminal."""
     if not _is_terminal(stream):
         return
     row = format_progress(
-        identity,
+        name,
         elapsed=elapsed,
         age=age,
         newest=text,
@@ -506,7 +510,7 @@ def format_rule(text: str, *, paint: Palette, columns: int, glyphs: Glyphs) -> s
 
 
 def format_progress(
-    identity: Identity,
+    name: str,
     *,
     elapsed: float,
     age: float | None,
@@ -516,29 +520,41 @@ def format_progress(
     glyphs: Glyphs,
     columns: int,
 ) -> str:
-    """Return one progress row: spinner, name, elapsed, age, and newest line."""
+    """Return one progress row: spinner, name, elapsed, age, and newest line.
+
+    The spinner and the bold label carry ``name``, the dim stats carry only the
+    elapsed time and the output age, and the newest child line stays unpainted so
+    the child's own wording reads as it arrived.
+    """
     enabled = paint.stdout_enabled
     spinner = glyphs.spinner[frame % len(glyphs.spinner)] if glyphs.spinner else ""
     age_text = "no output yet" if age is None else f"last output {duration(age)} ago"
     stats = f"  {duration(elapsed)}  {age_text}"
     tail = f"  {newest}" if newest else ""
     prefix = f"{spinner} " if spinner else ""
-    plain = f"{prefix}{identity.name}{stats}{tail}"
+    plain = f"{prefix}{name}{stats}{tail}"
     if len(plain) > columns:
         plain = plain[: max(0, columns - 3)] + "..."
-    name_start = len(prefix)
-    name_end = min(name_start + len(identity.name), len(plain))
-    painted_name = plain[name_start:name_end]
-    rest = plain[name_end:]
     parts: list[str] = []
-    if spinner:
+    cursor = 0
+    if spinner and cursor < len(plain):
+        glyph = plain[cursor : cursor + len(spinner)]
         style = Style.DIM if glyphs.dim_frame else Style.CYAN
-        parts.append(_paint(enabled, style, spinner))
-        parts.append(plain[len(spinner) : name_start])
-    if painted_name:
-        parts.append(_label(painted_name, paint))
-    if rest:
-        parts.append(_paint(enabled, Style.DIM, rest))
+        parts.append(_paint(enabled, style, glyph))
+        cursor += len(glyph)
+        if plain[cursor : cursor + 1] == " ":
+            parts.append(" ")
+            cursor += 1
+    name_end = min(cursor + len(name), len(plain))
+    if name_end > cursor:
+        parts.append(_label(plain[cursor:name_end], paint))
+        cursor = name_end
+    stats_end = min(cursor + len(stats), len(plain))
+    if stats_end > cursor:
+        parts.append(_paint(enabled, Style.DIM, plain[cursor:stats_end]))
+        cursor = stats_end
+    if cursor < len(plain):
+        parts.append(plain[cursor:])
     return "".join(parts)
 
 

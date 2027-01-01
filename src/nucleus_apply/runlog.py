@@ -47,29 +47,46 @@ class _PlainLines:
         """Write complete lines into ``log`` and hold the pending partial line."""
         self._log = log
         self._pending = ""
-        self._transient = False
+        self._row = False
 
     def write(self, text: str) -> int:
         """Buffer ``text`` and write every complete plain line it finishes."""
         if not text:
             return 0
         *complete, tail = text.split("\n")
+        # WHY: a row write opens with a carriage return and is console-only, so
+        # the row a newline finishes is dropped instead of logged.
+        row = text.startswith("\r")
         for segment in complete:
-            self._merge(segment)
+            self._merge(segment, row=row)
+            row = False
             line, self._pending = self._pending, ""
-            self._transient = False
-            self._write_line(line)
-        self._merge(tail)
+            transient, self._row = self._row, False
+            if not transient:
+                self._write_line(line)
+        self._merge(tail, row=row)
         return len(text)
 
-    def _merge(self, segment: str) -> None:
-        """Fold one newline-free ``segment`` into the pending line."""
-        if "\r" in segment:
+    def _merge(self, segment: str, *, row: bool = False) -> None:
+        """Fold one newline-free ``segment`` into the pending line.
+
+        ``row`` marks a segment that opens a console row write: a row write is
+        console-only, so its text stays out of the log and replaces any pending
+        partial line rather than gluing onto it.
+        """
+        if row:
             self._pending = segment.rsplit("\r", 1)[-1]
-            self._transient = True
-        elif self._transient:
+            self._row = True
+        elif "\r" in segment:
+            # WHY: everything before the last carriage return was overwritten on
+            # the console and stays out of the log.
+            self._pending = segment.rsplit("\r", 1)[-1]
+            self._row = False
+        elif self._row:
+            # WHY: the row write is console-only, so the complete line after it
+            # drops the pending row prefix instead of gluing the row onto it.
             self._pending = segment
-            self._transient = False
+            self._row = False
         else:
             self._pending += segment
 
@@ -87,7 +104,7 @@ class _PlainLines:
     def close(self) -> None:
         """Drop the pending partial line and flush the log file."""
         self._pending = ""
-        self._transient = False
+        self._row = False
         self._log.flush()
 
 

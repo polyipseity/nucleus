@@ -183,6 +183,16 @@ class _FakeClock:
         _REAL_SLEEP(seconds)
 
 
+def _heartbeats(written: str, *, label: str = "rebuild") -> list[str]:
+    """Return the plain heartbeat lines a stage wrote, without the row erase."""
+    prefix = f"{label}: "
+    return [
+        plain
+        for plain in (line.rsplit("\x1b[K", 1)[-1] for line in written.splitlines())
+        if plain.startswith(prefix)
+    ]
+
+
 def _stage_progress(clock: _FakeClock, interval: float) -> Progress:
     """Return a rebuild-stage progress driven by ``clock``."""
     return Progress(
@@ -1021,7 +1031,8 @@ def test_lock_watch_reports_waited_seconds_deadline_and_last_output_age(
     assert time.monotonic() - started < 10
     assert "rebuild" in snapshots[0]
     assert "\r\x1b[K" in snapshots[0]
-    assert "last output 0s ago  LOCK" in snapshots[0]
+    assert "last output 0s ago" in snapshots[0]
+    assert "  LOCK" in snapshots[0]
     assert "LOCK" in snapshots[0]
     assert "rebuild: LOCK" not in snapshots[0]
     assert snapshots[0].endswith("\r\x1b[K")
@@ -1655,9 +1666,9 @@ def test_a_hidden_stage_prints_a_heartbeat(
         f"\r\x1b[K{frame} rebuild" in written for frame in output.UTF8_GLYPHS.spinner
     )
     assert "  building" in written
-    assert "rebuild: still running, " in written
-    assert "last output " in written
-    assert written.endswith(" ago\n")
+    heartbeats = _heartbeats(written)
+    assert heartbeats
+    assert all("last output " in line for line in heartbeats)
 
 
 def test_the_heartbeat_line_uses_the_label_formatter(
@@ -1682,12 +1693,12 @@ def test_the_heartbeat_line_uses_the_label_formatter(
         err=sink,
     )
     heartbeats = [
-        line for line in sink.getvalue().splitlines() if "still running" in line
+        line.rsplit("\x1b[K", 1)[-1]
+        for line in sink.getvalue().splitlines()
+        if line.rsplit("\x1b[K", 1)[-1].startswith("\x1b[1m\x1b[36mrebuild\x1b[0m: ")
     ]
     assert heartbeats
-    assert heartbeats[0].startswith(
-        "\x1b[1m\x1b[36mrebuild\x1b[0m: \x1b[2mstill running, "
-    )
+    assert heartbeats[0].startswith("\x1b[1m\x1b[36mrebuild\x1b[0m: \x1b[2m")
 
 
 def test_a_clock_jump_reports_one_heartbeat(
@@ -1710,13 +1721,14 @@ def test_a_clock_jump_reports_one_heartbeat(
         out=sink,
         err=sink,
     )
-    assert sink.getvalue().count("still running") == 1
+    heartbeats = _heartbeats(sink.getvalue())
+    assert len(heartbeats) == 1
 
 
 def test_a_hidden_stage_uses_the_default_heartbeat_interval(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A hidden stage with a default Progress heartbeats every 60 seconds."""
+    """A hidden stage with a default Progress heartbeats every 15 seconds."""
     now = 0.0
 
     def monotonic() -> float:
@@ -1724,12 +1736,12 @@ def test_a_hidden_stage_uses_the_default_heartbeat_interval(
         return now
 
     def sleep(seconds: float) -> None:
-        """Advance the fake clock one minute per poll and pause briefly."""
+        """Advance the fake clock one interval per poll and pause briefly."""
         nonlocal now
-        now += 60.0
+        now += 15.0
         # WHY short real pauses for the first two polls: the child must stay
-        # alive long enough for both 60-second heartbeats to land.
-        _REAL_SLEEP(0.001 if now <= 120.0 else seconds)
+        # alive long enough for both 15-second heartbeats to land.
+        _REAL_SLEEP(0.001 if now <= 30.0 else seconds)
 
     monkeypatch.setattr(stream.time, "monotonic", monotonic)
     monkeypatch.setattr(stream.time, "sleep", sleep)
@@ -1746,10 +1758,10 @@ def test_a_hidden_stage_uses_the_default_heartbeat_interval(
         out=sink,
         err=sink,
     )
-    lines = sink.getvalue().splitlines()
-    assert lines[:2] == [
-        "rebuild: still running, 1m00s, no output yet",
-        "rebuild: still running, 2m00s, no output yet",
+    heartbeats = _heartbeats(sink.getvalue())
+    assert heartbeats[:2] == [
+        "rebuild: 15s, no output yet",
+        "rebuild: 30s, no output yet",
     ]
 
 
@@ -1767,7 +1779,7 @@ def test_a_shown_stage_gets_no_heartbeat() -> None:
         err=err,
     )
     assert out.getvalue() == "apply: chatty\n"
-    assert "still running" not in out.getvalue()
+    assert "rebuild: " not in out.getvalue()
     assert err.getvalue() == ""
 
 
@@ -1814,10 +1826,127 @@ def test_a_silent_hidden_stage_reports_no_output_yet(
         err=sink,
     )
     written = sink.getvalue()
-    assert "rebuild: still running, " in written
-    assert "no output yet" in written
+    heartbeats = _heartbeats(written)
+    assert heartbeats
+    assert all("no output yet" in line for line in heartbeats)
     assert "last output" not in written
-    assert "\r" not in written
+    assert any(
+        f"\r\x1b[K{frame} rebuild" in written for frame in output.UTF8_GLYPHS.spinner
+    )
+
+
+def test_a_silent_hidden_stage_redraws_the_row_and_heartbeats_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A silent child animates the row as the clock moves and heartbeats once at 15s."""
+
+    def advance(_seconds: float) -> None:
+        """Advance one spinner frame per poll and release the child on the heartbeat."""
+        nonlocal now
+        now += 1.0 / output.SPINNER_HZ
+        if not release.exists() and "15s, no output yet" in sink.getvalue():
+            release.write_text("release", encoding="utf-8")
+        _REAL_SLEEP(0.001)
+
+    now = 0.0
+    release = tmp_path / "release"
+    sink = io.StringIO()
+    monkeypatch.setattr(stream.time, "monotonic", lambda: now)
+    monkeypatch.setattr(stream.time, "sleep", advance)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    stream.run(
+        _python(
+            "import pathlib, time; "
+            "deadline = time.monotonic() + 5\n"
+            f"while not pathlib.Path({str(release)!r}).exists() "
+            "and time.monotonic() < deadline: time.sleep(0.01)"
+        ),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress=Progress(
+            Identity("rebuild", "rebuild"), interval=15.0, clock=lambda: now
+        ),
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    rows = [
+        segment
+        for segment in written.split("\r\x1b[K")
+        if segment and segment[0] in output.UTF8_GLYPHS.spinner
+    ]
+    glyphs = [row[0] for row in rows]
+    assert len(glyphs) >= 3
+    order = output.UTF8_GLYPHS.spinner
+    for index in range(1, len(glyphs)):
+        assert order[(order.index(glyphs[index - 1]) + 1) % len(order)] == glyphs[index]
+    assert _heartbeats(written) == ["rebuild: 15s, no output yet"]
+
+
+def test_the_row_and_heartbeat_name_the_running_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hidden stage whose progress entered a step names it in the row and heartbeat."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    sink = io.StringIO()
+    progress = _stage_progress(clock, 0.2)
+    progress.enter_step(Identity("switch", "switch configuration"))
+    stream.run(
+        _python("import time; print('building', flush=True); time.sleep(0.6)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset(), None),
+        progress=progress,
+        out=sink,
+        err=sink,
+    )
+    written = sink.getvalue()
+    assert any(
+        f"\r\x1b[K{frame} switch configuration" in written
+        for frame in output.UTF8_GLYPHS.spinner
+    )
+    heartbeats = _heartbeats(written, label="switch configuration")
+    assert heartbeats
+    assert all("last output " in line for line in heartbeats)
+
+
+def test_a_shown_stage_adopts_a_live_progress_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A visible stage that opted into ``live`` draws the row while its child streams."""
+    clock = _FakeClock()
+    monkeypatch.setattr(stream.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(stream.time, "sleep", clock.sleep)
+    monkeypatch.setattr(output, "_is_terminal", lambda _stream: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    out, err = io.StringIO(), io.StringIO()
+    result = stream.run(
+        _python("import time; print('chatty', flush=True); time.sleep(0.2)"),
+        display=stream.Display.LIVE,
+        label="apply",
+        stage="rebuild",
+        report=stream.Report(frozenset({"rebuild"}), None),
+        progress=Progress(
+            Identity("rebuild", "rebuild"),
+            interval=3600.0,
+            clock=clock.monotonic,
+            live=True,
+        ),
+        out=out,
+        err=err,
+    )
+    assert result.ok
+    assert out.getvalue() == "apply: chatty\n"
+    assert "\r\x1b[K⠋ rebuild" in err.getvalue()
+    assert "  chatty" in err.getvalue()
 
 
 def test_a_partial_line_counts_as_output(
@@ -1848,9 +1977,7 @@ def test_a_partial_line_counts_as_output(
             _REAL_SLEEP(seconds)
             return
         clock.sleep(seconds)
-        if not release.exists() and (
-            "last output " in sink.getvalue() or "no output yet" in sink.getvalue()
-        ):
+        if not release.exists() and "last output " in sink.getvalue():
             release.write_text("release", encoding="utf-8")
 
     monkeypatch.setattr(stream.time, "sleep", sleep)
@@ -1871,8 +1998,9 @@ def test_a_partial_line_counts_as_output(
         err=sink,
     )
     written = sink.getvalue()
-    assert "last output " in written
-    assert "no output yet" not in written
+    assert "last output 0s ago" in written
+    assert "  building" in written
+    assert ", no output yet" not in written
 
 
 def test_the_transient_line_is_cleared_when_the_run_ends(
@@ -1898,7 +2026,8 @@ def test_the_transient_line_is_cleared_when_the_run_ends(
     value = sink.getvalue()
     assert value.startswith("\r\x1b[K")
     assert value[4] in output.UTF8_GLYPHS.spinner
-    assert value[5:] == " rebuild  0s  last output 0s ago  building\r\x1b[K"
+    assert " rebuild  0s  last output 0s ago  building\r\x1b[K" in value
+    assert value.endswith("\r\x1b[K")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX only")

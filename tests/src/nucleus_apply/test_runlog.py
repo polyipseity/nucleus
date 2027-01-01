@@ -73,6 +73,24 @@ def test_a_transient_row_never_glues_onto_the_next_line(tmp_path: Path) -> None:
     ]
 
 
+def test_a_transient_row_carrying_a_newline_leaves_only_the_child_line(
+    tmp_path: Path,
+) -> None:
+    """The row write whose newest text carried a newline leaves the complete child line."""
+    path = tmp_path / "log"
+    tee = _tee_for_test(path)
+    tee.write(
+        "\r\x1b[K\u280b switch configuration  45s  last output 1s ago"
+        "  apply: copying path '/nix/store/x'\n"
+    )
+    tee.write("\r\x1b[K")
+    tee.write("apply: copying path '/nix/store/y'\n")
+    tee.close()
+    assert path.read_text(encoding="utf-8").splitlines() == [
+        "apply: copying path '/nix/store/y'"
+    ]
+
+
 def test_a_second_transient_overwrite_keeps_the_last_only(tmp_path: Path) -> None:
     """A later carriage-return write replaces the earlier pending transient row."""
     path = tmp_path / "log"

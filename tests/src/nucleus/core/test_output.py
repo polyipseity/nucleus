@@ -9,7 +9,6 @@ from typing import override
 import pytest
 
 from nucleus.core import output
-from nucleus.core.identity import Identity
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import (
     Level,
@@ -44,8 +43,8 @@ PLAIN = Palette(stdout_enabled=False, stderr_enabled=False)
 """A palette that colours both streams."""
 COLOURED = Palette(stdout_enabled=True, stderr_enabled=True)
 
-"""The progress identity the transient row names."""
-REBUILD = Identity("rebuild", "rebuild")
+"""The progress display name the transient row carries."""
+REBUILD = "rebuild"
 
 
 def _printer(

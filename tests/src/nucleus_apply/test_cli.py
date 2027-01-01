@@ -2592,7 +2592,7 @@ def _draw_row(progress: Progress) -> None:
     """Draw one transient progress row on stderr through the shared renderer."""
     output.transient(
         sys.stderr,
-        progress.identity,
+        progress.label(),
         "building",
         elapsed=0.0,
         age=None,

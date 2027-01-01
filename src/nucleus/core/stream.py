@@ -263,7 +263,9 @@ def run(
     )
     active_progress = (
         progress
-        if progress is not None and hidden_stage and not progress.closed
+        if progress is not None
+        and not progress.closed
+        and (hidden_stage or (shown and progress.live))
         else None
     )
 
@@ -432,7 +434,7 @@ def _supervise(
     started_at = time.monotonic()
     waiting_since: float | None = None
     next_report = 0.0
-    drawn: str | None = None
+    drawn: tuple[str, str, int] | None = None
 
     def clear_progress() -> None:
         """Erase the stage's transient row when one is on screen."""
@@ -452,28 +454,30 @@ def _supervise(
         age = state.age()
         return state.elapsed() if age is None else age
 
-    def show_progress(now: float) -> None:
+    def show_progress() -> None:
         """Draw the newest child line and report the heartbeat on its interval."""
         nonlocal drawn
         if progress is None or progress.closed:
             return
+        name = progress.label()
         text = progress.newest()
-        if text and text != drawn:
+        frame = int(progress.step_elapsed() * output.SPINNER_HZ)
+        if (name, text, frame) != drawn:
             # WHY under the line lock: a row redraw is a console write, so a pump
             # must not write a complete line into the middle of the row.
             with _LOCK:
                 output.transient(
                     err_sink,
-                    progress.identity,
+                    name,
                     text,
-                    elapsed=progress.elapsed(),
+                    elapsed=progress.step_elapsed(),
                     age=progress.age(),
-                    frame=int(progress.elapsed() * 8),
+                    frame=frame,
                     paint=err_paint,
                     columns=output.terminal_columns(err_sink),
                     glyphs=output.glyphs_for(err_sink),
                 )
-            drawn = text
+            drawn = (name, text, frame)
         heartbeat = progress.due_heartbeat()
         if heartbeat is None:
             return
@@ -481,7 +485,7 @@ def _supervise(
             err_sink,
             None,
             None,
-            progress.identity.name,
+            name,
             heartbeat,
             err_paint,
             None,
@@ -568,11 +572,13 @@ def _supervise(
                     clear_progress()
                     watch.on_wait(int(now - waiting_since))
                     next_report += watch.interval
-            show_progress(now)
+            show_progress()
             if timeout is not None and now - started_at >= timeout:
                 timed_out = True
                 break
-            time.sleep(POLL_SECONDS)
+            # WHY: a silent child still animates, so the loop wakes no later than
+            # one spinner frame and never misses a heartbeat deadline.
+            time.sleep(min(POLL_SECONDS, 1.0 / output.SPINNER_HZ))
 
         if expired_wait is not None and watch is not None:
             # WHY stop before terminating: output a signal handler emits while
