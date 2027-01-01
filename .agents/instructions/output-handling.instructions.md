@@ -15,9 +15,9 @@ WARNING is best-effort work safe to skip and needs `# check-suppress:suppression
 
 F1 is `[<ts> ]<cmd>: [<level>: ]<msg>` with optional dim timestamp, command label, and `notice`/`error`/`warning`/`[dry-run]` levels; errors and warnings go to stderr and others to stdout. Source labels follow `step-runner.instructions.md`, with child text verbatim and a partial line flushed as `label: <partial>`. Python writes through `nucleus.core.output`; PowerShell entry points write F1 directly.
 
-Terminal output is rich. Phase rules carry the name; results a tick or cross, elapsed time, and bold green or red name. Child lines dim under a bold label. The terminal-only live row shows a spinner, bold name, dim elapsed and age, and unpainted newest line, erased before another line. Non-terminal sinks stay plain; others get ASCII glyphs.
+Terminal output is rich. Phase rules carry the name; results a tick or cross, elapsed time, and bold green or red name. Child lines dim under a bold label. The terminal-only live row shows a spinner, bold name, dim elapsed and age, unpainted newest line, erased before another line. Non-terminal sinks stay plain; others get ASCII glyphs.
 
-`nucleus apply` shows warnings, errors, and one failure summary; POSIX frames phases and steps, Windows none. Phases are `pre-apply`, `apply`, `post-apply`, and `manual`. A transient row and 15-second heartbeat name the running step. Log path prints at open, close, failure. `--verbose` streams every phase or `--verbose=<id>`. `nucleus gc` records failed steps and runs on.
+`nucleus apply` shows warnings, errors, and one failure summary; POSIX frames phases and steps, Windows none. Phases are `pre-apply`, `apply`, `post-apply`, and `manual`. A transient row and 15-second heartbeat name the running step. POSIX log path prints at open, close, failure. `--verbose` streams every phase or `--verbose=<id>`. `nucleus gc` records failed steps and runs on.
 
 Every phase and step has a kebab-case id for selection and a lower-case display name printed in the log, from `nucleus.core.identity` or the command's phase table. The run log holds plain complete lines; transient rows and ANSI stay on the terminal. The manual is framed by two full-width rules with a verbatim body.
 
