@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -14,13 +15,37 @@ import pytest
 
 from nucleus.core import process, stream
 from nucleus.core.platform_ import Host
-from nucleus_gc import caches, context, deletion, nixgc
+from nucleus.core.progress import Progress
+from nucleus_gc import caches, context, deletion, nixgc, options, steps
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 """The unpatched runner used by spy helpers to launch real child processes."""
 _REAL_RUN = stream.run
+
+"""Every capability flag off, the base for a step-selecting test."""
+_DISABLED = options.Options(
+    tool_cache_gc=False,
+    git_cache_gc=False,
+    hm_gc=False,
+    system_gc=False,
+    nix_artifacts_gc=False,
+    nix_gc=False,
+    duperemove_gc=False,
+    ollama_gc=False,
+    sccache_gc=False,
+    wallpaper_gc=False,
+    vm_gc=False,
+    scoop_gc=False,
+    log_gc=False,
+    journald_gc=False,
+)
+
+
+def _only(**overrides: bool) -> options.Options:
+    """Return options with every capability flag off except ``overrides``."""
+    return replace(_DISABLED, **overrides)
 
 
 def _child(marker: str, gate: Path, exit_code: int) -> tuple[str, ...]:
@@ -265,3 +290,43 @@ def test_nixgc_runner_module_is_deleted() -> None:
     """The standalone GC runner module no longer exists."""
     assert importlib.util.find_spec("nucleus_gc.runner") is None
     assert Path(nixgc.__file__).with_name("runner.py").exists() is False
+
+
+def test_a_pipeline_child_streams_under_the_step_display_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A visible pipeline child carries the running step's display name."""
+    seen: list[dict[str, Any]] = []
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(
+        stream,
+        "run",
+        lambda argv, **opts: (
+            seen.append(dict(opts))
+            or process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+        ),
+    )
+    assert steps.run_steps(tmp_path, _only(nix_gc=True)) == 0
+    assert seen[0]["label"] == "store gc"
+    assert isinstance(seen[0]["progress"], Progress)
+    assert isinstance(seen[0]["report"], stream.Report)
+
+
+def test_a_nested_nucleus_child_keeps_an_empty_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A nested nucleus child keeps label empty but still shares the progress row."""
+    seen: list[dict[str, Any]] = []
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/ollama")
+    monkeypatch.setattr(
+        stream,
+        "run",
+        lambda argv, **opts: (
+            seen.append(dict(opts))
+            or process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+        ),
+    )
+    assert steps.run_steps(tmp_path, _only(ollama_gc=True)) == 0
+    assert seen[0]["label"] == ""
+    assert isinstance(seen[0]["progress"], Progress)

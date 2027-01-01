@@ -11,7 +11,7 @@ from nucleus.core.cli import CommandSpec, Option, Parsed, Positional, Subcommand
 from nucleus_logs import cli as logs_cli
 
 """Public API of this module."""
-__all__ = ("COMMAND_SPEC", "Options", "Schedule", "parse", "schedule")
+__all__ = ("COMMAND_SPEC", "Options", "Schedule", "disabling_flag", "parse", "schedule")
 
 """The default expiry when no flag and no variable names one."""
 _DEFAULT_EXPIRY = "7d"
@@ -53,6 +53,11 @@ _BOOLEAN_FLAGS: tuple[tuple[str, str, bool], ...] = (
     ("--no-scoop-gc", "scoop_gc", False),
     ("--dry-run", "dry_run", True),
     ("--no-dry-run", "dry_run", False),
+)
+
+"""The ``--no-*`` spelling that disables each boolean field."""
+_DISABLING_FLAGS: Mapping[str, str] = MappingProxyType(
+    {field: token for token, field, value in _BOOLEAN_FLAGS if not value}
 )
 
 """The boolean flags keyed by their spelling, mapped to ``(field, value)``."""
@@ -412,6 +417,11 @@ COMMAND_SPEC = CommandSpec(
     ),
     default_action="pipeline",
 )
+
+
+def disabling_flag(field: str) -> str:
+    """Return the ``--no-*`` spelling that disables the boolean ``field``."""
+    return _DISABLING_FLAGS[field]
 
 
 def from_parsed(parsed: Parsed) -> Options:

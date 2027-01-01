@@ -10,12 +10,24 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from nucleus.core import jsonio, nixconf, platform_, repo, roots, services, stream, sudo
+from nucleus.core import (
+    jsonio,
+    nixconf,
+    platform_,
+    process,
+    repo,
+    roots,
+    services,
+    stream,
+    sudo,
+)
 from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import console
 
 """Public API of this module."""
 __all__ = (
+    "SYSTEM_PROFILES",
+    "child",
     "export_environment",
     "host_name",
     "is_darwin",
@@ -27,8 +39,15 @@ __all__ = (
     "require_command",
     "services_document",
     "system_log_dir",
+    "system_profile",
     "target_home",
     "user_root",
+)
+
+"""The system profile a NixOS host exposes, in checked order."""
+SYSTEM_PROFILES = (
+    Path("/nix/var/nix/profiles/system"),
+    Path("/run/current-system"),
 )
 
 """The environment variables that override the log roots."""
@@ -68,13 +87,78 @@ def login_name() -> str:
 
 def _login_from_child() -> str:
     """Return the login name from ``id -un`` when ``USER`` is unset."""
-    return stream.run(
+    return child(
         ("id", "-un"),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.PROTOCOL,
         label="gc",
         check=True,
     ).stdout.strip()
+
+
+def system_profile() -> Path | None:
+    """Return the first existing system profile path, or ``None`` when absent."""
+    return next(
+        (candidate for candidate in SYSTEM_PROFILES if candidate.exists()), None
+    )
+
+
+def child(
+    argv: Sequence[str],
+    *,
+    display: stream.Display,
+    label: str = "gc",
+    reason: stream.HiddenReason | None = None,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
+    watch: stream.LockWatch | None = None,
+    merge: bool = False,
+    check: bool = False,
+) -> process.Completed:
+    """Run one gc child under the active step's label, progress, and report.
+
+    An empty ``label`` keeps the child unlabelled for a nested nucleus command
+    that prints its own command labels. Outside a step the child keeps ``label``
+    and carries no progress or report.
+    """
+    active = console.state()
+    if active is not None and label:
+        label = active.label
+    if active is None:
+        if reason is None and cwd is None and env is None:
+            return stream.run(
+                argv,
+                display=display,
+                label=label,
+                watch=watch,
+                merge=merge,
+                check=check,
+            )
+        return stream.run(
+            argv,
+            display=display,
+            label=label,
+            reason=reason,
+            cwd=cwd,
+            env=env,
+            watch=watch,
+            merge=merge,
+            check=check,
+        )
+    return stream.run(
+        argv,
+        display=display,
+        label=label,
+        reason=reason,
+        cwd=cwd,
+        env=env,
+        watch=watch,
+        merge=merge,
+        check=check,
+        progress=active.progress,
+        report=active.report,
+        stage=active.stage,
+    )
 
 
 def user_root() -> Path:

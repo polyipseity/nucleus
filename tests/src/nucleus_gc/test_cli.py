@@ -8,7 +8,17 @@ import pytest
 from nucleus import Invocation
 from nucleus.core import process
 from nucleus.core.cli import Parsed, render_help
-from nucleus_gc import artifacts, cli, console, context, graveyard, nixgc, options
+from nucleus_gc import (
+    artifacts,
+    caches,
+    cli,
+    console,
+    context,
+    graveyard,
+    nixgc,
+    options,
+    steps,
+)
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -241,7 +251,7 @@ def test_nonroot_gc_starts_one_session(
     monkeypatch.setattr(context, "is_root", lambda: False)
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
-    monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
+    monkeypatch.setattr(context, "SYSTEM_PROFILES", (profile,))
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     captured: list[tuple[str, ...]] = []
     monkeypatch.setattr(
@@ -298,7 +308,7 @@ def test_windows_with_a_sudo_binary_never_constructs_a_session(
     monkeypatch.setattr(context, "is_root", lambda: False)
     monkeypatch.setattr(context, "is_windows", lambda: True)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
-    monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (Path("unused"),))
+    monkeypatch.setattr(context, "SYSTEM_PROFILES", (Path("unused"),))
     monkeypatch.setattr(
         cli.sudo,
         "SudoSession",
@@ -449,7 +459,7 @@ def test_darwin_escalation_requires_an_existing_system_profile(
     monkeypatch.setattr(context, "is_root", lambda: False)
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
-    monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
+    monkeypatch.setattr(context, "SYSTEM_PROFILES", (profile,))
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     captured: list[tuple[str, ...]] = []
     monkeypatch.setattr(
@@ -519,7 +529,7 @@ def test_missing_sudo_or_child_oserror_reports_without_a_traceback(
     monkeypatch.setattr(context, "is_root", lambda: False)
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
-    monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
+    monkeypatch.setattr(context, "SYSTEM_PROFILES", (profile,))
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     assert cli.main(_invocation("nix-store")) == 1
     captured = capsys.readouterr()
@@ -567,7 +577,7 @@ def test_dispatch_oserror_reports_and_stops_the_started_session(
     monkeypatch.setattr(context, "is_root", lambda: False)
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
-    monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
+    monkeypatch.setattr(context, "SYSTEM_PROFILES", (profile,))
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     monkeypatch.setattr(cli, "_dispatch", fail)
     assert cli.main(_invocation("nix-store")) == 1
@@ -614,7 +624,7 @@ def test_session_stops_when_dispatch_raises_an_unhandled_exception(
     monkeypatch.setattr(context, "is_root", lambda: False)
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
-    monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
+    monkeypatch.setattr(context, "SYSTEM_PROFILES", (profile,))
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     monkeypatch.setattr(cli, "_dispatch", fail)
     with pytest.raises(RuntimeError, match="dispatch failed"):
@@ -631,7 +641,7 @@ def test_home_manager_expiry_escalates_only_the_root_scheduler(
     """User Home Manager uses bare nix-env; a root scheduler uses the prefix target."""
     profile = tmp_path / "home-manager"
     profile.write_text("", encoding="utf-8")
-    monkeypatch.setattr(cli, "_hm_profile", lambda _home, _username: profile)
+    monkeypatch.setattr(steps, "_hm_profile", lambda _home, _username: profile)
     monkeypatch.setattr(context, "login_name", lambda: "me")
     monkeypatch.setattr(context, "target_home", lambda _username: tmp_path)
     monkeypatch.setattr(nixgc.shutil, "which", lambda _name: "/bin/nix-env")
@@ -654,7 +664,7 @@ def test_home_manager_expiry_escalates_only_the_root_scheduler(
         system_generations_keep="7",
     )
     assert (
-        cli._expire_home_manager(
+        steps._expire_home_manager(
             schedule,
             dry_run=False,
             root_scheduler=root_scheduler,
@@ -709,7 +719,7 @@ def test_noninteractive_gc_never_prompts_and_reports_missing_ticket(
     monkeypatch.setattr(context, "is_root", lambda: False)
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
-    monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
+    monkeypatch.setattr(context, "SYSTEM_PROFILES", (profile,))
     calls: list[tuple[str, ...]] = []
 
     def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
@@ -758,10 +768,39 @@ def test_interactive_session_auth_failure_reports_the_detail(
     monkeypatch.setattr(context, "is_root", lambda: False)
     monkeypatch.setattr(context, "is_windows", lambda: False)
     monkeypatch.setattr(context, "is_darwin", lambda: True)
-    monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (profile,))
+    monkeypatch.setattr(context, "SYSTEM_PROFILES", (profile,))
     monkeypatch.setattr(cli.sudo, "SudoSession", _Session)
     assert cli.main(_invocation("nix-store")) == 1
     assert (
         capsys.readouterr().err
         == "gc: error: sudo -v failed with status 1: a password is required\n"
     )
+
+
+def test_pipeline_prints_step_names_and_an_elapsed_done_line(
+    repo: Path,
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The pipeline lists each step in roster order and closes with elapsed done."""
+    monkeypatch.setattr(context, "is_root", lambda: False)
+    monkeypatch.setattr(context, "system_profile", lambda: None)
+    monkeypatch.setattr(steps, "_hm_profile", lambda _home, _username: None)
+    monkeypatch.setattr(context, "is_windows", lambda: False)
+    monkeypatch.setattr(caches, "journald_available", lambda: False)
+    monkeypatch.setattr(artifacts, "vm_artifacts", lambda _root, *, dry_run, data: 0)
+    assert cli.main(_invocation("--dry-run")) == 0
+    lines = capsys.readouterr().out.splitlines()
+    positions = []
+    for step in steps.GC_STEPS:
+        name = step.identity.name
+        positions.append(
+            next(
+                index
+                for index, line in enumerate(lines)
+                if line.startswith((f"{name}: ", f"✓ {name} done in "))
+            )
+        )
+    assert positions == sorted(positions)
+    assert lines[-1].startswith("gc: done in ")

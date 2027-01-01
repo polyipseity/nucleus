@@ -12,7 +12,7 @@ from pathlib import Path
 
 from nucleus.core import stream
 from nucleus.core.deletion import DELETION_TRANSPORTS
-from nucleus_gc import console
+from nucleus_gc import console, context
 
 """Public API of this module."""
 __all__ = ("remove", "remove_entries")
@@ -29,7 +29,7 @@ def remove(path: Path, *, recursive: bool = False) -> bool:
     """
     executable, name = _transport()
     argv = (executable, *_flags(name, recursive), "--", str(path))
-    completed = stream.run(
+    completed = context.child(
         argv,
         display=stream.Display.LIVE,
         label="gc",
@@ -50,7 +50,7 @@ def remove_entries(paths: Sequence[Path]) -> int:
     executable, name = _transport()
     flags = _flags(name, recursive=True)
     for chunk in _chunks(executable, flags, entries):
-        stream.run(
+        context.child(
             (executable, *flags, "--", *(str(path) for path in chunk)),
             display=stream.Display.LIVE,
             label="gc",

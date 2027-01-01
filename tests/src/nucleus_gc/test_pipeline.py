@@ -17,6 +17,7 @@ from nucleus_gc import (
     gitcache,
     logs,
     nixgc,
+    steps,
     wallpapers,
 )
 from tests.src.nucleus_gc.stub import Recorder
@@ -85,6 +86,11 @@ def _run(*arguments: str) -> int:
     return cli.main(Invocation("gc", arguments, frozenset(), {}))
 
 
+def _done_line(lines: list[str]) -> bool:
+    """Return whether the final line is the elapsed closing ``done`` line."""
+    return lines[-1].startswith("gc: done in ")
+
+
 def _seed_tool_caches(home: Path) -> tuple[Path, ...]:
     """Create one non-empty entry inside each cache root, returning the roots."""
     roots: list[Path] = []
@@ -110,9 +116,10 @@ def test_tool_cache_dry_run_removes_nothing(
     roots = _seed_tool_caches(home)
     arguments = tuple(token for token in DISABLE if token != "--no-tool-cache-gc")
     assert _run(*arguments, "--dry-run") == 0
-    assert capsys.readouterr().out == (
-        "gc: [dry-run] would clear tool caches\ngc: done\n"
-    )
+    lines = capsys.readouterr().out.splitlines()
+    assert "tool caches: [dry-run] would clear tool caches" in lines
+    assert any(line.startswith("✓ tool caches done in ") for line in lines)
+    assert _done_line(lines)
     assert removal.calls == []
     for root in roots:
         assert (root / "nested" / "marker").is_file()
@@ -144,27 +151,36 @@ def _forbid(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
     for name in names:
         if "." in name:
             module, attribute = name.split(".")
-            monkeypatch.setattr(getattr(cli, module), attribute, refuse)
+            monkeypatch.setattr(getattr(steps, module), attribute, refuse)
         else:
-            monkeypatch.setattr(cli, name, refuse)
+            monkeypatch.setattr(steps, name, refuse)
 
 
 def test_everything_disabled_dry_run(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The captured all-off baseline is unchanged: one warning and done."""
+    """Every disabled flag prints its not-applicable line and the run closes done."""
     assert _run(*DISABLE, "--dry-run") == 0
-    assert capsys.readouterr().out == "gc: done\n"
+    lines = capsys.readouterr().out.splitlines()
+    for step in steps.GC_STEPS:
+        if step.flag is None:
+            continue
+        assert any(
+            line.startswith(f"{step.identity.name}: not applicable (--no-")
+            for line in lines
+        )
+    assert "user pass: not applicable (not the root scheduler)" in lines
+    assert _done_line(lines)
 
 
 def test_scoop_flag_reports_that_it_did_nothing(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An absent Scoop says so on stdout, and the POSIX flag stays quiet."""
+    """A disabled Scoop step prints its not-applicable line and writes no error."""
     assert _run(*DISABLE, "--dry-run") == 0
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert captured.out == "gc: done\n"
+    assert "scoop: not applicable (--no-scoop-gc)" in captured.out.splitlines()
 
 
 def test_dry_run_names_every_step_in_order(
@@ -184,24 +200,27 @@ def test_dry_run_names_every_step_in_order(
     # would add a line this order does not list on that host and nothing else.
     assert _run("--dry-run", "--no-system-gc", "--no-hm-gc", "--no-scoop-gc") == 0
     assert seen == [True]
-    assert capsys.readouterr().out.splitlines() == [
-        "gc: [dry-run] would remove stale Nix build result symlinks",
-        "gc: [dry-run] would run nix-collect-garbage --delete-older-than 7d",
-        "gc: [dry-run] would remove stale wallpapers",
-        "gc: [dry-run] would clear tool caches",
-        "gc: [dry-run] would remove stale .git cache/state files in ~/dev",
-        "gc: [dry-run] would gc stale Ollama models",
-        "gc: [dry-run] would clear sccache cache",
-        "gc: [dry-run] would rotate managed logs",
-        "gc: [dry-run] would vacuum journald logs older than 7d",
-        "gc: done",
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if "[dry-run]" in line] == [
+        "nix artifacts: [dry-run] would remove stale Nix build result symlinks",
+        "store gc: [dry-run] would run nix-collect-garbage --delete-older-than 7d",
+        "wallpapers: [dry-run] would remove stale wallpapers",
+        "tool caches: [dry-run] would clear tool caches",
+        "git cache: [dry-run] would remove stale .git cache/state files in ~/dev",
+        "ai models: [dry-run] would gc stale Ollama models",
+        "sccache: [dry-run] would clear sccache cache",
+        "logs: [dry-run] would rotate managed logs",
+        "journald: [dry-run] would vacuum journald logs older than 7d",
     ]
+    assert "store dedupe: not applicable (not the root scheduler)" in lines
+    assert "user pass: not applicable (not the root scheduler)" in lines
+    assert _done_line(lines)
 
 
 def test_failed_steps_are_summarised_and_exit_nonzero(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Each failing step is named once and the run ends with one error line."""
+    """Each failing step prints its cross result and the summary names it once."""
     monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
     monkeypatch.setattr(nixgc, "collect_garbage", lambda _expiry: 1)
     monkeypatch.setattr(artifacts, "vm_artifacts", lambda _root, *, dry_run, data: 2)
@@ -214,12 +233,13 @@ def test_failed_steps_are_summarised_and_exit_nonzero(
     assert _run(*arguments) == 1
     captured = capsys.readouterr()
     assert captured.err.splitlines() == [
-        "gc: warning: nix-collect-garbage exited 1, expiry 7d",
-        "gc: warning: vm-artifacts exited 2",
-        "gc: warning: logs exited 3",
-        "gc: error: failed steps: nix-collect-garbage (expiry=7d), vm-artifacts, logs",
+        "gc: error: failed steps: store gc, vm artifacts, logs",
     ]
-    assert captured.out == ""
+    lines = captured.out.splitlines()
+    assert "✗ store gc nix-collect-garbage exited 1, expiry 7d" in lines
+    assert "✗ vm artifacts vm-artifacts exited 2" in lines
+    assert "✗ logs logs exited 3" in lines
+    assert "gc: done" not in captured.out
 
 
 def test_user_only_pass_skips_root_steps(
@@ -284,39 +304,53 @@ def test_root_scheduler_runs_duperemove_then_the_user_pass(
         return 0
 
     monkeypatch.setattr(
-        cli, "_dispatch_user", lambda root, args, _prefix: dispatch(root, args)
+        steps, "_dispatch_user", lambda root, args, _prefix: dispatch(root, args)
     )
     _forbid(monkeypatch, "wallpapers.stale", "caches.tool_caches", "gitcache.sweep")
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 0
     assert order == ["duperemove", "dispatch"]
-    assert capsys.readouterr().out == "gc: done\n"
+    lines = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("✓ store dedupe done in ") for line in lines)
+    assert any(line.startswith("✓ user pass done in ") for line in lines)
+    assert _done_line(lines)
 
 
-def test_root_scheduler_aborts_when_the_user_pass_fails(
+def test_root_scheduler_records_a_failed_user_pass(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A failed dispatched pass ends the run with that status and no done line."""
+    """A failed dispatched pass fails its step and the run exits 1 without done."""
     monkeypatch.setattr(context, "is_root", lambda: True)
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
     monkeypatch.setattr(nixgc, "duperemove", lambda *, dry_run: 0)
-    monkeypatch.setattr(cli, "_dispatch_user", lambda _root, _arguments, _prefix: 5)
+    monkeypatch.setattr(steps, "_dispatch_user", lambda _root, _arguments, _prefix: 5)
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
-    assert _run(*arguments) == 5
-    assert capsys.readouterr().out == ""
+    assert _run(*arguments) == 1
+    captured = capsys.readouterr()
+    assert "✗ user pass user pass exited 5" in captured.out.splitlines()
+    assert captured.err.splitlines() == ["gc: error: failed steps: user pass"]
+    assert "gc: done" not in captured.out
 
 
-def test_system_expiry_aborts_on_a_nix_env_failure(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_system_expiry_failure_is_recorded(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failing system generation expiry ends the run with the child's status."""
+    """A failing system generation expiry fails its step and exits 1."""
     monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
     system = tmp_path / "system"
     system.write_text("")
-    monkeypatch.setattr(cli, "_SYSTEM_PROFILES", (system,))
+    monkeypatch.setattr(context, "SYSTEM_PROFILES", (system,))
     monkeypatch.setattr(nixgc, "expire_generations", lambda *args, **kwargs: 4)
     arguments = tuple(token for token in DISABLE if token != "--no-system-gc")
-    assert _run(*arguments) == 4
+    assert _run(*arguments) == 1
+    captured = capsys.readouterr()
+    assert "✗ system generations nix-env exited 4" in captured.out.splitlines()
+    assert captured.err.splitlines() == [
+        "gc: error: failed steps: system generations",
+    ]
 
 
 def test_root_scheduler_forwards_pre_command_flags_to_the_user_pass(
@@ -332,7 +366,7 @@ def test_root_scheduler_forwards_pre_command_flags_to_the_user_pass(
         recorded.append(tuple(argv))
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(cli.stream, "run", run)
+    monkeypatch.setattr(steps.stream, "run", run)
     invocation = Invocation("gc", DISABLE, frozenset(), {}, prefix=(("dry-run", True),))
     assert cli.main(invocation) == 0
     (dispatch,) = recorded
@@ -352,7 +386,7 @@ def test_root_scheduler_forwards_its_flags_to_the_user_pass(
         recorded.append(tuple(argv))
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(cli.stream, "run", run)
+    monkeypatch.setattr(steps.stream, "run", run)
     arguments = (*DISABLE, "--dry-run")
     assert _run(*arguments) == 0
     (dispatch,) = recorded
@@ -387,8 +421,8 @@ def test_user_pass_child_keeps_its_own_gc_label(
         labels.append(options["label"])
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(cli.stream, "run", run)
-    assert cli._dispatch_user(repo, (), ("sudo", "-n")) == 0
+    monkeypatch.setattr(steps.stream, "run", run)
+    assert steps._dispatch_user(repo, (), ("sudo", "-n")) == 0
     assert labels == [""]
 
 
@@ -404,15 +438,18 @@ def test_dispatched_pass_keeps_a_spaced_argument_whole(
         recorded.append(tuple(argv))
         return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(cli.stream, "run", run)
-    assert cli._dispatch_user(repo, ("--note", "two words"), ("sudo", "-n")) == 0
+    monkeypatch.setattr(steps.stream, "run", run)
+    assert steps._dispatch_user(repo, ("--note", "two words"), ("sudo", "-n")) == 0
     assert recorded[0][-2:] == ("--note", "two words")
 
 
-def test_home_manager_expiry_aborts_on_a_nix_env_failure(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_home_manager_expiry_failure_is_recorded(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A failing HM generation expiry ends the run."""
+    """A failing HM generation expiry fails its step and exits 1."""
     home = tmp_path / "home"
     profile = home / ".local" / "state" / "nix" / "profiles" / "home-manager"
     profile.parent.mkdir(parents=True)
@@ -425,7 +462,12 @@ def test_home_manager_expiry_aborts_on_a_nix_env_failure(
     monkeypatch.setattr(context, "login_name", lambda: "admin")
     monkeypatch.setattr(nixgc, "expire_generations", lambda *args, **kwargs: 4)
     arguments = tuple(token for token in DISABLE if token != "--no-hm-gc")
-    assert _run(*arguments) == 4
+    assert _run(*arguments) == 1
+    captured = capsys.readouterr()
+    assert "✗ home generations nix-env exited 4" in captured.out.splitlines()
+    assert captured.err.splitlines() == [
+        "gc: error: failed steps: home generations",
+    ]
 
 
 def test_journald_runs_after_the_user_pass(
@@ -468,14 +510,17 @@ def test_wallpaper_and_cache_steps_receive_real_runs(
     assert called == ["wallpapers", "tools", "git", "ollama", "sccache"]
 
 
-def test_ollama_failure_aborts_the_run(
+def test_ollama_failure_fails_its_step(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The delegated ai sync owns its status, so a failure ends the run."""
+    """A failing delegated ai sync fails its step and the run exits 1."""
     monkeypatch.setattr(caches, "ollama", lambda _root: 7)
     arguments = tuple(token for token in DISABLE if token != "--no-ollama-gc")
-    assert _run(*arguments) == 7
-    assert "done" not in capsys.readouterr().out
+    assert _run(*arguments) == 1
+    captured = capsys.readouterr()
+    assert "✗ ai models ai sync exited 7" in captured.out.splitlines()
+    assert captured.err.splitlines() == ["gc: error: failed steps: ai models"]
+    assert "done" not in captured.out
 
 
 def test_duperemove_failure_is_summarised(
@@ -485,9 +530,9 @@ def test_duperemove_failure_is_summarised(
     monkeypatch.setattr(context, "is_root", lambda: True)
     monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
     monkeypatch.setattr(nixgc, "duperemove", lambda *, dry_run: 1)
-    monkeypatch.setattr(cli, "_dispatch_user", lambda _root, _arguments, _prefix: 0)
+    monkeypatch.setattr(steps, "_dispatch_user", lambda _root, _arguments, _prefix: 0)
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 1
     assert capsys.readouterr().err.splitlines()[-1] == (
-        "gc: error: failed steps: duperemove"
+        "gc: error: failed steps: store dedupe"
     )

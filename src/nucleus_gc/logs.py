@@ -83,7 +83,7 @@ def _rotate(
     root: Path, scope: str, *, max_size: str, max_files: str, compress: str
 ) -> int:
     """Rotate one scope through the logs command, returning its status."""
-    return stream.run(
+    return context.child(
         command_argv(
             root / "src",
             "logs",
@@ -105,7 +105,7 @@ def _rotate(
 
 def _expire(root: Path, scope: str, *, expiry: str) -> int:
     """Expire one scope through the logs command, returning its status."""
-    return stream.run(
+    return context.child(
         command_argv(
             root / "src", "logs", "expire", "--scope", scope, "--expiry", expiry
         ),
@@ -125,7 +125,7 @@ def _escalate(
     sudo_prefix: Sequence[str],
 ) -> int:
     """Rotate and expire the SYSTEM scope as root through the logs command."""
-    return stream.run(
+    return context.child(
         (
             *sudo_prefix,
             "env",

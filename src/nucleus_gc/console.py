@@ -3,14 +3,20 @@
 """
 
 import sys
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import NoReturn
 
-from nucleus.core import output
+from nucleus.core import output, stream
+from nucleus.core.identity import Identity
 from nucleus.core.output import Level
+from nucleus.core.progress import Progress
 
 """Public API of this module."""
 __all__ = (
     "GcError",
+    "StepState",
     "die",
     "done",
     "dry_run",
@@ -18,11 +24,49 @@ __all__ = (
     "error_line",
     "notice",
     "say",
+    "state",
+    "step",
     "warn",
 )
 
-"""The label every line carries."""
+"""The label every line carries outside a step."""
 _PROGRAM = "gc"
+
+
+@dataclass(frozen=True, slots=True)
+class StepState:
+    """The active step's console label and the child-stream runtime it shares."""
+
+    label: str
+    progress: Progress | None = None
+    report: stream.Report | None = None
+    stage: str = ""
+
+
+"""The active step, or ``None`` while the command runs outside a step."""
+_STATE: StepState | None = None
+
+
+def state() -> StepState | None:
+    """Return the active step's state, or ``None`` at the command level."""
+    return _STATE
+
+
+@contextmanager
+def step(
+    identity: Identity,
+    progress: Progress | None = None,
+    report: stream.Report | None = None,
+) -> Generator[StepState]:
+    """Label the lines and child streams of the enclosed work with ``identity``."""
+    global _STATE
+    previous = _STATE
+    active = StepState(identity.name, progress, report, identity.id)
+    _STATE = active
+    try:
+        yield active
+    finally:
+        _STATE = previous
 
 
 class GcError(Exception):
@@ -79,9 +123,12 @@ def dry_run(message: str, *, label: str | None = None) -> None:
     _emit(message, level=Level.DRY_RUN, label=label)
 
 
-def done(*, label: str | None = None) -> None:
-    """Write the closing ``done`` line, which carries no message."""
-    _emit("done", level=None, label=label)
+def done(*, label: str | None = None, elapsed: float | None = None) -> None:
+    """Write the closing ``done`` line, carrying the elapsed time when given."""
+    message = (
+        "done" if elapsed is None else f"done in {output.result_duration(elapsed)}"
+    )
+    _emit(message, level=None, label=label)
 
 
 def die(message: str, *, label: str | None = None) -> NoReturn:
@@ -90,9 +137,11 @@ def die(message: str, *, label: str | None = None) -> NoReturn:
 
 
 def _emit(message: str, *, level: Level | None, label: str | None) -> None:
-    """Write ``message`` at ``level`` under ``label`` or the program name."""
+    """Write ``message`` at ``level`` under the active step, ``label``, or the program name."""
+    active = _STATE
+    resolved = active.label if active is not None else label or _PROGRAM
     output.emit(
-        label or _PROGRAM,
+        resolved,
         message,
         level=level,
         palette=output.palette(),

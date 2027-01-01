@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from nucleus.core import stream
-from nucleus_gc import console, deletion
+from nucleus_gc import console, context, deletion
 
 """Public API of this module."""
 __all__ = ("sweep",)
@@ -106,7 +106,7 @@ def _clean_repository(repo: Path, *, dry_run: bool) -> None:
     else:
         # WHY best effort: the checkout may be mid-operation or read-only, and
         # a repository that cannot be packed must not fail the GC run.
-        stream.run(
+        context.child(
             ("git", "gc", "--auto"),
             display=stream.Display.LIVE,
             label="gc",
@@ -119,7 +119,7 @@ def _drop_original_refs(repo: Path, *, dry_run: bool) -> None:
     """Drop ``refs/original/`` and its now-empty directory when it has refs."""
     if not _original_refs_possible(repo):
         return
-    listed = stream.run(
+    listed = context.child(
         ("git", "for-each-ref", "--format=%(refname)", _ORIGINAL_REFS),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.PROTOCOL,
@@ -136,7 +136,7 @@ def _drop_original_refs(repo: Path, *, dry_run: bool) -> None:
     for ref in refs:
         if ref.startswith(_ORIGINAL_REFS):
             # WHY best effort: a concurrent collector may have dropped the same ref.
-            stream.run(
+            context.child(
                 ("git", "update-ref", "-d", ref),
                 display=stream.Display.LIVE,
                 label="gc",

@@ -1,33 +1,28 @@
-"""The ``nucleus gc`` entry point: dispatch, the step pipeline, and the exit code.
+"""The ``nucleus gc`` entry point: dispatch, subcommands, and the exit code.
 
-Each step lives in its own module; this entry point keeps the ordering, the
-failure summary, and the exit status that ``nucleus gc`` callers and the two
-scheduled GC runs observe.
+The ordered maintenance pipeline lives in :mod:`nucleus_gc.steps`; this entry
+point keeps the subcommands and the exit status that ``nucleus gc`` callers and
+the two scheduled GC runs observe.
 """
 
 import os
 from collections.abc import Sequence
 from dataclasses import replace
-from pathlib import Path
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import stream, sudo
+from nucleus.core import sudo
 from nucleus.core.cli import CommandSpec, OptionValue, Parsed
-from nucleus.core.command import command_argv
 from nucleus_gc import (
     artifacts,
     caches,
     console,
     context,
-    gitcache,
     graveyard,
-    logs,
     nixgc,
     options,
-    wallpapers,
+    steps,
 )
-from nucleus_gc.options import Options, Schedule
 from nucleus_logs import cli as logs_cli
 from nucleus_macos import purge_preferences, services_menu
 
@@ -36,12 +31,6 @@ __all__ = ("COMMAND_SPEC", "main")
 
 """The declarative grammar of ``nucleus gc``."""
 COMMAND_SPEC: CommandSpec = options.COMMAND_SPEC
-
-"""The system profile a NixOS host exposes, in checked order."""
-_SYSTEM_PROFILES = (
-    Path("/nix/var/nix/profiles/system"),
-    Path("/run/current-system"),
-)
 
 
 def main(invocation: Invocation) -> int:
@@ -133,7 +122,7 @@ def _needs_sudo_session(parsed: Parsed) -> bool:
 
 def _has_system_profile() -> bool:
     """Return whether one of the host's system profile paths exists."""
-    return any(candidate.exists() for candidate in _SYSTEM_PROFILES)
+    return context.system_profile() is not None
 
 
 def _dispatch(
@@ -144,7 +133,12 @@ def _dispatch(
     """Route the parsed subcommand or run the default pipeline."""
     match parsed.command:
         case ():
-            return _pipeline(options.from_parsed(parsed), arguments, sudo_prefix)
+            return steps.run_steps(
+                context.repository_root(),
+                options.from_parsed(parsed),
+                arguments=arguments,
+                sudo_prefix=sudo_prefix,
+            )
         case ("cleanup-nix",):
             return _cleanup_nix(parsed)
         case ("ds-store",):
@@ -183,9 +177,7 @@ def _nix_store(sudo_prefix: Sequence[str]) -> int:
     store_expiry = os.environ.get("NUCLEUS_GC_NIX_EXPIRY") or expiry
     keep = os.environ.get("NUCLEUS_GC_GENERATIONS_KEEP") or "7"
     system_keep = os.environ.get("NUCLEUS_GC_SYSTEM_GENERATIONS_KEEP") or keep
-    profile = next(
-        (candidate for candidate in _SYSTEM_PROFILES if candidate.exists()), None
-    )
+    profile = context.system_profile()
     if profile is None:
         console.say("no system profile found, skipping system generation expiry")
     else:
@@ -225,226 +217,3 @@ def _preferences(domains_argument: str) -> int:
     status = purge_preferences.run(())
     services_menu.refresh()
     return status
-
-
-def _pipeline(
-    flags: Options,
-    arguments: Sequence[str],
-    sudo_prefix: Sequence[str],
-) -> int:
-    """Run the ordered GC steps and report the steps that failed.
-
-    ``arguments`` are the flags as typed, forwarded unchanged to the user pass
-    a root scheduler dispatches.
-    """
-    root = context.repository_root()
-    schedule = options.schedule(flags)
-    user_only = os.environ.get("NUCLEUS_GC_USER_ONLY") == "true"
-    if user_only:
-        flags = replace(
-            flags,
-            system_gc=False,
-            hm_gc=False,
-            nix_artifacts_gc=False,
-            nix_gc=False,
-            duperemove_gc=False,
-            journald_gc=False,
-        )
-    root_scheduler = (
-        not user_only and context.is_root() and bool(os.environ.get("NUCLEUS_USERNAME"))
-    )
-    failures: list[str] = []
-    if flags.system_gc:
-        status = _expire_system(
-            schedule, dry_run=flags.dry_run, sudo_prefix=sudo_prefix
-        )
-        if status:
-            return status
-    if flags.hm_gc:
-        status = _expire_home_manager(
-            schedule,
-            dry_run=flags.dry_run,
-            root_scheduler=root_scheduler,
-            sudo_prefix=sudo_prefix,
-        )
-        if status:
-            return status
-    if flags.nix_artifacts_gc:
-        if flags.dry_run:
-            console.dry_run("would remove stale Nix build result symlinks")
-        else:
-            artifacts.nix_build_symlinks(root, dry_run=False)
-    if flags.nix_gc:
-        if flags.dry_run:
-            console.dry_run(
-                f"would run nix-collect-garbage --delete-older-than {schedule.nix_expiry}"
-            )
-        else:
-            status = nixgc.collect_garbage(schedule.nix_expiry)
-            if status:
-                console.warn(
-                    f"nix-collect-garbage exited {status}, expiry {schedule.nix_expiry}"
-                )
-                failures.append(f"nix-collect-garbage (expiry={schedule.nix_expiry})")
-    if root_scheduler and flags.duperemove_gc:
-        status = nixgc.duperemove(dry_run=flags.dry_run)
-        if status:
-            console.warn(f"duperemove exited {status}")
-            failures.append("duperemove")
-    skip_user = root_scheduler
-    if root_scheduler:
-        status = _dispatch_user(root, arguments, sudo_prefix)
-        if status:
-            return status
-    if not skip_user and flags.wallpaper_gc:
-        if flags.dry_run:
-            console.dry_run("would remove stale wallpapers")
-        else:
-            wallpapers.stale(root)
-    if not skip_user and flags.tool_cache_gc:
-        if flags.dry_run:
-            console.dry_run("would clear tool caches")
-        else:
-            caches.tool_caches()
-    if not skip_user and flags.git_cache_gc:
-        if flags.dry_run:
-            console.dry_run("would remove stale .git cache/state files in ~/dev")
-        else:
-            gitcache.sweep(Path.home(), dry_run=False)
-    if not skip_user and flags.ollama_gc:
-        if flags.dry_run:
-            console.dry_run("would gc stale Ollama models")
-        else:
-            status = caches.ollama(root)
-            if status:
-                return status
-    if not skip_user and flags.sccache_gc:
-        if flags.dry_run:
-            console.dry_run("would clear sccache cache")
-        else:
-            caches.sccache()
-    if not skip_user and flags.vm_gc:
-        status = artifacts.vm_artifacts(
-            root, dry_run=flags.dry_run, data=flags.vm_data_gc
-        )
-        if status:
-            console.warn(f"vm-artifacts exited {status}")
-            failures.append("vm-artifacts")
-    if not skip_user and flags.log_gc:
-        if flags.dry_run:
-            console.dry_run("would rotate managed logs")
-        else:
-            status = logs.rotate_and_expire(root, flags, sudo_prefix=sudo_prefix)
-            if status:
-                console.warn(f"logs exited {status}")
-                failures.append("logs")
-    if flags.journald_gc and caches.journald_available():
-        if flags.dry_run:
-            console.dry_run(
-                f"would vacuum journald logs older than {schedule.system_expiry}"
-            )
-        else:
-            caches.journald(schedule.system_expiry)
-    if not skip_user and flags.scoop_gc and context.is_windows():
-        if flags.dry_run:
-            console.dry_run("would run 'scoop cleanup *'")
-        else:
-            status = caches.scoop()
-            if status:
-                console.warn(f"scoop cleanup exited with code {status}")
-    if failures:
-        console.die(f"failed steps: {', '.join(failures)}")
-    console.done()
-    return 0
-
-
-def _expire_system(
-    schedule: Schedule,
-    *,
-    dry_run: bool,
-    sudo_prefix: Sequence[str],
-) -> int:
-    """Expire system generations, escalating through sudo on macOS."""
-    profile = next(
-        (candidate for candidate in _SYSTEM_PROFILES if candidate.exists()), None
-    )
-    if profile is None:
-        console.say("no system profile found, skipping system generation expiry")
-        return 0
-    return nixgc.expire_generations(
-        profile,
-        schedule.system_generations_keep,
-        schedule.system_expiry,
-        dry_run=dry_run,
-        sudo_prefix=(
-            sudo_prefix if context.is_darwin() and not context.is_root() else ()
-        ),
-    )
-
-
-def _expire_home_manager(
-    schedule: Schedule,
-    *,
-    dry_run: bool,
-    root_scheduler: bool,
-    sudo_prefix: Sequence[str],
-) -> int:
-    """Expire Home Manager generations, as the invoking user unless root schedules."""
-    target = os.environ.get("NUCLEUS_USERNAME") if root_scheduler else None
-    if target is None:
-        home = Path.home()
-        username = context.login_name()
-    else:
-        home = context.target_home(target)
-        username = target
-    profile = _hm_profile(home, username)
-    if profile is None:
-        console.say("no Home Manager profile found, skipping HM generation expiry")
-        return 0
-    # WHY this status ends the run: a failing nix-env stops the pipeline.
-    return nixgc.expire_generations(
-        profile,
-        schedule.hm_generations_keep,
-        schedule.hm_expiry,
-        dry_run=dry_run,
-        # WHY only the root scheduler target escalates: the invoking user's own
-        # Home Manager profile is user-owned and must run bare nix-env.
-        sudo_prefix=sudo_prefix if target is not None else (),
-        as_user=target,
-    )
-
-
-def _hm_profile(home: Path, username: str) -> Path | None:
-    """Return the Home Manager profile the checkout can reach, if any."""
-    candidates = (
-        home / ".local" / "state" / "nix" / "profiles" / "home-manager",
-        Path("/nix/var/nix/profiles/per-user") / username / "home-manager",
-    )
-    return next((candidate for candidate in candidates if candidate.exists()), None)
-
-
-def _dispatch_user(
-    root: Path,
-    arguments: Sequence[str],
-    sudo_prefix: Sequence[str],
-) -> int:
-    """Run the user-scope pass as the recorded user after the root-only steps."""
-    username = os.environ["NUCLEUS_USERNAME"]
-    return stream.run(
-        (
-            *sudo_prefix,
-            "-u",
-            username,
-            "-H",
-            "env",
-            "NUCLEUS_GC_USER_ONLY=true",
-            f"NUCLEUS_REPO_ROOT={root}",
-            f"REPO_ROOT={root}",
-            f"NIX_CONFIG={os.environ.get('NIX_CONFIG', '')}",
-            f"{sudo.NONINTERACTIVE_ENV}=1",
-            *command_argv(root / "src", "gc", *arguments),
-        ),
-        display=stream.Display.LIVE,
-        label="",
-        check=False,
-    ).returncode

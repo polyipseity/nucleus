@@ -7,7 +7,7 @@ from typing import cast
 
 from nucleus.core import jsonio, stream
 from nucleus.core.command import command_argv
-from nucleus_gc import console, deletion
+from nucleus_gc import console, context, deletion
 
 """Public API of this module."""
 __all__ = ("nix_build_symlinks", "vm_artifacts")
@@ -106,7 +106,7 @@ def vm_artifacts(root: Path, *, dry_run: bool, data: bool) -> int:
         arguments.append("--dry-run")
     if data:
         arguments.append("--gc-data")
-    return stream.run(
+    return context.child(
         command_argv(root / "src", "vm", *arguments),
         display=stream.Display.LIVE,
         label="",

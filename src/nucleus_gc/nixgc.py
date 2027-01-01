@@ -86,7 +86,7 @@ def collect_garbage(expiry: str) -> int:
         on_expire=_expired,
     )
     try:
-        completed = stream.run(
+        completed = context.child(
             (binary, "--delete-older-than", expiry),
             display=stream.Display.LIVE,
             label="gc",
@@ -128,7 +128,7 @@ def expire_generations(
         )
         return 0
     for selector in (age, f"+{keep}"):
-        status = stream.run(
+        status = context.child(
             _nix_env_argv(
                 nix_env,
                 profile,
@@ -189,7 +189,7 @@ def duperemove(*, dry_run: bool) -> int:
         return 0
     fs.ensure_dir(_HASHFILE.parent)
     console.say(f"deduplicating {_STORE}", label=_DUPEREMOVE_LABEL)
-    return stream.run(
+    return context.child(
         (binary, "-dr", f"--hashfile={_HASHFILE}", str(_STORE)),
         display=stream.Display.LIVE,
         label=_DUPEREMOVE_LABEL,
@@ -200,7 +200,7 @@ def duperemove(*, dry_run: bool) -> int:
 def _filesystem(path: Path) -> str:
     """Return the filesystem type ``path`` is on, or ``""`` when it is undeterminable."""
     try:
-        completed = stream.run(
+        completed = context.child(
             ("findmnt", "-n", "-o", "FSTYPE", "-T", str(path)),
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.PROTOCOL,

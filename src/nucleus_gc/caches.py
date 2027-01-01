@@ -64,7 +64,7 @@ def tool_caches() -> None:
             f"cargo cache directory '{cargo_home}' is missing, skipping cargo cache gc"
         )
     else:
-        completed = stream.run(
+        completed = context.child(
             ("cargo-cache", "-r", "all"),
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.PROTOCOL,
@@ -119,7 +119,7 @@ def sccache() -> None:
         return
     console.say("sccache: clearing cache")
     # WHY best effort: sccache has no --clear flag and its server may not run.
-    stream.run(
+    context.child(
         ("sccache", "--stop-server"),
         display=stream.Display.LIVE,
         label="gc",
@@ -140,7 +140,7 @@ def ollama(root: Path) -> int:
     if shutil.which("ollama") is None:
         console.say("ollama unavailable, skipping ollama model gc")
         return 0
-    return stream.run(
+    return context.child(
         command_argv(root / "src", "ai", "sync", "--gc-only"),
         display=stream.Display.LIVE,
         label="",
@@ -159,7 +159,7 @@ def journald(expiry: str) -> None:
         return
     # WHY best effort: a container or a non-systemd host has no journal to vacuum,
     # and that is a skip rather than a GC failure.
-    stream.run(
+    context.child(
         ("journalctl", f"--vacuum-time={expiry}"),
         display=stream.Display.LIVE,
         label="gc",
@@ -222,7 +222,7 @@ def scoop() -> int:
     if not (shims / "scoop.cmd").is_file():
         return 0
     console.say("cleaning scoop cache...")
-    completed = stream.run(
+    completed = context.child(
         (str(shims / "scoop.cmd"), "cleanup", "*"),
         display=stream.Display.LIVE,
         label="gc",
