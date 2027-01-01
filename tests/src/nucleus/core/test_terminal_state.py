@@ -217,9 +217,13 @@ attributes[3] &= ~(termios.ECHO | termios.ICANON)
 termios.tcsetattr(descriptor, termios.TCSANOW, attributes)
 os.write(descriptor, b"\\x1b[?7l\\x1b[?25l")
 os.close(descriptor)
-pathlib.Path(os.environ["TERMINAL_STATE_JOB_READY"]).write_text(
-    str(os.getpid()), encoding="utf-8"
-)
+# WHY a rename: the test interrupts once the marker exists, so a plain write
+# would let it read the file before the pid landed in it; ``os.replace`` makes
+# the marker appear complete the moment it appears at all.
+ready = pathlib.Path(os.environ["TERMINAL_STATE_JOB_READY"])
+staging = ready.with_name(ready.name + ".partial")
+staging.write_text(str(os.getpid()), encoding="utf-8")
+os.replace(staging, ready)
 time.sleep(300)
 """
 

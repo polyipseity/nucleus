@@ -1666,7 +1666,10 @@ def test_a_hidden_stage_prints_a_heartbeat(
         f"\r\x1b[K{frame} rebuild" in written for frame in output.UTF8_GLYPHS.spinner
     )
     assert "  building" in written
-    heartbeats = _heartbeats(written)
+    # WHY from the row that shows the child's text: the child is a real process,
+    # so a heartbeat can legitimately fire before it prints and correctly report
+    # "no output yet"; only the heartbeats after its text must name its age.
+    heartbeats = _heartbeats(written[written.index("  building") :])
     assert heartbeats
     assert all("last output " in line for line in heartbeats)
 
