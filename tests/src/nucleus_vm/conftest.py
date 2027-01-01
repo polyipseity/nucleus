@@ -230,6 +230,7 @@ esac
 """,
     "utmctl": """#!/bin/sh
 printf 'utmctl\t%s\n' "$*" >>"$NUCLEUS_TOOL_LOG"
+if [ -n "${UTMCTL_STATUS:-}" ]; then exit "$UTMCTL_STATUS"; fi
 printf 'UUID                              Status   Name\n'
 printf '%s\n' "${UTM_ROWS:-}"
 """,

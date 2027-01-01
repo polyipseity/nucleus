@@ -33,9 +33,6 @@ __all__ = ("run",)
 """Where UTM installs itself, the guard checked before syncing."""
 _UTM_APP = Path("/Applications/UTM.app")
 
-"""Where UTM keeps its own command line client."""
-_UTMCTL = _UTM_APP / "Contents" / "MacOS" / "utmctl"
-
 """Where the NixOS module writes one domain XML per guest."""
 _LIBVIRT_DIR = Path("/var/lib/nucleus/vms")
 
@@ -161,7 +158,9 @@ def _warn_running(resolved: context.Context) -> None:
     """Name every running guest whose configuration is now stale."""
     try:
         running = manifest.running_ids(resolved.host, platform=sys.platform)
-    except console.VmError:
+    except console.VmError as error:
+        if not error.reported:
+            console.error_line(str(error))
         return
     for vm_id in running:
         if vm_id:
@@ -212,16 +211,21 @@ def _virsh_output(*arguments: str) -> str:
 
 
 def _registered_names() -> tuple[str, ...]:
-    """Return the guest names UTM currently knows about."""
+    """Return the guest names UTM currently knows about.
+
+    Raises:
+        VmError: When ``utmctl list`` fails or prints a malformed row, because an
+            unreadable registration is never treated as an empty one.
+    """
     completed = stream.run(
-        (str(_UTMCTL), "list"),
+        (manifest.utmctl_path(), "list"),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
     )
     if not completed.ok:
-        return ()
+        console.error(f"utmctl list failed with status {completed.returncode}")
     return tuple(
         name for _uuid, name, _status in manifest.parse_utm_list(completed.stdout)
     )
@@ -240,7 +244,7 @@ def _open_bundle(bundle: Path) -> bool:
 def _deregister(name: str) -> bool:
     """Remove a stale UTM registration, so a re-opened bundle replaces it."""
     return stream.run(
-        (str(_UTMCTL), "delete", name),
+        (manifest.utmctl_path(), "delete", name),
         display=stream.Display.LIVE,
         label=_LABEL,
         check=False,

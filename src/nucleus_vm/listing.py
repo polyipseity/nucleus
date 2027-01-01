@@ -78,8 +78,10 @@ class _State:
 
     __slots__ = ("context", "running")
 
-    def __init__(self, resolved: context.Context, running: tuple[str, ...]) -> None:
-        """Hold the context and the ids the hypervisor reported."""
+    def __init__(
+        self, resolved: context.Context, running: tuple[str, ...] | None
+    ) -> None:
+        """Hold the context and the ids the hypervisor reported, or ``None``."""
         self.context = resolved
         self.running = running
 
@@ -87,19 +89,23 @@ class _State:
 def _state(options: Options) -> _State:
     """Resolve the context, then ask the hypervisor which ids are running.
 
-    A failed probe is read as an empty set, so ``stopped`` is shown for a probe
-    it could not complete.
+    A failed probe reports one error line and leaves the state unknown rather
+    than claiming the guest is stopped.
     """
     resolved = context.build(options)
     try:
         running = manifest.running_ids(resolved.host, platform=sys.platform)
-    except console.VmError:
-        running = ()
+    except console.VmError as error:
+        if not error.reported:
+            console.error_line(str(error))
+        return _State(resolved, None)
     return _State(resolved, running)
 
 
-def _vm_state(vm_id: str, running: Sequence[str]) -> str:
-    """Return ``running`` for an id the hypervisor lists, else ``stopped``."""
+def _vm_state(vm_id: str, running: Sequence[str] | None) -> str:
+    """Return ``running`` when listed, ``unknown`` when the probe failed."""
+    if running is None:
+        return "unknown"
     return "running" if vm_id in running else "stopped"
 
 
@@ -122,14 +128,14 @@ def _row(values: Sequence[str]) -> None:
     sys.stdout.write(f"{' '.join(cells)}\n")
 
 
-def _write_json(entries: Sequence[Vm], running: Sequence[str]) -> None:
+def _write_json(entries: Sequence[Vm], running: Sequence[str] | None) -> None:
     """Write the array of manifest entries with ``state`` appended to each."""
     documents = tuple(_with_state(vm, running) for vm in entries)
     sys.stdout.write(json.dumps(documents, separators=(",", ":"), ensure_ascii=False))
     sys.stdout.write("\n")
 
 
-def _with_state(vm: Vm, running: Sequence[str]) -> Mapping[str, object]:
+def _with_state(vm: Vm, running: Sequence[str] | None) -> Mapping[str, object]:
     """Return the raw manifest entry with its runtime state appended.
 
     The members keep manifest order and ``state`` lands last.

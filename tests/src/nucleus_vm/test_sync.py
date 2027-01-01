@@ -229,6 +229,70 @@ def test_a_registered_vm_syncs_without_waiting_or_printing_the_table(
     assert all(options["display"] is stream.Display.HIDDEN for _argv, options in calls)
 
 
+def test_a_failed_utm_probe_reports_once_and_skips_registration_repair(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed utmctl listing reports once and never opens or waits on a guest."""
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe and return the failure utmctl exiting 134 gives."""
+        calls.append((tuple(argv), dict(options)))
+        return process.Completed(argv=tuple(argv), returncode=134, stdout="", stderr="")
+
+    monkeypatch.setattr(sync.stream, "run", run)
+    opened: list[pathlib.Path] = []
+    waited: list[str] = []
+    deleted: list[str] = []
+    monkeypatch.setattr(
+        sync, "_open_bundle", lambda bundle: opened.append(bundle) or True
+    )
+    monkeypatch.setattr(
+        sync, "_wait_registered", lambda name: waited.append(name) or True
+    )
+    monkeypatch.setattr(sync, "_deregister", lambda name: deleted.append(name) or True)
+    vm = manifest.Vm(id="Android", type="Android", document={"enabled": True})
+    vm_dir = tmp_path / "vms"
+    data = vm_dir / "data"
+    source = vm_dir / "src" / "Android"
+    data.mkdir(parents=True)
+    source.mkdir(parents=True)
+    templates = tmp_path / "templates"
+    templates.mkdir()
+    template = templates / "Android-config.plist"
+    template.write_text(
+        "".join(f"<key>{key}</key>\n" for key in utm._REQUIRED_KEYS),
+        encoding="utf-8",
+    )
+    bundle = vm_dir / "Android.utm"
+    (bundle / "Data").mkdir(parents=True)
+    (bundle / "config.plist").write_text(
+        template.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (data / "Android.qcow2").write_text("disk", encoding="utf-8")
+    (source / "system image.qcow2").write_text("base", encoding="utf-8")
+    with pytest.raises(console.VmError, match="status 134"):
+        utm.sync_one(
+            vm,
+            bundle,
+            data_dir=data,
+            system_image=source / "system image.qcow2",
+            template_dir=templates,
+            registered=sync._registered_names,
+            open_bundle=sync._open_bundle,
+            deregister=sync._deregister,
+            wait_registered=sync._wait_registered,
+            dry_run=False,
+        )
+    assert capsys.readouterr().err.count("utmctl list failed with status 134") == 1
+    assert len(calls) == 1
+    assert opened == []
+    assert waited == []
+    assert deleted == []
+
+
 def test_a_windows_host_has_no_hypervisor_to_define(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

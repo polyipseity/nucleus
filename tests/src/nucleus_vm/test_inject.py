@@ -614,3 +614,25 @@ def test_the_running_probe_reads_the_libvirt_names(
     _record(monkeypatch, listing="NixOS\nOther\n")
 
     assert inject._running_ids(resolved) == ("NixOS",)
+
+
+def test_a_stopped_android_utm_row_is_not_treated_as_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stopped UTM row for Android does not block offline injection."""
+    resolved = _resolved(tmp_path, _vm("Android", "Android"))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    table = (
+        "UUID                                    Status    Name\n"
+        "--------------------------------------  --------  ---------\n"
+        "E6F0D7E0-0000-0000-0000-000000000000 stopped  Android\n"
+    )
+
+    def fake_probe(argv: list[str]) -> process.Completed:
+        """Answer the UTM probe with a stopped row and Tart with nothing."""
+        output = table if Path(argv[0]).name == "utmctl" else ""
+        return process.Completed(tuple(argv), 0, output, "")
+
+    monkeypatch.setattr(inject, "_probe", fake_probe)
+
+    assert inject._running_ids(resolved) == ()

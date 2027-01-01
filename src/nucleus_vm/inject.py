@@ -174,22 +174,37 @@ def _credentials(resolved: context.Context, vm: manifest.Vm) -> Credentials:
 
 
 def _running_ids(resolved: context.Context) -> tuple[str, ...]:
-    """Return the manifest ids the host hypervisor reports as running."""
+    """Return the manifest ids the host hypervisor reports as running.
+
+    Raises:
+        VmError: When a probe fails, because an unreadable listing would let
+            injection rewrite a disk a running guest still has attached.
+    """
     known = {vm.id for vm in resolved.vms}
-    commands = (
-        (("utmctl", "list"), ("tart", "list"))
-        if sys.platform == "darwin"
-        else (("virsh", "list", "--name"),)
-    )
+    if sys.platform == "darwin":
+        utmctl = manifest.utmctl_path()
+        probes = (
+            ((utmctl, "list"), True),
+            (("tart", "list"), False),
+        )
+    else:
+        probes = ((("virsh", "list", "--name"), False),)
     found: set[str] = set()
-    for argv in commands:
+    for argv, is_utm in probes:
         try:
             completed = _probe(argv)
         except OSError:
             continue
-        for word in completed.stdout.split():
-            if word in known:
-                found.add(word)
+        if not completed.ok:
+            raise console.VmError(
+                f"{Path(argv[0]).name} list failed with status {completed.returncode}"
+            )
+        names = (
+            manifest._utm_running_names(completed.stdout)
+            if is_utm
+            else tuple(completed.stdout.split())
+        )
+        found.update(name for name in names if name in known)
     return tuple(sorted(found))
 
 

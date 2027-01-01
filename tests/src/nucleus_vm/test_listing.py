@@ -88,10 +88,10 @@ def test_status_filters_by_id_and_an_unknown_id_is_silent(
 
 
 @running_probe
-def test_a_failed_tart_probe_is_reported_and_reads_as_stopped(
+def test_a_failed_tart_probe_is_reported_and_reads_as_unknown(
     tree: Tree, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed probe writes an error line and the listing continues."""
+    """A failed probe writes an error line and the listing claims no state."""
     monkeypatch.setenv("TART_LIST_FAIL", "1")
     assert _run(*_repo(tree), "list") == 0
     captured = capsys.readouterr()
@@ -100,7 +100,22 @@ def test_a_failed_tart_probe_is_reported_and_reads_as_stopped(
         "vm: error: tart list --format json failed, upgrade Tart to a release "
         "that supports --format json"
     ) in captured.err
-    assert "stopped" in captured.out
+    assert "unknown" in captured.out
+    assert "stopped" not in captured.out
+
+
+@running_probe
+def test_a_failed_utmctl_probe_reports_once_and_lists_unknown_state(
+    tree: Tree, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A utmctl exit 134 reports one error and leaves the JSON state unknown."""
+    monkeypatch.setenv("TART_JSON", "[]")
+    monkeypatch.setenv("UTMCTL_STATUS", "134")
+    assert _run(*_repo(tree), "list", "--json") == 0
+    captured = capsys.readouterr()
+    assert captured.err.count("vm: error: utmctl list failed with status 134") == 1
+    states = [entry["state"] for entry in json.loads(captured.out)]
+    assert states == ["unknown", "unknown"]
 
 
 @running_probe

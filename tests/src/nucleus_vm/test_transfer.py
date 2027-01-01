@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import pytest
 
 from nucleus.core import process, stream
-from nucleus_vm import manifest, transfer
+from nucleus_vm import console, manifest, transfer
 from nucleus_vm.options import Options
 
 """Public API of this test module."""
@@ -167,6 +167,37 @@ def test_registered_names_reads_the_name_column(
     assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
     assert "out" not in calls[0]
     assert "err" not in calls[0]
+
+
+def test_a_failed_utm_probe_reports_once_and_skips_opening_the_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed utmctl listing reports once and never opens or waits on a guest."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Record the probe and return the failure utmctl exiting 134 gives."""
+        calls.append(tuple(argv))
+        return process.Completed(argv=tuple(argv), returncode=134, stdout="", stderr="")
+
+    monkeypatch.setattr(transfer.stream, "run", run)
+    opened: list[pathlib.Path] = []
+    waited: list[str] = []
+    monkeypatch.setattr(
+        transfer, "_open_bundle", lambda bundle: opened.append(bundle) or True
+    )
+    monkeypatch.setattr(
+        transfer, "_wait_registered", lambda name: waited.append(name) or True
+    )
+    bundle = tmp_path / "NixOS.utm"
+    with pytest.raises(console.VmError, match="status 134"):
+        transfer._open_utm_bundle(bundle, "NixOS")
+    assert capsys.readouterr().err.count("utmctl list failed with status 134") == 1
+    assert len(calls) == 1
+    assert opened == []
+    assert waited == []
 
 
 def test_no_descriptors_is_a_notice(

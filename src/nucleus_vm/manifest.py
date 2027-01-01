@@ -27,6 +27,7 @@ __all__ = (
     "read",
     "require",
     "running_ids",
+    "utmctl_path",
 )
 
 """The recursive JSON alias bound to a name for casting only."""
@@ -232,6 +233,11 @@ def running_ids(host: str, *, platform: str) -> tuple[str, ...]:
     return ()
 
 
+def utmctl_path() -> str:
+    """Return the ``utmctl`` command path, honoring the ``UTMCTL`` override."""
+    return os.environ.get(_UTMCTL_ENV) or _UTMCTL_DEFAULT
+
+
 def as_object(value: jsonio.JSON | None) -> Document | None:
     """Return ``value`` as a string-keyed object, or ``None`` when it is not one."""
     if not isinstance(value, Mapping):
@@ -257,7 +263,7 @@ def _darwin_running_ids() -> tuple[str, ...]:
                 "supports --format json"
             )
         names.extend(_tart_running_names(completed.stdout))
-    utmctl = os.environ.get(_UTMCTL_ENV) or _UTMCTL_DEFAULT
+    utmctl = utmctl_path()
     if Path(utmctl).is_file() and os.access(utmctl, os.X_OK):
         completed = stream.run(
             (utmctl, "list"),
@@ -266,6 +272,10 @@ def _darwin_running_ids() -> tuple[str, ...]:
             label=_LABEL,
             check=False,
         )
+        if not completed.ok:
+            raise console.VmError(
+                f"utmctl list failed with status {completed.returncode}"
+            )
         names.extend(_utm_running_names(completed.stdout))
     return tuple(names)
 
@@ -306,38 +316,43 @@ def _tart_running_names(text: str) -> tuple[str, ...]:
 def parse_utm_list(output: str) -> tuple[tuple[str, str, str], ...]:
     """Parse ``utmctl list`` into ``(uuid, name, status)`` rows by its header.
 
+    Each non-``Name`` column takes one whitespace-separated token in header
+    order, while ``Name`` takes every remaining token joined with one space, so
+    an aligned table and a row with single-space separators parse alike.
+
     Raises:
         VmError: When the header lacks one of the columns the parser returns, or
-            a data row has a different cell count from the header.
+            a data row has fewer tokens than the header.
     """
     lines = [line for line in output.splitlines() if line.strip()]
     if not lines:
         return ()
-    header = _utm_cells(lines[0])
+    header = lines[0].split()
     missing = [column for column in _UTM_COLUMNS if column not in header]
     if missing:
         raise console.VmError(
             f"utmctl list: header lacks the columns: {', '.join(missing)}"
         )
-    cells_by_index = tuple(header.index(column) for column in _UTM_COLUMNS)
-    uuid_index, status_index, name_index = cells_by_index
+    name_index = header.index("Name")
+    before = header[:name_index]
+    after = header[name_index + 1 :]
     rows: list[tuple[str, str, str]] = []
     for line in lines[1:]:
         if _UTM_SEPARATOR.fullmatch(line.strip()):
             continue
-        cells = _utm_cells(line)
-        if len(cells) != len(header):
+        tokens = line.split()
+        if len(tokens) < len(header):
             raise console.VmError(
-                f"utmctl list: expected {len(header)} columns, got {len(cells)} "
+                f"utmctl list: expected {len(header)} columns, got {len(tokens)} "
                 f"in row: {line!r}"
             )
-        rows.append((cells[uuid_index], cells[name_index], cells[status_index]))
+        end = len(tokens) - len(after)
+        values = dict(zip(before, tokens[:name_index], strict=True))
+        for offset, column in enumerate(after):
+            values[column] = tokens[end + offset]
+        values["Name"] = " ".join(tokens[name_index:end])
+        rows.append((values["UUID"], values["Name"], values["Status"]))
     return tuple(rows)
-
-
-def _utm_cells(line: str) -> list[str]:
-    """Split one ``utmctl list`` row into cells on runs of two or more spaces."""
-    return [cell for cell in re.split(r"\s{2,}", line.strip()) if cell]
 
 
 def _utm_running_names(text: str) -> tuple[str, ...]:

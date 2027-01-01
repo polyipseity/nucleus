@@ -46,9 +46,6 @@ _MACOS_TYPE = "macOS"
 """The manifest type whose guests carry a system overlay and a userdata disk."""
 _ANDROID_TYPE = "Android"
 
-"""Where UTM keeps its own command line client."""
-_UTMCTL = Path("/Applications/UTM.app/Contents/MacOS/utmctl")
-
 """Where the macOS config task writes one rendered plist per guest."""
 _UTM_TEMPLATE_DIR = Path.home() / "Library" / "Application Support" / "nucleus" / "vms"
 
@@ -433,16 +430,21 @@ def _adopt_nvram(bundle_nvram: Path, canonical: Path) -> None:
 
 
 def _registered_names() -> tuple[str, ...]:
-    """Return the guest names UTM currently knows about."""
+    """Return the guest names UTM currently knows about.
+
+    Raises:
+        VmError: When ``utmctl list`` fails or prints a malformed row, because an
+            unreadable registration is never treated as an empty one.
+    """
     completed = stream.run(
-        (str(_UTMCTL), "list"),
+        (manifest.utmctl_path(), "list"),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
     )
     if not completed.ok:
-        return ()
+        console.error(f"utmctl list failed with status {completed.returncode}")
     return tuple(
         name for _uuid, name, _status in manifest.parse_utm_list(completed.stdout)
     )
