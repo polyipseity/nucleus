@@ -73,6 +73,27 @@ def test_graveyard_reports_count_bytes_and_oldest(
     ]
 
 
+def test_the_graveyard_du_probe_is_hidden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ``du`` answer becomes the byte total, so it stays out of the console."""
+    grave = tmp_path / "graveyard"
+    grave.mkdir()
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with one kibibyte count."""
+        calls.append(dict(options))
+        return _completed(tuple(argv), stdout="7\t/stub\n")
+
+    monkeypatch.setattr(graveyard.stream, "run", run)
+    assert graveyard._kilobytes(grave) == 7
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
+
+
 def test_graveyard_absent_is_reported_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

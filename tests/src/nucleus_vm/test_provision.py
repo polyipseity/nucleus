@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus_vm import console, context, manifest, provision, provision_marker
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.options import Options
@@ -415,6 +416,24 @@ def test_windows_android_userdata_grows_only(
     resizes = [call for call in tree.calls() if _tool(call) == ("qemu-img", "resize")]
     assert resizes == [("qemu-img", f"resize {target} {_ANDROID_DISK}")]
     assert "already exists" in capsys.readouterr().out
+
+
+def test_the_tart_probe_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Tart listing feeds the registration check, so it stays hidden."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with no guests."""
+        calls.append(dict(options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(provision.shutil, "which", lambda name: "/usr/bin/tart")
+    monkeypatch.setattr(provision.stream, "run", run)
+    assert provision._tart_names() == ()
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
 
 
 def test_tart_names_are_empty_without_tart(

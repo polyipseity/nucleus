@@ -125,7 +125,8 @@ def _run(argv: Sequence[str], *, timeout: float) -> tuple[int, str]:
     try:
         completed = stream.run(
             argv,
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
             label=_LABEL,
             timeout=timeout,
             check=False,

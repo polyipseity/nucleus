@@ -41,6 +41,25 @@ def _stub(directory: Path, name: str, body: str) -> Path:
     return path
 
 
+def test_the_filesystem_probe_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ``findmnt`` answer decides deduplication, so it never prints."""
+    seen: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with one filesystem type."""
+        seen.append(dict(options))
+        return process.Completed(
+            argv=tuple(argv), returncode=0, stdout="btrfs\n", stderr=""
+        )
+
+    monkeypatch.setattr(nixgc.stream, "run", run)
+    assert nixgc._filesystem(Path("/nix/store")) == "btrfs"
+    assert seen[0]["display"] is stream.Display.HIDDEN
+    assert seen[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in seen[0]
+    assert "err" not in seen[0]
+
+
 def test_collect_garbage_configures_a_labeled_merged_live_stream(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -6,7 +6,6 @@ read as an empty image.
 """
 
 import json
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
@@ -25,11 +24,10 @@ def read_info(path: Path) -> Mapping[str, jsonio.JSON] | None:
     """Return ``qemu-img info`` for ``path``, or ``None`` when it cannot read it."""
     completed = stream.run(
         ("qemu-img", "info", "--output=json", str(path)),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     output = completed.stdout.strip()
     if not output:

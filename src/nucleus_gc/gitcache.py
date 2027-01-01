@@ -6,7 +6,6 @@ in-flight merge, rebase, bisect, cherry-pick, or revert is never touched.
 """
 
 import os
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -115,10 +114,9 @@ def _drop_original_refs(repo: Path, *, dry_run: bool) -> None:
     """Drop ``refs/original/`` and its now-empty directory when it has refs."""
     listed = stream.run(
         ("git", "for-each-ref", "--format=%(refname)", _ORIGINAL_REFS),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label="gc",
-        out=sys.stderr,
-        err=sys.stderr,
         cwd=repo,
         check=False,
     )

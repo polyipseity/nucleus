@@ -11,6 +11,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from nucleus.core import process, stream
 from nucleus_vm import android, console, identity, manifest
 
 from .conftest import posix_double
@@ -59,6 +60,25 @@ def guest(
     monkeypatch.setenv("PATH", _path(bin_dir, pathlib.Path("/usr/bin")))
     vm = _manifest(tmp_path / "VMs.json")
     yield android.as_android(vm, timeout=4, interval=1, poll=lambda _s: None)
+
+
+def test_the_guest_probe_commands_are_hidden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADB and fastboot probes answer machine-read status, so they stay hidden."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with an empty result."""
+        calls.append(dict(options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(android.stream, "run", run)
+    assert android._run(("adb", "devices"), timeout=5) == (0, "")
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
 
 
 def test_the_ports_come_from_the_manifest(tmp_path: pathlib.Path) -> None:

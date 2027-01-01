@@ -8,7 +8,6 @@ child's output passes through under the ``gc`` label.
 
 import os
 import shutil
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
@@ -203,10 +202,9 @@ def _filesystem(path: Path) -> str:
     try:
         completed = stream.run(
             ("findmnt", "-n", "-o", "FSTYPE", "-T", str(path)),
-            display=stream.Display.LIVE,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
             label="gc",
-            out=sys.stderr,
-            err=sys.stderr,
             check=False,
         )
     except OSError:

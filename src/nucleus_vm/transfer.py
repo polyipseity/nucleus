@@ -436,21 +436,16 @@ def _registered_names() -> tuple[str, ...]:
     """Return the guest names UTM currently knows about."""
     completed = stream.run(
         (str(_UTMCTL), "list"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     )
     if not completed.ok:
         return ()
-    listed = completed.stdout
-    names: list[str] = []
-    for line in listed.splitlines()[1:]:
-        fields = line.split()
-        if fields:
-            names.append(fields[0])
-    return tuple(names)
+    return tuple(
+        name for _uuid, name, _status in manifest.parse_utm_list(completed.stdout)
+    )
 
 
 def _open_bundle(bundle: Path) -> bool:

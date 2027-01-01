@@ -6,7 +6,6 @@ operator's decision.
 """
 
 import os
-import sys
 from pathlib import Path
 
 from nucleus.core import stream
@@ -47,10 +46,9 @@ def _kilobytes(path: Path) -> int:
     """Return the disk usage ``du -sk`` reports for ``path``, in kibibytes."""
     completed = stream.run(
         ("du", "-sk", str(path)),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label="gc",
-        out=sys.stderr,
-        err=sys.stderr,
         check=False,
     )
     if not completed.ok:

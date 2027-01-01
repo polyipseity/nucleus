@@ -403,6 +403,23 @@ def test_a_windows_stop_without_a_qemu_process_warns(
     assert "no running QEMU process found for VM: nv" in capsys.readouterr().err
 
 
+def test_the_windows_process_scan_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The CIM scan feeds pid matching, so its rows stay out of the console."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the scan options and answer with no process rows."""
+        calls.append(dict(options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(lifecycle.stream, "run", run)
+    assert lifecycle._windows_qemu_pids("NixOS") == ()
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
+
+
 def test_vm_lifecycle_streams_child_output(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

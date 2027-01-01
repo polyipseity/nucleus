@@ -96,7 +96,6 @@ def test_a_failed_tart_probe_is_reported_and_reads_as_stopped(
     assert _run(*_repo(tree), "list") == 0
     captured = capsys.readouterr()
     assert "vm: running" not in captured.err
-    assert "vm: broken" in captured.err
     assert (
         "vm: error: tart list --format json failed, upgrade Tart to a release "
         "that supports --format json"
@@ -110,7 +109,9 @@ def test_utm_rows_and_libvirt_names_both_count_as_running(
 ) -> None:
     """The probe unions Tart, UTM, and libvirt, whichever answers."""
     monkeypatch.setenv("TART_JSON", "[]")
-    monkeypatch.setenv("UTM_ROWS", "UUID started Android")
+    monkeypatch.setenv(
+        "UTM_ROWS", "E6F0D7E0-0000-0000-0000-000000000000  started   Android"
+    )
     assert _run(*_repo(tree), "list") == 0
     row = capsys.readouterr().out.splitlines()[1]
     assert row.startswith(f"{'Android':<20}")

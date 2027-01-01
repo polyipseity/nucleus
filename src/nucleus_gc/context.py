@@ -6,7 +6,6 @@ The log-root templates and registry errors come from
 
 import os
 import shutil
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -71,10 +70,9 @@ def _login_from_child() -> str:
     """Return the login name from ``id -un`` when ``USER`` is unset."""
     return stream.run(
         ("id", "-un"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label="gc",
-        out=sys.stderr,
-        err=sys.stderr,
         check=True,
     ).stdout.strip()
 

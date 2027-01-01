@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import process
+from nucleus.core import process, stream
 from nucleus_gc import gitcache
 from tests.src.nucleus_gc.stub import Recorder
 
@@ -46,6 +46,25 @@ def git_children(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
 
     monkeypatch.setattr(gitcache.stream, "run", run)
     return calls
+
+
+def test_the_original_refs_probe_is_hidden(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ref listing feeds the drop decision, so it stays out of the console."""
+    calls: list[dict[str, object]] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the probe options and answer with no original refs."""
+        calls.append(dict(options))
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(gitcache.stream, "run", run)
+    gitcache._drop_original_refs(checkout, dry_run=False)
+    assert calls[0]["display"] is stream.Display.HIDDEN
+    assert calls[0]["reason"] is stream.HiddenReason.PROTOCOL
+    assert "out" not in calls[0]
+    assert "err" not in calls[0]
 
 
 def test_sweep_removes_stale_files_and_keeps_index_lock(

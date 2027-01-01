@@ -9,7 +9,6 @@ child's environment.
 import hashlib
 import os
 import shutil
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -138,11 +137,10 @@ def _owner() -> str:
         return ""
     return stream.run(
         ("id", "-un"),
-        display=stream.Display.LIVE,
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.PROTOCOL,
         label=_LABEL,
         check=False,
-        out=sys.stderr,
-        err=sys.stderr,
     ).stdout.strip()
 
 

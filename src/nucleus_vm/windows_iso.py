@@ -186,7 +186,7 @@ def _download_fido(
     """Ask Fido for the download URL and fetch it over curl."""
     edition = _windows_edition(vm)
     console.say(f"resolving Windows installer URL via Fido, {fido_path}...")
-    completed = _run(
+    completed = _probe(
         [
             process.executable("pwsh"),
             "-NoProfile",
@@ -305,13 +305,31 @@ def _download_installer(cached: Path, url: str, options: Options) -> Path | None
 
 
 def _run(argv: Sequence[str], *, cwd: Path | None = None) -> process.Completed:
-    """Run ``argv`` without raising on a non-zero status."""
+    """Run ``argv`` without raising on a non-zero status.
+
+    Output stays live because these builders and downloads print their own
+    progress.
+    """
     try:
         return stream.run(
             argv,
             display=stream.Display.LIVE,
             label=_LABEL,
             cwd=cwd,
+            check=False,
+        )
+    except OSError as error:
+        raise console.VmError(f"failed to run {argv[0]}: {error}") from error
+
+
+def _probe(argv: Sequence[str]) -> process.Completed:
+    """Run one machine-read command with its output hidden."""
+    try:
+        return stream.run(
+            argv,
+            display=stream.Display.HIDDEN,
+            reason=stream.HiddenReason.PROTOCOL,
+            label=_LABEL,
             check=False,
         )
     except OSError as error:
