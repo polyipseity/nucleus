@@ -1727,7 +1727,9 @@ def test_a_hidden_stage_uses_the_default_heartbeat_interval(
         """Advance the fake clock one minute per poll and pause briefly."""
         nonlocal now
         now += 60.0
-        _REAL_SLEEP(seconds)
+        # WHY short real pauses for the first two polls: the child must stay
+        # alive long enough for both 60-second heartbeats to land.
+        _REAL_SLEEP(0.001 if now <= 120.0 else seconds)
 
     monkeypatch.setattr(stream.time, "monotonic", monotonic)
     monkeypatch.setattr(stream.time, "sleep", sleep)
