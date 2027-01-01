@@ -41,20 +41,49 @@ __all__ = (
 """The shared identity of the whole pipeline's progress."""
 _GC = Identity("gc", "gc")
 
+"""The identity of the system generation expiry step."""
 _SYSTEM_GENERATIONS = Identity("system-generations", "system generations")
+
+"""The identity of the Home Manager generation expiry step."""
 _HOME_GENERATIONS = Identity("home-generations", "home generations")
+
+"""The identity of the nix artifact cleanup step."""
 _NIX_ARTIFACTS = Identity("nix-artifacts", "nix artifacts")
+
+"""The identity of the Nix store garbage collection step."""
 _STORE_GC = Identity("store-gc", "store gc")
+
+"""The identity of the store deduplication step."""
 _STORE_DEDUPE = Identity("store-dedupe", "store dedupe")
+
+"""The identity of the user-scope dispatch step."""
 _USER_PASS = Identity("user-pass", "user pass")
+
+"""The identity of the wallpaper cleanup step."""
 _WALLPAPERS = Identity("wallpapers", "wallpapers")
+
+"""The identity of the tool cache cleanup step."""
 _TOOL_CACHES = Identity("tool-caches", "tool caches")
+
+"""The identity of the git cache cleanup step."""
 _GIT_CACHE = Identity("git-cache", "git cache")
+
+"""The identity of the AI model cleanup step."""
 _AI_MODELS = Identity("ai-models", "ai models")
+
+"""The identity of the sccache cleanup step."""
 _SCCACHE = Identity("sccache", "sccache")
+
+"""The identity of the VM artifact cleanup step."""
 _VM_ARTIFACTS = Identity("vm-artifacts", "vm artifacts")
+
+"""The identity of the log cleanup step."""
 _LOGS = Identity("logs", "logs")
+
+"""The identity of the journal cleanup step."""
 _JOURNALD = Identity("journald", "journald")
+
+"""The identity of the scoop cleanup step."""
 _SCOOP = Identity("scoop", "scoop")
 
 """The steps only the root scheduler runs."""
@@ -420,6 +449,7 @@ def _scoop(ctx: StepContext) -> int:
     return status
 
 
+"""Every step in the order ``nucleus gc`` runs them."""
 GC_STEPS: tuple[GcStep, ...] = (
     GcStep(_SYSTEM_GENERATIONS, ("system_gc",), _system_generations),
     GcStep(_HOME_GENERATIONS, ("hm_gc",), _home_generations),
@@ -438,6 +468,7 @@ GC_STEPS: tuple[GcStep, ...] = (
     GcStep(_SCOOP, ("scoop_gc",), _scoop),
 )
 
+"""The boolean flag that names each step, keyed by flag token."""
 FLAG_STEPS: Mapping[str, str] = MappingProxyType(
     {flag: step.identity.id for step in GC_STEPS for flag in step.flags}
 )

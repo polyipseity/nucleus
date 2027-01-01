@@ -224,6 +224,7 @@ def test_progress_clips_the_newest_line_at_the_columns() -> None:
 
 
 def test_the_newest_text_is_not_dim_while_elapsed_and_age_are_dim() -> None:
+    """Only the elapsed time and the age cell are dim, never the newest text."""
     row = output.format_progress(
         "switch configuration",
         elapsed=120.0,

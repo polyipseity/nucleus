@@ -38,6 +38,7 @@ class FakeClock:
 def test_a_phase_prints_a_rule_start_and_elapsed_result(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A phase prints its rule and start line, then its elapsed result."""
     clock = FakeClock([10.0, 11.2])
     monkeypatch.setattr(frames.time, "monotonic", clock)
     with frames.Phase(Identity("apply", "apply"), "switching host configuration"):
@@ -51,6 +52,7 @@ def test_a_phase_prints_a_rule_start_and_elapsed_result(
 def test_a_step_prints_its_elapsed_result_and_uses_the_step_label(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """A running step labels the progress row and prints its elapsed result."""
     progress = Progress(Identity("apply", "apply"), live=True)
     with frames.Step(Identity("switch", "switch configuration"), progress):
         assert progress.label() == "switch configuration"
@@ -60,6 +62,7 @@ def test_a_step_prints_its_elapsed_result_and_uses_the_step_label(
 def test_a_failed_step_prints_a_cross_and_does_not_duplicate_detail(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """A failed step prints one cross result line without repeating the detail."""
     with (
         pytest.raises(frames.StepFailure),
         frames.Step(Identity("jellyfin", "jellyfin"), suppress=False) as step,
