@@ -142,7 +142,7 @@ def _expire_system(
     """Expire system generations, escalating through sudo on macOS."""
     profile = context.system_profile()
     if profile is None:
-        console.say("no system profile found, skipping system generation expiry")
+        console.say("no system profile is present, this step is a no-op")
         return 0
     return nixgc.expire_generations(
         profile,
@@ -172,7 +172,7 @@ def _expire_home_manager(
         username = target
     profile = _hm_profile(home, username)
     if profile is None:
-        console.say("no Home Manager profile found, skipping HM generation expiry")
+        console.say("no Home Manager profile is present, this step is a no-op")
         return 0
     return nixgc.expire_generations(
         profile,

@@ -126,11 +126,12 @@ APPLY_PHASES: tuple[Identity, ...] = (PRE_APPLY, APPLY, POST_APPLY, MANUAL)
 """The standalone health phase."""
 HEALTH_PHASES: tuple[Identity, ...] = (HEALTH,)
 
-"""The apply steps, in the order their phases run them.
+"""The apply steps outside the GC maintenance roster, in phase order.
 
-WHY no GC entry: the ten user-safe maintenance steps run as top-level
-post-apply steps of their own, so the command identity only names standalone
-``nucleus gc`` and an apply GC failure names the step that failed.
+The ten user-safe maintenance steps of :data:`nucleus_gc.steps.APPLY_GC_STEPS`
+are not listed here: they run as top-level post-apply steps of their own, so
+:data:`GC` only names standalone ``nucleus gc`` and an apply GC failure names
+the step that failed.
 """
 APPLY_STEPS: tuple[Identity, ...] = (
     HEALTH_CHECK,

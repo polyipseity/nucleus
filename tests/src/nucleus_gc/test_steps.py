@@ -174,21 +174,30 @@ def test_a_disabled_flag_closes_its_step_without_running_it(
     assert lines[-1].startswith("GC: done in ")
 
 
-def test_existing_skip_wording_keeps_the_step_label(
+def test_a_missing_profile_reports_a_no_op_under_the_step_label(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A missing profile prints its existing skip line under the step name."""
+    """A missing profile says the step is a no-op and never says it skipped."""
     _without_root(monkeypatch)
     monkeypatch.setattr(context, "system_profile", lambda: None)
-    assert steps.run_steps(tmp_path, _options(system_gc=True)) == ()
-    lines = capsys.readouterr().out.splitlines()
+    monkeypatch.setattr(steps, "_hm_profile", lambda _home, _username: None)
+    assert steps.run_steps(tmp_path, _options(system_gc=True, hm_gc=True)) == ()
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
     assert (
-        "system generations: no system profile found, skipping system generation expiry"
+        "system generations: no system profile is present, this step is a no-op"
         in lines
     )
-    assert any(line.startswith("✓ system generations done in ") for line in lines)
+    assert (
+        "home generations: no Home Manager profile is present, this step is a no-op"
+        in lines
+    )
+    for name in ("system generations", "home generations"):
+        assert any(line.startswith(f"✓ {name} done in ") for line in lines)
+    assert "skipping" not in captured.out
+    assert "not applicable" not in captured.out
 
 
 def test_a_host_without_journald_closes_its_step_without_running_it(

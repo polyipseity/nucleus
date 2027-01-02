@@ -1,4 +1,4 @@
-"""The post-apply steps: Jellyfin, model, replica, VM, and GC refreshes.
+"""The post-apply steps: Jellyfin, model, replica, and VM refreshes, then the GC steps.
 
 No step raises past its own phase, so one failure never hides the steps after
 it. Every step enters its own frame and closes with one elapsed result line,
