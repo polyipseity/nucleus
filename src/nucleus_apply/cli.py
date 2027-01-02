@@ -1226,7 +1226,7 @@ def _post_rebuild(
         run.record_failure()
     with frames.Step(stages.GIT_HOOKS, progress):
         _prek_hooks(run.root, report=report, stage=stage, progress=progress)
-    with frames.Step(stages.CADDY_TRUST, progress):
+    with frames.Step(stages.CADDY, progress):
         # WHY no status check: the step writes its own failure line, and apply
         # succeeds without local CA trust.
         caddy_trust.run(

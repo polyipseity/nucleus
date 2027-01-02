@@ -7,6 +7,7 @@ from pathlib import Path
 
 from nucleus.core import process, stream
 from nucleus.core.command import command_argv
+from nucleus.core.identity import GC
 from nucleus_gc import console, context, deletion
 
 """Public API of this module."""
@@ -89,7 +90,7 @@ def tool_caches() -> int:
             ("cargo-cache", "-r", "all"),
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.PROTOCOL,
-            label="gc",
+            label=GC.name,
             check=False,
         )
         if completed.returncode != 0:
@@ -152,7 +153,7 @@ def sccache() -> int:
         ("sccache", "--stop-server"),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.PROTOCOL,
-        label="gc",
+        label=GC.name,
         check=False,
     )
     if stopped.returncode != 0 and not _server_absent(stopped):
@@ -229,7 +230,7 @@ def journald(expiry: str) -> int:
     completed = context.child(
         ("journalctl", f"--vacuum-time={expiry}"),
         display=stream.Display.LIVE,
-        label="gc",
+        label=GC.name,
         check=False,
     )
     if completed.returncode != 0:
@@ -313,7 +314,7 @@ def scoop() -> int:
     completed = context.child(
         (str(shims / "scoop.cmd"), "cleanup", "*"),
         display=stream.Display.LIVE,
-        label="gc",
+        label=GC.name,
         check=False,
         env={**os.environ, "PATH": f"{shims}{os.pathsep}{os.environ.get('PATH', '')}"},
     )

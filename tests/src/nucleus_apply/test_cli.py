@@ -1689,8 +1689,8 @@ def test_the_summary_names_the_failed_post_apply_step_once(
     )
     assert cli.main(_invocation()) == 1
     err = capsys.readouterr().err.splitlines()
-    assert err[-1].startswith("apply: error: post-apply: failed at jellyfin, log: ")
-    assert err[-1].count("jellyfin") == 1
+    assert err[-1].startswith("apply: error: post-apply: failed at Jellyfin, log: ")
+    assert err[-1].count("Jellyfin") == 1
     assert ";" not in err[-1]
 
 
@@ -1756,7 +1756,7 @@ def test_the_failure_summary_names_every_failed_post_apply_step_and_the_log(
     ]
     assert len(errors) == 1
     summary = errors[0]
-    assert "post-apply: failed at jellyfin, vm, log: " in summary
+    assert "post-apply: failed at Jellyfin, VM, log: " in summary
     assert summary.endswith(str(log))
     assert summary.count(str(log)) == 1
     assert "✓ manual done in " in captured.out

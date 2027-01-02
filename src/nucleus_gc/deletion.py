@@ -12,6 +12,7 @@ from pathlib import Path
 
 from nucleus.core import stream
 from nucleus.core.deletion import DELETION_TRANSPORTS
+from nucleus.core.identity import GC
 from nucleus_gc import console, context
 
 """Public API of this module."""
@@ -32,7 +33,7 @@ def remove(path: Path, *, recursive: bool = False) -> bool:
     completed = context.child(
         argv,
         display=stream.Display.LIVE,
-        label="gc",
+        label=GC.name,
         check=False,
     )
     return completed.ok
@@ -57,7 +58,7 @@ def remove_entries(paths: Sequence[Path]) -> tuple[int, tuple[Path, ...]]:
         completed = context.child(
             (executable, *flags, "--", *(str(path) for path in chunk)),
             display=stream.Display.LIVE,
-            label="gc",
+            label=GC.name,
             check=False,
         )
         if completed.returncode != 0:

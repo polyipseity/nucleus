@@ -91,7 +91,7 @@ def test_missing_registry_skips_the_step(
     assert logs.rotate_and_expire(tmp_path, options.Options(), sudo_prefix=()) == 0
     assert (
         capsys.readouterr().out
-        == "gc: services.json not found, skipping log rotation\n"
+        == "GC: services.json not found, skipping log rotation\n"
     )
 
 
@@ -266,7 +266,7 @@ def test_missing_schema_default_returns_failure(
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
     assert logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=()) == 1
     captured = capsys.readouterr()
-    assert "gc: error: maxSize default unreadable" in captured.err
+    assert "GC: error: maxSize default unreadable" in captured.err
     # WHY no fallback line: the step fails instead of rotating at a guessed size.
     assert "using the built-in" not in captured.err
 

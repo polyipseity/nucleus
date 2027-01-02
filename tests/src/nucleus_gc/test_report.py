@@ -66,10 +66,10 @@ def test_graveyard_reports_count_bytes_and_oldest(
     )
     graveyard.report()
     assert capsys.readouterr().out.splitlines() == [
-        f"gc: graveyard: {grave}",
-        "gc: entries: 3",
-        "gc: bytes: 12288",
-        f"gc: oldest: {grave / 'oldest'}",
+        f"GC: graveyard: {grave}",
+        "GC: entries: 3",
+        "GC: bytes: 12288",
+        f"GC: oldest: {grave / 'oldest'}",
     ]
 
 
@@ -102,10 +102,10 @@ def test_graveyard_absent_is_reported_empty(
     monkeypatch.setenv("RIP_GRAVEYARD", str(missing))
     graveyard.report()
     assert capsys.readouterr().out.splitlines() == [
-        f"gc: graveyard: {missing}",
-        "gc: entries: 0",
-        "gc: bytes: 0",
-        "gc: oldest: none",
+        f"GC: graveyard: {missing}",
+        "GC: entries: 0",
+        "GC: bytes: 0",
+        "GC: oldest: none",
     ]
 
 
@@ -117,10 +117,10 @@ def test_graveyard_defaults_to_the_user_root(
     monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path))
     graveyard.report()
     assert capsys.readouterr().out.splitlines() == [
-        f"gc: graveyard: {tmp_path / 'state' / 'rip' / 'graveyard'}",
-        "gc: entries: 0",
-        "gc: bytes: 0",
-        "gc: oldest: none",
+        f"GC: graveyard: {tmp_path / 'state' / 'rip' / 'graveyard'}",
+        "GC: entries: 0",
+        "GC: bytes: 0",
+        "GC: oldest: none",
     ]
 
 
@@ -138,13 +138,13 @@ def test_graveyard_report_totals_a_real_tree_and_removes_nothing(
     graveyard.report()
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 4
-    assert lines[0] == f"gc: graveyard: {grave}"
-    assert lines[1] == "gc: entries: 3"
-    assert lines[2].startswith("gc: bytes: ")
+    assert lines[0] == f"GC: graveyard: {grave}"
+    assert lines[1] == "GC: entries: 3"
+    assert lines[2].startswith("GC: bytes: ")
     # WHY the nested payload: the total has to come from a recursive walk, so a
     # report that sized only the top-level files would fall short of it.
-    assert int(lines[2].removeprefix("gc: bytes: ")) >= _NESTED_BYTES
-    assert lines[3] == f"gc: oldest: {grave / 'oldest.txt'}"
+    assert int(lines[2].removeprefix("GC: bytes: ")) >= _NESTED_BYTES
+    assert lines[3] == f"GC: oldest: {grave / 'oldest.txt'}"
     assert sorted(entry.name for entry in grave.iterdir()) == [
         "nested",
         "newer.txt",
@@ -164,8 +164,8 @@ def test_graveyard_fallback_counts_the_entries_under_the_root(
     monkeypatch.setenv("NUCLEUS_USER_ROOT", str(tmp_path))
     graveyard.report()
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == f"gc: graveyard: {grave}"
-    assert lines[1] == "gc: entries: 3"
+    assert lines[0] == f"GC: graveyard: {grave}"
+    assert lines[1] == "GC: entries: 3"
 
 
 def test_graveyard_du_failure_is_an_error(
@@ -272,4 +272,4 @@ def test_failed_removal_uses_the_live_stream(
     assert deletion.remove(tmp_path / "entry") is False
     assert recorded[0][0] == ("/bin/safe-rm", "-f", "--", str(tmp_path / "entry"))
     assert recorded[0][1]["display"] == stream.Display.LIVE
-    assert recorded[0][1]["label"] == "gc"
+    assert recorded[0][1]["label"] == "GC"

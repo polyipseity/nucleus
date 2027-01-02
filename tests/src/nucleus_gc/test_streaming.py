@@ -217,7 +217,7 @@ def test_gc_deletion_streams_large_removal(
     assert argv[:3] == ("/bin/safe-rm", "-r", "-f")
     assert argv[-1] == str(target)
     assert options["display"] is stream.Display.LIVE
-    assert options["label"] == "gc"
+    assert options["label"] == "GC"
     assert options["check"] is False
     assert "deletion-marker" in completed[0].stdout
 
@@ -240,7 +240,7 @@ def test_gc_cache_and_generation_commands_stream(
     )
     assert seen[0][0] == ("journalctl", "--vacuum-time=7d")
     assert seen[0][1]["display"] is stream.Display.LIVE
-    assert seen[0][1]["label"] == "gc"
+    assert seen[0][1]["label"] == "GC"
     assert "journal-marker" in completed[0].stdout
 
     # Cache cleanups must keep their status instead of collapsing it to zero.
@@ -257,7 +257,7 @@ def test_gc_cache_and_generation_commands_stream(
     monkeypatch.setattr(caches.Path, "home", lambda: root)
     assert caches.tool_caches()
     assert seen[1][0] == ("cargo-cache", "-r", "all")
-    assert seen[1][1]["label"] == "gc"
+    assert seen[1][1]["label"] == "GC"
     assert "cargo-cache gc exited 6" in err_buf.getvalue()
 
 
@@ -280,7 +280,7 @@ def test_gc_context_probes_stay_hidden(
     assert context.login_name() == "configured-user"
     assert captured[0]["display"] is stream.Display.HIDDEN
     assert captured[0]["reason"] is stream.HiddenReason.PROTOCOL
-    assert captured[0]["label"] == "gc"
+    assert captured[0]["label"] == "GC"
     assert "out" not in captured[0]
     assert "err" not in captured[0]
     assert out_buf.getvalue() == ""
@@ -307,7 +307,7 @@ def test_a_pipeline_child_streams_under_the_step_display_name(
         ),
     )
     assert steps.run_steps(tmp_path, _only(nix_gc=True)) == 0
-    assert seen[0]["label"] == "store gc"
+    assert seen[0]["label"] == "store GC"
     assert isinstance(seen[0]["progress"], Progress)
     assert isinstance(seen[0]["report"], stream.Report)
 

@@ -251,7 +251,7 @@ def test_the_count_line_reports_how_many_jobs_run(
         ),
         package=_PACKAGE,
     )
-    assert capsys.readouterr().out == ("post-activation-user-jobs: running 2 jobs\n")
+    assert capsys.readouterr().out == ("post-activation user jobs: running 2 jobs\n")
 
 
 def test_a_host_without_jobs_reports_it_and_succeeds(
@@ -260,7 +260,7 @@ def test_a_host_without_jobs_reports_it_and_succeeds(
     """An empty tuple reports the host has no job, succeeds, and resolves nothing."""
     post_activation.run((), package="a_package_that_is_not_importable")
     assert capsys.readouterr().out == (
-        "post-activation-user-jobs: no job for this host\n"
+        "post-activation user jobs: no job for this host\n"
     )
 
 
@@ -292,7 +292,7 @@ def test_the_count_line_is_the_only_line_a_hidden_stage_prints(
     quiet = capsys.readouterr().out
     assert [entry["module"] for entry in _records(records)] == [_LOUD, _LOUD]
     assert _LOUD_LINE in loud
-    assert quiet == "post-activation-user-jobs: running 1 job\n"
+    assert quiet == "post-activation user jobs: running 1 job\n"
 
 
 def test_declared_order_is_preserved(

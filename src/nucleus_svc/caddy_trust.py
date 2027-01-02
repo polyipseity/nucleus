@@ -16,14 +16,15 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import CADDY
 from nucleus.core.progress import Progress
 from nucleus_svc import console, context, supervisor
 
 """Public API of this module."""
 __all__ = ("NAME", "admin_address", "run")
 
-"""The step name the log line carries."""
-NAME = "caddy-trust"
+"""The step name the log line carries, the shared Caddy identity display name."""
+NAME = CADDY.name
 
 """How often the endpoint is asked whether the proxy is back."""
 _POLLS = 4
@@ -52,7 +53,7 @@ def run(
     """Trust the CA for ``user`` or ``sudo``, reporting one line and a status."""
     if len(argv) != 1 or argv[0] in ("-h", "--help") or argv[0] not in ("sudo", "user"):
         console.say(
-            "usage: caddy-trust {sudo|user}\n"
+            f"usage: {NAME} {{sudo|user}}\n"
             "  Trust the Caddy CA certificate for the current user or system-wide."
         )
         return 2 if argv and argv[0] not in ("-h", "--help") else 0

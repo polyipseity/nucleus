@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import NoReturn
 
 from nucleus.core import output, stream
-from nucleus.core.identity import Identity
+from nucleus.core.identity import GC, Identity
 from nucleus.core.output import Level
 from nucleus.core.progress import Progress
 
@@ -34,7 +34,7 @@ __all__ = (
 )
 
 """The label every line carries outside a step."""
-_PROGRAM = "gc"
+_PROGRAM = GC.name
 
 
 @dataclass(frozen=True, slots=True)

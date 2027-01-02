@@ -21,7 +21,7 @@ _APPLY = Identity("apply", "apply")
 _SWITCH = Identity("switch", "switch configuration")
 
 """The step identity a failed step prints."""
-_JELLYFIN = Identity("jellyfin", "jellyfin")
+_JELLYFIN = Identity("jellyfin", "Jellyfin")
 
 
 class FakeClock:
@@ -68,10 +68,10 @@ def test_a_failed_step_prints_a_cross_and_does_not_duplicate_detail(
     """A failed step prints one cross result line without repeating the detail."""
     with (
         pytest.raises(frames.StepFailure),
-        frames.Step(Identity("jellyfin", "jellyfin"), suppress=False) as step,
+        frames.Step(Identity("jellyfin", "Jellyfin"), suppress=False) as step,
     ):
         step.fail()
-    assert "jellyfin failed after" in capsys.readouterr().out
+    assert "Jellyfin failed after" in capsys.readouterr().out
 
 
 def test_a_step_failure_carries_its_detail_once(
@@ -85,7 +85,7 @@ def test_a_step_failure_carries_its_detail_once(
         step.fail("cannot sign in as operator")
     assert caught.value.detail == "cannot sign in as operator"
     out = capsys.readouterr().out
-    assert out.splitlines()[-1] == "✗ jellyfin cannot sign in as operator"
+    assert out.splitlines()[-1] == "✗ Jellyfin cannot sign in as operator"
 
 
 def test_a_suppressed_step_failure_prints_its_result_and_returns(
@@ -94,7 +94,7 @@ def test_a_suppressed_step_failure_prints_its_result_and_returns(
     """A step that suppresses its own failure prints the cross and lets the caller go on."""
     with frames.Step(_JELLYFIN, suppress=True) as step:
         step.fail()
-    assert "✗ jellyfin failed after" in capsys.readouterr().out
+    assert "✗ Jellyfin failed after" in capsys.readouterr().out
 
 
 def test_a_suppressed_step_still_propagates_other_exceptions(
@@ -106,7 +106,7 @@ def test_a_suppressed_step_still_propagates_other_exceptions(
         frames.Step(_JELLYFIN, suppress=True),
     ):
         raise RuntimeError("boom")
-    assert "✗ jellyfin failed after" in capsys.readouterr().out
+    assert "✗ Jellyfin failed after" in capsys.readouterr().out
 
 
 def test_a_phase_adopts_the_callers_progress_and_closes_it(

@@ -21,6 +21,7 @@ from nucleus.core import (
     stream,
     sudo,
 )
+from nucleus.core.identity import GC
 from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import console
 
@@ -91,7 +92,7 @@ def _login_from_child() -> str:
         ("id", "-un"),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.PROTOCOL,
-        label="gc",
+        label=GC.name,
         check=True,
     ).stdout.strip()
 

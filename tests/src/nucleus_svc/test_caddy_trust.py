@@ -84,7 +84,7 @@ def test_the_sudo_path_elevates_with_the_live_path(
         assert options["check"] is False
         assert options["display"] is stream.Display.HIDDEN
         assert options["reason"] is stream.HiddenReason.PROTOCOL
-        assert options["label"] == "caddy-trust"
+        assert options["label"] == "Caddy"
         seen.append(argv)
         return _Completed(True)
 

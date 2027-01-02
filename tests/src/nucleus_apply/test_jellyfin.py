@@ -248,7 +248,7 @@ def test_a_missing_sops_skips_the_sync(
     server = _Jellyfin()
     _patched(monkeypatch, server)
     jellyfin.sync(_checkout(tmp_path), wait=lambda _s: None)
-    assert "jellyfin: sops is not available, skipping sync" in capsys.readouterr().out
+    assert "Jellyfin: sops is not available, skipping sync" in capsys.readouterr().out
     assert server.calls == []
     assert secrets == []
 
@@ -504,7 +504,7 @@ def test_the_posix_reader_uses_sudo_only_after_a_permission_error(
     assert argv == ("sudo", "-n", "cat", str(pin_file))
     assert options["display"] is stream.Display.HIDDEN
     assert options["reason"] is stream.HiddenReason.SECRET
-    assert options["label"] == "jellyfin"
+    assert options["label"] == "Jellyfin"
     assert options["report"] is report
     assert options["stage"] == "post-apply"
     assert options["progress"] is progress

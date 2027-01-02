@@ -62,9 +62,9 @@ def test_absent_scripts_do_not_skip_a_step(
     ]
     out = capsys.readouterr().out
     assert "not found at" not in out
-    assert "ai: post-apply AI model sync" in out
-    assert "vm: post-apply VM config refresh: sync" in out
-    assert "gc: post-apply garbage collection" in out
+    assert "AI: post-apply AI model sync" in out
+    assert "VM: post-apply VM config refresh: sync" in out
+    assert "GC: post-apply garbage collection" in out
     assert "replica sync: skipping post-apply replica sync" in out
     assert "running" not in out
 
@@ -80,9 +80,9 @@ def test_a_failed_step_prints_one_cross_and_no_warning(
     assert outcome.failed == (stages.AI, stages.VM, stages.GC)
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert "✗ ai failed after " in captured.out
-    assert "✗ vm failed after " in captured.out
-    assert "✗ gc failed after " in captured.out
+    assert "✗ AI failed after " in captured.out
+    assert "✗ VM failed after " in captured.out
+    assert "✗ GC failed after " in captured.out
 
 
 def test_a_failed_vm_step_records_the_step_without_a_second_warning(
@@ -97,7 +97,7 @@ def test_a_failed_vm_step_records_the_step_without_a_second_warning(
     monkeypatch.setattr(post_apply, "_run_child", fail_vm)
     outcome = post_apply.run(tmp_path, vm_sync=True, ai_sync=False)
     assert outcome.ok is False
-    assert [step.name for step in outcome.failed] == ["vm"]
+    assert [step.name for step in outcome.failed] == ["VM"]
     assert "vm failed: nucleus vm sync" not in capsys.readouterr().err
 
 
@@ -113,7 +113,7 @@ def test_a_successful_post_apply_run_prints_one_result_per_step(
     assert outcome.ok is True
     assert outcome.failed == ()
     captured = capsys.readouterr()
-    for name in ("jellyfin", "ai", "replica sync", "vm", "gc"):
+    for name in ("Jellyfin", "AI", "replica sync", "VM", "GC"):
         assert captured.out.count(f"✓ {name} done in ") == 1
         assert f"✗ {name} failed after " not in captured.out
     assert captured.err == ""
@@ -143,10 +143,10 @@ def test_steps_run_in_order(
         command_argv(tmp_path / "src", "gc"),
     ]
     out = capsys.readouterr().out
-    assert "ai: post-apply AI model sync" in out
+    assert "AI: post-apply AI model sync" in out
     assert "replica sync: post-apply replica sync" in out
-    assert "vm: post-apply VM config refresh: sync" in out
-    assert "gc: post-apply garbage collection" in out
+    assert "VM: post-apply VM config refresh: sync" in out
+    assert "GC: post-apply garbage collection" in out
     assert "running" not in out
 
 
@@ -166,7 +166,7 @@ def test_vm_setup_replaces_the_sync_step(
         command_argv(tmp_path / "src", "gc"),
     ]
     out = capsys.readouterr().out
-    assert "vm: post-apply VM provisioning: setup" in out
+    assert "VM: post-apply VM provisioning: setup" in out
     assert "running" not in out
 
 
@@ -177,8 +177,8 @@ def test_disabled_syncs_report_their_flags(
     _script(tmp_path, "vm.sh")
     post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     out = capsys.readouterr().out
-    assert "ai: --no-ai-sync set, skipping post-apply model sync" in out
-    assert "vm: --no-vm-sync set, skipping post-apply VM config refresh" in out
+    assert "AI: --no-ai-sync set, skipping post-apply model sync" in out
+    assert "VM: --no-vm-sync set, skipping post-apply VM config refresh" in out
 
 
 def test_missing_tools_skip_the_sync(
@@ -240,11 +240,11 @@ def test_every_failed_step_carries_its_step_identity(
         stages.GC,
     )
     assert [step.name for step in outcome.failed] == [
-        "jellyfin",
-        "ai",
+        "Jellyfin",
+        "AI",
         "replica sync",
-        "vm",
-        "gc",
+        "VM",
+        "GC",
     ]
 
 
@@ -340,8 +340,8 @@ def test_each_post_apply_step_prints_its_result_line(
     outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     assert outcome.ok is True
     out = capsys.readouterr().out
-    assert "✓ jellyfin done in " in out
-    assert "✓ gc done in " in out
+    assert "✓ Jellyfin done in " in out
+    assert "✓ GC done in " in out
 
 
 def test_a_failed_post_apply_step_prints_a_cross_result(
@@ -355,8 +355,8 @@ def test_a_failed_post_apply_step_prints_a_cross_result(
     outcome = post_apply.run(tmp_path, ai_sync=True, vm_sync=True)
     assert outcome.ok is False
     out = capsys.readouterr().out
-    assert "✗ ai failed after " in out
-    assert "✗ gc failed after " in out
+    assert "✗ AI failed after " in out
+    assert "✗ GC failed after " in out
 
 
 def test_a_post_apply_step_gets_the_stage_progress(

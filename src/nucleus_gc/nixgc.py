@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from nucleus.core import fs, process, stream
+from nucleus.core.identity import GC
 from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import console, context
 
@@ -89,7 +90,7 @@ def collect_garbage(expiry: str) -> int:
         completed = context.child(
             (binary, "--delete-older-than", expiry),
             display=stream.Display.LIVE,
-            label="gc",
+            label=GC.name,
             merge=True,
             watch=watch,
             check=False,
@@ -208,7 +209,7 @@ def _filesystem(path: Path) -> str:
             ("findmnt", "-n", "-o", "FSTYPE", "-T", str(path)),
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.PROTOCOL,
-            label="gc",
+            label=GC.name,
             check=False,
         )
     except OSError:

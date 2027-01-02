@@ -63,7 +63,7 @@ def test_graveyard_reports_and_exits_zero(
     assert cli.main(_invocation("graveyard", "ignored")) == 2
     assert "unexpected argument 'ignored'" in capsys.readouterr().err
     assert cli.main(_invocation("graveyard")) == 0
-    assert capsys.readouterr().out == "gc: reported\n"
+    assert capsys.readouterr().out == "GC: reported\n"
 
 
 @pytest.mark.parametrize(
@@ -159,7 +159,7 @@ def test_cleanup_nix_dry_run(
     monkeypatch.setattr(artifacts, "nix_build_symlinks", scan)
     assert cli.main(_invocation("cleanup-nix", "--dry-run")) == 0
     assert seen == [(repo, True)]
-    assert capsys.readouterr().out == "gc: done\n"
+    assert capsys.readouterr().out == "GC: done\n"
 
 
 def test_cleanup_nix_returns_the_failed_symlink_count(
@@ -193,9 +193,9 @@ def test_sccache_subcommand_returns_the_unexpected_stop_status(
     assert cli.main(_invocation("sccache")) == 7
     captured = capsys.readouterr()
     assert (
-        "gc: error: sccache --stop-server exited 7, permission denied" in captured.err
+        "GC: error: sccache --stop-server exited 7, permission denied" in captured.err
     )
-    assert "gc: done" not in captured.out
+    assert "GC: done" not in captured.out
 
 
 def test_cleanup_nix_rejects_an_unknown_argument(
@@ -213,7 +213,7 @@ def test_preferences_is_macos_only(
     monkeypatch.setattr(context, "is_darwin", lambda: False)
     assert cli.main(_invocation("preferences", "com.example")) == 1
     assert (
-        capsys.readouterr().err == "gc: error: preferences subcommand is macOS-only\n"
+        capsys.readouterr().err == "GC: error: preferences subcommand is macOS-only\n"
     )
 
 
@@ -254,7 +254,7 @@ def test_unreported_error_writes_one_line(
 
     monkeypatch.setattr(context, "repository_root", fail)
     assert cli.main(_invocation("cleanup-nix", "--dry-run")) == 1
-    assert capsys.readouterr().err == "gc: error: no checkout here\n"
+    assert capsys.readouterr().err == "GC: error: no checkout here\n"
 
 
 def test_nonroot_gc_starts_one_session(
@@ -570,7 +570,7 @@ def test_missing_sudo_or_child_oserror_reports_without_a_traceback(
     assert cli.main(_invocation("nix-store")) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "gc: error: sudo: cannot execute\n"
+    assert captured.err == "GC: error: sudo: cannot execute\n"
     assert "Traceback" not in captured.err
     assert events == ["new", "start", "stop"]
 
@@ -618,7 +618,7 @@ def test_dispatch_oserror_reports_and_stops_the_started_session(
     monkeypatch.setattr(cli, "_dispatch", fail)
     assert cli.main(_invocation("nix-store")) == 1
     captured = capsys.readouterr()
-    assert captured.err == "gc: error: nix-env: not found\n"
+    assert captured.err == "GC: error: nix-env: not found\n"
     assert "Traceback" not in captured.err
     assert events == ["new", "start", "stop"]
 
@@ -809,7 +809,7 @@ def test_interactive_session_auth_failure_reports_the_detail(
     assert cli.main(_invocation("nix-store")) == 1
     assert (
         capsys.readouterr().err
-        == "gc: error: sudo -v failed with status 1: a password is required\n"
+        == "GC: error: sudo -v failed with status 1: a password is required\n"
     )
 
 
@@ -839,4 +839,4 @@ def test_pipeline_prints_step_names_and_an_elapsed_done_line(
             )
         )
     assert positions == sorted(positions)
-    assert lines[-1].startswith("gc: done in ")
+    assert lines[-1].startswith("GC: done in ")

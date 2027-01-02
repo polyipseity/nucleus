@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 from nucleus.core import stream
+from nucleus.core.identity import GC
 from nucleus_gc import console, context
 
 """Public API of this module."""
@@ -48,7 +49,7 @@ def _kilobytes(path: Path) -> int:
         ("du", "-sk", str(path)),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.PROTOCOL,
-        label="gc",
+        label=GC.name,
         check=False,
     )
     if not completed.ok:

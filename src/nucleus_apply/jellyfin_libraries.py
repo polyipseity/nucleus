@@ -16,13 +16,13 @@ from typing import cast
 from nucleus.core import output
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_apply import jellyfin_accounts
+from nucleus_apply import jellyfin_accounts, stages
 
 """Public API of this module."""
 __all__ = ("Library", "provision_libraries")
 
-"""The command name every line reports under."""
-_COMMAND = "jellyfin library"
+"""The Jellyfin identity display name every line reports under."""
+_COMMAND = stages.JELLYFIN.name
 
 """The image kinds the options payload carries, in declaration order."""
 _IMAGE_KINDS = ("Backdrop", "Logo", "Primary")

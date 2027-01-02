@@ -70,10 +70,12 @@ def test_the_roster_is_the_exact_ordered_steps() -> None:
     assert tuple(step.identity.id for step in steps.GC_STEPS) == EXPECTED
 
 
-def test_every_display_name_is_a_lower_case_display_name() -> None:
-    """Each step name is lower case and names one distinct step."""
-    names = tuple(step.identity.name for step in steps.GC_STEPS)
-    assert all(name == name.lower() for name in names)
+def test_every_display_name_is_a_natural_casing_display_name() -> None:
+    """Each step identity passes the canonical validator and names one distinct step."""
+    identities = tuple(step.identity for step in steps.GC_STEPS)
+    for identity in identities:
+        assert Identity(identity.id, identity.name) == identity
+    names = tuple(identity.name for identity in identities)
     assert len(set(names)) == len(names)
 
 
@@ -107,7 +109,7 @@ def test_a_disabled_flag_skips_its_step(
         "user pass: not applicable (not the root scheduler)"
         in captured.out.splitlines()
     )
-    assert captured.out.splitlines()[-1].startswith("gc: done in ")
+    assert captured.out.splitlines()[-1].startswith("GC: done in ")
 
 
 def test_existing_skip_wording_keeps_the_step_label(
@@ -151,8 +153,8 @@ def test_scoop_reports_not_applicable_off_windows(
     monkeypatch.setattr(context, "is_windows", lambda: False)
     assert steps.run_steps(tmp_path, _options(scoop_gc=True)) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert "scoop: not applicable (Windows only)" in lines
-    assert not any(line.startswith(("✓ scoop", "✗ scoop")) for line in lines)
+    assert "Scoop: not applicable (Windows only)" in lines
+    assert not any(line.startswith(("✓ Scoop", "✗ Scoop")) for line in lines)
 
 
 def test_a_failing_step_does_not_stop_later_steps(
@@ -174,13 +176,13 @@ def test_a_failing_step_does_not_stop_later_steps(
     assert later == ["7d"]
     captured = capsys.readouterr()
     lines = captured.out.splitlines()
-    assert "✗ vm artifacts vm-artifacts exited 2" in lines
+    assert "✗ VM artifacts vm-artifacts exited 2" in lines
     assert "✗ logs logs exited 3" in lines
     assert any(line.startswith("✓ journald done in ") for line in lines)
     assert captured.err.splitlines()[-1] == (
-        "gc: error: failed steps: vm artifacts, logs"
+        "GC: error: failed steps: VM artifacts, logs"
     )
-    assert "gc: done" not in captured.out
+    assert "GC: done" not in captured.out
 
 
 def test_any_failed_step_exits_one_not_the_child_status(
@@ -237,7 +239,7 @@ def test_dry_run_lists_every_step_name_in_order(
         )
     assert positions == sorted(positions)
     assert len(set(positions)) == len(EXPECTED)
-    assert lines[-1].startswith("gc: done in ")
+    assert lines[-1].startswith("GC: done in ")
 
 
 def test_a_silent_child_heartbeats_under_the_step_name(
@@ -319,4 +321,4 @@ def test_a_silent_child_heartbeats_under_the_step_name(
         f"\r\x1b[K{frame} journald" in written for frame in output.UTF8_GLYPHS.spinner
     )
     assert "✓ journald done in " in written
-    assert "gc: done in " in written
+    assert "GC: done in " in written

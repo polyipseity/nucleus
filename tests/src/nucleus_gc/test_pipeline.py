@@ -88,7 +88,7 @@ def _run(*arguments: str) -> int:
 
 def _done_line(lines: list[str]) -> bool:
     """Return whether the final line is the elapsed closing ``done`` line."""
-    return lines[-1].startswith("gc: done in ")
+    return lines[-1].startswith("GC: done in ")
 
 
 def _seed_tool_caches(home: Path) -> tuple[Path, ...]:
@@ -180,7 +180,7 @@ def test_scoop_flag_reports_that_it_did_nothing(
     assert _run(*DISABLE, "--dry-run") == 0
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert "scoop: not applicable (--no-scoop-gc)" in captured.out.splitlines()
+    assert "Scoop: not applicable (--no-scoop-gc)" in captured.out.splitlines()
 
 
 def test_dry_run_names_every_step_in_order(
@@ -202,12 +202,12 @@ def test_dry_run_names_every_step_in_order(
     assert seen == [True]
     lines = capsys.readouterr().out.splitlines()
     assert [line for line in lines if "[dry-run]" in line] == [
-        "nix artifacts: [dry-run] would remove stale Nix build result symlinks",
-        "store gc: [dry-run] would run nix-collect-garbage --delete-older-than 7d",
+        "Nix artifacts: [dry-run] would remove stale Nix build result symlinks",
+        "store GC: [dry-run] would run nix-collect-garbage --delete-older-than 7d",
         "wallpapers: [dry-run] would remove stale wallpapers",
         "tool caches: [dry-run] would clear tool caches",
         "git cache: [dry-run] would remove stale .git cache/state files in ~/dev",
-        "ai models: [dry-run] would gc stale Ollama models",
+        "AI models: [dry-run] would gc stale Ollama models",
         "sccache: [dry-run] would clear sccache cache",
         "logs: [dry-run] would rotate managed logs",
         "journald: [dry-run] would vacuum journald logs older than 7d",
@@ -233,13 +233,13 @@ def test_failed_steps_are_summarised_and_exit_nonzero(
     assert _run(*arguments) == 1
     captured = capsys.readouterr()
     assert captured.err.splitlines() == [
-        "gc: error: failed steps: store gc, vm artifacts, logs",
+        "GC: error: failed steps: store GC, VM artifacts, logs",
     ]
     lines = captured.out.splitlines()
-    assert "✗ store gc nix-collect-garbage exited 1, expiry 7d" in lines
-    assert "✗ vm artifacts vm-artifacts exited 2" in lines
+    assert "✗ store GC nix-collect-garbage exited 1, expiry 7d" in lines
+    assert "✗ VM artifacts vm-artifacts exited 2" in lines
     assert "✗ logs logs exited 3" in lines
-    assert "gc: done" not in captured.out
+    assert "GC: done" not in captured.out
 
 
 def test_user_only_pass_skips_root_steps(
@@ -328,8 +328,8 @@ def test_root_scheduler_records_a_failed_user_pass(
     assert _run(*arguments) == 1
     captured = capsys.readouterr()
     assert "✗ user pass user pass exited 5" in captured.out.splitlines()
-    assert captured.err.splitlines() == ["gc: error: failed steps: user pass"]
-    assert "gc: done" not in captured.out
+    assert captured.err.splitlines() == ["GC: error: failed steps: user pass"]
+    assert "GC: done" not in captured.out
 
 
 def test_system_expiry_failure_is_recorded(
@@ -349,7 +349,7 @@ def test_system_expiry_failure_is_recorded(
     captured = capsys.readouterr()
     assert "✗ system generations nix-env exited 4" in captured.out.splitlines()
     assert captured.err.splitlines() == [
-        "gc: error: failed steps: system generations",
+        "GC: error: failed steps: system generations",
     ]
 
 
@@ -466,7 +466,7 @@ def test_home_manager_expiry_failure_is_recorded(
     captured = capsys.readouterr()
     assert "✗ home generations nix-env exited 4" in captured.out.splitlines()
     assert captured.err.splitlines() == [
-        "gc: error: failed steps: home generations",
+        "GC: error: failed steps: home generations",
     ]
 
 
@@ -518,8 +518,8 @@ def test_ollama_failure_fails_its_step(
     arguments = tuple(token for token in DISABLE if token != "--no-ollama-gc")
     assert _run(*arguments) == 1
     captured = capsys.readouterr()
-    assert "✗ ai models ai sync exited 7" in captured.out.splitlines()
-    assert captured.err.splitlines() == ["gc: error: failed steps: ai models"]
+    assert "✗ AI models ai sync exited 7" in captured.out.splitlines()
+    assert captured.err.splitlines() == ["GC: error: failed steps: AI models"]
     assert "done" not in captured.out
 
 
@@ -534,7 +534,7 @@ def test_duperemove_failure_is_summarised(
     arguments = tuple(token for token in DISABLE if token != "--no-duperemove-gc")
     assert _run(*arguments) == 1
     assert capsys.readouterr().err.splitlines()[-1] == (
-        "gc: error: failed steps: store dedupe"
+        "GC: error: failed steps: store dedupe"
     )
 
 
@@ -576,7 +576,7 @@ def test_cargo_cache_failure_fails_its_step_and_later_steps_run(
     captured = capsys.readouterr()
     assert "tool caches: error: cargo-cache gc exited 2" in captured.err.splitlines()
     assert any(line.startswith("✗ tool caches ") for line in captured.out.splitlines())
-    assert captured.err.splitlines()[-1] == "gc: error: failed steps: tool caches"
+    assert captured.err.splitlines()[-1] == "GC: error: failed steps: tool caches"
 
 
 def test_bun_cache_survivors_fail_its_step_with_count_and_directory(
@@ -613,7 +613,7 @@ def test_bun_cache_survivors_fail_its_step_with_count_and_directory(
         in captured.err.splitlines()
     )
     assert "✗ tool caches cache cleanup recorded 1 failure" in captured.out.splitlines()
-    assert captured.err.splitlines()[-1] == "gc: error: failed steps: tool caches"
+    assert captured.err.splitlines()[-1] == "GC: error: failed steps: tool caches"
 
 
 def test_journald_failure_fails_its_step_and_later_steps_run(
@@ -644,8 +644,8 @@ def test_journald_failure_fails_its_step_and_later_steps_run(
     captured = capsys.readouterr()
     lines = captured.out.splitlines()
     assert "✗ journald journalctl exited 5" in lines
-    assert any(line.startswith("✓ scoop done in ") for line in lines)
-    assert captured.err.splitlines()[-1] == "gc: error: failed steps: journald"
+    assert any(line.startswith("✓ Scoop done in ") for line in lines)
+    assert captured.err.splitlines()[-1] == "GC: error: failed steps: journald"
 
 
 def test_ai_sync_failure_fails_its_step_and_later_steps_run(
@@ -667,9 +667,9 @@ def test_ai_sync_failure_fails_its_step_and_later_steps_run(
     assert later == ["sccache"]
     captured = capsys.readouterr()
     lines = captured.out.splitlines()
-    assert "✗ ai models ai sync exited 7" in lines
+    assert "✗ AI models ai sync exited 7" in lines
     assert any(line.startswith("✓ sccache done in ") for line in lines)
-    assert captured.err.splitlines()[-1] == "gc: error: failed steps: ai models"
+    assert captured.err.splitlines()[-1] == "GC: error: failed steps: AI models"
 
 
 def test_scoop_cleanup_failure_fails_its_step(
@@ -684,8 +684,8 @@ def test_scoop_cleanup_failure_fails_its_step(
     arguments = tuple(token for token in DISABLE if token != "--no-scoop-gc")
     assert _run(*arguments) == 1
     captured = capsys.readouterr()
-    assert "✗ scoop scoop cleanup exited with code 9" in captured.out.splitlines()
-    assert captured.err.splitlines()[-1] == "gc: error: failed steps: scoop"
+    assert "✗ Scoop scoop cleanup exited with code 9" in captured.out.splitlines()
+    assert captured.err.splitlines()[-1] == "GC: error: failed steps: Scoop"
 
 
 def test_expected_stopped_sccache_server_prints_no_error(
@@ -766,7 +766,7 @@ def test_sccache_stop_server_unexpected_status_fails_its_step(
         in captured.err.splitlines()
     )
     assert "✗ sccache sccache gc exited 1" in captured.out.splitlines()
-    assert captured.err.splitlines()[-1] == "gc: error: failed steps: sccache"
+    assert captured.err.splitlines()[-1] == "GC: error: failed steps: sccache"
 
 
 def test_log_schema_read_failure_fails_its_step_and_later_steps_run(
@@ -794,7 +794,7 @@ def test_log_schema_read_failure_fails_its_step_and_later_steps_run(
         line.startswith("logs: error: maxSize default unreadable")
         for line in captured.err.splitlines()
     )
-    assert captured.err.splitlines()[-1] == "gc: error: failed steps: logs"
+    assert captured.err.splitlines()[-1] == "GC: error: failed steps: logs"
 
 
 def test_failed_user_pass_fails_its_step_and_later_steps_run(
@@ -816,7 +816,7 @@ def test_failed_user_pass_fails_its_step_and_later_steps_run(
     lines = captured.out.splitlines()
     assert "✗ user pass user pass exited 5" in lines
     assert any(line.startswith("✓ journald done in ") for line in lines)
-    assert captured.err.splitlines()[-1] == "gc: error: failed steps: user pass"
+    assert captured.err.splitlines()[-1] == "GC: error: failed steps: user pass"
 
 
 def test_failed_wallpaper_removal_fails_its_step_and_later_steps_run(
@@ -852,4 +852,4 @@ def test_failed_wallpaper_removal_fails_its_step_and_later_steps_run(
     assert (
         "✗ wallpapers failed to remove 1 stale wallpaper" in captured.out.splitlines()
     )
-    assert captured.err.splitlines()[-1] == "gc: error: failed steps: wallpapers"
+    assert captured.err.splitlines()[-1] == "GC: error: failed steps: wallpapers"

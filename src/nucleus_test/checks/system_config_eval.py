@@ -37,7 +37,7 @@ _ID = "system-config-eval"
 _NUMBER = 4
 
 """The step's display name."""
-_NAME = "System config eval and dry-run"
+_NAME = "system config eval and dry-run"
 
 """WHY 2.0: the dry run inspects the graph without building closures, and a cold
 eval-cache miss on this host already exceeded 120 s, so the 600 s base is tight

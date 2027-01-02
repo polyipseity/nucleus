@@ -92,7 +92,7 @@ def test_cargo_cache_failure_returns_failure(
     )
     assert caches.tool_caches() == 1
     captured = capsys.readouterr()
-    assert "gc: error: cargo-cache gc exited 2" in captured.err
+    assert "GC: error: cargo-cache gc exited 2" in captured.err
     assert "warning:" not in captured.err
 
 
@@ -171,7 +171,7 @@ def test_failed_removal_warns_with_the_label(
     assert caches.tool_caches() == 1
     captured = capsys.readouterr()
     assert (
-        f"gc: error: failed to clear bun install cache at '{cache}', "
+        f"GC: error: failed to clear bun install cache at '{cache}', "
         "1 of 1 entries not confirmed removed, remaining: bun-entry" in captured.err
     )
     assert "warning:" not in captured.err
@@ -204,7 +204,7 @@ def test_a_failed_sccache_clear_reports_an_error(
     assert caches.sccache() == 1
     captured = capsys.readouterr()
     assert (
-        f"gc: error: failed to clear sccache cache at '{cache}', "
+        f"GC: error: failed to clear sccache cache at '{cache}', "
         "1 of 1 entries not confirmed removed, remaining: entry" in captured.err
     )
     assert "warning:" not in captured.err
@@ -235,7 +235,7 @@ def test_sccache_clears_every_entry_including_dotfiles(
     assert stopped[0][1]["display"] is stream.Display.HIDDEN
     assert stopped[0][1]["reason"] is stream.HiddenReason.PROTOCOL
     assert set(removal.paths) == {visible, hidden}
-    assert capsys.readouterr().out == "gc: sccache: clearing cache\n"
+    assert capsys.readouterr().out == "GC: sccache: clearing cache\n"
 
 
 @pytest.mark.parametrize("status", (1, 2))
@@ -292,7 +292,7 @@ def test_sccache_stop_server_unexpected_status_fails(
     assert caches.sccache() == 1
     captured = capsys.readouterr()
     assert (
-        "gc: error: sccache --stop-server exited 1, permission denied" in captured.err
+        "GC: error: sccache --stop-server exited 1, permission denied" in captured.err
     )
     assert removal.calls == []
 
@@ -425,7 +425,7 @@ def test_unset_local_app_data_fails_sccache_without_aborting(
     )
     assert caches.sccache() == 1
     assert (
-        "gc: error: LOCALAPPDATA is unset, cannot locate the sccache cache"
+        "GC: error: LOCALAPPDATA is unset, cannot locate the sccache cache"
         in capsys.readouterr().err
     )
 
@@ -441,7 +441,7 @@ def test_windows_unset_local_app_data_fails_tool_caches(
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     assert caches.tool_caches() == 1
     assert (
-        "gc: error: LOCALAPPDATA is unset, cannot locate the platform cache root"
+        "GC: error: LOCALAPPDATA is unset, cannot locate the platform cache root"
         in capsys.readouterr().err
     )
 
@@ -495,8 +495,8 @@ def test_scoop_runs_the_shim_cleanup_and_returns_its_status(
     monkeypatch.setattr(caches.stream, "run", _run)
     assert caches.scoop() == 0
     captured = capsys.readouterr()
-    assert "gc: cleaning scoop cache...\n" in captured.out
-    assert "gc: running" not in captured.out
+    assert "GC: cleaning scoop cache...\n" in captured.out
+    assert "GC: running" not in captured.out
     assert captured.err == ""
     assert recorded[0][0] == (str(shims / "scoop.cmd"), "cleanup", "*")
     assert recorded[0][1]["PATH"].startswith(str(shims))
@@ -525,7 +525,7 @@ def test_scoop_unset_userprofile_returns_failure(
     monkeypatch.delenv("USERPROFILE", raising=False)
     assert caches.scoop() == 1
     assert (
-        "gc: error: USERPROFILE is unset, cannot locate the Scoop shims"
+        "GC: error: USERPROFILE is unset, cannot locate the Scoop shims"
         in capsys.readouterr().err
     )
 
@@ -559,7 +559,7 @@ def test_cargo_cache_prints_only_the_last_summary_block(
     assert caches.tool_caches() == 0
     out = capsys.readouterr().out
     assert out.count("cargo cache") == 1
-    assert "gc: cargo cache cleared, 0 B remains" in out
+    assert "GC: cargo cache cleared, 0 B remains" in out
     assert "cargo cache:" not in out
     argv, options = seen[0]
     assert argv == ("cargo-cache", "-r", "all")
@@ -585,4 +585,4 @@ def test_cargo_cache_missing_summary_is_a_failure(
     assert caches.tool_caches() == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "gc: error: cargo-cache reported no cache summary" in captured.err
+    assert "GC: error: cargo-cache reported no cache summary" in captured.err

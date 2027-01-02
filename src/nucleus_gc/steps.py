@@ -14,7 +14,7 @@ from types import MappingProxyType
 
 from nucleus.core import frames, stream, sudo
 from nucleus.core.command import command_argv
-from nucleus.core.identity import Identity
+from nucleus.core.identity import GC, Identity
 from nucleus.core.progress import Progress
 from nucleus_gc import (
     artifacts,
@@ -38,9 +38,6 @@ __all__ = (
     "run_steps",
 )
 
-"""The shared identity of the whole pipeline's progress."""
-_GC = Identity("gc", "gc")
-
 """The identity of the system generation expiry step."""
 _SYSTEM_GENERATIONS = Identity("system-generations", "system generations")
 
@@ -48,10 +45,10 @@ _SYSTEM_GENERATIONS = Identity("system-generations", "system generations")
 _HOME_GENERATIONS = Identity("home-generations", "home generations")
 
 """The identity of the nix artifact cleanup step."""
-_NIX_ARTIFACTS = Identity("nix-artifacts", "nix artifacts")
+_NIX_ARTIFACTS = Identity("nix-artifacts", "Nix artifacts")
 
 """The identity of the Nix store garbage collection step."""
-_STORE_GC = Identity("store-gc", "store gc")
+_STORE_GC = Identity("store-gc", "store GC")
 
 """The identity of the store deduplication step."""
 _STORE_DEDUPE = Identity("store-dedupe", "store dedupe")
@@ -69,13 +66,13 @@ _TOOL_CACHES = Identity("tool-caches", "tool caches")
 _GIT_CACHE = Identity("git-cache", "git cache")
 
 """The identity of the AI model cleanup step."""
-_AI_MODELS = Identity("ai-models", "ai models")
+_AI_MODELS = Identity("ai-models", "AI models")
 
 """The identity of the sccache cleanup step."""
 _SCCACHE = Identity("sccache", "sccache")
 
 """The identity of the VM artifact cleanup step."""
-_VM_ARTIFACTS = Identity("vm-artifacts", "vm artifacts")
+_VM_ARTIFACTS = Identity("vm-artifacts", "VM artifacts")
 
 """The identity of the log cleanup step."""
 _LOGS = Identity("logs", "logs")
@@ -84,7 +81,7 @@ _LOGS = Identity("logs", "logs")
 _JOURNALD = Identity("journald", "journald")
 
 """The identity of the scoop cleanup step."""
-_SCOOP = Identity("scoop", "scoop")
+_SCOOP = Identity("scoop", "Scoop")
 
 """The steps only the root scheduler runs."""
 _ROOT_SCHEDULER_STEPS = frozenset({_STORE_DEDUPE.id, _USER_PASS.id})
@@ -514,7 +511,7 @@ def run_steps(
     root_scheduler = (
         not user_only and context.is_root() and bool(os.environ.get("NUCLEUS_USERNAME"))
     )
-    progress = Progress(_GC, live=True)
+    progress = Progress(GC, live=True)
     report = stream.Report(frozenset(step.identity.id for step in GC_STEPS), None)
     ctx = StepContext(
         root=root,

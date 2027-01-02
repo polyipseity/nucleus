@@ -35,7 +35,7 @@ def test_dry_run_names_each_symlink_and_its_origin(
     out = capsys.readouterr().out.splitlines()
     assert removal.calls == []
     assert out[0] == (
-        f"gc: [dry-run] would remove stale Nix build symlink: {tree / 'result'} -> "
+        f"GC: [dry-run] would remove stale Nix build symlink: {tree / 'result'} -> "
         "/nix/store/aaaa-one"
     )
     assert "Run 'nucleus gc cleanup-nix' or 'rm" in out[1]
@@ -58,7 +58,7 @@ def test_real_run_reports_each_removal(
     artifacts.nix_build_symlinks(tree, dry_run=False)
     out = capsys.readouterr().out
     assert (
-        f"gc: removed stale Nix build symlink: {tree / 'result'} -> /nix/store/aaaa-one"
+        f"GC: removed stale Nix build symlink: {tree / 'result'} -> /nix/store/aaaa-one"
         in out
     )
 
@@ -66,7 +66,7 @@ def test_real_run_reports_each_removal(
 def test_empty_scan_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """A dry run with nothing to do says so instead of printing nothing."""
     artifacts.nix_build_symlinks(tmp_path, dry_run=True)
-    assert capsys.readouterr().out == "gc: no stale Nix build artifacts found.\n"
+    assert capsys.readouterr().out == "GC: no stale Nix build artifacts found.\n"
 
 
 def test_failed_removal_is_an_error(
@@ -76,7 +76,7 @@ def test_failed_removal_is_an_error(
     removal.result = False
     assert artifacts.nix_build_symlinks(tree, dry_run=False) == 3
     captured = capsys.readouterr()
-    assert "gc: error: failed to remove stale Nix build symlink" in captured.err
+    assert "GC: error: failed to remove stale Nix build symlink" in captured.err
     assert "removed stale Nix build symlink" not in captured.out
 
 
@@ -97,10 +97,10 @@ def test_failed_symlink_removal_fails_its_step_and_later_steps_run(
     assert later == ["7d"]
     captured = capsys.readouterr()
     assert (
-        "✗ nix artifacts failed to remove 3 stale Nix build symlinks"
+        "✗ Nix artifacts failed to remove 3 stale Nix build symlinks"
         in captured.out.splitlines()
     )
-    assert captured.err.splitlines()[-1] == ("gc: error: failed steps: nix artifacts")
+    assert captured.err.splitlines()[-1] == ("GC: error: failed steps: Nix artifacts")
 
 
 @pytest.fixture
@@ -159,7 +159,7 @@ def test_vm_step_refuses_a_manifest_without_vms(
     (vm_repo / "src" / "nucleus_vm" / "manifests" / "VMs.json").write_text("{}")
     assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=False) == 1
     captured = capsys.readouterr()
-    assert "gc: error: " in captured.err
+    assert "GC: error: " in captured.err
     assert "no 'VMs' array" in captured.err
 
 
@@ -181,7 +181,7 @@ def test_vm_step_failed_packer_removal_returns_failure(
         ),
     )
     assert artifacts.vm_artifacts(vm_repo, dry_run=False, data=False) == 1
-    assert "gc: error: failed to remove temporary VM Packer directory" in (
+    assert "GC: error: failed to remove temporary VM Packer directory" in (
         capsys.readouterr().err
     )
 

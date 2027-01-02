@@ -196,7 +196,7 @@ def test_install_host_keys_reports_a_registration_failure(
     with pytest.raises(ApplyError) as raised:
         preflight.install_host_keys(tmp_path, prefix=sudo.SUDO_PREFIX)
     assert raised.value.code == 1
-    assert capsys.readouterr().err == "sops: error: ssh-to-age failed\n"
+    assert capsys.readouterr().err == "SOPS: error: ssh-to-age failed\n"
 
 
 def test_a_failed_generation_ends_the_run(

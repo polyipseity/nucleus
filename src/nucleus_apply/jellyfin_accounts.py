@@ -21,6 +21,7 @@ from typing import cast
 from nucleus.core import jsonio, output
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
+from nucleus_apply import stages
 
 """Public API of this module."""
 __all__ = (
@@ -42,8 +43,8 @@ __all__ = (
     "within",
 )
 
-"""The command name every line reports under."""
-_COMMAND = "jellyfin"
+"""The Jellyfin identity display name every line reports under."""
+_COMMAND = stages.JELLYFIN.name
 
 """The default client identity unless a caller names another."""
 _AUTHORIZATION = (

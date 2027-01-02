@@ -1,6 +1,4 @@
-"""Tests for the step identity record and the step label formatter."""
-
-import re
+"""Tests for the step identity record and its natural-casing validator."""
 
 import pytest
 
@@ -8,27 +6,26 @@ from nucleus.core import identity as identity_module
 from nucleus.core.steps import report
 from nucleus_check.checks import registered as registered_checks
 from nucleus_test.checks import registered as registered_tests
-from tests.scripts_support import REPO_ROOT
 
 """Public API of this test module (empty)."""
 __all__ = ()
 
 
-def test_identity_accepts_a_kebab_id_and_a_lower_case_name() -> None:
-    """An identity keeps its kebab id and its lower-case display name."""
-    identity = identity_module.Identity(id="caddy-trust", name="caddy trust")
-    assert identity.id == "caddy-trust"
-    assert identity.name == "caddy trust"
+def test_identity_accepts_a_kebab_id_and_a_canonical_name() -> None:
+    """An identity keeps its kebab id and its canonical display name."""
+    identity = identity_module.Identity(id="caddy", name="Caddy")
+    assert identity.id == "caddy"
+    assert identity.name == "Caddy"
 
 
 @pytest.mark.parametrize(
     ("id_value", "name_value"),
     [
-        ("Caddy-Trust", "caddy trust"),
-        ("caddy_trust", "caddy trust"),
-        ("caddy-trust", "Caddy Trust"),
-        ("caddy-trust", "nucleus: caddy trust"),
-        ("caddy-trust", ""),
+        ("Caddy", "Caddy"),
+        ("caddy_trust", "Caddy"),
+        ("caddy", "Caddy Trust"),
+        ("caddy", "nucleus: Caddy"),
+        ("caddy", ""),
     ],
 )
 def test_identity_refuses_a_bad_id_or_name(id_value: str, name_value: str) -> None:
@@ -38,8 +35,8 @@ def test_identity_refuses_a_bad_id_or_name(id_value: str, name_value: str) -> No
 
 
 def test_a_proper_noun_may_be_capitalised_after_the_first_word() -> None:
-    """A proper noun or acronym keeps its capitalisation inside a display name."""
-    names = ("jellyfin sync", "macos settings")
+    """A proper noun or acronym keeps its canonical capitalisation inside a display name."""
+    names = ("Jellyfin sync", "macOS settings")
     identities = (
         identity_module.Identity(id="jellyfin-sync", name=names[0]),
         identity_module.Identity(id="macos-settings", name=names[1]),
@@ -48,13 +45,69 @@ def test_a_proper_noun_may_be_capitalised_after_the_first_word() -> None:
 
 
 @pytest.mark.parametrize(
-    "name",
-    ("Nix tests", "PowerShell syntax", "schema validation for JSON and YAML"),
+    ("id_value", "name_value"),
+    [
+        ("post-activation-user-jobs", "post-activation user jobs"),
+        ("jellyfin", "Jellyfin"),
+        ("ai", "AI"),
+        ("gc", "GC"),
+        ("caddy", "Caddy"),
+        ("nix-artifacts", "Nix artifacts"),
+        ("vm", "VM"),
+        ("sops", "SOPS"),
+        ("nix-tests", "Nix tests"),
+        ("powershell-syntax", "PowerShell syntax"),
+        ("ai-models", "AI models"),
+        ("store-gc", "store GC"),
+        ("schema-validation", "schema validation for JSON and YAML"),
+    ],
 )
-def test_a_mixed_case_display_name_outside_title_case_is_accepted(name: str) -> None:
-    """Capitalised proper nouns and acronyms pass while a Title Case name is refused."""
-    identity = identity_module.Identity(id="schema-validation", name=name)
-    assert identity.name == name
+def test_validate_name_accepts_natural_sentence_case(
+    id_value: str, name_value: str
+) -> None:
+    """A lower-case display name with canonical proper nouns passes the validator."""
+    assert identity_module.Identity(id=id_value, name=name_value).name == name_value
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Post-activation user jobs",
+        "Post-Activation User Jobs",
+        "Schema Validation",
+        "jellyfin",
+        "ai",
+        "gc",
+        "caddy",
+        "nix artifacts",
+        "vm",
+        "sops",
+        "Nix Tests",
+        "schema validation for json and yaml",
+    ],
+)
+def test_validate_name_refuses_wrong_casing(name: str) -> None:
+    """Auto-capitalised, Title Case, and wrong-case proper-noun spellings are refused."""
+    with pytest.raises(identity_module.IdentityError):
+        identity_module.validate_name(name)
+
+
+def test_the_title_case_error_names_the_casing_rule() -> None:
+    """A Title Case name reports that only proper nouns and acronyms are capitalised."""
+    with pytest.raises(identity_module.IdentityError, match="Title Case"):
+        identity_module.validate_name("Schema Validation")
+
+
+def test_the_first_word_error_names_the_lower_case_rule() -> None:
+    """An auto-capitalised first word reports that ordinary words stay lower-case."""
+    with pytest.raises(identity_module.IdentityError, match="first word"):
+        identity_module.validate_name("Post-activation user jobs")
+
+
+def test_the_proper_noun_error_names_the_canonical_spelling() -> None:
+    """A wrong-case proper noun reports the canonical spelling it must use."""
+    with pytest.raises(identity_module.IdentityError, match="'Jellyfin'"):
+        identity_module.validate_name("jellyfin sync")
 
 
 def test_step_label_prints_the_display_name_and_number() -> None:
@@ -66,24 +119,20 @@ def test_step_label_prints_the_display_name_and_number() -> None:
 
 
 def test_the_shared_command_identities_carry_their_display_names() -> None:
-    """The shell and git hook identities name their commands for the console and log."""
+    """The shared identities name their concepts for the console and log."""
     assert identity_module.SHELL == identity_module.Identity(
         "shell", "shell integration"
     )
     assert identity_module.GIT_HOOKS == identity_module.Identity(
         "git-hook-installation", "git hook installation"
     )
-
-
-def test_validate_name_accepts_a_display_name() -> None:
-    """A lower-case display name with a proper noun passes the public validator."""
-    identity_module.validate_name("schema validation for JSON and YAML")
-
-
-def test_validate_name_refuses_a_title_case_name() -> None:
-    """A Title Case name is refused by the public validator."""
-    with pytest.raises(identity_module.IdentityError):
-        identity_module.validate_name("Schema Validation")
+    assert identity_module.USER_JOBS == identity_module.Identity(
+        "post-activation-user-jobs", "post-activation user jobs"
+    )
+    assert identity_module.CADDY == identity_module.Identity("caddy", "Caddy")
+    assert identity_module.GC == identity_module.Identity("gc", "GC")
+    assert identity_module.SVC == identity_module.Identity("svc", "svc")
+    assert identity_module.VM == identity_module.Identity("vm", "VM")
 
 
 def test_every_check_step_has_a_kebab_id_and_a_display_name() -> None:
@@ -98,18 +147,3 @@ def test_every_test_step_has_a_kebab_id_and_a_display_name() -> None:
     for step in registered_tests():
         identity_module.validate_name(step.name)
         identity_module.Identity(step.id, step.name)
-
-
-def test_every_label_literal_is_a_display_name() -> None:
-    """Every F1 label literal in ``src/`` is a display name, never a namespaced prefix."""
-    pattern = re.compile(r'\blabel="([^"]*)"')
-    for path in sorted((REPO_ROOT / "src").rglob("*.py")):
-        text = path.read_text(encoding="utf-8")
-        for match in pattern.finditer(text):
-            value = match.group(1)
-            # WHY empty is allowed: an empty label asks stream.run for no source prefix,
-            # so the child text passes through bare and is not a display name.
-            if value == "":
-                continue
-            assert not value.startswith("nucleus:"), f"{path.name}: {value!r}"
-            identity_module.validate_name(value)

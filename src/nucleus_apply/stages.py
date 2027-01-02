@@ -1,6 +1,19 @@
-"""The identities every ``nucleus apply`` phase and step prints in the console and log."""
+"""The identities every ``nucleus apply`` phase and step prints in the console and log.
 
-from nucleus.core.identity import GIT_HOOKS, Identity
+The identities another package also consumes come from
+:mod:`nucleus.core.identity` and are re-exported here, so one concept has one
+record and one display name.
+"""
+
+from nucleus.core.identity import (
+    CADDY,
+    GC,
+    GIT_HOOKS,
+    SVC,
+    USER_JOBS,
+    VM,
+    Identity,
+)
 
 """Public API of this module."""
 __all__ = (
@@ -10,7 +23,7 @@ __all__ = (
     "APPLY_HISTORY",
     "APPLY_PHASES",
     "APPLY_STEPS",
-    "CADDY_TRUST",
+    "CADDY",
     "DEVSHELL",
     "FLAKE_INPUTS",
     "GC",
@@ -22,6 +35,7 @@ __all__ = (
     "JELLYFIN",
     "LINUX_BUILDER",
     "MANUAL",
+    "MANUAL_STEPS",
     "MENU_BAR",
     "POST_ACTIVATION",
     "POST_APPLY",
@@ -42,7 +56,7 @@ __all__ = (
 ACTIVATION = Identity("activation", "activation")
 
 """The model sync identity."""
-AI = Identity("ai", "ai")
+AI = Identity("ai", "AI")
 
 """The configuration switch phase."""
 APPLY = Identity("apply", "apply")
@@ -50,17 +64,11 @@ APPLY = Identity("apply", "apply")
 """The apply history record identity."""
 APPLY_HISTORY = Identity("apply-history", "apply history")
 
-"""The host CA trust identity."""
-CADDY_TRUST = Identity("caddy-trust", "caddy trust")
-
 """The devShell pin identity."""
 DEVSHELL = Identity("devshell", "devshell")
 
 """The flake inputs pin identity."""
 FLAKE_INPUTS = Identity("flake-inputs", "flake inputs")
-
-"""The garbage collection identity."""
-GC = Identity("gc", "gc")
 
 """The standalone health check identity."""
 HEALTH = Identity("health", "health")
@@ -72,7 +80,7 @@ HEALTH_CHECK = Identity("health-check", "health check")
 HOST_KEYS = Identity("host-keys", "host keys")
 
 """The Jellyfin sync identity."""
-JELLYFIN = Identity("jellyfin", "jellyfin")
+JELLYFIN = Identity("jellyfin", "Jellyfin")
 
 """The Linux builder identity."""
 LINUX_BUILDER = Identity("linux-builder", "linux builder")
@@ -80,11 +88,14 @@ LINUX_BUILDER = Identity("linux-builder", "linux builder")
 """The host manual identity."""
 MANUAL = Identity("manual", "manual")
 
+"""The manual step the manual phase prints under."""
+MANUAL_STEPS = Identity("manual-steps", "manual steps")
+
 """The menu bar integration identity."""
 MENU_BAR = Identity("menu-bar", "menu bar")
 
-"""The post-activation jobs identity."""
-POST_ACTIVATION = Identity("post-activation", "post-activation jobs")
+"""The post-activation user jobs identity, shared with the job runner."""
+POST_ACTIVATION = USER_JOBS
 
 """The post-apply phase."""
 POST_APPLY = Identity("post-apply", "post-apply")
@@ -108,16 +119,10 @@ REPO_ROOT = Identity("repo-root", "repo root")
 SERVICE_GATES = Identity("service-gates", "service gates")
 
 """The SOPS decryption identity."""
-SOPS = Identity("sops", "sops")
-
-"""The service integration identity."""
-SVC = Identity("svc", "svc")
+SOPS = Identity("sops", "SOPS")
 
 """The configuration switch identity."""
 SWITCH = Identity("switch", "switch configuration")
-
-"""The VM management identity."""
-VM = Identity("vm", "vm")
 
 """The apply phases, in the order a run reports them."""
 APPLY_PHASES: tuple[Identity, ...] = (PRE_APPLY, APPLY, POST_APPLY, MANUAL)
@@ -139,12 +144,13 @@ APPLY_STEPS: tuple[Identity, ...] = (
     REPAIR_GATES,
     POST_ACTIVATION,
     GIT_HOOKS,
-    CADDY_TRUST,
+    CADDY,
     JELLYFIN,
     AI,
     REPLICA_SYNC,
     VM,
     GC,
+    MANUAL_STEPS,
 )
 
 

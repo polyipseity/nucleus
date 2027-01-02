@@ -80,7 +80,7 @@ def test_collect_garbage_configures_a_labeled_merged_live_stream(
     assert seen[0][0] == ("fake-collector", "--delete-older-than", "7d")
     options = seen[0][1]
     assert options["display"] is stream.Display.LIVE
-    assert options["label"] == "gc"
+    assert options["label"] == "GC"
     assert options["merge"] is True
     assert options["check"] is False
     watch = options["watch"]
@@ -100,7 +100,7 @@ def test_collect_garbage_exits_with_the_child_status(
     def run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record the resolved argv and fail without spawning a child."""
         assert options["display"] is stream.Display.LIVE
-        assert options["label"] == "gc"
+        assert options["label"] == "GC"
         seen.append(tuple(argv))
         return _completed(tuple(argv), 3)
 
@@ -128,11 +128,11 @@ def test_gc_reports_elapsed_wait_zero_and_each_interval(
     assert nixgc.collect_garbage("7d") == 0
     out = capsys.readouterr().out
     assert (
-        "gc: waiting for the Nix garbage collector lock, "
+        "GC: waiting for the Nix garbage collector lock, "
         "elapsed 0s, deadline 30s" in out
     )
     assert (
-        "gc: waiting for the Nix garbage collector lock, "
+        "GC: waiting for the Nix garbage collector lock, "
         "elapsed 1s, deadline 30s" in out
     )
 
@@ -266,7 +266,7 @@ def test_expire_generations_skips_a_missing_profile(
     profile = tmp_path / "home-manager"
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
     assert capsys.readouterr().out == (
-        f"gc: profile '{profile}' not found, skipping generation expiry\n"
+        f"GC: profile '{profile}' not found, skipping generation expiry\n"
     )
 
 
@@ -310,7 +310,7 @@ def test_expire_generations_dry_run(
     )
     assert calls == []
     assert capsys.readouterr().out == (
-        f"gc: [dry-run] would expire generations on '{profile}', "
+        f"GC: [dry-run] would expire generations on '{profile}', "
         f"keep newest 7 AND newer than 7d{hint}\n"
     )
 
@@ -476,7 +476,7 @@ def test_generation_expiry_failure_fails_its_step_and_later_steps_run(
     )
     assert "✗ system generations nix-env exited 4" in lines
     assert captured.err.splitlines()[-1] == (
-        "gc: error: failed steps: system generations"
+        "GC: error: failed steps: system generations"
     )
 
 
@@ -509,7 +509,7 @@ def test_home_generation_target_resolution_failure_fails_its_step(
     assert "✗ home generations generation expiry failed 1" in lines
     assert any(line.startswith("✓ journald done in ") for line in lines)
     assert captured.err.splitlines()[-1] == (
-        "gc: error: failed steps: home generations"
+        "GC: error: failed steps: home generations"
     )
 
 
