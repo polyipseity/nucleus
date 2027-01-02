@@ -93,7 +93,8 @@ def test_failed_symlink_removal_fails_its_step_and_later_steps_run(
     monkeypatch.setattr(
         nixgc, "collect_garbage", lambda expiry: later.append(expiry) or 0
     )
-    assert steps.run_steps(tree, only(nix_artifacts_gc=True, nix_gc=True)) == 1
+    failed = steps.run_steps(tree, only(nix_artifacts_gc=True, nix_gc=True))
+    assert [identity.name for identity in failed] == ["Nix artifacts"]
     assert later == ["7d"]
     captured = capsys.readouterr()
     assert (

@@ -133,12 +133,13 @@ def _dispatch(
     """Route the parsed subcommand or run the default pipeline."""
     match parsed.command:
         case ():
-            return steps.run_steps(
+            failed = steps.run_steps(
                 context.repository_root(),
                 options.from_parsed(parsed),
                 arguments=arguments,
                 sudo_prefix=sudo_prefix,
             )
+            return 1 if failed else 0
         case ("cleanup-nix",):
             return _cleanup_nix(parsed)
         case ("ds-store",):

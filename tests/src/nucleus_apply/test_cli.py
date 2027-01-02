@@ -18,6 +18,7 @@ from nucleus.core.identity import Identity, validate_name
 from nucleus.core.post_activation import Job
 from nucleus.core.progress import Progress
 from nucleus_apply import cli, history, stages
+from nucleus_gc import steps as gc_steps
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import build_ntfs3g
 from nucleus_macos import post_activation as macos_post_activation
@@ -1710,6 +1711,27 @@ def test_a_post_apply_failure_names_the_step_display_name(
     assert cli.main(_invocation()) == 1
     err = capsys.readouterr().err.splitlines()
     assert "post-apply: failed at new step, log: " in err[-1]
+
+
+def test_the_summary_names_a_failed_gc_step_rather_than_the_gc_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed GC step is named in the final error line instead of the GC command."""
+    _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
+    failed = next(
+        step.identity
+        for step in gc_steps.APPLY_GC_STEPS
+        if step.identity.id == "tool-caches"
+    )
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_args, **_options: cli.post_apply.PostApply(False, (failed,)),
+    )
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert "post-apply: failed at tool caches, log: " in err[-1]
+    assert "post-apply: failed at GC" not in err[-1]
 
 
 def test_the_log_path_is_announced_before_the_first_phase_and_after_the_last(

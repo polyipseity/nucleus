@@ -159,28 +159,54 @@ def _forbid(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
 def test_everything_disabled_dry_run(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Every disabled flag prints its not-applicable line and the run closes done."""
+    """Every disabled flag still closes its frame and the run closes done."""
     assert _run(*DISABLE, "--dry-run") == 0
-    lines = capsys.readouterr().out.splitlines()
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
     for step in steps.GC_STEPS:
-        if step.flag is None:
-            continue
-        assert any(
-            line.startswith(f"{step.identity.name}: not applicable (--no-")
-            for line in lines
+        assert (
+            sum(line.startswith(f"✓ {step.identity.name} done in ") for line in lines)
+            == 1
         )
-    assert "user pass: not applicable (not the root scheduler)" in lines
+    assert "not applicable" not in captured.out
+    assert _done_line(lines)
+
+
+def test_the_standalone_command_frames_all_fifteen_steps_and_closes_once(
+    repo: Path,
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The standalone pipeline frames every roster step and closes with one summary."""
+    monkeypatch.setattr(context, "system_profile", lambda: None)
+    monkeypatch.setattr(steps, "_hm_profile", lambda _home, _username: None)
+    monkeypatch.setattr(context, "is_windows", lambda: False)
+    monkeypatch.setattr(caches, "journald_available", lambda: False)
+    assert _run("--dry-run") == 0
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    for step in steps.GC_STEPS:
+        assert (
+            sum(line.startswith(f"✓ {step.identity.name} done in ") for line in lines)
+            == 1
+        )
+    assert "not applicable" not in captured.out
+    assert sum(line.startswith("GC: done in ") for line in lines) == 1
+    assert captured.err == ""
     assert _done_line(lines)
 
 
 def test_scoop_flag_reports_that_it_did_nothing(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A disabled Scoop step prints its not-applicable line and writes no error."""
+    """A disabled Scoop step closes its frame and writes no error."""
     assert _run(*DISABLE, "--dry-run") == 0
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert "Scoop: not applicable (--no-scoop-gc)" in captured.out.splitlines()
+    lines = captured.out.splitlines()
+    assert any(line.startswith("✓ Scoop done in ") for line in lines)
+    assert "not applicable" not in captured.out
 
 
 def test_dry_run_names_every_step_in_order(
@@ -212,8 +238,9 @@ def test_dry_run_names_every_step_in_order(
         "logs: [dry-run] would rotate managed logs",
         "journald: [dry-run] would vacuum journald logs older than 7d",
     ]
-    assert "store dedupe: not applicable (not the root scheduler)" in lines
-    assert "user pass: not applicable (not the root scheduler)" in lines
+    assert not any("not applicable" in line for line in lines)
+    assert any(line.startswith("✓ store dedupe done in ") for line in lines)
+    assert any(line.startswith("✓ user pass done in ") for line in lines)
     assert _done_line(lines)
 
 
@@ -520,7 +547,7 @@ def test_ollama_failure_fails_its_step(
     captured = capsys.readouterr()
     assert "✗ AI models ai sync exited 7" in captured.out.splitlines()
     assert captured.err.splitlines() == ["GC: error: failed steps: AI models"]
-    assert "done" not in captured.out
+    assert "GC: done" not in captured.out
 
 
 def test_duperemove_failure_is_summarised(

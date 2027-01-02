@@ -1,4 +1,4 @@
-"""Tests for the ordered gc step roster, skip policy, and observable results."""
+"""Tests for the ordered gc step roster, its inapplicable steps, and observable results."""
 
 import io
 import sys
@@ -12,7 +12,7 @@ import pytest
 from nucleus.core import output, process, stream
 from nucleus.core.identity import Identity
 from nucleus.core.progress import Progress
-from nucleus_gc import artifacts, caches, context, logs, options, steps
+from nucleus_gc import artifacts, caches, console, context, logs, options, steps
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -34,6 +34,20 @@ EXPECTED = (
     "logs",
     "journald",
     "scoop",
+)
+
+"""The exact ordered display names the apply roster must carry."""
+APPLY_EXPECTED = (
+    "system generations",
+    "home generations",
+    "Nix artifacts",
+    "wallpapers",
+    "tool caches",
+    "git cache",
+    "AI models",
+    "sccache",
+    "VM artifacts",
+    "logs",
 )
 
 """Every capability flag off, the base for a step-selecting test."""
@@ -65,9 +79,59 @@ def _without_root(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(context, "is_root", lambda: False)
 
 
+def _stub_step_leaves(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Replace every leaf the apply steps call with a no-op that succeeds."""
+    profile = tmp_path / "profile"
+    profile.write_text("", encoding="utf-8")
+    monkeypatch.setattr(context, "system_profile", lambda: profile)
+    monkeypatch.setattr(steps, "_hm_profile", lambda _home, _username: profile)
+    monkeypatch.setattr(steps.nixgc, "expire_generations", lambda *_args, **_kw: 0)
+    monkeypatch.setattr(steps.artifacts, "nix_build_symlinks", lambda *_args, **_kw: 0)
+    monkeypatch.setattr(steps.wallpapers, "stale", lambda _root: 0)
+    monkeypatch.setattr(steps.caches, "tool_caches", lambda: 0)
+    monkeypatch.setattr(steps.gitcache, "sweep", lambda _home, **_kw: 0)
+    monkeypatch.setattr(steps.caches, "ollama", lambda _root: 0)
+    monkeypatch.setattr(steps.caches, "sccache", lambda: 0)
+    monkeypatch.setattr(steps.artifacts, "vm_artifacts", lambda *_args, **_kw: 0)
+    monkeypatch.setattr(steps.logs, "rotate_and_expire", lambda *_args, **_kw: 0)
+
+
+def _apply_pass(tmp_path: Path, run: options.Options) -> tuple[Identity, ...]:
+    """Run the apply roster under a caller-owned progress, report, and stage."""
+    progress = Progress(Identity("post-apply", "post-apply"), interval=60.0)
+    try:
+        return steps.run_steps(
+            tmp_path,
+            run,
+            apply_steps=steps.APPLY_GC_STEPS,
+            progress=progress,
+            report=stream.Report(frozenset({"post-apply"}), None),
+            stage="post-apply",
+            announce=False,
+        )
+    finally:
+        progress.close()
+
+
 def test_the_roster_is_the_exact_ordered_steps() -> None:
     """The roster keeps the stable kebab ids in pipeline order."""
     assert tuple(step.identity.id for step in steps.GC_STEPS) == EXPECTED
+
+
+def test_the_apply_roster_is_the_ten_user_safe_steps() -> None:
+    """Apply runs only the ten user-safe steps, in the roster's own order."""
+    names = tuple(step.identity.name for step in steps.APPLY_GC_STEPS)
+    assert names == APPLY_EXPECTED
+
+
+def test_the_apply_roster_leaves_the_root_and_host_steps_to_standalone() -> None:
+    """Store GC, dedupe, the user pass, journald, and Scoop stay standalone only."""
+    roster = {step.identity.id for step in steps.APPLY_GC_STEPS}
+    standalone = {step.identity.id for step in steps.GC_STEPS}
+    assert roster.isdisjoint(
+        {"store-gc", "store-dedupe", "user-pass", "journald", "scoop"}
+    )
+    assert roster < standalone
 
 
 def test_every_display_name_is_a_natural_casing_display_name() -> None:
@@ -91,25 +155,23 @@ def test_every_capability_flag_maps_to_a_step() -> None:
             assert steps.FLAG_STEPS[flag] == step.identity.id
 
 
-def test_a_disabled_flag_skips_its_step(
+def test_a_disabled_flag_closes_its_step_without_running_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A disabled flag prints the not-applicable line and never runs the body."""
+    """A disabled flag prints the step's done frame and never runs the body."""
     _without_root(monkeypatch)
     monkeypatch.setattr(
         caches, "sccache", lambda: pytest.fail("disabled step must not run")
     )
-    assert steps.run_steps(tmp_path, _options()) == 0
+    assert steps.run_steps(tmp_path, _options()) == ()
     captured = capsys.readouterr()
-    assert "sccache: not applicable (--no-sccache-gc)" in captured.out.splitlines()
-    assert not any("✓ sccache" in line for line in captured.out.splitlines())
-    assert (
-        "user pass: not applicable (not the root scheduler)"
-        in captured.out.splitlines()
-    )
-    assert captured.out.splitlines()[-1].startswith("GC: done in ")
+    lines = captured.out.splitlines()
+    assert not any("not applicable" in line for line in lines)
+    assert any(line.startswith("✓ sccache done in ") for line in lines)
+    assert any(line.startswith("✓ user pass done in ") for line in lines)
+    assert lines[-1].startswith("GC: done in ")
 
 
 def test_existing_skip_wording_keeps_the_step_label(
@@ -120,7 +182,7 @@ def test_existing_skip_wording_keeps_the_step_label(
     """A missing profile prints its existing skip line under the step name."""
     _without_root(monkeypatch)
     monkeypatch.setattr(context, "system_profile", lambda: None)
-    assert steps.run_steps(tmp_path, _options(system_gc=True)) == 0
+    assert steps.run_steps(tmp_path, _options(system_gc=True)) == ()
     lines = capsys.readouterr().out.splitlines()
     assert (
         "system generations: no system profile found, skipping system generation expiry"
@@ -129,32 +191,36 @@ def test_existing_skip_wording_keeps_the_step_label(
     assert any(line.startswith("✓ system generations done in ") for line in lines)
 
 
-def test_a_host_without_journald_reports_its_step_not_applicable(
+def test_a_host_without_journald_closes_its_step_without_running_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A host without journald prints a skip line and no success frame."""
+    """A host without journald closes the step and never vacuums anything."""
     _without_root(monkeypatch)
     monkeypatch.setattr(caches, "journald_available", lambda: False)
-    assert steps.run_steps(tmp_path, _options(journald_gc=True)) == 0
+    monkeypatch.setattr(
+        caches, "journald", lambda _expiry: pytest.fail("no journald step must run")
+    )
+    assert steps.run_steps(tmp_path, _options(journald_gc=True)) == ()
     lines = capsys.readouterr().out.splitlines()
-    assert "journald: not applicable (journald unavailable)" in lines
-    assert not any(line.startswith(("✓ journald", "✗ journald")) for line in lines)
+    assert not any("not applicable" in line for line in lines)
+    assert any(line.startswith("✓ journald done in ") for line in lines)
 
 
-def test_scoop_reports_not_applicable_off_windows(
+def test_scoop_closes_its_step_without_running_it_off_windows(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A host that is not Windows prints a skip line and no success frame."""
+    """A host that is not Windows closes the step and never cleans Scoop."""
     _without_root(monkeypatch)
     monkeypatch.setattr(context, "is_windows", lambda: False)
-    assert steps.run_steps(tmp_path, _options(scoop_gc=True)) == 0
+    monkeypatch.setattr(caches, "scoop", lambda: pytest.fail("no Scoop step must run"))
+    assert steps.run_steps(tmp_path, _options(scoop_gc=True)) == ()
     lines = capsys.readouterr().out.splitlines()
-    assert "Scoop: not applicable (Windows only)" in lines
-    assert not any(line.startswith(("✓ Scoop", "✗ Scoop")) for line in lines)
+    assert not any("not applicable" in line for line in lines)
+    assert any(line.startswith("✓ Scoop done in ") for line in lines)
 
 
 def test_a_failing_step_does_not_stop_later_steps(
@@ -172,7 +238,7 @@ def test_a_failing_step_does_not_stop_later_steps(
     result = steps.run_steps(
         tmp_path, _options(vm_gc=True, log_gc=True, journald_gc=True)
     )
-    assert result == 1
+    assert [identity.id for identity in result] == ["vm-artifacts", "logs"]
     assert later == ["7d"]
     captured = capsys.readouterr()
     lines = captured.out.splitlines()
@@ -185,13 +251,14 @@ def test_a_failing_step_does_not_stop_later_steps(
     assert "GC: done" not in captured.out
 
 
-def test_any_failed_step_exits_one_not_the_child_status(
+def test_a_child_status_other_than_one_still_records_its_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A child status other than one still yields the run's own exit code one."""
+    """A child status other than one still records the step that failed."""
     _without_root(monkeypatch)
     monkeypatch.setattr(logs, "rotate_and_expire", lambda _root, _flags, **_kw: 23)
-    assert steps.run_steps(tmp_path, _options(log_gc=True)) == 1
+    failed = steps.run_steps(tmp_path, _options(log_gc=True))
+    assert [identity.id for identity in failed] == ["logs"]
 
 
 def test_dry_run_lists_every_step_name_in_order(
@@ -225,7 +292,7 @@ def test_dry_run_lists_every_step_name_in_order(
         log_gc=True,
         journald_gc=True,
     )
-    assert steps.run_steps(repo, run) == 0
+    assert steps.run_steps(repo, run) == ()
     lines = capsys.readouterr().out.splitlines()
     positions = []
     for step in steps.GC_STEPS:
@@ -314,7 +381,7 @@ def test_a_silent_child_heartbeats_under_the_step_name(
     monkeypatch.setattr(steps.stream, "run", run)
     monkeypatch.setattr(sys, "stdout", sink)
     monkeypatch.setattr(sys, "stderr", sink)
-    assert steps.run_steps(tmp_path, _options(journald_gc=True)) == 0
+    assert steps.run_steps(tmp_path, _options(journald_gc=True)) == ()
     written = sink.getvalue()
     assert "journald: 15s, no output yet" in written
     assert any(
@@ -322,3 +389,76 @@ def test_a_silent_child_heartbeats_under_the_step_name(
     )
     assert "✓ journald done in " in written
     assert "GC: done in " in written
+
+
+def test_an_apply_pass_frames_every_step_and_prints_no_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An apply pass frames each of the ten steps once and prints no summary."""
+    _without_root(monkeypatch)
+    _stub_step_leaves(monkeypatch, tmp_path)
+    assert _apply_pass(tmp_path, options.Options()) == ()
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    for name in APPLY_EXPECTED:
+        assert sum(line.startswith(f"✓ {name} done in ") for line in lines) == 1
+    assert "not applicable" not in captured.out
+    assert captured.err == ""
+    assert not any(line.startswith("GC: ") for line in lines)
+
+
+def test_an_apply_pass_returns_the_failed_step_and_keeps_going(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed step returns its identity, the next step runs, and nothing else prints."""
+    _without_root(monkeypatch)
+    _stub_step_leaves(monkeypatch, tmp_path)
+    monkeypatch.setattr(steps.caches, "tool_caches", lambda: 2)
+    failed = _apply_pass(tmp_path, options.Options())
+    assert failed == (Identity("tool-caches", "tool caches"),)
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert sum(line.startswith("✗ tool caches ") for line in lines) == 1
+    assert any(line.startswith("✓ sccache done in ") for line in lines)
+    assert captured.err == ""
+    assert not any(line.startswith("GC: ") for line in lines)
+
+
+def test_an_apply_pass_never_defers_its_steps_to_a_root_scheduler(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An apply pass that runs as root still meets every step it owns."""
+    monkeypatch.setattr(context, "is_root", lambda: True)
+    monkeypatch.setenv("NUCLEUS_USERNAME", "admin")
+    _stub_step_leaves(monkeypatch, tmp_path)
+    called: list[str] = []
+    monkeypatch.setattr(
+        steps.caches, "tool_caches", lambda: called.append("tool caches") or 0
+    )
+    assert _apply_pass(tmp_path, options.Options()) == ()
+    assert called == ["tool caches"]
+
+
+def test_an_apply_pass_records_an_abandoning_step_the_standalone_run_raises(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An abandoning step returns its identity for apply and unwinds standalone."""
+    _without_root(monkeypatch)
+    _stub_step_leaves(monkeypatch, tmp_path)
+
+    def abandon() -> int:
+        """Write one error line the way a step that gives up does."""
+        console.error("no sccache cache root")
+
+    monkeypatch.setattr(steps.caches, "sccache", abandon)
+    assert _apply_pass(tmp_path, options.Options()) == (Identity("sccache", "sccache"),)
+    assert capsys.readouterr().err == "sccache: error: no sccache cache root\n"
+    with pytest.raises(console.GcError, match="no sccache cache root"):
+        steps.run_steps(tmp_path, _options(sccache_gc=True))

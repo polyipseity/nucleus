@@ -254,7 +254,8 @@ def test_failed_git_cache_removal_fails_its_step_and_later_steps_run(
     )
     later: list[str] = []
     monkeypatch.setattr(caches, "ollama", lambda _root: later.append("ai") or 0)
-    assert steps.run_steps(home, only(git_cache_gc=True, ollama_gc=True)) == 1
+    failed = steps.run_steps(home, only(git_cache_gc=True, ollama_gc=True))
+    assert [identity.name for identity in failed] == ["git cache"]
     assert later == ["ai"]
     captured = capsys.readouterr()
     assert "✗ git cache failed to remove 5 stale Git files" in captured.out.splitlines()

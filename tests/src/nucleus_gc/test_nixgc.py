@@ -465,7 +465,8 @@ def test_generation_expiry_failure_fails_its_step_and_later_steps_run(
     monkeypatch.setattr(
         nixgc, "collect_garbage", lambda expiry: later.append(expiry) or 0
     )
-    assert steps.run_steps(tmp_path, only(system_gc=True, nix_gc=True)) == 1
+    failed = steps.run_steps(tmp_path, only(system_gc=True, nix_gc=True))
+    assert [identity.name for identity in failed] == ["system generations"]
     assert later == ["7d"]
     assert labels == ["system generations"]
     captured = capsys.readouterr()
@@ -498,7 +499,8 @@ def test_home_generation_target_resolution_failure_fails_its_step(
     monkeypatch.setattr(caches, "journald_available", lambda: True)
     later: list[str] = []
     monkeypatch.setattr(caches, "journald", lambda expiry: later.append(expiry) or 0)
-    assert steps.run_steps(tmp_path, only(hm_gc=True, journald_gc=True)) == 1
+    failed = steps.run_steps(tmp_path, only(hm_gc=True, journald_gc=True))
+    assert [identity.name for identity in failed] == ["home generations"]
     assert later == ["7d"]
     captured = capsys.readouterr()
     lines = captured.out.splitlines()

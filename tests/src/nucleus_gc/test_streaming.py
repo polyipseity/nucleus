@@ -306,7 +306,7 @@ def test_a_pipeline_child_streams_under_the_step_display_name(
             or process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
         ),
     )
-    assert steps.run_steps(tmp_path, _only(nix_gc=True)) == 0
+    assert steps.run_steps(tmp_path, _only(nix_gc=True)) == ()
     assert seen[0]["label"] == "store GC"
     assert isinstance(seen[0]["progress"], Progress)
     assert isinstance(seen[0]["report"], stream.Report)
@@ -327,6 +327,6 @@ def test_a_nested_nucleus_child_keeps_an_empty_label(
             or process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
         ),
     )
-    assert steps.run_steps(tmp_path, _only(ollama_gc=True)) == 0
+    assert steps.run_steps(tmp_path, _only(ollama_gc=True)) == ()
     assert seen[0]["label"] == ""
     assert isinstance(seen[0]["progress"], Progress)

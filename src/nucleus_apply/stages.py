@@ -126,7 +126,12 @@ APPLY_PHASES: tuple[Identity, ...] = (PRE_APPLY, APPLY, POST_APPLY, MANUAL)
 """The standalone health phase."""
 HEALTH_PHASES: tuple[Identity, ...] = (HEALTH,)
 
-"""The apply steps, in the order their phases run them."""
+"""The apply steps, in the order their phases run them.
+
+WHY no GC entry: the ten user-safe maintenance steps run as top-level
+post-apply steps of their own, so the command identity only names standalone
+``nucleus gc`` and an apply GC failure names the step that failed.
+"""
 APPLY_STEPS: tuple[Identity, ...] = (
     HEALTH_CHECK,
     HOST_KEYS,
@@ -145,7 +150,6 @@ APPLY_STEPS: tuple[Identity, ...] = (
     AI,
     REPLICA_SYNC,
     VM,
-    GC,
     MANUAL_STEPS,
 )
 

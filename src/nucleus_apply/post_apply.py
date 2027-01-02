@@ -2,12 +2,14 @@
 
 No step raises past its own phase, so one failure never hides the steps after
 it. Every step enters its own frame and closes with one elapsed result line,
-whether it ran an action or the flags left it with none to take. A step whose
-child failed prints its own diagnosis inside the step result and records its
-identity, a requested action whose tool is missing fails the step with what to
-do about it, and the run reports every failed step once at the end. A required
-step reports its own diagnosis as an error and records its identity without a
-second line.
+whether it ran an action or the flags left it with none to take. The
+user-scope maintenance steps of :data:`nucleus_gc.steps.APPLY_GC_STEPS` are
+top-level siblings of these refreshes, so each closes its own frame and the
+phase closes once. A step whose child failed prints its own diagnosis inside
+the step result and records its identity, a requested action whose tool is
+missing fails the step with what to do about it, and the run reports every
+failed step once at the end. A required step reports its own diagnosis as an
+error and records its identity without a second line.
 """
 
 import os
@@ -22,6 +24,8 @@ from nucleus.core.command import command_argv
 from nucleus.core.identity import Identity
 from nucleus.core.progress import Progress
 from nucleus_apply import console, jellyfin, stages
+from nucleus_gc import options as gc_options
+from nucleus_gc import steps as gc_steps
 
 """Public API of this module."""
 __all__ = ("PostApply", "manual", "run")
@@ -147,12 +151,18 @@ class _Steps:
                 step.fail()
 
     def gc(self) -> None:
-        """Collect caches and generations so a rebuild does not leave them to pile up."""
-        console.say("post-apply garbage collection", label=stages.GC.name)
-        with frames.Step(stages.GC, self.progress, suppress=True) as step:
-            if not self._child(self._command("gc")):
-                self.failed.append(stages.GC)
-                step.fail()
+        """Collect caches and generations as top-level steps of this phase."""
+        self.failed.extend(
+            gc_steps.run_steps(
+                self.root,
+                gc_options.parse(()),
+                apply_steps=gc_steps.APPLY_GC_STEPS,
+                progress=self.progress,
+                report=self.report,
+                stage=self.stage,
+                announce=False,
+            )
+        )
 
     def _command(self, command: str, *arguments: str) -> tuple[str, ...]:
         """Return the child argv that runs one nucleus command from this checkout."""

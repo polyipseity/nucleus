@@ -10,9 +10,43 @@ from nucleus.core.command import command_argv
 from nucleus.core.identity import Identity
 from nucleus.core.progress import Progress
 from nucleus_apply import console, post_apply, stages
+from nucleus_gc import console as gc_console
+from nucleus_gc import steps as gc_steps
 
 """Public API of this test module (empty)."""
 __all__ = ()
+
+"""The display names every apply GC step prints its own result line under."""
+_GC_NAMES = (
+    "system generations",
+    "home generations",
+    "Nix artifacts",
+    "wallpapers",
+    "tool caches",
+    "git cache",
+    "AI models",
+    "sccache",
+    "VM artifacts",
+    "logs",
+)
+
+
+@pytest.fixture(autouse=True)
+def _stubbed_gc_leaves(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Replace every apply GC step leaf with a no-op that succeeds."""
+    profile = tmp_path / "profile"
+    profile.write_text("", encoding="utf-8")
+    monkeypatch.setattr(gc_steps.context, "system_profile", lambda: profile)
+    monkeypatch.setattr(gc_steps, "_hm_profile", lambda _home, _username: profile)
+    monkeypatch.setattr(gc_steps.nixgc, "expire_generations", lambda *_a, **_k: 0)
+    monkeypatch.setattr(gc_steps.artifacts, "nix_build_symlinks", lambda *_a, **_k: 0)
+    monkeypatch.setattr(gc_steps.wallpapers, "stale", lambda _root: 0)
+    monkeypatch.setattr(gc_steps.caches, "tool_caches", lambda: 0)
+    monkeypatch.setattr(gc_steps.gitcache, "sweep", lambda _home, **_k: 0)
+    monkeypatch.setattr(gc_steps.caches, "ollama", lambda _root: 0)
+    monkeypatch.setattr(gc_steps.caches, "sccache", lambda: 0)
+    monkeypatch.setattr(gc_steps.artifacts, "vm_artifacts", lambda *_a, **_k: 0)
+    monkeypatch.setattr(gc_steps.logs, "rotate_and_expire", lambda *_a, **_k: 0)
 
 
 def _result(status: int = 0) -> process.Completed:
@@ -48,13 +82,14 @@ def test_absent_scripts_do_not_skip_a_step(
     assert recorded == [
         command_argv(tmp_path / "src", "ai", "sync"),
         command_argv(tmp_path / "src", "vm", "sync"),
-        command_argv(tmp_path / "src", "gc"),
     ]
     out = capsys.readouterr().out
     assert "not found at" not in out
     assert "AI: post-apply AI model sync" in out
     assert "VM: post-apply VM config refresh: sync" in out
-    assert "GC: post-apply garbage collection" in out
+    for name in _GC_NAMES:
+        assert out.count(f"✓ {name} done in ") == 1
+    assert "GC:" not in out
     assert "✓ replica sync done in " in out
     assert "skipping" not in out
     assert "not applicable" not in out
@@ -69,12 +104,12 @@ def test_a_failed_step_prints_one_cross_and_no_warning(
     monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result(1))
     outcome = post_apply.run(tmp_path)
     assert outcome.ok is False
-    assert outcome.failed == (stages.AI, stages.VM, stages.GC)
+    assert outcome.failed == (stages.AI, stages.VM)
     captured = capsys.readouterr()
     assert captured.err == ""
     assert "✗ AI failed after " in captured.out
     assert "✗ VM failed after " in captured.out
-    assert "✗ GC failed after " in captured.out
+    assert "✗ GC" not in captured.out
 
 
 def test_a_failed_vm_step_records_the_step_without_a_second_warning(
@@ -105,9 +140,10 @@ def test_a_successful_post_apply_run_prints_one_result_per_step(
     assert outcome.ok is True
     assert outcome.failed == ()
     captured = capsys.readouterr()
-    for name in ("Jellyfin", "AI", "replica sync", "VM", "GC"):
+    for name in ("Jellyfin", "AI", "replica sync", "VM", *_GC_NAMES):
         assert captured.out.count(f"✓ {name} done in ") == 1
         assert f"✗ {name} failed after " not in captured.out
+    assert "GC:" not in captured.out
     assert "skipping" not in captured.out
     assert "not applicable" not in captured.out
     assert captured.err == ""
@@ -134,13 +170,12 @@ def test_steps_run_in_order(
         command_argv(tmp_path / "src", "ai", "sync"),
         command_argv(tmp_path / "src", "cloud", "sync"),
         command_argv(tmp_path / "src", "vm", "sync"),
-        command_argv(tmp_path / "src", "gc"),
     ]
     out = capsys.readouterr().out
     assert "AI: post-apply AI model sync" in out
     assert "replica sync: post-apply replica sync" in out
     assert "VM: post-apply VM config refresh: sync" in out
-    assert "GC: post-apply garbage collection" in out
+    assert "GC:" not in out
     assert "running" not in out
 
 
@@ -157,7 +192,6 @@ def test_vm_setup_replaces_the_sync_step(
     post_apply.run(tmp_path, ai_sync=False, vm_setup=True)
     assert seen == [
         command_argv(tmp_path / "src", "vm", "setup", "--accept-gsi-license"),
-        command_argv(tmp_path / "src", "gc"),
     ]
     out = capsys.readouterr().out
     assert "VM: post-apply VM provisioning: setup" in out
@@ -177,8 +211,9 @@ def test_the_default_run_closes_every_step_with_a_done_result(
     assert outcome.ok is True
     assert command_argv(tmp_path / "src", "cloud", "sync") not in recorded
     out = capsys.readouterr().out
-    for name in ("Jellyfin", "AI", "replica sync", "VM", "GC"):
+    for name in ("Jellyfin", "AI", "replica sync", "VM", *_GC_NAMES):
         assert out.count(f"✓ {name} done in ") == 1
+    assert "GC:" not in out
     assert "skipping" not in out
     assert "not applicable" not in out
     assert "--replica-sync" not in out
@@ -195,7 +230,7 @@ def test_disabled_syncs_still_close_with_a_done_result(
     )
     outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     assert outcome.ok is True
-    assert recorded == [command_argv(tmp_path / "src", "gc")]
+    assert recorded == []
     out = capsys.readouterr().out
     for name in ("AI", "replica sync", "VM"):
         assert out.count(f"✓ {name} done in ") == 1
@@ -256,7 +291,6 @@ def test_a_requested_replica_sync_without_rclone_fails_its_step(
     assert recorded == [
         command_argv(tmp_path / "src", "ai", "sync"),
         command_argv(tmp_path / "src", "vm", "sync"),
-        command_argv(tmp_path / "src", "gc"),
     ]
     out = capsys.readouterr().out
     assert (
@@ -302,14 +336,12 @@ def test_every_failed_step_carries_its_step_identity(
         stages.AI,
         stages.REPLICA_SYNC,
         stages.VM,
-        stages.GC,
     )
     assert [step.name for step in outcome.failed] == [
         "Jellyfin",
         "AI",
         "replica sync",
         "VM",
-        "GC",
     ]
 
 
@@ -360,9 +392,9 @@ def test_the_jellyfin_sync_runs_first(
         "run",
         lambda argv, **o: order.append(" ".join(argv[:2])) or _result(),
     )
-    post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
+    post_apply.run(tmp_path)
     assert order[:1] == [f"jellyfin:{tmp_path.name}"]
-    assert len(order) == 2
+    assert len(order) == 3
 
 
 @pytest.mark.parametrize("body", ["manual body\n", "manual body"])
@@ -414,7 +446,9 @@ def test_each_post_apply_step_prints_its_result_line(
     assert outcome.ok is True
     out = capsys.readouterr().out
     assert "✓ Jellyfin done in " in out
-    assert "✓ GC done in " in out
+    for name in _GC_NAMES:
+        assert out.count(f"✓ {name} done in ") == 1
+    assert "GC:" not in out
 
 
 def test_a_failed_post_apply_step_prints_a_cross_result(
@@ -429,7 +463,8 @@ def test_a_failed_post_apply_step_prints_a_cross_result(
     assert outcome.ok is False
     out = capsys.readouterr().out
     assert "✗ AI failed after " in out
-    assert "✗ GC failed after " in out
+    assert "✗ VM failed after " in out
+    assert "✗ GC" not in out
 
 
 def test_a_post_apply_step_gets_the_stage_progress(
@@ -466,12 +501,12 @@ def test_every_step_uses_the_shared_report_and_stage(
         seen.append(options)
         return _result()
 
-    for name in ("ai.sh", "gc.sh"):
+    for name in ("ai.sh",):
         _script(tmp_path, name)
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
     monkeypatch.setattr(post_apply.stream, "run", fake_run)
     post_apply.run(tmp_path, report=report)
-    assert len(seen) == 3
+    assert len(seen) == 2
     for options in seen:
         assert options["report"] is report
         assert options["stage"] == "post-apply"
@@ -523,3 +558,91 @@ def test_a_nucleus_child_line_carries_only_its_own_label(
         progress=None,
     )
     assert capsys.readouterr().out == "ai: sync completed\n"
+
+
+def test_the_apply_gc_steps_print_one_result_each_and_no_gc_outer_step(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each apply GC step closes its own frame and no outer GC step prints."""
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    outcome = post_apply.run(tmp_path)
+    assert outcome.ok is True
+    out = capsys.readouterr().out
+    for name in _GC_NAMES:
+        assert out.count(f"✓ {name} done in ") == 1
+    assert "✓ GC done in " not in out
+    assert "post-apply garbage collection" not in out
+    assert not any(f"✗ {name}" in out for name in _GC_NAMES)
+
+
+def test_the_apply_gc_steps_run_after_the_refreshes_in_roster_order(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Jellyfin, AI, replica sync, and VM run before the ten GC steps in order."""
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    assert post_apply.run(tmp_path, replica_sync=True).ok is True
+    out = capsys.readouterr().out
+    expected = ("Jellyfin", "AI", "replica sync", "VM", *_GC_NAMES)
+    positions = [out.index(f"✓ {name} done in ") for name in expected]
+    assert positions == sorted(positions)
+    assert len(set(positions)) == len(expected)
+
+
+def test_the_apply_gc_roster_is_the_ten_user_safe_identities() -> None:
+    """The apply GC roster is the ten user-safe steps, in the roster's own order."""
+    assert tuple(step.identity.name for step in gc_steps.APPLY_GC_STEPS) == _GC_NAMES
+
+
+def test_a_failed_gc_step_prints_one_cross_and_the_run_names_it(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failing GC step prints one cross, the next step runs, and the run names it."""
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    monkeypatch.setattr(gc_steps.caches, "tool_caches", lambda: 2)
+    outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
+    assert outcome.ok is False
+    assert outcome.failed == (Identity("tool-caches", "tool caches"),)
+    captured = capsys.readouterr()
+    assert captured.out.count("✗ tool caches ") == 1
+    assert "✓ sccache done in " in captured.out
+    assert "failed steps" not in captured.err
+    assert "GC:" not in captured.out
+
+
+def test_the_apply_gc_steps_share_the_phase_progress_report_and_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every apply GC step runs inside one step frame of the post-apply phase."""
+    seen: list[object] = []
+    monkeypatch.setattr(
+        gc_steps.caches,
+        "tool_caches",
+        lambda: seen.append(gc_console.state()) or 0,
+    )
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    stage_progress = Progress(Identity("post-apply", "post-apply"), interval=60.0)
+    report = stream.Report(frozenset({"post-apply"}), tmp_path / "apply.log")
+    assert post_apply.run(
+        tmp_path,
+        ai_sync=False,
+        vm_sync=False,
+        report=report,
+        stage="post-apply",
+        progress=stage_progress,
+    ).ok
+    (active,) = seen
+    assert isinstance(active, gc_console.StepState)
+    assert active.progress is stage_progress
+    assert active.report is report
+    assert active.stage == "post-apply"
+    assert active.label == "tool caches"
