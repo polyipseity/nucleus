@@ -139,7 +139,7 @@ def launchd(
     uid = supervisor.session_uid(report=report, stage=stage)
     # WHY both spellings: the reload verbs take the bare domain name and compose
     # their own service target, while the enable probe takes the domain target,
-    # so passing the composed target to both addressed gui/<uid>/<uid>/<label>.
+    # so the composed target cannot serve both callers.
     named = "system" if scope == "system" else (domain or "gui")
     bound = _Target(
         scope=scope,

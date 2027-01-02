@@ -1479,7 +1479,9 @@ def _literal_text(
 
 def _message_label_first(name: str, receiver: str | None, path: str) -> bool:
     """Return whether the first positional argument of the call is a label."""
-    if name in {"emit", "fail"}:
+    if name == "emit":
+        return True
+    if name == "fail" and receiver is None:
         return True
     return name in _MESSAGE_LABEL_FIRST and (
         (receiver is not None and receiver.endswith("support"))

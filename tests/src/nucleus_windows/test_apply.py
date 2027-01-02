@@ -725,6 +725,35 @@ def test_invalid_verbose_stage_is_refused_with_valid_stages(
     assert "usage: nucleus apply" in err
 
 
+def test_a_windows_manual_failure_does_not_mask_a_post_apply_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A manual exception yields to the recorded post-apply failure and stage."""
+    post_apply_entry = apply_module._post_apply
+    _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
+    monkeypatch.setattr(apply_module, "_post_apply", post_apply_entry)
+    monkeypatch.setattr(apply_module.service_entries, "run", lambda *_a, **_k: 1)
+
+    def fail_manual(*_args: object, **_options: object) -> None:
+        """Fail the manual print the way an unreadable manual does."""
+        raise OSError(5, "manual unavailable")
+
+    monkeypatch.setattr(apply_module.post_apply, "manual", fail_manual)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert (
+        apply_module.main(
+            Invocation("apply", ("--verbose=post-apply",), frozenset(), {})
+        )
+        == 1
+    )
+    captured = capsys.readouterr()
+    log = next((tmp_path / "logs").glob("apply-*.log"))
+    assert f"apply: error: post-apply failed, log: {log}" in captured.err
+    assert "manual unavailable" not in captured.err
+
+
 def test_the_windows_manual_phase_runs_one_manual_step(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

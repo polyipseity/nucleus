@@ -278,6 +278,7 @@ let
     gateway_overlay=$4
 
     seed_config() {
+      local deployed overlay temp
       deployed=$1
       overlay=$2
       if [ ! -f "$overlay" ]; then

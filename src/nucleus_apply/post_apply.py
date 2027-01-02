@@ -28,7 +28,7 @@ from nucleus_gc import options as gc_options
 from nucleus_gc import steps as gc_steps
 
 """Public API of this module."""
-__all__ = ("PostApply", "manual", "run")
+__all__ = ("MANUAL_MESSAGE", "PostApply", "manual", "run")
 
 """The host manual path below the checkout root, keyed by host name."""
 _MANUAL_PATHS = {
@@ -36,6 +36,9 @@ _MANUAL_PATHS = {
     "NixOS": Path("src/nucleus_nixos/host/MANUAL.md"),
     "Windows": Path("src/nucleus_windows/host/MANUAL.md"),
 }
+
+"""The phase status line the manual portion opens with."""
+MANUAL_MESSAGE = "reading the host manual"
 
 """What to do when a requested model sync finds no ``ollama`` on the path."""
 _MISSING_OLLAMA = "ollama not found in PATH, install ollama or pass --no-ai-sync"
@@ -164,6 +167,7 @@ class _Steps:
                 self.root,
                 gc_options.parse(()),
                 apply_steps=gc_steps.APPLY_GC_STEPS,
+                sudo_prefix=self.sudo_prefix,
                 progress=self.progress,
                 report=self.report,
                 stage=self.stage,

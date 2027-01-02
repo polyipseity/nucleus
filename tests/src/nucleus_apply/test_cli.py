@@ -482,7 +482,6 @@ def test_a_nixos_post_rebuild_runs_the_nixos_job_list(
         sudo.SUDO_PREFIX,
         report=stream.Report.for_command(("post-apply",), (), None),
         stage="post-apply",
-        state=None,
     )
     assert order == ["post-activation", "prek", "caddy", "post-apply"]
     assert runs == [(nixos_post_activation.JOBS, "nucleus_nixos")]
@@ -558,7 +557,6 @@ def test_a_host_registry_the_phase_cannot_use_still_runs_the_later_phases(
         sudo.SUDO_PREFIX,
         report=stream.Report.for_command(("post-apply",), (), None),
         stage="post-apply",
-        state=None,
     )
     assert isinstance(result.failure, cli.ApplyError)
     assert pattern in str(result.failure)
@@ -725,11 +723,10 @@ def test_plain_linux_home_manager_starts_sudo_session(
         *,
         report: object,
         stage: str,
-        state: object,
         progress: object = None,
     ) -> cli._PostApplyOutcome:
         """Record the post-rebuild arguments without touching the host."""
-        del _run, _options, report, state, progress
+        del _run, _options, report, progress
         order.append(f"post:{trust}:NixOS:{prefix}:{stage}")
         return cli._PostApplyOutcome(cli.post_apply.PostApply(True, ()), None)
 
@@ -1882,6 +1879,34 @@ def test_a_post_apply_step_failure_closes_before_manual_and_summarizes_after(
     assert written.index("✓ post-apply done in ") < manual_rule
     assert manual_rule < manual_steps < manual_done < summary
     assert "✗ post-apply" not in written
+
+
+def test_a_manual_phase_exception_does_not_mask_a_recorded_post_apply_failure(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A manual exception yields to the recorded post-apply failure and stage."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    _write_manual(root)
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_args, **_options: cli.post_apply.PostApply(False, (stages.JELLYFIN,)),
+    )
+
+    def fail_manual(*_args: object, **_options: object) -> None:
+        """Fail the manual print the way an unreadable manual does."""
+        raise OSError(5, "manual unavailable")
+
+    monkeypatch.setattr(cli.post_apply, "manual", fail_manual)
+    sink = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", sink)
+    monkeypatch.setattr(sys, "stderr", sink)
+    assert cli.main(_invocation()) == 1
+    written = sink.getvalue()
+    assert "apply: error: post-apply: failed at Jellyfin, log: " in written
+    assert "manual unavailable" not in written
 
 
 def test_the_manual_phase_contains_exactly_one_manual_step(

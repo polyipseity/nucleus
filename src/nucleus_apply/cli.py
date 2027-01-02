@@ -88,9 +88,6 @@ _APPLY_MESSAGE = "switching host configuration..."
 """The phase status line the post-apply portion opens with."""
 _POST_APPLY_MESSAGE = "syncing models, Jellyfin, VMs, and caches"
 
-"""The phase status line the manual portion opens with."""
-_MANUAL_MESSAGE = "reading the host manual"
-
 """The status a SIGINT reports."""
 _SIGINT_STATUS = 130
 
@@ -125,7 +122,7 @@ _APPLY_OPTIONS = (
         short=None,
         dest="no_ai_sync",
         takes_value=False,
-        help="Skip the post-apply model sync.",
+        help="Disable the post-apply model sync.",
     ),
     Option(
         long="--replica-sync",
@@ -146,7 +143,7 @@ _APPLY_OPTIONS = (
         short=None,
         dest="no_vm_sync",
         takes_value=False,
-        help="Skip the post-apply VM config refresh.",
+        help="Disable the post-apply VM config refresh.",
     ),
     Option(
         long="--no-health-check",
@@ -975,7 +972,6 @@ def _darwin(
                 session.prefix,
                 report=report,
                 stage=stages.POST_APPLY.id,
-                state=state,
                 progress=progress,
             )
         _finish_apply(run, result, "MacBook", state=state)
@@ -1077,7 +1073,6 @@ def _linux(
                     session.prefix,
                     report=report,
                     stage=stages.POST_APPLY.id,
-                    state=state,
                     progress=progress,
                 )
             _finish_apply(run, result, "NixOS", state=state)
@@ -1148,7 +1143,6 @@ def _linux(
                 session.prefix,
                 report=report,
                 stage=stages.POST_APPLY.id,
-                state=state,
                 progress=progress,
             )
         _finish_apply(run, result, "NixOS", state=state)
@@ -1205,7 +1199,6 @@ def _post_rebuild(
     *,
     report: stream.Report,
     stage: str,
-    state: _RunState | None,
     progress: Progress | None = None,
 ) -> _PostApplyOutcome:
     """Run the phases that follow the rebuild and return the post-apply outcome."""
@@ -1266,14 +1259,21 @@ def _finish_apply(
 ) -> None:
     """Run the manual phase, then raise the recorded failure or record success."""
     _set_stage(run, state, stages.MANUAL.id)
-    with (
-        frames.Phase(stages.MANUAL, _MANUAL_MESSAGE) as progress,
-        frames.Step(stages.MANUAL_STEPS, progress),
-    ):
-        post_apply.manual(run.root, manual_host)
-    # WHY the stage returns to post-apply: a failing post-apply step owns the
-    # record and the summary, and the manual phase only ran after it closed.
-    _set_stage(run, state, stages.POST_APPLY.id)
+    manual_failure: Exception | None = None
+    try:
+        with (
+            frames.Phase(stages.MANUAL, post_apply.MANUAL_MESSAGE) as progress,
+            frames.Step(stages.MANUAL_STEPS, progress),
+        ):
+            post_apply.manual(run.root, manual_host)
+    except _Interrupted:
+        raise
+    except Exception as error:  # noqa: BLE001 - the post-apply failure wins
+        manual_failure = error
+    finally:
+        # WHY the stage returns to post-apply: a failing post-apply step owns the
+        # record and the summary, and the manual phase only ran after it closed.
+        _set_stage(run, state, stages.POST_APPLY.id)
     if not result.outcome.ok:
         failed = ", ".join(identity.name for identity in result.outcome.failed)
         raise ApplyError(f"failed at {failed}", 1)
@@ -1281,6 +1281,8 @@ def _finish_apply(
         # WHY the error's own text: it already names every failed job or the registry
         # that could not supply them, so the run reports it rather than a second text.
         raise ApplyError(str(result.failure), 1)
+    if manual_failure is not None:
+        raise manual_failure
     run.record_success()
 
 

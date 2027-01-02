@@ -399,6 +399,26 @@ def test_the_jellyfin_step_receives_the_apply_sudo_prefix(
     assert seen == [("sudo", "-n")]
 
 
+def test_the_apply_gc_steps_receive_the_apply_sudo_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The apply sudo prefix reaches the GC pipeline options."""
+    seen: list[object] = []
+    monkeypatch.setattr(
+        post_apply.gc_steps,
+        "run_steps",
+        lambda root, options, **kwargs: (
+            seen.append(kwargs.get("sudo_prefix", ("missing",))) or ()
+        ),
+    )
+    monkeypatch.setattr(post_apply.jellyfin, "sync", lambda *_a, **_k: None)
+    outcome = post_apply.run(
+        tmp_path, ai_sync=False, vm_sync=False, sudo_prefix=("sudo", "-n")
+    )
+    assert outcome.ok is True
+    assert seen == [("sudo", "-n")]
+
+
 def test_the_jellyfin_sync_runs_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

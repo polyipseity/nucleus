@@ -409,7 +409,10 @@ def _while_live(
         store.set_blocked(
             instance, "crash-loop", "restart-loop", report=report, stage=stage
         )
-        adapter.stop(target)
+        try:
+            adapter.stop(target)
+        except ProcessError as error:
+            _warn(f"could not stop {instance}: {error}")
         return "looping"
     if last_exit == EX_CONFIG:
         _notice(f"{instance} exited {EX_CONFIG} with EX_CONFIG, repairing it")

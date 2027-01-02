@@ -230,7 +230,7 @@ class ActivationPaths:
 type Step = Callable[[ActivationPaths], int]
 
 
-def run(hook: str, paths: Path, *, label: str = "activation") -> int:
+def run(hook: str, paths: Path, *, label: str = stages.ACTIVATION.name) -> int:
     """Run ``hook``'s steps in order, stopping at the first non-zero exit code.
 
     ``paths`` is the JSON document the activation trampoline passed. Each step

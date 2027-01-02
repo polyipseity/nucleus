@@ -12,9 +12,9 @@ options:
       --no-secrets-parity                             Skip the per-user secret materialization.
       --no-user-state-parity                          Skip the per-user home convergence.
       --no-system-parity                              Skip the machine-level remote-access and power steps.
-      --no-ai-sync                                    Skip the post-apply model sync.
+      --no-ai-sync                                    Disable the post-apply model sync.
       --replica-sync                                  Run the post-apply replica sync now.
-      --no-vm-sync                                    Skip the post-apply VM config refresh.
+      --no-vm-sync                                    Disable the post-apply VM config refresh.
       --vm-setup                                      Provision the VMs fully in the post-apply.
       --min-free-bytes       <BYTES>                  Require this many free bytes on the system drive (default: 16000000000).
       --verbose              [<PHASE[,PHASE...]>]...  Stream child lines live; --verbose alone selects all phases.

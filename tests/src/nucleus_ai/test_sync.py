@@ -1,4 +1,4 @@
-"""Tests for ``sync``: skip conditions, dry runs, pulls, removals, and digests."""
+"""Tests for ``sync``: disabled conditions, dry runs, pulls, removals, and digests."""
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -18,12 +18,12 @@ _LIST_HEADER = "NAME  ID  SIZE  MODIFIED\n"
 """The status a failed ``ollama list`` reports."""
 _LIST_FAILURE_STATUS = 1
 
-"""The pretty JSON document a skipped sync writes when the client is missing."""
-SKIPPED_NOT_FOUND = """{
+"""The pretty JSON document a disabled sync writes when the client is missing."""
+DISABLED_NOT_FOUND = """{
   "profile": "MacBook",
   "dry_run": false,
   "gc_only": false,
-  "status": "skipped",
+  "status": "disabled",
   "reason": "ollama-not-found",
   "pulled": [],
   "removed": []
@@ -177,7 +177,7 @@ def test_a_host_with_no_models_pulls_them(
     )
 
 
-def test_a_missing_client_is_a_skip(
+def test_a_missing_client_disables_sync(
     invoke: Callable[[list[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -186,34 +186,34 @@ def test_a_missing_client_is_a_skip(
     FakeOllama(available=False).install(monkeypatch)
     assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
-    assert captured.out == "AI: ollama not found, so skipping sync\n"
+    assert captured.out == "AI: ollama not found, so model sync is disabled\n"
     assert captured.err == ""
 
 
-def test_the_json_skip_document_names_the_reason(
+def test_the_json_disabled_document_names_the_reason(
     invoke: Callable[[list[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``--json`` replaces the skip line with the versioned document."""
+    """``--json`` replaces the disabled line with the versioned document."""
     FakeOllama(available=False).install(monkeypatch)
     assert invoke(["sync", "--json"]) == 0
-    assert capsys.readouterr().out == SKIPPED_NOT_FOUND
+    assert capsys.readouterr().out == DISABLED_NOT_FOUND
 
 
-def test_an_unreachable_server_is_a_skip_after_the_wait(
+def test_an_unreachable_server_disables_sync_after_the_wait(
     invoke: Callable[[list[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A zero timeout reports the wait it skipped and succeeds."""
+    """A zero timeout reports the wait and disables the sync."""
     monkeypatch.setenv("NUCLEUS_AI_SYNC_TIMEOUT", "0")
     FakeOllama().install(monkeypatch)
     _script_installed(monkeypatch, None)
     assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
-        "AI: ollama server unavailable after waiting 0s, so skipping sync\n"
+        "AI: ollama server unavailable after waiting 0s, so model sync is disabled\n"
     )
 
 

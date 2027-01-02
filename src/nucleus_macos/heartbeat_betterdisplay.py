@@ -55,7 +55,6 @@ def run(argv: Sequence[str]) -> int:
                 idle_recorded = True
         else:
             seen_running = True
-            idle_recorded = False
             current = betterdisplay.probe()
             if current.state == "healthy":
                 if not healthy_previous:

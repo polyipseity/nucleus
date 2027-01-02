@@ -129,9 +129,10 @@ HEALTH_PHASES: tuple[Identity, ...] = (HEALTH,)
 """The apply steps outside the GC maintenance roster, in phase order.
 
 The ten user-safe maintenance steps of :data:`nucleus_gc.steps.APPLY_GC_STEPS`
-are not listed here: they run as top-level post-apply steps of their own, so
-:data:`GC` only names standalone ``nucleus gc`` and an apply GC failure names
-the step that failed.
+are not listed here: on POSIX they run as top-level post-apply steps of their
+own, so :data:`GC` only names standalone ``nucleus gc`` there and an apply GC
+failure names the step that failed. Windows apply still runs one outer ``gc``
+step that reports under :data:`GC` and shells out to standalone ``nucleus gc``.
 """
 APPLY_STEPS: tuple[Identity, ...] = (
     HEALTH_CHECK,

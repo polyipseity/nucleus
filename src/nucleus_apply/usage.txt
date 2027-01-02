@@ -11,10 +11,10 @@ commands:
   diagnostics   Collect the evidence for a failed apply.
 
 options:
-      --no-ai-sync                               Skip the post-apply model sync.
+      --no-ai-sync                               Disable the post-apply model sync.
       --replica-sync                             Run the post-apply replica sync now.
       --vm-setup                                 Provision the VMs fully in the post-apply.
-      --no-vm-sync                               Skip the post-apply VM config refresh.
+      --no-vm-sync                               Disable the post-apply VM config refresh.
       --no-health-check                          Skip pre-apply and pre-build health checks.
       --store-audit                              Run the Nix store baseline report during health checks.
       --min-free-bytes  <BYTES>                  Forward the minimum free-bytes threshold to apply-time health checks (default: {min_free_bytes}).

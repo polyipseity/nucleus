@@ -56,6 +56,7 @@ class _Adapter:
         self.repair_error = repair
         self.start_error: Exception | None = None
         self.start_error_target: str = ""
+        self.stop_error: Exception | None = None
 
     def enabled(self, target: str) -> bool:
         """Return the scripted enable answer."""
@@ -82,8 +83,10 @@ class _Adapter:
             raise self.start_error
 
     def stop(self, target: str) -> None:
-        """Record a stop."""
+        """Record a stop, raising the scripted error when one is set."""
         self.calls.append(("stop", target))
+        if self.stop_error is not None:
+            raise self.stop_error
 
     def repair(self, target: str) -> None:
         """Record a repair, raising the scripted error when one is set."""
@@ -432,6 +435,32 @@ def test_looping_service_is_blocked_and_stopped(
     assert decision == "looping"
     assert ("stop", "nucleus-redis") in adapter.calls
     assert store.field("redis", "class") == "crash-loop"
+
+
+def test_a_failed_stop_after_a_looping_block_warns_and_keeps_the_tick(
+    store: health_records.HealthStore,
+    adapters: dict[str, _Adapter],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A refused stop warns, keeps the block recorded, and never ends the tick."""
+    adapter = adapters["adapter"]
+    adapter.live_answer = True
+    adapter.stop_error = watchdog.WatchdogError("stop refused")
+    store.initialize("redis")
+    store.set_field("redis", "restarts", [int(time.time())] * 10)
+
+    decision = watchdog.test_instance(
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
+    )
+
+    assert decision == "looping"
+    assert store.field("redis", "class") == "crash-loop"
+    assert "could not stop redis: stop refused" in capsys.readouterr().out
 
 
 def test_generation_change_counts_one_restart(
