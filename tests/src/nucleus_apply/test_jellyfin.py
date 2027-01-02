@@ -243,12 +243,15 @@ def test_a_missing_sops_skips_the_sync(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A host without ``sops`` cannot read the credentials, so the step skips."""
+    """A host without ``sops`` cannot read the credentials and says what to install."""
     monkeypatch.setattr(jellyfin.shutil, "which", lambda name: None)
     server = _Jellyfin()
     _patched(monkeypatch, server)
     jellyfin.sync(_checkout(tmp_path), wait=lambda _s: None)
-    assert "Jellyfin: sops is not available, skipping sync" in capsys.readouterr().out
+    assert (
+        "Jellyfin: sops not found in PATH, install sops to sync Jellyfin"
+        in capsys.readouterr().out
+    )
     assert server.calls == []
     assert secrets == []
 

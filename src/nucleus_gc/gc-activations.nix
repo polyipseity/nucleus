@@ -1,7 +1,8 @@
 # Shared nucleus GC entry points (cross-host).
 #
-# Log rotation, Nix store collection, and the weekly sweep are the same three
-# python commands on every host; only the systemd and launchd wrappers differ.
+# The two log-rotation commands, Nix store collection, and the weekly sweep are
+# the same four nucleus commands on every host; only the systemd and launchd
+# wrappers differ.
 # Both platform layers import this module instead of naming a script. The
 # weekly sweep disables the steps owned by the daily jobs so one scheduler owns
 # each GC slice.

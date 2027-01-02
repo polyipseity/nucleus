@@ -113,8 +113,8 @@ def _start_macos(resolved: context.Context, vm: Vm) -> None:
     if bundle.is_dir():
         _exec(("open", str(bundle)))
     console.error(
-        f"cannot start '{vm.id}': utmctl is not on PATH and there is no "
-        f"UTM bundle at {bundle}"
+        f"cannot start '{vm.id}': utmctl is not available at {utmctl} and there "
+        f"is no UTM bundle at {bundle}"
     )
 
 

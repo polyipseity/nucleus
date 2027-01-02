@@ -143,7 +143,10 @@ def sync(
         return
     sops = shutil.which("sops")
     if sops is None:
-        console.say("sops is not available, skipping sync", label=stages.JELLYFIN.name)
+        console.say(
+            "sops not found in PATH, install sops to sync Jellyfin",
+            label=stages.JELLYFIN.name,
+        )
         return
     records = _records(_registry(root))
     decrypt = _decryption(root, sops, report=report, stage=stage, progress=progress)

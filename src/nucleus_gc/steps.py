@@ -515,6 +515,13 @@ def _run_step(step: GcStep, ctx: StepContext, *, apply_pass: bool) -> int:
         if not error.reported:
             console.error_line(str(error))
         return error.code or 1
+    except Exception as error:
+        # WHY an apply pass catches it: a leaf's unexpected error must fail only
+        # its own step so the steps after it and the manual phase still run.
+        if not apply_pass:
+            raise
+        console.error_line(f"{type(error).__name__}: {error}")
+        return 1
 
 
 def run_steps(

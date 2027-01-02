@@ -72,7 +72,7 @@ def run(argv: Sequence[str]) -> int:
             _support.fail(
                 _LABEL, "hotkey changes applied, log out/in once to fully activate."
             )
-    disabled = _support.capture(("/usr/bin/mdutil", "-i", "off", "/"), label=_LABEL)
+    disabled = _support.run(("/usr/bin/mdutil", "-i", "off", "/"), label=_LABEL)
     if disabled.returncode != 0:
         _support.fail(_LABEL, "failed to disable indexing.")
     if SPOTLIGHT_CACHE.is_dir():

@@ -104,7 +104,7 @@ def capture(argv: Sequence[str], *, label: str | None = None) -> process.Complet
         argv,
         label=label,
         display=stream.Display.HIDDEN,
-        reason=stream.HiddenReason.BACKGROUND,
+        reason=stream.HiddenReason.PROTOCOL,
     )
 
 

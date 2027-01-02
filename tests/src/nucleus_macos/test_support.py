@@ -56,7 +56,7 @@ def test_capture_returns_probe_failure_output_to_the_caller(
 def test_capture_delegates_through_run_with_a_hidden_display(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Every probe uses the shared run contract with hidden display and reason."""
+    """Every probe uses the hidden display and protocol reason of the run contract."""
     seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
@@ -71,7 +71,7 @@ def test_capture_delegates_through_run_with_a_hidden_display(
     assert options == {
         "label": None,
         "display": stream.Display.HIDDEN,
-        "reason": stream.HiddenReason.BACKGROUND,
+        "reason": stream.HiddenReason.PROTOCOL,
     }
 
 

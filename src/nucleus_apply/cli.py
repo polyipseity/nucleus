@@ -1271,9 +1271,10 @@ def _finish_apply(
     except Exception as error:  # noqa: BLE001 - the post-apply failure wins
         manual_failure = error
     finally:
-        # WHY the stage returns to post-apply: a failing post-apply step owns the
-        # record and the summary, and the manual phase only ran after it closed.
-        _set_stage(run, state, stages.POST_APPLY.id)
+        # WHY only a failed post-apply restores its stage: it owns the record and
+        # the summary, while a manual-only failure stays attributed to manual.
+        if not result.outcome.ok or result.failure is not None:
+            _set_stage(run, state, stages.POST_APPLY.id)
     if not result.outcome.ok:
         failed = ", ".join(identity.name for identity in result.outcome.failed)
         raise ApplyError(f"failed at {failed}", 1)

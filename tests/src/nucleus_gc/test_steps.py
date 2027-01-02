@@ -3,7 +3,7 @@
 import io
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -96,14 +96,18 @@ def _stub_step_leaves(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(steps.logs, "rotate_and_expire", lambda *_args, **_kw: 0)
 
 
-def _apply_pass(tmp_path: Path, run: options.Options) -> tuple[Identity, ...]:
-    """Run the apply roster under a caller-owned progress, report, and stage."""
+def _apply_pass(
+    tmp_path: Path,
+    run: options.Options,
+    roster: Sequence[steps.GcStep] = steps.APPLY_GC_STEPS,
+) -> tuple[Identity, ...]:
+    """Run an apply roster under a caller-owned progress, report, and stage."""
     progress = Progress(Identity("post-apply", "post-apply"), interval=60.0)
     try:
         return steps.run_steps(
             tmp_path,
             run,
-            apply_steps=steps.APPLY_GC_STEPS,
+            apply_steps=roster,
             progress=progress,
             report=stream.Report(frozenset({"post-apply"}), None),
             stage="post-apply",
@@ -499,3 +503,59 @@ def test_an_apply_pass_records_an_abandoning_step_the_standalone_run_raises(
     assert capsys.readouterr().err == "sccache: error: no sccache cache root\n"
     with pytest.raises(console.GcError, match="no sccache cache root"):
         steps.run_steps(tmp_path, _options(sccache_gc=True))
+
+
+def test_an_apply_pass_records_an_unreported_gc_error_and_runs_the_next(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A leaf GcError fails its step and lets the following step run."""
+    _without_root(monkeypatch)
+    ran: list[str] = []
+
+    def broken(_ctx: steps.StepContext) -> int:
+        """Raise the unreported error a leaf that did not report gives."""
+        raise console.GcError("leaf refused")
+
+    def following(_ctx: steps.StepContext) -> int:
+        """Record that the next step ran."""
+        ran.append("following")
+        return 0
+
+    roster = (
+        steps.GcStep(Identity("broken-step", "broken step"), (), broken),
+        steps.GcStep(Identity("following-step", "following step"), (), following),
+    )
+    failed = _apply_pass(tmp_path, _options(), roster)
+    assert failed == (Identity("broken-step", "broken step"),)
+    assert ran == ["following"]
+    assert capsys.readouterr().err == "broken step: error: leaf refused\n"
+
+
+def test_an_apply_pass_records_an_unexpected_exception_and_runs_the_next(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A non-GcError exception fails its step and lets the following step run."""
+    _without_root(monkeypatch)
+    ran: list[str] = []
+
+    def broken(_ctx: steps.StepContext) -> int:
+        """Raise the unexpected error an unprepared leaf can produce."""
+        raise RuntimeError("leaf crashed")
+
+    def following(_ctx: steps.StepContext) -> int:
+        """Record that the next step ran."""
+        ran.append("following")
+        return 0
+
+    roster = (
+        steps.GcStep(Identity("broken-step", "broken step"), (), broken),
+        steps.GcStep(Identity("following-step", "following step"), (), following),
+    )
+    failed = _apply_pass(tmp_path, _options(), roster)
+    assert failed == (Identity("broken-step", "broken step"),)
+    assert ran == ["following"]
+    assert capsys.readouterr().err == "broken step: error: RuntimeError: leaf crashed\n"

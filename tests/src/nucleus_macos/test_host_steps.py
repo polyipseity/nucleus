@@ -655,6 +655,34 @@ def test_spotlight_still_disables_indexing_without_a_session(
     assert "skipped hotkey disable" in capsys.readouterr().out
 
 
+def test_spotlight_indexing_disable_is_a_live_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mdutil write runs live rather than through hidden probe capture."""
+    headless(monkeypatch)
+    monkeypatch.setattr(disable_spotlight, "SPOTLIGHT_CACHE", tmp_path / "absent")
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def live(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one live write and report success."""
+        calls.append((tuple(argv), options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    def refuse_capture(*_args: object, **_options: object) -> process.Completed:
+        """Fail when a state write routes through hidden capture."""
+        raise AssertionError("mdutil is a state write, not a hidden probe")
+
+    monkeypatch.setattr(_support, "run", live)
+    monkeypatch.setattr(_support, "capture", refuse_capture)
+    assert disable_spotlight.run(()) == 0
+    assert calls == [
+        (
+            ("/usr/bin/mdutil", "-i", "off", "/"),
+            {"label": disable_spotlight._LABEL},
+        )
+    ]
+
+
 def test_spotlight_fails_when_a_hotkey_write_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

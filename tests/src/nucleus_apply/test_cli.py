@@ -1909,6 +1909,31 @@ def test_a_manual_phase_exception_does_not_mask_a_recorded_post_apply_failure(
     assert "manual unavailable" not in written
 
 
+def test_a_manual_only_failure_reports_the_manual_phase(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A manual failure with post-apply success reports the manual phase."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    _write_manual(root)
+
+    def fail_manual(*_args: object, **_options: object) -> None:
+        """Fail the manual print the way an unreadable manual does."""
+        raise OSError(5, "manual unavailable")
+
+    monkeypatch.setattr(cli.post_apply, "manual", fail_manual)
+    sink = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", sink)
+    monkeypatch.setattr(sys, "stderr", sink)
+    assert cli.main(_invocation()) == 1
+    written = sink.getvalue()
+    assert (
+        "apply: error: manual: OSError: [Errno 5] manual unavailable, log: " in written
+    )
+    assert "apply: error: post-apply:" not in written
+
+
 def test_the_manual_phase_contains_exactly_one_manual_step(
     empty_history: Path,
     monkeypatch: pytest.MonkeyPatch,

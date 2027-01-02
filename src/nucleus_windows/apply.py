@@ -725,10 +725,15 @@ def _apply(
     manual_failure: BaseException | None = None
     try:
         _manual(paths, record=record, state=state)
+    except KeyboardInterrupt:
+        raise
     except BaseException as error:  # noqa: BLE001 - the post-apply failure wins
         manual_failure = error
     finally:
-        _set_phase(record, state, stages.POST_APPLY.id, "post-apply")
+        # WHY only a failed post-apply restores its stage: a manual-only failure
+        # stays attributed to manual.
+        if failed is not None:
+            _set_phase(record, state, stages.POST_APPLY.id, "post-apply")
     if failed is not None:
         raise failed
     if manual_failure is not None:

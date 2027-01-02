@@ -12,7 +12,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import process, stream
-from nucleus_vm import cli, context, lifecycle, manifest, sizes
+from nucleus_vm import cli, console, context, lifecycle, manifest, sizes
 
 from .conftest import Tree, child, posix_double, running_probe
 
@@ -345,6 +345,25 @@ def test_a_failed_utm_start_opens_the_bundle_instead(
         lifecycle._start_macos(_context(tmp_path, vm), vm)
     assert ran == [("open", str(bundle))]
     assert "utmctl start failed for NixOS VM" in capsys.readouterr().err
+
+
+def test_a_utm_start_without_utmctl_or_a_bundle_names_the_resolved_path(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The failure names the resolved utmctl path and the absent bundle."""
+    monkeypatch.delenv("UTMCTL", raising=False)
+    vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
+    monkeypatch.setattr(lifecycle.tools, "which", lambda name: False)
+    with pytest.raises(console.VmError) as failure:
+        lifecycle._start_macos(_context(tmp_path, vm), vm)
+    expected = (
+        f"cannot start 'nv': utmctl is not available at {manifest.utmctl_path()} "
+        f"and there is no UTM bundle at {tmp_path / 'vms' / 'nv.utm'}"
+    )
+    assert str(failure.value) == expected
+    assert expected in capsys.readouterr().err
 
 
 def test_a_libvirt_start_opens_a_console_when_virt_viewer_exists(
