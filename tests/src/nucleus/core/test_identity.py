@@ -75,6 +75,7 @@ def test_validate_name_accepts_natural_sentence_case(
         "Post-activation user jobs",
         "Post-Activation User Jobs",
         "Schema Validation",
+        "schema Validation",
         "macOS Settings",
         "jellyfin",
         "ai",

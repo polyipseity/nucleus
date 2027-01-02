@@ -92,16 +92,16 @@ def test_missing_programs_fail_the_requested_steps(
         == "VM: post-apply VM config refresh\nGC: post-apply garbage collection\n"
     )
     assert captured.err == (
-        "AI: warning: ollama not found in PATH, install ollama or pass -NoAISync\n"
+        "AI: warning: ollama not found in PATH, install ollama or pass --no-ai-sync\n"
         "replica sync: warning: rclone not found in PATH, install rclone or run "
-        "without -ReplicaSync\n"
+        "without --replica-sync\n"
     )
 
 
 def test_the_disabled_steps_do_no_work_and_print_nothing(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``-NoAISync`` and ``-NoVMSync`` record nothing and print no skip line."""
+    """``--no-ai-sync`` and ``--no-vm-sync`` record nothing and print no skip line."""
     failed, calls = _run(
         tmp_path, options=post_apply.Options(no_ai_sync=True, no_vm_sync=True)
     )
@@ -116,7 +116,7 @@ def test_the_disabled_steps_do_no_work_and_print_nothing(
 def test_a_disabled_model_sync_never_probes_ollama(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``-NoAISync`` with no ``ollama`` still converges and records no failure."""
+    """``--no-ai-sync`` with no ``ollama`` still converges and records no failure."""
     failed, calls = _run(
         tmp_path, options=post_apply.Options(no_ai_sync=True), programs=()
     )

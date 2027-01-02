@@ -40,6 +40,7 @@ _PROPER_NOUNS: Mapping[str, str] = MappingProxyType(
         "nix": "Nix",
         "nixos": "NixOS",
         "powershell": "PowerShell",
+        "pssa": "PSSA",
         "python": "Python",
         "scoop": "Scoop",
         "sops": "SOPS",
@@ -102,6 +103,11 @@ def validate_name(name: str) -> None:
     for word in words:
         for part in word.split("-"):
             canonical = _PROPER_NOUNS.get(part.lower())
+            if canonical is None and _capitalised(part):
+                raise IdentityError(
+                    f"display name {name!r} capitalises {part!r}, but only proper "
+                    "nouns and acronyms are capitalised"
+                )
             if canonical is not None and part != canonical:
                 raise IdentityError(
                     f"display name {name!r} writes {part!r} where the canonical "

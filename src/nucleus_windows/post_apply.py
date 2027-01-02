@@ -51,10 +51,12 @@ _IDENTITIES = {
 }
 
 """What to do when a requested model sync finds no ``ollama`` on the path."""
-_MISSING_OLLAMA = "ollama not found in PATH, install ollama or pass -NoAISync"
+_MISSING_OLLAMA = "ollama not found in PATH, install ollama or pass --no-ai-sync"
 
 """What to do when a requested replica sync finds no ``rclone`` on the path."""
-_MISSING_RCLONE = "rclone not found in PATH, install rclone or run without -ReplicaSync"
+_MISSING_RCLONE = (
+    "rclone not found in PATH, install rclone or run without --replica-sync"
+)
 
 
 def post_apply(
