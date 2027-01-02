@@ -82,8 +82,8 @@ def is_root() -> bool:
 
 
 def login_name() -> str:
-    """Return the invoking user's login name, as ``id -un`` reports it."""
-    return os.environ.get("USER") or _login_from_child()
+    """Return the invoking user's login name, preferring ``USER`` then ``USERNAME``."""
+    return os.environ.get("USER") or os.environ.get("USERNAME") or _login_from_child()
 
 
 def _login_from_child() -> str:

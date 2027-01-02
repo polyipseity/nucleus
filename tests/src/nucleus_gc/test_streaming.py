@@ -277,6 +277,7 @@ def test_gc_context_probes_stay_hidden(
 
     monkeypatch.setattr(stream, "run", run)
     monkeypatch.delenv("USER", raising=False)
+    monkeypatch.delenv("USERNAME", raising=False)
     assert context.login_name() == "configured-user"
     assert captured[0]["display"] is stream.Display.HIDDEN
     assert captured[0]["reason"] is stream.HiddenReason.PROTOCOL

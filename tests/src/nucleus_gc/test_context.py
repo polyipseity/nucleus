@@ -24,6 +24,15 @@ def _checkout(tmp_path: Path, templates: dict[str, str]) -> Path:
     return root
 
 
+def test_login_name_prefers_username_when_user_is_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Windows-style environment resolves the login without a child probe."""
+    monkeypatch.delenv("USER", raising=False)
+    monkeypatch.setenv("USERNAME", "windows-user")
+    assert context.login_name() == "windows-user"
+
+
 def test_the_login_probe_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
     """The ``id -un`` answer only names the login, so it stays out of the console."""
     calls: list[dict[str, object]] = []
