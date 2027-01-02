@@ -242,7 +242,7 @@ def test_step_02_parses_the_scoped_files_then_runs_the_analyzer(
     assert calls[1][-1] == str(script)
     assert captured.out == (
         "check[02 PowerShell syntax]: PowerShell syntax check passed for 1 files.\n"
-        "pssa: []\n"
+        "PSSA: []\n"
         "check[02 PowerShell syntax]: PowerShell analyzer pass passed for 1 files.\n"
     )
     assert captured.err == ""
@@ -383,7 +383,7 @@ def test_step_02_lists_the_tracked_files_when_it_gets_no_paths(
     assert calls[1][-2:] == (str(tmp_path / "one.ps1"), str(tmp_path / "two.ps1"))
     assert captured.out == (
         "check[02 PowerShell syntax]: PowerShell syntax check passed for 2 files.\n"
-        "pssa: []\n"
+        "PSSA: []\n"
         "check[02 PowerShell syntax]: PowerShell analyzer pass passed for 2 files.\n"
     )
 
@@ -577,7 +577,7 @@ def test_step_02_hides_the_syntax_parser_and_streams_the_analyzer(
     assert options[0]["label"] == "check[02 PowerShell syntax]"
     assert options[0]["reason"] == stream.HiddenReason.PROTOCOL
     assert options[1]["display"] == stream.Display.LIVE
-    assert options[1]["label"] == "pssa"
+    assert options[1]["label"] == "PSSA"
 
 
 def test_step_02_points_the_parser_at_the_checkout_that_holds_its_guard(

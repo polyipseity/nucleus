@@ -214,7 +214,7 @@ def test_run_nix_uses_the_live_runner(
     argv, options = calls[0]
     assert argv == ("nix", "--version")
     assert options["display"] is stream.Display.LIVE
-    assert options["label"] == "run-nix"
+    assert options["label"] == "run Nix"
     assert isinstance(options["env"], dict)
 
 

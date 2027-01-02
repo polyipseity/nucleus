@@ -217,7 +217,7 @@ def _run_nix(command: tuple[str, ...]) -> int:
         return stream.run(
             command,
             display=stream.Display.LIVE,
-            label="run-nix",
+            label="run Nix",
             env=environment,
         )
 
