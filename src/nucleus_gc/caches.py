@@ -29,6 +29,9 @@ _CARGO_BINSTALL = "cargo-binstall"
 """The sccache cache directory name under the macOS cache root."""
 _SCCACHE_MACOS = Path("Mozilla.sccache")
 
+"""Cache entry names that are Finder metadata and stay in place."""
+_IGNORED_CACHE_ENTRIES = frozenset({".DS_Store"})
+
 """The header line that opens one cargo-cache summary block."""
 _CARGO_BLOCK = re.compile(r"^Cargo cache '.*':$", re.MULTILINE)
 
@@ -80,10 +83,11 @@ def tool_caches() -> int:
         failures += _clear(platform_root / _CARGO_BINSTALL, "cargo-binstall cache")
     failures += _clear(rustup_home / "tmp", "rustup temporary cache")
     if shutil.which("cargo-cache") is None:
-        console.say("cargo-cache unavailable, skipping cargo cache gc")
+        console.say("cargo-cache unavailable, cargo cache gc is a no-op")
     elif not cargo_home.is_dir():
         console.say(
-            f"cargo cache directory '{cargo_home}' is missing, skipping cargo cache gc"
+            f"cargo cache directory '{cargo_home}' is missing, "
+            "cargo cache gc is a no-op"
         )
     else:
         completed = context.child(
@@ -146,7 +150,7 @@ def sccache() -> int:
     no-server answer is machine-read.
     """
     if shutil.which("sccache") is None:
-        console.warn("sccache unavailable, skipping sccache cache gc")
+        console.say("sccache unavailable, sccache cache gc is a no-op")
         return 0
     console.say("sccache: clearing cache")
     stopped = context.child(
@@ -201,7 +205,7 @@ def _last_line(text: str) -> str:
 def ollama(root: Path) -> int:
     """Drop Ollama models the manifest no longer names, through the ai command."""
     if shutil.which("ollama") is None:
-        console.say("ollama unavailable, skipping ollama model gc")
+        console.say("ollama unavailable, ollama model gc is a no-op")
         return 0
     completed = context.child(
         command_argv(root / "src", "ai", "sync", "--gc-only"),
@@ -244,10 +248,11 @@ def _is_linux() -> bool:
 
 
 def _clear(directory: Path, label: str) -> int:
-    """Remove every entry of ``directory``, including dotfiles, and return failures.
+    """Remove every non-ignored entry of ``directory`` and return failures.
 
     WHY one rule: every cache directory holds only regenerable entries, so the
-    same bulk removal clears every entry, dot-prefixed ones included.
+    same bulk removal clears every entry that is not ignored metadata,
+    dot-prefixed ones included.
     """
     if not directory.is_dir():
         return 0
@@ -258,13 +263,16 @@ def _clear(directory: Path, label: str) -> int:
 
 
 def _clear_entries(directory: Path, entries: tuple[Path, ...], label: str) -> int:
-    """Clear ``entries`` in one bulk call and report the failed count."""
-    removed, remaining = deletion.remove_entries(entries)
-    failed = len(entries) - removed
+    """Clear non-ignored ``entries`` in one bulk call and report the failed count."""
+    real = tuple(path for path in entries if path.name not in _IGNORED_CACHE_ENTRIES)
+    if not real:
+        return 0
+    removed, remaining = deletion.remove_entries(real)
+    failed = len(real) - removed
     if not failed and not remaining:
         return 0
     names = ", ".join(sorted(path.name for path in remaining))
-    detail = f"{failed} of {len(entries)} entries not confirmed removed"
+    detail = f"{failed} of {len(real)} entries not confirmed removed"
     if names:
         detail += f", remaining: {names}"
     console.error_line(f"failed to clear {label} at '{directory}', {detail}")

@@ -190,6 +190,19 @@ let
     "nixStoreGc"
   ];
   posixDaemonConfigs = map (name: posixDaemons.${name}.serviceConfig) posixNucleusNames;
+  posixGcWeekly = posixDaemons.gc-weekly.serviceConfig;
+  posixStoreGc = posixDaemons.nixStoreGc.serviceConfig;
+  gcCommands = import ../../../src/nucleus_gc/gc-activations.nix { inherit nucleusApps; };
+  posixPipelineCommands =
+    builtins.filter
+      (
+        command:
+        lib.hasPrefix "exec ${nucleusPath}/bin/nucleus gc" command
+        && !(lib.hasInfix " gc nix-store" command)
+      )
+      (
+        map (name: builtins.elemAt posixDaemons.${name}.serviceConfig.ProgramArguments 2) posixNucleusNames
+      );
 
   # 2. src/nucleus_macos/platform/launchd-agents.nix launchd agents.
   launchdAgents = import ../../../src/nucleus_macos/platform/launchd-agents.nix {
@@ -341,6 +354,33 @@ let
     (assert' (builtins.all (
       cfg: plainArgs cfg.ProgramArguments
     ) posixDaemonConfigs) "posix launchd daemon commands must not hardcode /usr/bin/env")
+    (assert' (
+      posixStoreGc.ProgramArguments == [
+        "/bin/sh"
+        "-c"
+        "exec ${gcCommands.nixStoreGc}"
+      ]
+      &&
+        posixStoreGc.StartCalendarInterval == [
+          {
+            Hour = 12;
+            Minute = 0;
+          }
+        ]
+    ) "posix nixStoreGc must run the shared store job daily at noon")
+    (assert' (
+      posixGcWeekly.ProgramArguments == [
+        "/bin/sh"
+        "-c"
+        "exec ${gcCommands.gcWeekly}"
+      ]
+    ) "posix gc-weekly must run the shared weekly sweep command")
+    (assert' (
+      posixGcWeekly.StartInterval == 7 * 24 * 60 * 60
+    ) "posix gc-weekly name must match a seven-day interval")
+    (assert' (builtins.all (command: builtins.elem "--no-nix-gc" (lib.splitString " " command))
+      posixPipelineCommands
+    ) "posix scheduled gc pipelines must disable collecting the store a second time")
 
     # 2. macOS launchd agents.
     (assert' (

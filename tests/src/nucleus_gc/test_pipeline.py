@@ -156,6 +156,40 @@ def _forbid(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
             monkeypatch.setattr(steps, name, refuse)
 
 
+def test_nix_store_subcommand_sets_min_free_zero_and_reports_no_profile_no_op(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The daily store job keeps the caller's Nix settings and sets min-free = 0."""
+    del repo
+    monkeypatch.setattr(cli, "_needs_sudo_session", lambda _parsed: False)
+    monkeypatch.setattr(context, "is_root", lambda: True)
+    monkeypatch.setattr(context, "system_profile", lambda: None)
+    monkeypatch.setenv("NIX_CONFIG", "sandbox = false\nmin-free = 16000000000")
+    seen: list[dict[str, object]] = []
+
+    def run(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record the collector child options and answer success."""
+        seen.append(options)
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(nixgc.stream, "run", run)
+    assert _run("nix-store") == 0
+    env = seen[0]["env"]
+    assert isinstance(env, dict)
+    config = env["NIX_CONFIG"]
+    assert isinstance(config, str)
+    lines = config.splitlines()
+    assert "min-free = 0" in lines
+    assert "min-free = 16000000000" not in lines
+    assert "sandbox = false" in lines
+    assert isinstance(seen[0]["watch"], stream.LockWatch)
+    out = capsys.readouterr().out
+    assert "no system profile is present, system generation expiry is a no-op" in out
+    assert "skipping" not in out
+
+
 def test_everything_disabled_dry_run(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

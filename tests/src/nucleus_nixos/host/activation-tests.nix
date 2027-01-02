@@ -52,8 +52,17 @@ let
   gcExpectedExecStarts = [
     "${nucleusPath}/bin/nucleus logs gc --scope system"
     "${nucleusPath}/bin/nucleus gc nix-store"
-    "${nucleusPath}/bin/nucleus gc"
+    "${nucleusPath}/bin/nucleus gc --no-system-gc --no-nix-gc --no-log-gc --no-sccache-gc"
   ];
+  gcWeeklyFlags = lib.splitString " " systemdServices."nucleus-gc-weekly".serviceConfig.ExecStart;
+  systemdTimers = evaluated.systemd.timers;
+  gcPipelineServices = builtins.filter (
+    name:
+    let
+      exec = systemdServices.${name}.serviceConfig.ExecStart or "";
+    in
+    lib.hasPrefix "${nucleusPath}/bin/nucleus gc" exec && !(lib.hasInfix " gc nix-store" exec)
+  ) (builtins.attrNames systemdServices);
   gcEnvironments = map (name: systemdServices.${name}.serviceConfig.Environment) [
     "nucleus-log-gc-system"
     "nucleus-nix-store-gc"
@@ -85,6 +94,22 @@ let
       (systemdUserServices."nucleus-service-watchdog-user".environment.NUCLEUS_NONINTERACTIVE or "")
       == "1"
     ) "NixOS user watchdog environment must mark strict mode")
+    (assert' (
+      systemdTimers."nucleus-nix-store-gc".timerConfig.OnCalendar == "12:00:00"
+    ) "NixOS store GC timer must run daily")
+    (assert' (
+      systemdTimers."nucleus-gc-weekly".timerConfig.OnCalendar == "Sun *-*-* 12:00:00"
+    ) "NixOS weekly GC timer name must match a seven-day interval")
+    (assert' (builtins.all (flag: builtins.elem flag gcWeeklyFlags) [
+      "--no-system-gc"
+      "--no-nix-gc"
+      "--no-log-gc"
+      "--no-sccache-gc"
+    ]) "NixOS weekly GC must disable every step owned by the daily jobs")
+    (assert' (builtins.all (
+      name:
+      builtins.elem "--no-nix-gc" (lib.splitString " " systemdServices.${name}.serviceConfig.ExecStart)
+    ) gcPipelineServices) "no NixOS scheduled gc pipeline may collect the store a second time")
     (assert' (
       gcExecStarts == gcExpectedExecStarts
       && builtins.all (value: !(lib.hasInfix "/usr/bin/env" value)) gcExecStarts

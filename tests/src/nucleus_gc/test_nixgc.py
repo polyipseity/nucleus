@@ -1,6 +1,7 @@
 """Tests for the Nix store children: collection, generation expiry, deduplication."""
 
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,49 @@ def test_collect_garbage_configures_a_labeled_merged_live_stream(
     assert watch.end_marker == "finding garbage collector roots"
     assert watch.deadline == 30
     assert watch.interval == 1
+
+
+def test_collect_garbage_sets_min_free_zero_and_keeps_other_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The explicit collector child sets min-free = 0 and keeps the caller's settings."""
+    captured: list[object] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the child environment and answer success."""
+        captured.append(options["env"])
+        return _completed(tuple(argv))
+
+    monkeypatch.setenv(
+        "NIX_CONFIG",
+        "sandbox = false\nmin-free = 16000000000\nexperimental-features = flakes",
+    )
+    monkeypatch.setattr(nixgc.stream, "run", run)
+    assert nixgc.collect_garbage("7d") == 0
+    env = captured[0]
+    assert isinstance(env, dict)
+    config = env["NIX_CONFIG"]
+    assert isinstance(config, str)
+    lines = config.splitlines()
+    assert "min-free = 0" in lines
+    assert "min-free = 16000000000" not in lines
+    assert "sandbox = false" in lines
+    assert any(
+        line.startswith("experimental-features = ") and "flakes" in line
+        for line in lines
+    )
+
+
+def test_collect_garbage_config_replaces_min_free_and_keeps_settings() -> None:
+    """The collector config replacement keeps every other inherited setting."""
+    config = nixgc.collect_garbage_config(
+        "sandbox = false\nmin-free = 16000000000\nexperimental-features = flakes"
+    )
+    assert config.splitlines() == [
+        "sandbox = false",
+        "min-free = 0",
+        "experimental-features = flakes dynamic-derivations nix-command",
+    ]
 
 
 def test_collect_garbage_exits_with_the_child_status(
@@ -222,6 +266,9 @@ def test_collect_garbage_reassembles_split_cross_stream_markers(
         *,
         display: stream.Display,
         label: str,
+        reason: stream.HiddenReason | None,
+        cwd: Path | None,
+        env: Mapping[str, str] | None,
         merge: bool,
         watch: stream.LockWatch | None,
         check: bool,
@@ -233,6 +280,9 @@ def test_collect_garbage_reassembles_split_cross_stream_markers(
             marker_child,
             display=display,
             label=label,
+            reason=reason,
+            cwd=cwd,
+            env=env,
             merge=merge,
             watch=watch,
             check=check,
@@ -259,26 +309,32 @@ def test_collect_garbage_honours_the_binary_seam(
     assert recorded.read_text().splitlines() == ["--delete-older-than", "14d"]
 
 
-def test_expire_generations_skips_a_missing_profile(
+def test_expire_generations_reports_a_missing_profile_as_a_no_op(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A profile that does not exist is a skip, not an error."""
+    """A profile that does not exist is a no-op, not an error."""
     profile = tmp_path / "home-manager"
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
-    assert capsys.readouterr().out == (
-        f"GC: profile '{profile}' not found, skipping generation expiry\n"
+    out = capsys.readouterr().out
+    assert out == (
+        f"GC: profile '{profile}' is not present, generation expiry is a no-op\n"
     )
+    assert "skipping" not in out
 
 
-def test_expire_generations_skips_without_nix_env(
+def test_expire_generations_reports_nix_env_unavailable_as_a_no_op(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A host without ``nix-env`` says so instead of failing."""
+    """A host without ``nix-env`` reports a no-op instead of failing."""
     profile = tmp_path / "home-manager"
     profile.write_text("")
     monkeypatch.setattr(nixgc.shutil, "which", lambda _name: None)
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
-    assert "nix-env unavailable" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert (
+        f"GC: nix-env unavailable, generation expiry for '{profile}' is a no-op" in out
+    )
+    assert "skipping" not in out
 
 
 @pytest.mark.parametrize(

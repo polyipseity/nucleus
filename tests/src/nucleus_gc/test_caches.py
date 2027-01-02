@@ -63,22 +63,26 @@ def test_missing_directories_are_skipped(
 def test_cargo_cache_unavailable_is_reported(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A missing ``cargo-cache`` is a skip with a line."""
+    """A missing ``cargo-cache`` reports a no-op without skip wording."""
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
     assert caches.tool_caches() == 0
-    assert "cargo-cache unavailable, skipping cargo cache gc" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "cargo-cache unavailable, cargo cache gc is a no-op" in out
+    assert "skipping" not in out
 
 
 def test_cargo_cache_directory_missing_is_reported(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A cargo home that is not a directory is a skip with the path."""
+    """A cargo home that is not a directory reports a no-op with the path."""
     monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/cargo-cache")
     assert caches.tool_caches() == 0
+    out = capsys.readouterr().out
     assert (
-        f"cargo cache directory '{home / '.cargo'}' is missing"
-        in capsys.readouterr().out
+        f"cargo cache directory '{home / '.cargo'}' is missing, "
+        "cargo cache gc is a no-op" in out
     )
+    assert "skipping" not in out
 
 
 def test_cargo_cache_failure_returns_failure(
@@ -157,33 +161,92 @@ def test_clear_removes_dotfiles_like_siblings(
     assert not visible.exists()
 
 
+def test_clear_ignores_ds_store_and_removes_real_entries_in_one_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Finder metadata is left out of the one bulk call and is not a failure."""
+    root = tmp_path / "cache"
+    root.mkdir()
+    metadata = _touch(root / ".DS_Store")
+    first = _touch(root / "entry-a")
+    second = _touch(root / "entry-b")
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: tuple[str, ...], **_options: object) -> process.Completed:
+        """Record the call and remove every named file."""
+        calls.append(tuple(argv))
+        for word in argv[argv.index("--") + 1 :]:
+            Path(word).unlink()
+        return _completed(tuple(argv))
+
+    monkeypatch.setattr(
+        deletion.shutil,
+        "which",
+        lambda name: "/bin/safe-rm" if name == "safe-rm" else None,
+    )
+    monkeypatch.setattr(deletion.stream, "run", run)
+    assert caches._clear(root, "bun install cache") == 0
+    assert len(calls) == 1
+    assert set(calls[0][calls[0].index("--") + 1 :]) == {str(first), str(second)}
+    assert metadata.exists()
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_clear_with_only_ds_store_runs_no_transport(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache holding only metadata runs no deletion transport call."""
+    root = tmp_path / "cache"
+    root.mkdir()
+    metadata = _touch(root / ".DS_Store")
+    monkeypatch.setattr(
+        deletion.stream,
+        "run",
+        lambda *_args, **_options: pytest.fail("no transport call is expected"),
+    )
+    assert caches._clear(root, "bun install cache") == 0
+    assert metadata.exists()
+
+
 def test_failed_removal_warns_with_the_label(
     home: Path,
     removal: Recorder,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A surviving entry reports the count, the cache directory, and the names."""
+    """A surviving entry reports its cache label and path once, ignoring metadata."""
     removal.result = False
     cache = home / ".bun" / "install" / "cache"
-    _touch(cache / "bun-entry")
+    metadata = _touch(cache / ".DS_Store")
+    entry = _touch(cache / "bun-entry")
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
     assert caches.tool_caches() == 1
     captured = capsys.readouterr()
-    assert (
+    err = captured.err
+    assert err == (
         f"GC: error: failed to clear bun install cache at '{cache}', "
-        "1 of 1 entries not confirmed removed, remaining: bun-entry" in captured.err
+        "1 of 1 entries not confirmed removed, remaining: bun-entry\n"
     )
-    assert "warning:" not in captured.err
+    assert "bun install cache" not in captured.out
+    assert err.count("bun install cache") == 1
+    assert err.count(str(cache)) == 1
+    assert ".DS_Store" not in err
+    assert "warning:" not in err
+    assert removal.paths == [entry]
+    assert metadata.exists()
 
 
-def test_sccache_missing_warns(
+def test_sccache_missing_reports_a_no_op(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A host without sccache skips with a warning."""
+    """A host without sccache reports a no-op without skip wording."""
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
     assert caches.sccache() == 0
-    assert "sccache unavailable, skipping sccache cache gc" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert "sccache unavailable, sccache cache gc is a no-op" in captured.out
+    assert "skipping" not in captured.out + captured.err
 
 
 def test_a_failed_sccache_clear_reports_an_error(
@@ -192,10 +255,11 @@ def test_a_failed_sccache_clear_reports_an_error(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A surviving sccache entry reports the count, cache directory, and name."""
+    """A surviving sccache entry reports its label and path once, ignoring metadata."""
     removal.result = False
     cache = home / "Library" / "Caches" / "Mozilla.sccache"
-    _touch(cache / "entry")
+    metadata = _touch(cache / ".DS_Store")
+    entry = _touch(cache / "entry")
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
     monkeypatch.setattr(
@@ -203,11 +267,17 @@ def test_a_failed_sccache_clear_reports_an_error(
     )
     assert caches.sccache() == 1
     captured = capsys.readouterr()
-    assert (
+    err = captured.err
+    assert err == (
         f"GC: error: failed to clear sccache cache at '{cache}', "
-        "1 of 1 entries not confirmed removed, remaining: entry" in captured.err
+        "1 of 1 entries not confirmed removed, remaining: entry\n"
     )
-    assert "warning:" not in captured.err
+    assert err.count("sccache cache") == 1
+    assert err.count(str(cache)) == 1
+    assert ".DS_Store" not in err
+    assert "warning:" not in err
+    assert removal.paths == [entry]
+    assert metadata.exists()
 
 
 def test_sccache_clears_every_entry_including_dotfiles(
@@ -216,11 +286,12 @@ def test_sccache_clears_every_entry_including_dotfiles(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Dot-prefixed sccache entries clear with their siblings under a hidden stop."""
+    """Dot-prefixed sccache entries clear with their siblings, except Finder metadata."""
     monkeypatch.setattr(context, "is_darwin", lambda: True)
     cache = home / "Library" / "Caches" / "Mozilla.sccache"
     visible = _touch(cache / "entry")
     hidden = _touch(cache / ".keep")
+    metadata = _touch(cache / ".DS_Store")
     stopped: list[tuple[tuple[str, ...], Mapping[str, object]]] = []
     monkeypatch.setattr(caches.shutil, "which", lambda _name: "/bin/sccache")
 
@@ -235,6 +306,7 @@ def test_sccache_clears_every_entry_including_dotfiles(
     assert stopped[0][1]["display"] is stream.Display.HIDDEN
     assert stopped[0][1]["reason"] is stream.HiddenReason.PROTOCOL
     assert set(removal.paths) == {visible, hidden}
+    assert metadata.exists()
     assert capsys.readouterr().out == "GC: sccache: clearing cache\n"
 
 
@@ -356,15 +428,17 @@ def test_journald_missing_on_linux_skips_silently(
     assert capsys.readouterr() == ("", "")
 
 
-def test_ollama_skips_are_reported(
+def test_ollama_missing_reports_a_no_op(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A missing client is a skip with its own line."""
+    """A missing client reports a no-op with its own line."""
     monkeypatch.setattr(caches.shutil, "which", lambda _name: None)
     assert caches.ollama(tmp_path) == 0
-    assert "ollama unavailable, skipping ollama model gc" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "ollama unavailable, ollama model gc is a no-op" in out
+    assert "skipping" not in out
 
 
 def test_ollama_delegates_to_the_ai_command(

@@ -12,13 +12,24 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
-from nucleus.core import fs, process, stream
+from nucleus.core import fs, nixconf, process, stream
 from nucleus.core.identity import GC
 from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import console, context
 
 """Public API of this module."""
-__all__ = ("collect_garbage", "duperemove", "expire_generations")
+__all__ = (
+    "collect_garbage",
+    "collect_garbage_config",
+    "duperemove",
+    "expire_generations",
+)
+
+"""The Nix config key the explicit collector overrides."""
+_MIN_FREE_KEY = "min-free"
+
+"""The ``min-free`` line every explicit collector child receives."""
+_MIN_FREE_LINE = "min-free = 0"
 
 """The default deadline for the Nix GC lock wait, in seconds."""
 _DEFAULT_DEADLINE = 600
@@ -58,12 +69,22 @@ def _expired(wait: stream.WaitExpired) -> NoReturn:
     raise _LockWaitExpired
 
 
+def collect_garbage_config(inherited: str | None) -> str:
+    """Return ``inherited`` with the required Nix features and ``min-free = 0``."""
+    return "\n".join(
+        _MIN_FREE_LINE if line.partition("=")[0].strip() == _MIN_FREE_KEY else line
+        for line in nixconf.nix_config(inherited).splitlines()
+    )
+
+
 def collect_garbage(expiry: str) -> int:
     """Run ``nix-collect-garbage --delete-older-than <expiry>`` with a lock bound.
 
     Returns the child's status, or 1 when a wait after the lock marker outlived
     its deadline and the child was stopped. Progress names the elapsed wait from
-    the lock marker until the child reports finding the collector roots.
+    the lock marker until the child reports finding the collector roots. The
+    child config sets ``min-free = 0`` so the explicit collector cannot trigger
+    another collection that holds the same lock.
     """
     # WHY the clamp: a negative deadline disables the bound, matching a zero.
     deadline = max(
@@ -86,11 +107,16 @@ def collect_garbage(expiry: str) -> int:
         ),
         on_expire=_expired,
     )
+    env = {
+        **os.environ,
+        "NIX_CONFIG": collect_garbage_config(os.environ.get("NIX_CONFIG")),
+    }
     try:
         completed = context.child(
             (binary, "--delete-older-than", expiry),
             display=stream.Display.LIVE,
             label=GC.name,
+            env=env,
             merge=True,
             watch=watch,
             check=False,
@@ -112,14 +138,16 @@ def expire_generations(
     """Delete generations older than ``age`` and beyond the newest ``keep``.
 
     The intersection is two ``nix-env`` calls. A missing profile or a missing
-    ``nix-env`` is a skip with a line, never an error.
+    ``nix-env`` reports a no-op line, never an error.
     """
     if not profile.exists():
-        console.say(f"profile '{profile}' not found, skipping generation expiry")
+        console.say(f"profile '{profile}' is not present, generation expiry is a no-op")
         return 0
     nix_env = shutil.which("nix-env")
     if nix_env is None:
-        console.say(f"nix-env unavailable, skipping generation expiry for '{profile}'")
+        console.say(
+            f"nix-env unavailable, generation expiry for '{profile}' is a no-op"
+        )
         return 0
     if dry_run:
         hint = " (via sudo)" if sudo_prefix else ""

@@ -210,9 +210,10 @@ in
     wantedBy = [ "timers.target" ];
   };
 
-  # Weekly full nucleus gc service as root, with the user steps rerun via sudo -u.
+  # Weekly sweep service as root, with the user steps rerun via sudo -u; the
+  # shared gcWeekly command disables the steps owned by the daily jobs.
   systemd.services."nucleus-gc-weekly" = {
-    description = "Weekly garbage collection (VM, build, cache artifacts)";
+    description = "Weekly garbage collection for the steps not owned by daily jobs";
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${gcWeekly}";
