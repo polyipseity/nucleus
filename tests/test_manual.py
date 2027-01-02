@@ -134,7 +134,7 @@ def test_every_host_manual_stays_within_line_and_byte_budgets() -> None:
 
 
 def test_every_manual_heading_and_bullet_is_a_human_action_or_permission() -> None:
-    """Headings name operator categories and bullets are one imperative sentence."""
+    """Headings name operator categories and bullets open with an action and end with a period."""
     for host, relative in sorted(post_apply._MANUAL_PATHS.items()):
         lines = _manual_text(relative).splitlines()
         nonblank = [line for line in lines if line.strip()]

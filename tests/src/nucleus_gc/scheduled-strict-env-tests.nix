@@ -378,6 +378,9 @@ let
     (assert' (
       posixGcWeekly.StartInterval == 7 * 24 * 60 * 60
     ) "posix gc-weekly name must match a seven-day interval")
+    (assert' (
+      !(posixGcWeekly.EnvironmentVariables ? NUCLEUS_LOG_EXPIRY)
+    ) "posix gc-weekly must not pass the disabled log expiry")
     (assert' (builtins.all (command: builtins.elem "--no-nix-gc" (lib.splitString " " command))
       posixPipelineCommands
     ) "posix scheduled gc pipelines must disable collecting the store a second time")

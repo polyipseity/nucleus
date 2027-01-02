@@ -1,4 +1,4 @@
-"""The PowerShell profile bootstrap completion follows the apply subcommand split."""
+"""The PowerShell profile completions, diagnostics, and hooks follow the command surface."""
 
 from tests.scripts_support import REPO_ROOT
 
@@ -31,6 +31,53 @@ def test_bootstrap_completion_offers_apply_flags_after_apply() -> None:
     case = _bootstrap_case(_PROFILE.read_text(encoding="utf-8"))
     assert "if ($sub -eq 'apply') {" in case
     assert '$nucleusApplyFlags | Where-Object { $_ -like "$wordToComplete*" }' in case
+
+
+def test_gc_flag_inventory_is_only_the_gc_command_flags() -> None:
+    """The gc inventory carries gc flags and leaves gc logs to the logs inventory."""
+    text = _PROFILE.read_text(encoding="utf-8")
+    start = text.index("$nucleusGcFlags = @(")
+    end = text.index(")", start)
+    block = text[start:end]
+    for flag in (
+        "--dry-run",
+        "--list-logs",
+        "--log-compress",
+        "--log-gc",
+        "--log-max-files",
+        "--log-max-size",
+        "--scope",
+        "--tool-cache-gc",
+        "--no-vm-data-gc",
+        "--wallpaper-gc",
+    ):
+        assert f"'{flag}'" in block, f"missing gc flag {flag}"
+    for flag in (
+        "--compress",
+        "--expiry",
+        "--harness",
+        "--json",
+        "--kind",
+        "--lines",
+        "--log",
+        "--max-files",
+        "--max-size",
+        "--note",
+        "--since",
+    ):
+        assert f"'{flag}'" not in block, f"logs flag {flag} leaked into gc inventory"
+
+
+def test_gc_logs_completion_uses_the_logs_inventory() -> None:
+    """The gc completer delegates gc logs to the logs commands and flags."""
+    text = _PROFILE.read_text(encoding="utf-8")
+    start = text.index("    'gc' {")
+    end = text.index("\n    'logs' {", start)
+    case = text[start:end]
+    assert "if ($sub -eq 'logs') {" in case
+    assert '$nucleusLogsCommands | Where-Object { $_ -like "$wordToComplete*" }' in case
+    assert '$nucleusLogsFlags | Where-Object { $_ -like "$wordToComplete*" }' in case
+    assert '$nucleusGcFlags | Where-Object { $_ -like "$wordToComplete*" }' in case
 
 
 def test_bootstrap_flag_inventory_is_only_shared_flags() -> None:

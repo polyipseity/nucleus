@@ -774,23 +774,27 @@ def _add_longs(flags: Sequence[_Node], found: set[str]) -> None:
             found.add(long)
 
 
-def _add_subcommand_longs(node: _Node, found: set[str]) -> None:
-    """Add every Windows flag a subcommand and the subcommands below it declare."""
+def _add_subcommand_longs(node: _Node, found: set[str], commands: set[str]) -> None:
+    """Add a subcommand's Windows flags and descendants unless it repeats a command name."""
     _add_longs(_platform_flags(node, "flags", "windows"), found)
+    if _text(node, "name") in commands:
+        return
     for nested in _subcommands(node):
-        _add_subcommand_longs(nested, found)
+        _add_subcommand_longs(nested, found, commands)
 
 
-def _windows_longs(app: _Node) -> set[str]:
-    """Return every long flag ``app`` declares for Windows, at any depth.
+def _windows_longs(app: _Node, commands: set[str]) -> set[str]:
+    """Return every long flag ``app`` declares for Windows below its own name.
 
-    ``--help`` belongs to every command's CLI surface, so the inventory carries
-    it even when the spec does not.
+    A subcommand named for another top-level command keeps its own inventory,
+    so this walk stops there and leaves those flags to that command. ``--help``
+    belongs to every command's CLI surface, so the inventory carries it even
+    when the spec does not.
     """
     found: set[str] = set()
     _add_longs(_platform_flags(app, "globalFlags", "windows"), found)
     for subcommand in _subcommands(app):
-        _add_subcommand_longs(subcommand, found)
+        _add_subcommand_longs(subcommand, found, commands)
     found.add("--help")
     return found
 
@@ -802,9 +806,10 @@ def render_inventory(root: Path, eol: str) -> str:
     order, with the ``--help`` inventory every command supports.
     """
     spec = read_spec(root)
+    commands = set(spec)
     blocks: list[str] = []
     for command, app in spec.items():
-        flags = sorted(_windows_longs(app))
+        flags = sorted(_windows_longs(app, commands))
         lines = [f"$nucleus{pascal_case(command)}Flags = @("]
         for position, flag in enumerate(flags):
             literal = flag.replace("'", "''")

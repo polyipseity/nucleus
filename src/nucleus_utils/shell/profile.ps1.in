@@ -866,23 +866,14 @@ $nucleusConfigFlags = @(
 )
 
 $nucleusGcFlags = @(
-  '--compress',
   '--dry-run',
-  '--expiry',
   '--git-cache-gc',
-  '--harness',
   '--help',
-  '--json',
-  '--kind',
-  '--lines',
   '--list-logs',
-  '--log',
   '--log-compress',
   '--log-gc',
   '--log-max-files',
   '--log-max-size',
-  '--max-files',
-  '--max-size',
   '--no-dry-run',
   '--no-git-cache-gc',
   '--no-log-gc',
@@ -893,12 +884,10 @@ $nucleusGcFlags = @(
   '--no-vm-data-gc',
   '--no-vm-gc',
   '--no-wallpaper-gc',
-  '--note',
   '--ollama-gc',
   '--sccache-gc',
   '--scoop-gc',
   '--scope',
-  '--since',
   '--tool-cache-gc',
   '--vm-data-gc',
   '--vm-gc',
@@ -1269,8 +1258,13 @@ Register-ArgumentCompleter -CommandName nucleus -ScriptBlock {
       $nucleusConfigFlags | Where-Object { $_ -like "$wordToComplete*" }
     }
     'gc' {
-      $nucleusGcCommands | Where-Object { $_ -like "$wordToComplete*" }
-      $nucleusGcFlags | Where-Object { $_ -like "$wordToComplete*" }
+      if ($sub -eq 'logs') {
+        $nucleusLogsCommands | Where-Object { $_ -like "$wordToComplete*" }
+        $nucleusLogsFlags | Where-Object { $_ -like "$wordToComplete*" }
+      } else {
+        $nucleusGcCommands | Where-Object { $_ -like "$wordToComplete*" }
+        $nucleusGcFlags | Where-Object { $_ -like "$wordToComplete*" }
+      }
     }
     'logs' {
       $nucleusLogsCommands | Where-Object { $_ -like "$wordToComplete*" }

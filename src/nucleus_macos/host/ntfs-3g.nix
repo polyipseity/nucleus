@@ -15,6 +15,7 @@ let
   # WHY sdkIdentity and not sdkRoot or sdkDevDir: appleSdkEnhanced is a symlinkJoin
   # whose store path churns with every build-tool update even when the SDK itself
   # is unchanged, so the stable semantic identity is the upstream package name.
+  # ref: src/nucleus_macos/apple-sdk-enhanced.nix -- same pkgs.apple-sdk_27 SDK base.
   sdkIdentity = pkgs.apple-sdk_27.name;
   # WHY: the nix clang-wrapper's darwin-sdk-setup.bash overrides SDKROOT from
   # DEVELOPER_DIR_arm64_apple_darwin (set by xcode-select --switch) or a

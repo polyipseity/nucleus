@@ -55,6 +55,7 @@ let
     "${nucleusPath}/bin/nucleus gc --no-system-gc --no-nix-gc --no-log-gc --no-sccache-gc"
   ];
   gcWeeklyFlags = lib.splitString " " systemdServices."nucleus-gc-weekly".serviceConfig.ExecStart;
+  gcWeeklyEnvironment = systemdServices."nucleus-gc-weekly".serviceConfig.Environment;
   systemdTimers = evaluated.systemd.timers;
   gcPipelineServices = builtins.filter (
     name:
@@ -122,6 +123,9 @@ let
       values: builtins.elem "NUCLEUS_NONINTERACTIVE=1" values
     ) gcEnvironments) "NixOS scheduled GC unit environments must mark strict mode")
     (assert' (builtins.elem "NUCLEUS_NONINTERACTIVE=1" gcUserEnvironment) "NixOS user log GC unit environment must mark strict mode")
+    (assert' (
+      !(builtins.any (value: lib.hasPrefix "NUCLEUS_LOG_EXPIRY=" value) gcWeeklyEnvironment)
+    ) "NixOS weekly GC must not pass the disabled log expiry")
     (assert' (
       builtins.length systemParts == 2
     ) "NixOS system activation must call svc reset-health --system once")
