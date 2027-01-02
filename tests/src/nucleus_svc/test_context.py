@@ -102,6 +102,61 @@ def test_boot_probes_are_hidden_with_the_background_reason(
         assert options["check"] is False
 
 
+def test_an_elevated_invoking_user_honors_the_explicit_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """NUCLEUS_USERNAME names the target user during an elevated run."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "tester")
+    monkeypatch.delenv("SUDO_USER", raising=False)
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    monkeypatch.setattr(context, "elevated", lambda: True)
+    monkeypatch.setattr(
+        context,
+        "_named_uid",
+        lambda name: 501 if name == "tester" else None,
+        raising=False,
+    )
+
+    assert context.invoking_user() == context.InvokingUser("tester", 501)
+
+
+def test_the_explicit_target_wins_over_a_sudo_pair(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The activation target outranks the sudo pair naming its caller."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "tester")
+    monkeypatch.setenv("SUDO_USER", "caller")
+    monkeypatch.setenv("SUDO_UID", "1000")
+    monkeypatch.setattr(context, "elevated", lambda: True)
+    monkeypatch.setattr(context, "_named_uid", lambda name: 501, raising=False)
+
+    assert context.invoking_user() == context.InvokingUser("tester", 501)
+
+
+def test_an_elevated_invoking_user_without_a_target_is_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Elevation with no target user stays unresolved instead of guessing root."""
+    for name in ("NUCLEUS_USERNAME", "SUDO_USER", "SUDO_UID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(context, "elevated", lambda: True)
+
+    assert context.invoking_user() is None
+
+
+def test_an_elevated_unresolvable_target_is_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit target the account database cannot resolve stays unresolved."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "ghost")
+    monkeypatch.delenv("SUDO_USER", raising=False)
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    monkeypatch.setattr(context, "elevated", lambda: True)
+    monkeypatch.setattr(context, "_named_uid", lambda name: None, raising=False)
+
+    assert context.invoking_user() is None
+
+
 def test_boot_probe_failure_returns_no_value(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

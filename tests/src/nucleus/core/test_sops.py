@@ -393,7 +393,7 @@ def test_every_secret_and_wallpaper_blob_is_rewrapped(tmp_path: Path) -> None:
     ]
 
 
-def test_a_missing_host_key_is_a_skip(
+def test_a_missing_host_key_warns_and_rewraps_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """An absent host public key warns and rewraps nothing."""
@@ -403,15 +403,15 @@ def test_a_missing_host_key_is_a_skip(
         repo, host_public_key=tmp_path / "absent.pub", run=run
     )
     assert run.calls == []
-    assert "not found; skipping machine age key auto-registration." in (
-        capsys.readouterr().err
-    )
+    assert (
+        f"{tmp_path / 'absent.pub'} not found, machine age key cannot be registered."
+    ) in capsys.readouterr().err
 
 
-def test_an_already_registered_recipient_is_a_skip(
+def test_an_already_registered_recipient_is_a_notice(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A recipient the file already names needs no insertion and no rewrap."""
+    """A recipient the file already names reports registration without skipping."""
     repo = _registration_repo(tmp_path)
     (repo / ".sops.yaml").write_text(
         _REGISTRATION_YAML.replace("age1personal", _MACHINE_RECIPIENT),
@@ -421,7 +421,9 @@ def test_an_already_registered_recipient_is_a_skip(
     sops.register_machine_age_key(repo, host_public_key=_host_key(tmp_path), run=run)
     assert run.derived() == [("ssh-to-age", "-i", str(_host_key(tmp_path)))]
     assert len(run.calls) == 1
-    assert "already registered in .sops.yaml" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "SOPS: [notice] machine age key already registered in .sops.yaml." in out
+    assert "skip" not in out.lower()
 
 
 def test_every_sops_status_line_carries_the_sops_label(

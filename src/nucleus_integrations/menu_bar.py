@@ -450,12 +450,12 @@ def _report_manual(names: Sequence[str]) -> None:
         return
     listed = ", ".join(sorted(names))
     if len(names) == 1:
-        console.warn(
+        console.notice(
             f"1 manual menu bar entry needs setting: {listed}", label="menu-bar"
         )
         return
     count = len(names)
-    console.warn(
+    console.notice(
         f"{count} manual menu bar entries need setting: {listed}", label="menu-bar"
     )
 

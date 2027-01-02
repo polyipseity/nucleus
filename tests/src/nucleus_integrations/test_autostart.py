@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import jsonio, stream
-from nucleus_integrations import autostart
+from nucleus_integrations import autostart, console
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -203,9 +203,11 @@ def test_verify_reports_drift_and_succeeds_when_converged(
 
 
 def test_a_manual_entry_is_reported_and_never_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Declaration without a mechanism reports the instruction instead."""
+    """Declaration without a mechanism reports the instruction as a notice."""
     monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
     manual = {
         "displayName": "Demo",
@@ -222,6 +224,52 @@ def test_a_manual_entry_is_reported_and_never_fails(
     autostart.converge(entries[0])
 
     assert autostart.state(entries[0]).drifted is False
+    captured = capsys.readouterr()
+    assert captured.out.endswith("autostart: [notice] demo: approve it by hand\n")
+    assert "[warning]" not in captured.out + captured.err
+    assert captured.err == ""
+
+
+def test_a_manual_entry_without_instructions_is_still_a_notice(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A manual entry without approval text reports the fallback as a notice."""
+    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
+    manual = {
+        "displayName": "Demo",
+        "hosts": {
+            "MacBook": {
+                "kind": "manual",
+                "autostartEnabled": True,
+            }
+        },
+    }
+    entries = autostart.load(_registry(tmp_path, {"demo": manual}))
+
+    autostart.converge(entries[0])
+
+    captured = capsys.readouterr()
+    assert captured.out.endswith(
+        "autostart: [notice] demo: manual entry, not auto-provisioned\n"
+    )
+    assert captured.err == ""
+
+
+def test_a_registry_load_failure_stays_an_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A registry that cannot be read is still an error, never a notice."""
+    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
+
+    with pytest.raises(console.IntegrationError):
+        autostart.run(("apply",), root=tmp_path / "missing")
+    captured = capsys.readouterr()
+    assert captured.err.startswith("autostart: error: ")
+    assert captured.out == ""
 
 
 def test_an_unknown_name_fails_rather_than_converging_nothing(

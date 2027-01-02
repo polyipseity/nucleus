@@ -73,7 +73,7 @@ def register_host_age_key(
     if not machine_ssh_host_key_pub_path.is_file():
         _emit(
             f"{machine_ssh_host_key_pub_path} not found, "
-            "skipping machine age key auto-registration.",
+            "machine age key cannot be registered.",
             Level.WARNING,
         )
         return
@@ -85,9 +85,8 @@ def register_host_age_key(
     raw_content = _read(sops_yaml_path)
     if age_public_key in raw_content:
         _emit(
-            "machine age key already registered in .sops.yaml, "
-            "skipping auto-registration.",
-            None,
+            "machine age key already registered in .sops.yaml.",
+            Level.NOTICE,
         )
         return
 

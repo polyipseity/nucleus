@@ -546,8 +546,8 @@ def _report_manual(current: State, enabled: bool) -> None:
     """Report a kind whose approval a person must give."""
     key = current.key
     if current.kind == _MANUAL:
-        message = current.approval or "manual entry; not auto-provisioned"
-        console.warn(f"{key}: {message}", label="autostart")
+        message = current.approval or "manual entry, not auto-provisioned"
+        console.notice(f"{key}: {message}", label="autostart")
         return
     if not enabled:
         return
