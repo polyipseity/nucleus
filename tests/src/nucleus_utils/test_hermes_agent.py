@@ -136,7 +136,8 @@ def test_the_deployment_writes_local_files_and_mirrors_the_overlay(
 
     for deployed in (cli, gateway):
         assert deployed.is_file() and not deployed.is_symlink()
-        assert deployed.stat().st_mode & 0o777 == 0o600
+        if os.name != "nt":
+            assert deployed.stat().st_mode & 0o777 == 0o600
     assert overlays[0].read_text(encoding="utf-8") == "model:\n  provider: edited\n"
     assert overlays[1].read_text(encoding="utf-8") == "terminal:\n  backend: edited\n"
     assert cli.read_text(encoding="utf-8") == overlays[0].read_text(encoding="utf-8")

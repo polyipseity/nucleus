@@ -236,8 +236,8 @@ def test_core_activation_hidden_run_captures_without_streaming(
         reason=stream.HiddenReason.BACKGROUND,
     )
     assert completed.returncode == 0
-    assert completed.stdout == "probe-out\n"
-    assert completed.stderr == "probe-err\n"
+    assert completed.stdout.replace("\r\n", "\n") == "probe-out\n"
+    assert completed.stderr.replace("\r\n", "\n") == "probe-err\n"
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""

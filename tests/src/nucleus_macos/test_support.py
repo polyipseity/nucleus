@@ -27,8 +27,8 @@ def test_capture_returns_probe_output_without_displaying(
         label="probe",
     )
     assert completed.returncode == 0
-    assert completed.stdout == "probe-out\n"
-    assert completed.stderr == "probe-err\n"
+    assert completed.stdout.replace("\r\n", "\n") == "probe-out\n"
+    assert completed.stderr.replace("\r\n", "\n") == "probe-err\n"
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
@@ -47,7 +47,7 @@ def test_capture_returns_probe_failure_output_to_the_caller(
         label="probe",
     )
     assert completed.returncode == 3
-    assert completed.stderr == "probe-failed\n"
+    assert completed.stderr.replace("\r\n", "\n") == "probe-failed\n"
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
