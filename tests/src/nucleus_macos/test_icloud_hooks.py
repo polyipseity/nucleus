@@ -915,7 +915,7 @@ def test_activation_scan_failure_hard_fails_with_icloud_error(
 def test_support_capture_hides_xattr_children_without_running_trace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """xattr capture runs hidden with a background reason while normal runs stay live."""
+    """xattr capture runs hidden with a protocol reason while normal runs stay live."""
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def fake(argv: Sequence[str], **options: object) -> process.Completed:
@@ -931,7 +931,7 @@ def test_support_capture_hides_xattr_children_without_running_trace(
     )
     assert calls[0][1] == {
         "display": stream.Display.HIDDEN,
-        "reason": stream.HiddenReason.BACKGROUND,
+        "reason": stream.HiddenReason.PROTOCOL,
         "label": "iCloud",
         "env": None,
         "check": False,
