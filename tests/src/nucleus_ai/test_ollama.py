@@ -65,7 +65,7 @@ def test_ollama_streams_generation_wait(
                 break
             time.sleep(0.02)
         assert thread.is_alive(), "the wait returned before the child was released"
-        assert "ai: running" not in stderr
+        assert "AI: running" not in stderr
         assert "pull-start" in stdout
         assert "host=127.0.0.1:11434" in stdout
         assert "pull-end" not in stdout
@@ -79,7 +79,7 @@ def test_ollama_streams_generation_wait(
     assert result == [0]
     assert "pull-end" in stdout
     assert "pull-note" in stderr
-    assert "ai: running" not in stderr
+    assert "AI: running" not in stderr
 
 
 def test_the_list_probe_is_a_hidden_protocol_read(
@@ -110,7 +110,7 @@ def test_the_list_probe_is_a_hidden_protocol_read(
     assert all(
         options["display"] is ollama.core_stream.Display.HIDDEN
         and options["reason"] is ollama.core_stream.HiddenReason.PROTOCOL
-        and options["label"] == "ai"
+        and options["label"] == "AI"
         and "out" not in options
         and "err" not in options
         for options in observed

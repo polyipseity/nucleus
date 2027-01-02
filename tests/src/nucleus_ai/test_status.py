@@ -45,7 +45,7 @@ def test_a_missing_client_is_named(
     FakeOllama(available=False).install(monkeypatch)
     assert invoke(["status"]) == 0
     assert capsys.readouterr().out == (
-        "ai: host: MacBook\nai: ollama: not available, binary not found\n"
+        "AI: host: MacBook\nAI: ollama: not available, binary not found\n"
     )
 
 
@@ -58,7 +58,7 @@ def test_a_silent_server_is_named(
     FakeOllama(responding=False).install(monkeypatch)
     assert invoke(["status"]) == 0
     assert capsys.readouterr().out == (
-        "ai: host: MacBook\nai: ollama: available\nai: ollama server: not responding\n"
+        "AI: host: MacBook\nAI: ollama: available\nAI: ollama server: not responding\n"
     )
 
 
@@ -73,12 +73,12 @@ def test_an_up_to_date_set_says_so(
     )
     assert invoke(["status"]) == 0
     assert capsys.readouterr().out == (
-        "ai: host: MacBook\n"
-        "ai: ollama: available\n"
-        "ai: ollama server: responding\n"
-        "ai: desired models for MacBook profile: 2\n"
-        "ai: installed models: 2\n"
-        "ai: model sync: up to date\n"
+        "AI: host: MacBook\n"
+        "AI: ollama: available\n"
+        "AI: ollama server: responding\n"
+        "AI: desired models for MacBook profile: 2\n"
+        "AI: installed models: 2\n"
+        "AI: model sync: up to date\n"
     )
 
 
@@ -91,9 +91,9 @@ def test_a_shortfall_warns(
     FakeOllama(installed_models=("qwen2.5:1.5b",)).install(monkeypatch)
     assert invoke(["status"]) == 0
     captured = capsys.readouterr()
-    assert captured.out.endswith("ai: installed models: 1\n")
+    assert captured.out.endswith("AI: installed models: 1\n")
     assert captured.err == (
-        "ai: warning: some models not yet installed — run 'nucleus ai sync'\n"
+        "AI: warning: some models not yet installed — run 'nucleus ai sync'\n"
     )
 
 
@@ -109,7 +109,7 @@ def test_an_excess_warns_about_orphans(
     assert invoke(["status"]) == 0
     captured = capsys.readouterr()
     assert captured.err == (
-        "ai: warning: orphan models detected — run 'nucleus ai sync' to clean up\n"
+        "AI: warning: orphan models detected — run 'nucleus ai sync' to clean up\n"
     )
 
 

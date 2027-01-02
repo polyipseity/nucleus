@@ -92,7 +92,7 @@ def test_a_missing_registry_is_an_error(
     (checkout / "src/nucleus_svc/services.json").unlink()
     assert invoke(["endpoint"]) == 1
     expected = (
-        f"ai: error: services registry not found at "
+        f"AI: error: services registry not found at "
         f"{checkout / 'src/nucleus_svc/services.json'}\n"
     )
     assert capsys.readouterr().err == expected

@@ -8,6 +8,7 @@ import sys
 from typing import NoReturn
 
 from nucleus.core import output
+from nucleus.core.identity import AI
 from nucleus.core.output import Level
 
 """Public API of this module."""
@@ -22,7 +23,7 @@ __all__ = (
 )
 
 """The label every line carries; it is the command name."""
-_PROGRAM = "ai"
+_PROGRAM = AI.name
 
 
 class AiError(Exception):

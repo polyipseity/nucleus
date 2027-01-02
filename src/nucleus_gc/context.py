@@ -108,7 +108,7 @@ def child(
     argv: Sequence[str],
     *,
     display: stream.Display,
-    label: str = "gc",
+    label: str = GC.name,
     reason: stream.HiddenReason | None = None,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,

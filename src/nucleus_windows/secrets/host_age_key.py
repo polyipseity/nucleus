@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from nucleus.core import output, stream
+from nucleus.core.identity import SOPS
 from nucleus.core.output import Level
 from nucleus_windows.secrets import ssh_age
 
@@ -21,7 +22,7 @@ from nucleus_windows.secrets import ssh_age
 __all__ = ("HostAgeKeyError", "register_host_age_key")
 
 """The command label every line of this module carries."""
-_COMMAND = "sops"
+_COMMAND = SOPS.name
 
 """The comment that separates machine recipients from the personal SSH backup key."""
 _MARKER = "    # -- machine keys end; personal SSH backup key below --"

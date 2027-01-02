@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus.core import process, stream
+from nucleus.core.identity import VM
 from nucleus_vm import console, context, manifest
 from nucleus_vm.options import Options
 
@@ -46,7 +47,7 @@ _FIDO_LANGUAGE = "English (United States)"
 _FIDO_ARCH = "x64"
 
 """The label every VM child line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 
 def windows_iso_url(vm: manifest.Vm) -> str | None:

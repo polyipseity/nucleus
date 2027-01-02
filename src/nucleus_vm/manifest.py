@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import VM
 from nucleus_vm import console
 
 """Public API of this module."""
@@ -34,7 +35,7 @@ __all__ = (
 type Document = Mapping[str, jsonio.JSON]
 
 """The label every VM probe line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 """The environment variable the UTM command may be relocated with."""
 _UTMCTL_ENV = "UTMCTL"

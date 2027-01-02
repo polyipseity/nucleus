@@ -131,7 +131,7 @@ def test_start_refuses_an_unknown_vm(
 ) -> None:
     """A VM absent from the manifest is named before any tool runs."""
     assert _run(*_repo(tree), "start", "Ghost") == 1
-    assert capsys.readouterr().err == "vm: error: VM 'Ghost' not found in manifest\n"
+    assert capsys.readouterr().err == "VM: error: VM 'Ghost' not found in manifest\n"
 
 
 def test_start_without_a_name_repeats_the_usage(
@@ -156,8 +156,8 @@ def test_resize_grows_the_checked_disk(
     assert ("qemu-img", f"resize {disk} 2000") in tree.calls()
     out = capsys.readouterr().out.splitlines()
     assert out == [
-        "vm: resized 'NixOS' disk: 1000 -> 2000 bytes",
-        "vm: done",
+        "VM: resized 'NixOS' disk: 1000 -> 2000 bytes",
+        "VM: done",
     ]
 
 
@@ -480,7 +480,7 @@ def test_vm_lifecycle_streams_child_output(
         assert thread.is_alive()
         assert ready.exists()
         assert "lifecycle-marker" in output
-        assert "vm: running" not in error
+        assert "VM: running" not in error
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():
@@ -491,12 +491,12 @@ def test_vm_lifecycle_streams_child_output(
     error += captured.err
     assert not thread.is_alive()
     assert errors == []
-    assert "vm: lifecycle-marker" in output
-    assert "vm: lifecycle-error" in error
+    assert "VM: lifecycle-marker" in output
+    assert "VM: lifecycle-error" in error
     assert observed
     assert observed[0][0] == ("virsh", "start", "nv")
     assert observed[0][1]["display"] is stream.Display.LIVE
-    assert observed[0][1]["label"] == "vm"
+    assert observed[0][1]["label"] == "VM"
     assert "must-not-appear" not in output
     assert "must-not-appear" not in error
     assert "VM started: nv" in output

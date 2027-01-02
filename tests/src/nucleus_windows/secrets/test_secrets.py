@@ -217,7 +217,7 @@ def test_a_missing_host_key_only_warns(
     assert paths["sops_yaml_path"].read_text(encoding="utf-8") == _SOPS_YAML
     err = capsys.readouterr().err
     assert (
-        f"sops: warning: {paths['host_key']} not found, "
+        f"SOPS: warning: {paths['host_key']} not found, "
         "skipping machine age key auto-registration."
     ) in err
 
@@ -280,7 +280,7 @@ def test_a_failed_rewrap_reports_sops_output(
         f"sops: ERROR — sops updatekeys failed for {secret}.  "
         "Ensure the primary GPG key is imported first: gpg --import <backup-key-file>"
     )
-    assert "sops: error: no identity matched" in capsys.readouterr().err
+    assert "SOPS: error: no identity matched" in capsys.readouterr().err
 
 
 def test_no_files_to_rewrap_spawns_nothing(

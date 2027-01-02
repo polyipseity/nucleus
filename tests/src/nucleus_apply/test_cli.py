@@ -14,7 +14,7 @@ import pytest
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
 from nucleus.core import frames, output, process, space, stream, sudo
-from nucleus.core.identity import Identity
+from nucleus.core.identity import Identity, validate_name
 from nucleus.core.post_activation import Job
 from nucleus.core.progress import Progress
 from nucleus_apply import cli, history, stages
@@ -2705,13 +2705,14 @@ def test_apply_publishes_the_four_phases_in_order() -> None:
     )
 
 
-def test_every_step_has_a_unique_id_and_lower_case_name() -> None:
-    """Every apply step carries a unique kebab id and one plain display name."""
+def test_every_step_has_a_unique_id_and_a_valid_display_name() -> None:
+    """Every apply step carries a unique kebab id and one validated display name."""
     ids = [step.id for step in stages.APPLY_STEPS]
     assert len(ids) == len(set(ids))
     for step in stages.APPLY_STEPS:
         assert step.id == step.id.lower()
         assert ":" not in step.name and "(" not in step.name
+        validate_name(step.name)
 
 
 def test_the_phase_frame_prints_the_phase_name_and_elapsed(

@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from nucleus.core import stream
+from nucleus.core.identity import VM
 from nucleus_vm import build, console, context, manifest, tools
 from nucleus_vm.options import Options
 
@@ -30,7 +31,7 @@ __all__ = (
 )
 
 """The label every VM probe line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 """The guest port ADB forwards."""
 _ADB_GUEST_PORT = 5555

@@ -8,6 +8,7 @@ import sys
 from typing import NoReturn
 
 from nucleus.core import output
+from nucleus.core.identity import VM
 from nucleus.core.output import Level
 
 """Public API of this module."""
@@ -23,7 +24,7 @@ __all__ = (
 )
 
 """The label every line carries."""
-_PROGRAM = "vm"
+_PROGRAM = VM.name
 
 
 class VmError(Exception):

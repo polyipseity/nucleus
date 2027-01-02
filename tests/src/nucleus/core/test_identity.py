@@ -75,6 +75,7 @@ def test_validate_name_accepts_natural_sentence_case(
         "Post-activation user jobs",
         "Post-Activation User Jobs",
         "Schema Validation",
+        "macOS Settings",
         "jellyfin",
         "ai",
         "gc",
@@ -84,10 +85,13 @@ def test_validate_name_accepts_natural_sentence_case(
         "sops",
         "Nix Tests",
         "schema validation for json and yaml",
+        "ai-based sync",
+        "nix-based sync",
+        "store gc",
     ],
 )
 def test_validate_name_refuses_wrong_casing(name: str) -> None:
-    """Auto-capitalised, Title Case, and wrong-case proper-noun spellings are refused."""
+    """Auto-capitalised, Title Case, hyphenated, and wrong-case spellings are refused."""
     with pytest.raises(identity_module.IdentityError):
         identity_module.validate_name(name)
 
@@ -129,8 +133,10 @@ def test_the_shared_command_identities_carry_their_display_names() -> None:
     assert identity_module.USER_JOBS == identity_module.Identity(
         "post-activation-user-jobs", "post-activation user jobs"
     )
+    assert identity_module.AI == identity_module.Identity("ai", "AI")
     assert identity_module.CADDY == identity_module.Identity("caddy", "Caddy")
     assert identity_module.GC == identity_module.Identity("gc", "GC")
+    assert identity_module.SOPS == identity_module.Identity("sops", "SOPS")
     assert identity_module.SVC == identity_module.Identity("svc", "svc")
     assert identity_module.VM == identity_module.Identity("vm", "VM")
 

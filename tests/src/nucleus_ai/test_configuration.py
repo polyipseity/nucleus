@@ -20,10 +20,10 @@ def test_the_text_lists_resolved_values_and_counts(
     """Every value the other subcommands resolve is printed once."""
     assert invoke(["config"]) == 0
     assert capsys.readouterr().out == (
-        "ai: host: MacBook\n"
-        "ai: ollama host: 127.0.0.1:11434\n"
-        "ai: sync timeout: 60s\n"
-        "ai: sync poll: 2s\n"
+        "AI: host: MacBook\n"
+        "AI: ollama host: 127.0.0.1:11434\n"
+        "AI: sync timeout: 60s\n"
+        "AI: sync poll: 2s\n"
         "\n"
         "Profile      Model Count\n"
         "----------------------------------------\n"
@@ -41,7 +41,7 @@ def test_the_override_line_appears_only_when_set(
     """The sync profile override is reported when the environment names one."""
     monkeypatch.setenv("NUCLEUS_AI_SYNC_PROFILE", "NixOS")
     assert invoke(["config"]) == 0
-    assert "ai: sync profile override: NixOS\n" in capsys.readouterr().out
+    assert "AI: sync profile override: NixOS\n" in capsys.readouterr().out
 
 
 def test_the_json_document_carries_the_same_values(
@@ -77,7 +77,7 @@ def test_the_host_follows_the_platform_when_no_override_is_set(
     monkeypatch.delenv("NUCLEUS_HOST")
     monkeypatch.setattr(sys, "platform", "win32")
     assert invoke(["config"]) == 0
-    assert "ai: host: Windows\n" in capsys.readouterr().out
+    assert "AI: host: Windows\n" in capsys.readouterr().out
 
 
 def test_the_declared_manifest_path_resolves_in_the_checkout() -> None:

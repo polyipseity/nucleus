@@ -1,4 +1,4 @@
-"""Contract tests over every ``Identity`` call and every ``label=`` literal under ``src/``."""
+"""Contract tests over every ``Identity`` call and every displayed label under ``src/``."""
 
 import ast
 import re
@@ -21,6 +21,12 @@ _IDENTITY_MODULE = "nucleus.core.identity"
 """The shared identity module, which defines the record instead of importing it."""
 _IDENTITY_FILE = "src/nucleus/core/identity.py"
 
+"""The module that writes the console lines a command label prefixes."""
+_OUTPUT_MODULE = "nucleus.core.output"
+
+"""The module-level constant a console module fixes its command label in."""
+_PROGRAM_CONSTANT = "_PROGRAM"
+
 """The identity ids the canonical audit retired as over-specific."""
 _RETIRED_IDS = frozenset({"caddy-trust", "jellyfin-library"})
 
@@ -33,37 +39,110 @@ _RETIRED_PREFIX = "post-activation-user-jobs:"
 """Command-level labels that name a tool, a command, or a table column, not an identity."""
 _COMMAND_LABELS = frozenset(
     {
+        "Cursor extensions",
+        "PowerShell module setup",
+        "VS Code config",
         "agents-config",
+        "archiving-stack",
         "autostart",
         "bootstrap",
         "bun",
+        "bun-setup",
+        "camilladsp-autoconfig",
         "camilladsp-heartbeat",
+        "camilladsp-setup",
         "cargo-binstall",
+        "cargo-binstall-setup",
         "charge-limit",
+        "clawhub-skills",
+        "cloud",
+        "cloud-drives",
+        "completions",
+        "config",
+        "copy-to-clipboard",
         "cursor-config",
+        "cursor-extensions",
+        "dev-repos",
+        "diagnostics",
+        "dsc",
+        "duperemove",
+        "enable",
+        "env",
+        "gate",
+        "generations",
+        "git-ssh",
         "gui-env",
+        "harness",
+        "hermes-backup",
+        "hermes-bridge",
         "hermes-config",
+        "hermes-restore",
+        "history",
         "id",
+        "input-language",
+        "install-pwsh-module",
+        "integrations",
+        "launch-nvim",
         "linux-builder",
+        "litellm",
+        "litellm-daemon",
+        "macos",
+        "macos-configure-input-config",
+        "macos-generate-sf-symbols",
         "managed-services",
         "menu-bar",
+        "merge-qtpass",
+        "nix-index",
+        "notify",
+        "ntfs-3g",
+        "nucleus",
+        "nucleus hub",
         "number",
         "opencode",
         "opencode-config",
+        "optimize-pdf",
+        "packages",
+        "pi",
         "pi-agent-config",
         "prek",
+        "provision-wallpaper",
         "psgallery",
         "pssa",
+        "qtpass",
+        "rclone-mount",
+        "rdp",
+        "repo",
+        "rosetta",
         "run-nix",
         "rustup",
+        "rv-packages",
+        "safe-delete shims",
+        "scheduled-tasks",
+        "scoop",
+        "secret decryption",
+        "secrets",
+        "source build",
+        "store",
+        "strip-metadata",
         "sudo",
+        "suggestions",
         "superpowers",
         "svc-instances",
+        "symlinks",
+        "system services",
         "system-service",
+        "system-services",
         "tooling",
+        "tree",
         "update",
+        "user-secrets",
         "uv",
+        "vagrant",
+        "verification",
         "vscode",
+        "vscode-config",
+        "vscode-extensions",
+        "windows-system",
     }
 )
 
@@ -73,32 +152,94 @@ def _source_modules() -> tuple[Path, ...]:
     return tuple(sorted((_REPO_ROOT / "src").rglob("*.py")))
 
 
+def _module_tree(path: Path) -> ast.Module:
+    """Return the parsed syntax tree of ``path``."""
+    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+
+
 def _declares_identity(path: Path, tree: ast.Module) -> bool:
-    """Return whether ``tree`` defines or imports the shared ``Identity`` record."""
+    """Return whether ``tree`` defines, imports, or names the shared ``Identity`` record."""
     if path.relative_to(_REPO_ROOT).as_posix() == _IDENTITY_FILE:
         return True
     for node in ast.walk(tree):
-        if not isinstance(node, ast.ImportFrom) or node.module != _IDENTITY_MODULE:
-            continue
-        if any(alias.name == "Identity" for alias in node.names):
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module == _IDENTITY_MODULE
+            and any(alias.name == "Identity" for alias in node.names)
+        ):
+            return True
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "nucleus.core"
+            and any(alias.name == "identity" for alias in node.names)
+        ):
+            return True
+        if isinstance(node, ast.Import) and any(
+            alias.name == _IDENTITY_MODULE for alias in node.names
+        ):
             return True
     return False
 
 
+def _emits_console(tree: ast.Module) -> bool:
+    """Return whether ``tree`` writes its lines through :mod:`nucleus.core.output`."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        if node.module not in {"nucleus.core", _OUTPUT_MODULE}:
+            continue
+        if any(alias.name == "output" for alias in node.names):
+            return True
+    return False
+
+
+def _string_constants(tree: ast.Module) -> dict[str, str]:
+    """Return every module-level name a plain string literal is assigned to."""
+    constants: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign):
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                constants[target.id] = value.value
+    return constants
+
+
 def _identity_calls() -> tuple[tuple[str, str, str], ...]:
-    """Return the path, id, and name of every ``Identity`` call with literal arguments."""
+    """Return the path, id, and name of every ``Identity`` call with literal arguments.
+
+    Positional ``Identity(id, name)``, keyword ``Identity(id=..., name=...)``, and
+    attribute ``identity.Identity(...)`` calls are all read.
+    """
     found: list[tuple[str, str, str]] = []
     for path in _source_modules():
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        tree = _module_tree(path)
         if not _declares_identity(path, tree):
             continue
         relative = path.relative_to(_REPO_ROOT).as_posix()
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            if not isinstance(node, ast.Call):
                 continue
-            if node.func.id != "Identity" or len(node.args) != 2:
+            if isinstance(node.func, ast.Name):
+                if node.func.id != "Identity":
+                    continue
+            elif isinstance(node.func, ast.Attribute):
+                if node.func.attr != "Identity":
+                    continue
+            else:
                 continue
-            id_node, name_node = node.args
+            if len(node.args) == 2:
+                id_node, name_node = node.args
+            else:
+                keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+                id_node = keywords.get("id")
+                name_node = keywords.get("name")
             if not (
                 isinstance(id_node, ast.Constant)
                 and isinstance(id_node.value, str)
@@ -110,31 +251,64 @@ def _identity_calls() -> tuple[tuple[str, str, str], ...]:
     return tuple(found)
 
 
-def _label_literals() -> tuple[tuple[str, str], ...]:
-    """Return the path and value of every non-empty ``label=`` string literal under ``src/``."""
+def _module_labels(tree: ast.Module, *, emits_console: bool) -> tuple[str, ...]:
+    """Return the displayed label values one module declares.
+
+    A label is a non-empty ``label=`` string literal, a ``label=`` name that
+    resolves to a module-level string constant, or the ``_PROGRAM`` constant of a
+    module that writes console lines itself.
+    """
+    found: list[str] = []
+    constants = _string_constants(tree)
+    if emits_console and _PROGRAM_CONSTANT in constants:
+        found.append(constants[_PROGRAM_CONSTANT])
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        for keyword in node.keywords:
+            if keyword.arg != "label":
+                continue
+            value = keyword.value
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                if value.value != "":
+                    found.append(value.value)
+            elif isinstance(value, ast.Name) and value.id in constants:
+                found.append(constants[value.id])
+    return tuple(found)
+
+
+def _displayed_labels() -> tuple[tuple[str, str], ...]:
+    """Return the path and value of every displayed label under ``src/``."""
     found: list[tuple[str, str]] = []
     for path in _source_modules():
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        tree = _module_tree(path)
         relative = path.relative_to(_REPO_ROOT).as_posix()
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            for keyword in node.keywords:
-                if keyword.arg != "label":
-                    continue
-                if not isinstance(keyword.value, ast.Constant):
-                    continue
-                if not isinstance(keyword.value.value, str):
-                    continue
-                if keyword.value.value == "":
-                    continue
-                found.append((relative, keyword.value.value))
+        for value in _module_labels(tree, emits_console=_emits_console(tree)):
+            found.append((relative, value))
     return tuple(found)
 
 
 def _identity_names() -> frozenset[str]:
     """Return every displayed identity name the literal ``Identity`` calls declare."""
     return frozenset(name for _path, _id, name in _identity_calls())
+
+
+def test_the_label_scan_reads_inline_literals_and_assigned_constants() -> None:
+    """A ``label=`` literal, an assigned label constant, and ``_PROGRAM`` are all read."""
+    tree = ast.parse(
+        '"""A synthetic console module."""\n'
+        '_LABEL = "synthetic"\n'
+        '_PROGRAM = "synthetic-program"\n'
+        "def run(call, child):\n"
+        '    call(label="inline")\n'
+        "    child(label=_LABEL)\n"
+    )
+    assert sorted(_module_labels(tree, emits_console=False)) == ["inline", "synthetic"]
+    assert sorted(_module_labels(tree, emits_console=True)) == [
+        "inline",
+        "synthetic",
+        "synthetic-program",
+    ]
 
 
 def test_every_identity_id_is_kebab_case_and_only_as_specific_as_its_concept() -> None:
@@ -151,39 +325,51 @@ def test_every_identity_id_is_kebab_case_and_only_as_specific_as_its_concept() -
 
 
 def test_one_canonical_identity_exists_for_each_concept() -> None:
-    """No two ids share a display name and no id carries two display names."""
+    """No concept is defined twice, no two ids share a name, and no id carries two names."""
     calls = _identity_calls()
+    assert calls, "no Identity call was found under src/"
+    definitions: dict[tuple[str, str], list[str]] = {}
     ids_by_name: dict[str, set[str]] = {}
     names_by_id: dict[str, set[str]] = {}
-    for _path, id_value, name_value in calls:
+    for path, id_value, name_value in calls:
+        definitions.setdefault((id_value, name_value), []).append(path)
         ids_by_name.setdefault(name_value, set()).add(id_value)
         names_by_id.setdefault(id_value, set()).add(name_value)
+    repeated = {pair: paths for pair, paths in definitions.items() if len(paths) > 1}
     duplicates = {name: ids for name, ids in ids_by_name.items() if len(ids) > 1}
     aliases = {
         id_value: names for id_value, names in names_by_id.items() if len(names) > 1
     }
+    assert repeated == {}, f"one concept defined more than once: {repeated}"
     assert duplicates == {}, f"one display name with several ids: {duplicates}"
     assert aliases == {}, f"one id with several display names: {aliases}"
 
 
-def test_every_label_literal_is_an_identity_name_or_an_allowlisted_command_label() -> (
+def test_every_displayed_label_is_an_identity_name_or_an_allowlisted_command_label() -> (
     None
 ):
-    """Every ``label=`` literal names an existing identity or a command-level allowlisted label."""
+    """Every displayed label names an existing identity or an allowlisted command label."""
     names = _identity_names()
-    for path, value in _label_literals():
+    assert names, "no Identity name was found under src/"
+    labels = _displayed_labels()
+    assert labels, "no displayed label was found under src/"
+    for path, value in labels:
         assert value in names or value in _COMMAND_LABELS, f"{path}: label {value!r}"
 
 
 def test_no_retired_display_label_remains() -> None:
-    """No ``label=`` literal and no identity keeps a retired or prefixed display spelling."""
-    for path, value in _label_literals():
+    """No displayed label and no identity keeps a retired or prefixed display spelling."""
+    labels = _displayed_labels()
+    assert labels, "no displayed label was found under src/"
+    for path, value in labels:
         assert value not in _RETIRED_NAMES, f"{path}: retired label {value!r}"
         assert value not in _RETIRED_IDS, f"{path}: retired label {value!r}"
         assert not value.startswith(_RETIRED_PREFIX), (
             f"{path}: prefixed label {value!r}"
         )
-    for path, _id_value, name_value in _identity_calls():
+    calls = _identity_calls()
+    assert calls, "no Identity call was found under src/"
+    for path, _id_value, name_value in calls:
         assert name_value not in _RETIRED_NAMES, f"{path}: retired name {name_value!r}"
         assert not name_value.startswith(_RETIRED_PREFIX), (
             f"{path}: prefixed name {name_value!r}"

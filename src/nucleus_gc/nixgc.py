@@ -3,7 +3,7 @@
 The daily ``nucleus-nix-store-gc`` service runs this command. The lock wait is
 bounded only after the child reports waiting for the Nix garbage collector lock,
 so a collection that never sees the lock marker runs to completion, and the
-child's output passes through under the ``gc`` label.
+child's output passes through under the ``GC`` label.
 """
 
 import os

@@ -6,9 +6,11 @@ record and one display name.
 """
 
 from nucleus.core.identity import (
+    AI,
     CADDY,
     GC,
     GIT_HOOKS,
+    SOPS,
     SVC,
     USER_JOBS,
     VM,
@@ -54,9 +56,6 @@ __all__ = (
 
 """The activation hook identity."""
 ACTIVATION = Identity("activation", "activation")
-
-"""The model sync identity."""
-AI = Identity("ai", "AI")
 
 """The configuration switch phase."""
 APPLY = Identity("apply", "apply")
@@ -117,9 +116,6 @@ REPO_ROOT = Identity("repo-root", "repo root")
 
 """The service gates identity."""
 SERVICE_GATES = Identity("service-gates", "service gates")
-
-"""The SOPS decryption identity."""
-SOPS = Identity("sops", "SOPS")
 
 """The configuration switch identity."""
 SWITCH = Identity("switch", "switch configuration")

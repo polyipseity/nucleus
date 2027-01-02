@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from nucleus.core import stream
+from nucleus.core.identity import VM
 from nucleus_vm import (
     console,
     context,
@@ -43,7 +44,7 @@ _REGISTRATION_TIMEOUT = 120.0
 _UTM_TEMPLATE_DIR = Path.home() / "Library" / "Application Support" / "nucleus" / "vms"
 
 """The label every VM child line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 
 def run(options: Options) -> int:

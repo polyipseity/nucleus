@@ -62,7 +62,7 @@ def test_a_missing_checkout_is_one_error(
     assert invoke(["list"]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "ai: error: no checkout\n"
+    assert captured.err == "AI: error: no checkout\n"
 
 
 @pytest.mark.parametrize(

@@ -13,6 +13,7 @@ import sys
 from typing import NoReturn
 
 from nucleus.core import process, stream
+from nucleus.core.identity import VM
 from nucleus_vm import android_qemu, console, context, manifest, qemu_windows, tools
 from nucleus_vm.manifest import Vm
 from nucleus_vm.options import Options
@@ -24,7 +25,7 @@ __all__ = ("start", "stop")
 _UTMCTL = "utmctl"
 
 """The label every VM child line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 """The scan ``_windows_qemu_pids`` runs: one ``pid command line`` row per QEMU."""
 _WINDOWS_SCAN = (

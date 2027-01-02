@@ -7,10 +7,12 @@ from types import MappingProxyType
 
 """Public API of this module."""
 __all__ = (
+    "AI",
     "CADDY",
     "GC",
     "GIT_HOOKS",
     "SHELL",
+    "SOPS",
     "SVC",
     "USER_JOBS",
     "VM",
@@ -67,8 +69,8 @@ class Identity:
 
 
 def _capitalised(word: str) -> bool:
-    """Return whether any hyphen-separated part of ``word`` starts with a capital letter."""
-    return any(part[:1].isupper() for part in word.split("-"))
+    """Return whether any character of ``word`` is capitalised."""
+    return any(character.isupper() for character in word)
 
 
 def validate_name(name: str) -> None:
@@ -98,12 +100,13 @@ def validate_name(name: str) -> None:
             "ordinary first word stays lower-case"
         )
     for word in words:
-        canonical = _PROPER_NOUNS.get(word.lower())
-        if canonical is not None and word != canonical:
-            raise IdentityError(
-                f"display name {name!r} writes {word!r} where the canonical "
-                f"spelling is {canonical!r}"
-            )
+        for part in word.split("-"):
+            canonical = _PROPER_NOUNS.get(part.lower())
+            if canonical is not None and part != canonical:
+                raise IdentityError(
+                    f"display name {name!r} writes {part!r} where the canonical "
+                    f"spelling is {canonical!r}"
+                )
 
 
 """The shell integration identity shared by the shell startup banner."""
@@ -115,11 +118,17 @@ GIT_HOOKS = Identity("git-hook-installation", "git hook installation")
 """The post-activation user jobs identity shared by the runner and the apply command."""
 USER_JOBS = Identity("post-activation-user-jobs", "post-activation user jobs")
 
+"""The AI model sync identity shared by the AI and apply commands."""
+AI = Identity("ai", "AI")
+
 """The Caddy local CA trust identity shared by the service and apply commands."""
 CADDY = Identity("caddy", "Caddy")
 
 """The garbage collection identity shared by the GC and apply commands."""
 GC = Identity("gc", "GC")
+
+"""The SOPS decryption identity shared by the secret readers and the apply command."""
+SOPS = Identity("sops", "SOPS")
 
 """The service integration identity shared by the service and apply commands."""
 SVC = Identity("svc", "svc")

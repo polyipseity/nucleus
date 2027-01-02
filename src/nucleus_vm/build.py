@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import VM
 from nucleus_vm import (
     console,
     context,
@@ -59,7 +60,7 @@ _ARM64 = ("aarch64", "arm64")
 _JQSSUN = "https://github.com/jqssun/android-lineage-qemu"
 
 """The label every VM child line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 
 def run(options: Options) -> int:

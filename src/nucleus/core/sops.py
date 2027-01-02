@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from nucleus.core import fs, output, platform_, process, roots, stream
+from nucleus.core.identity import SOPS
 from nucleus.core.progress import Progress
 
 """Public API of this module."""
@@ -32,7 +33,7 @@ __all__ = (
 )
 
 """The label every sops command line carries."""
-_LABEL = "sops"
+_LABEL = SOPS.name
 
 """A child runner: an argv sequence and a whole environment, returning the child."""
 type Runner = Callable[[Sequence[str], Mapping[str, str]], process.Completed]
