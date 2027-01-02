@@ -58,6 +58,15 @@ _IDENTITY = "fuset 1.2.7 libfuse-t-1.2.7.dylib"
 """The link flags the build records in its environment."""
 _LINK_FLAGS = "-framework CoreFoundation -Wl,-rpath,/usr/local/lib"
 
+"""The source revision the build fingerprints."""
+_SOURCE_REVISION = "f0e5cb0274e30334dd03aefb4fd5a14c239e6756"
+
+"""The source content hash the build fingerprints."""
+_SOURCE_HASH = "sha256-35c5H2q1/YsKiyFXC/nd5Ax3fngpcGL0J1TkX2Vk+5M="
+
+"""The SDK identity string the build fingerprints."""
+_SDK_IDENTITY = "apple-sdk-27.0"
+
 
 @pytest.fixture(name="provider")
 def provider_fixture(tmp_path: Path) -> Path:
@@ -128,7 +137,9 @@ def _document(tmp_path: Path) -> dict[str, str]:
         path.write_text("", encoding="utf-8")
         patches[name] = str(path)
     return {
-        "fingerprint": _FINGERPRINT,
+        "sourceRevision": _SOURCE_REVISION,
+        "sourceHash": _SOURCE_HASH,
+        "sdkIdentity": _SDK_IDENTITY,
         "buildToolsPath": "/nix/store/build-tools/bin",
         "aclocalPath": "/nix/store/aclocal",
         "ntfs3gSrc": str(source),
@@ -152,6 +163,13 @@ def _document(tmp_path: Path) -> dict[str, str]:
         "cxxFlags": "-std=gnu17",
         "sdkDevDir": "/nix/store/sdk",
     }
+
+
+def _fingerprint(document: dict[str, str], digest: str) -> str:
+    """Return the fingerprint the build computes for one document and digest."""
+    return build_ntfs3g.build_fingerprint(
+        build_ntfs3g._inputs(json.dumps(document)), digest
+    )
 
 
 def _state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, provider: Path) -> Path:
@@ -373,7 +391,9 @@ def test_the_build_document_maps_every_input(tmp_path: Path) -> None:
     """The JSON boundary keeps the Nix-side names and the module's own field names."""
     document = _document(tmp_path)
     build = build_ntfs3g._inputs(json.dumps(document))
-    assert build.fingerprint == _FINGERPRINT
+    assert build.source_revision == document["sourceRevision"]
+    assert build.source_hash == document["sourceHash"]
+    assert build.sdk_identity == document["sdkIdentity"]
     assert build.build_tools_path == document["buildToolsPath"]
     assert build.aclocal_path == document["aclocalPath"]
     assert build.source == Path(document["ntfs3gSrc"])
@@ -403,7 +423,7 @@ def test_the_build_document_maps_every_input(tmp_path: Path) -> None:
     (
         ("not json", "invalid build JSON"),
         ("[]", "expected a JSON object"),
-        ('{"fingerprint": 1}', "build input 'fingerprint' must be a string"),
+        ('{"sourceRevision": 1}', "build input 'sourceRevision' must be a string"),
     ),
 )
 def test_the_build_document_rejects_anything_else(
@@ -435,12 +455,189 @@ def test_a_current_install_runs_no_stage(
 ) -> None:
     """A matching fingerprint and digest leave the installed binary alone."""
     record = _state(monkeypatch, tmp_path, provider)
-    _record(record, _FINGERPRINT, build_ntfs3g.provider_digest(provider))
+    digest = build_ntfs3g.provider_digest(provider)
+    document = _document(tmp_path)
+    _record(record, _fingerprint(document, digest), digest)
+    stages = Stage()
+    monkeypatch.setattr(build_ntfs3g, "_exec", stages)
+    assert build_ntfs3g.run((json.dumps(document),)) == 0
+    assert stages.calls == []
+    assert not (tmp_path / "logs").exists()
+
+
+def test_changing_only_nix_store_tool_paths_leaves_the_record_current(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    provider: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Nix store path churn in build tools is not a semantic build input."""
+    record = _state(monkeypatch, tmp_path, provider)
+    digest = build_ntfs3g.provider_digest(provider)
+    document = _document(tmp_path)
+    fingerprint = _fingerprint(document, digest)
+    _record(record, fingerprint, digest)
+    changed = {
+        **document,
+        "aclocalPath": "/nix/store/other-aclocal",
+        "buildToolsPath": "/nix/store/other-build-tools/bin",
+        "cc": "/nix/store/other-clang/bin/clang",
+        "cxx": "/nix/store/other-clang/bin/clang++",
+        "grep": "/nix/store/other-gnugrep/bin/grep",
+        "m4": "/nix/store/other-gnum4/bin/m4",
+        "ntfs3gSrc": "/nix/store/other-ntfs-3g-source",
+        "sdkDevDir": "/nix/store/other-sdk",
+        "sdkRoot": "/nix/store/other-sdk/MacOSX.sdk",
+        "sed": "/nix/store/other-gnused/bin/sed",
+    }
+    assert _fingerprint(changed, digest) == fingerprint
+    assert (
+        build_ntfs3g.rebuild_reason(
+            build_ntfs3g.NTFS3G_BIN, record, fingerprint, digest
+        )
+        is None
+    )
+    stages = Stage()
+    monkeypatch.setattr(build_ntfs3g, "_exec", stages)
+    assert build_ntfs3g.run((json.dumps(changed),)) == 0
+    assert stages.calls == []
+    assert "building from source" not in capsys.readouterr().out
+
+
+def test_a_missing_record_still_rebuilds_for_build_record_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    provider: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing build record stays a missing-record rebuild."""
+    _state(monkeypatch, tmp_path, provider)
     stages = Stage()
     monkeypatch.setattr(build_ntfs3g, "_exec", stages)
     assert build_ntfs3g.run((json.dumps(_document(tmp_path)),)) == 0
-    assert stages.calls == []
-    assert not (tmp_path / "logs").exists()
+    assert "building from source: build record missing, log " in capsys.readouterr().out
+    assert stages.calls
+
+
+def test_a_missing_binary_still_rebuilds_for_binary_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    provider: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A missing executable stays a missing-binary rebuild."""
+    record = _state(monkeypatch, tmp_path, provider)
+    digest = build_ntfs3g.provider_digest(provider)
+    document = _document(tmp_path)
+    _record(record, _fingerprint(document, digest), digest)
+    build_ntfs3g.NTFS3G_BIN.unlink()
+    stages = Stage()
+    monkeypatch.setattr(build_ntfs3g, "_exec", stages)
+    assert build_ntfs3g.run((json.dumps(document),)) == 0
+    assert "building from source: binary missing, log " in capsys.readouterr().out
+    assert stages.calls
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        ("sourceRevision", "0" * 40),
+        ("sourceHash", "sha256-changed"),
+        ("cppFlags", "-I/usr/local/include/fuse"),
+        ("linkFlags", "-framework CoreFoundation"),
+        (
+            "configureFlags",
+            (
+                "--with-fuse=external --prefix=/usr/local --disable-crypto"
+                " --disable-plugins --with-extra"
+            ),
+        ),
+        ("cFlags", "-std=gnu11"),
+        ("cxxFlags", "-std=gnu11"),
+        ("sdkIdentity", "apple-sdk-28.0"),
+    ),
+)
+def test_a_semantic_input_change_reports_build_configuration_changed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    provider: Path,
+    capsys: pytest.CaptureFixture[str],
+    field: str,
+    value: str,
+) -> None:
+    """Source, flags, SDK identity, and digest changes rebuild as configuration."""
+    record = _state(monkeypatch, tmp_path, provider)
+    digest = build_ntfs3g.provider_digest(provider)
+    document = _document(tmp_path)
+    _record(record, _fingerprint(document, digest), digest)
+    changed = {**document, field: value}
+    assert _fingerprint(changed, digest) != _fingerprint(document, digest)
+    stages = Stage()
+    monkeypatch.setattr(build_ntfs3g, "_exec", stages)
+    assert build_ntfs3g.run((json.dumps(changed),)) == 0
+    assert (
+        "building from source: build configuration changed, log "
+        in capsys.readouterr().out
+    )
+    assert stages.calls
+
+
+@pytest.mark.parametrize(
+    "key",
+    (
+        "cryptoPatchPath",
+        "rootbindirPatchPath",
+        "installHookPatchPath",
+        "fuseProviderPatchPath",
+    ),
+)
+def test_a_patch_content_change_reports_build_configuration_changed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    provider: Path,
+    capsys: pytest.CaptureFixture[str],
+    key: str,
+) -> None:
+    """Every consumed patch content contributes to the fingerprint."""
+    record = _state(monkeypatch, tmp_path, provider)
+    digest = build_ntfs3g.provider_digest(provider)
+    document = _document(tmp_path)
+    _record(record, _fingerprint(document, digest), digest)
+    with Path(document[key]).open("a", encoding="utf-8") as out:
+        out.write("--- changed patch content\n")
+    assert _fingerprint(document, digest) != build_ntfs3g.record_field(1, record)
+    stages = Stage()
+    monkeypatch.setattr(build_ntfs3g, "_exec", stages)
+    assert build_ntfs3g.run((json.dumps(document),)) == 0
+    assert (
+        "building from source: build configuration changed, log "
+        in capsys.readouterr().out
+    )
+    assert stages.calls
+
+
+def test_a_provider_digest_change_reports_build_configuration_changed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    provider: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The observed fuse-t provider digest is part of the build fingerprint."""
+    record = _state(monkeypatch, tmp_path, provider)
+    digest = build_ntfs3g.provider_digest(provider)
+    document = _document(tmp_path)
+    _record(record, _fingerprint(document, digest), digest)
+    with (provider / "include/fuse/fuse_common.h").open("a", encoding="utf-8") as out:
+        out.write("/* provider drift */\n")
+    assert build_ntfs3g.provider_digest(provider) != digest
+    stages = Stage()
+    monkeypatch.setattr(build_ntfs3g, "_exec", stages)
+    assert build_ntfs3g.run((json.dumps(document),)) == 0
+    assert (
+        "building from source: build configuration changed, log "
+        in capsys.readouterr().out
+    )
+    assert stages.calls
 
 
 def test_a_stale_install_runs_every_stage_and_records_it(
@@ -501,8 +698,9 @@ def test_a_stale_install_runs_every_stage_and_records_it(
     assert "DEVELOPER_DIR" not in stages.calls[9][1]
     assert stages.calls[9][1]["PATH"].startswith(f"{document['buildToolsPath']}:")
     assert stages.calls[10][1]["LDFLAGS"] == _LINK_FLAGS
+    digest = build_ntfs3g.provider_digest(provider)
     assert record.read_text(encoding="utf-8") == (
-        f"{_FINGERPRINT}\n{build_ntfs3g.provider_digest(provider)}\n{_IDENTITY}\n"
+        f"{_fingerprint(document, digest)}\n{digest}\n{_IDENTITY}\n"
     )
     log = (tmp_path / "logs/ntfs-3g-build.log").read_text(encoding="utf-8")
     assert "ntfs-3g: patching..." in log

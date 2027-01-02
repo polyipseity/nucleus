@@ -12,17 +12,26 @@
 let
   appleSdkEnhanced = import ../../nucleus_macos/apple-sdk-enhanced.nix { inherit pkgs lib; };
   sdkRoot = "${appleSdkEnhanced}/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk";
+  # WHY sdkIdentity and not sdkRoot or sdkDevDir: appleSdkEnhanced is a symlinkJoin
+  # whose store path churns with every build-tool update even when the SDK itself
+  # is unchanged, so the stable semantic identity is the upstream package name.
+  sdkIdentity = pkgs.apple-sdk_27.name;
   # WHY: the nix clang-wrapper's darwin-sdk-setup.bash overrides SDKROOT from
   # DEVELOPER_DIR_arm64_apple_darwin (set by xcode-select --switch) or a
   # hardcoded apple-sdk-14.4 fallback, so pointing that variable at the enhanced
   # SDK root is what makes the wrapper resolve the right SDK instead of failing
   # with "unable to find sdk: 'macosx'".
   sdkDevDir = appleSdkEnhanced;
+  # WHY sourceRevision and sourceHash and not the fetched tree's store path: the
+  # fetch output path is implementation detail, while the pinned revision and
+  # content hash are the stable semantic source identity.
+  sourceRevision = "f0e5cb0274e30334dd03aefb4fd5a14c239e6756";
+  sourceHash = "sha256-35c5H2q1/YsKiyFXC/nd5Ax3fngpcGL0J1TkX2Vk+5M=";
   ntfs3gSrc = pkgs.fetchFromGitHub {
     owner = "polyipseity";
     repo = "ext.ntfs-3g";
-    rev = "f0e5cb0274e30334dd03aefb4fd5a14c239e6756";
-    hash = "sha256-35c5H2q1/YsKiyFXC/nd5Ax3fngpcGL0J1TkX2Vk+5M=";
+    rev = sourceRevision;
+    hash = sourceHash;
   };
 
   # Build tools referenced by nix store path so they resolve during activation.
@@ -83,35 +92,10 @@ let
   # configure aborts with "Unable to find libdl". gnu17 makes it a warning.
   cFlags = "-std=gnu17";
   cxxFlags = "-std=gnu17";
-  # WHY fingerprint the build module: a path in the fingerprint is copied to the
-  # store, so a module-only edit would otherwise leave the previous /usr/local
-  # install in place. The provider digest and identity live in the same module, so
-  # this path also covers what field 2 of the build record depends on.
-  buildModulePath = ../../nucleus_macos/build_ntfs3g.py;
-  buildFingerprint = builtins.hashString "sha256" (
-    builtins.concatStringsSep "\n" [
-      ntfs3gSrc.outPath
-      buildToolsPath
-      aclocalPath
-      m4
-      sed
-      grep
-      clangBin
-      clangxxBin
-      cppFlags
-      linkFlags
-      configureFlags
-      sdkRoot
-      cFlags
-      cxxFlags
-      sdkDevDir
-      cryptoPatchPath
-      rootbindirPatchPath
-      installHookPatchPath
-      fuseProviderPatchPath
-      buildModulePath
-    ]
-  );
+  # WHY the fingerprint is computed in build_ntfs3g.py and not here: the fuse-t
+  # provider digest lives outside the Nix store and is observed during activation,
+  # so this expression exports the stable semantic inputs and the raw build-tool
+  # paths only for the build environment.
 in
 {
   system.activationScripts.postActivation.text = lib.mkBefore ''
@@ -131,8 +115,10 @@ in
             cFlags
             cxxFlags
             sdkDevDir
+            sdkIdentity
+            sourceHash
+            sourceRevision
             ;
-          fingerprint = buildFingerprint;
           ntfs3gSrc = "${ntfs3gSrc}";
           cc = clangBin;
           cxx = clangxxBin;

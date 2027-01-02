@@ -1,9 +1,13 @@
 """Build polyipseity/ext.ntfs-3g from source against fuse-t.
 
-The build rebuilds when the installed binary or the build record is missing, when
-the Nix fingerprint changed, or when the observed fuse-t provider digest changed.
-``CC``/``CXX``/``CPPFLAGS``/``CFLAGS``/``CXXFLAGS``/``LDFLAGS`` reach ``./configure``
-and ``make`` through the environment, with ``LDFLAGS`` set per stage.
+The build rebuilds when the installed binary or the build record is missing or
+when the fingerprint of the stable semantic build inputs changed. The stable
+inputs are the source revision and content hash, the patch content hashes, the
+configure and compile flags, the SDK identity string, and the observed fuse-t
+provider digest; Nix store paths of build tools are build environment only and
+never gate a rebuild. ``CC``/``CXX``/``CPPFLAGS``/``CFLAGS``/``CXXFLAGS``/``LDFLAGS``
+reach ``./configure`` and ``make`` through the environment, with ``LDFLAGS`` set
+per stage.
 
 WHY build from source in activation rather than from nixpkgs: the polyipseity fork
 (commit f0e5cb0) links the fuse-t install under /usr/local/lib, an impure
@@ -15,11 +19,10 @@ for another.
 
 WHY the provider digest: fuse-t is an impure build input living outside the Nix
 store, so the library and headers can be replaced with no repository change and no
-change to the Nix fingerprint. The digest of the consumed provider files is
-therefore observed on every activation; without it a fuse-t upgrade leaves the
-installed ntfs-3g built against the previous library. The digest lives in this
-module, which ``ntfs-3g.nix`` keeps in the build fingerprint, so an edit that
-changes what the digest covers also changes the fingerprint.
+Nix change at all. The digest of the consumed provider files is therefore
+observed on every activation and hashed into the build fingerprint with the other
+semantic inputs; without it a fuse-t upgrade leaves the installed ntfs-3g built
+against the previous library.
 """
 
 import hashlib
@@ -47,6 +50,7 @@ __all__ = (
     "Build",
     "BuildError",
     "ProviderError",
+    "build_fingerprint",
     "provider_digest",
     "provider_identity",
     "provider_version",
@@ -92,7 +96,9 @@ _AUTOTOOLS: tuple[tuple[str, ...], ...] = (
 
 """The build-document keys, in the order this module reads them."""
 _KEYS = (
-    "fingerprint",
+    "sourceRevision",
+    "sourceHash",
+    "sdkIdentity",
     "buildToolsPath",
     "aclocalPath",
     "ntfs3gSrc",
@@ -127,7 +133,9 @@ class BuildError(Exception):
 class Build:
     """The inputs one activation computed for the build."""
 
-    fingerprint: str
+    source_revision: str
+    source_hash: str
+    sdk_identity: str
     build_tools_path: str
     aclocal_path: str
     source: Path
@@ -178,7 +186,8 @@ def run(
         digest = provider_digest(PROVIDER_ROOT)
     except ProviderError as cause:
         _support.fail(_LABEL, f"{cause}: reinstall the Homebrew cask fuse-t")
-    reason = rebuild_reason(NTFS3G_BIN, FINGERPRINT_FILE, build.fingerprint, digest)
+    fingerprint = build_fingerprint(build, digest)
+    reason = rebuild_reason(NTFS3G_BIN, FINGERPRINT_FILE, fingerprint, digest)
     if reason is None:
         return 0
     try:
@@ -187,12 +196,48 @@ def run(
         _support.fail(_LABEL, str(cause))
     log_path = LOG_FILE.resolve()
     _support.say(_LABEL, f"building from source: {reason}, log {log_path}")
-    code = _build(build, digest, identity, report=report, stage=stage)
+    code = _build(build, digest, identity, fingerprint, report=report, stage=stage)
     if code != 0:
         _support.error(_LABEL, f"BUILD FAILED, exit {code}, see {log_path}")
         return code
     _support.say(_LABEL, f"build complete, log at {log_path}")
     return 0
+
+
+def build_fingerprint(build: Build, digest: str) -> str:
+    """Return the content fingerprint of the stable semantic build inputs and provider."""
+    # WHY only semantic values: Nix store paths for build tools, the SDK, and the
+    # source tree change on a nixpkgs update without changing the built bytes, so
+    # they belong in the build environment and not in the fingerprint.
+    patches = (
+        ("crypto", build.crypto_patch),
+        ("rootbindir", build.rootbindir_patch),
+        ("install-hook", build.install_hook_patch),
+        ("fuse-provider", build.fuse_provider_patch),
+    )
+    inputs = [
+        f"source-revision {build.source_revision}",
+        f"source-hash {build.source_hash}",
+        *(f"patch-{name} {_patch_hash(path)}" for name, path in patches),
+        f"cpp-flags {build.cpp_flags}",
+        f"link-flags {build.link_flags}",
+        f"configure-flags {build.configure_flags}",
+        f"c-flags {build.c_flags}",
+        f"cxx-flags {build.cxx_flags}",
+        f"sdk-identity {build.sdk_identity}",
+        f"provider-digest {digest}",
+    ]
+    return hashlib.sha256("\n".join(inputs).encode()).hexdigest()
+
+
+def _patch_hash(path: Path) -> str:
+    """Return the content SHA-256 of one build patch."""
+    try:
+        return _sha256(path)
+    except OSError as cause:
+        raise BuildError(
+            f"cannot fingerprint the build patch {path}: {cause}"
+        ) from cause
 
 
 def rebuild_reason(
@@ -365,7 +410,9 @@ def _inputs(document: str) -> Build:
             _support.fail(_LABEL, f"build input {key!r} must be a string")
         fields[key] = value
     return Build(
-        fingerprint=fields["fingerprint"],
+        source_revision=fields["sourceRevision"],
+        source_hash=fields["sourceHash"],
+        sdk_identity=fields["sdkIdentity"],
         build_tools_path=fields["buildToolsPath"],
         aclocal_path=fields["aclocalPath"],
         source=Path(fields["ntfs3gSrc"]),
@@ -392,6 +439,7 @@ def _build(
     build: Build,
     digest: str,
     identity: str,
+    fingerprint: str,
     *,
     report: stream.Report | None = None,
     stage: str = "apply",
@@ -416,11 +464,11 @@ def _build(
         if code != 0:
             return code
         _support.create_directory(FINGERPRINT_FILE.parent, _LABEL, False)
-        # Line 1 is the Nix fingerprint and line 2 the provider digest; both gate
-        # the next rebuild. Line 3 names the provider for diagnostics and never
-        # gates anything.
+        # Line 1 is the semantic build fingerprint and line 2 the provider digest;
+        # line 1 includes line 2 and both gate the next rebuild. Line 3 names the
+        # provider for diagnostics and never gates anything.
         FINGERPRINT_FILE.write_text(
-            f"{build.fingerprint}\n{digest}\n{identity}\n", encoding="utf-8"
+            f"{fingerprint}\n{digest}\n{identity}\n", encoding="utf-8"
         )
     return 0
 
