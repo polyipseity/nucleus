@@ -177,7 +177,7 @@ class _Steps:
 
 
 def manual(root: Path, manual_host: str) -> None:
-    """Print the target host's manual instructions block after a cross-host apply."""
+    """Print the target host's manual body inside its caller's manual step."""
     relative = _MANUAL_PATHS.get(manual_host)
     if relative is None:
         return
@@ -188,12 +188,9 @@ def manual(root: Path, manual_host: str) -> None:
     if not text:
         return
     out = sys.stdout
-    paint = output.palette_for(out, sys.stderr)
-    output.write_rule(out, stages.MANUAL, "steps apply cannot run", paint=paint)
     output.write_text(out, text)
     if not text.endswith("\n"):
         output.write_text(out, "\n")
-    output.write_rule(out, stages.MANUAL, "", paint=paint)
 
 
 def run(

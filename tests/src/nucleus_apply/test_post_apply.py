@@ -14,16 +14,6 @@ from nucleus_apply import console, post_apply, stages
 """Public API of this test module (empty)."""
 __all__ = ()
 
-"""The 80-column rule that opens the manual block."""
-_MANUAL_OPEN_RULE = (
-    "━━━━━━━━━━━━━━━━━━━━━━━━ manual: steps apply cannot run ━━━━━━━━━━━━━━━━━━━━━━━━"
-)
-
-"""The 80-column rule that closes the manual block."""
-_MANUAL_CLOSE_RULE = (
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ end of manual ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-)
-
 
 def _result(status: int = 0) -> process.Completed:
     """Return a completed result with the given exit status."""
@@ -301,32 +291,40 @@ def test_the_jellyfin_sync_runs_first(
 
 
 @pytest.mark.parametrize("body", ["manual body\n", "manual body"])
-def test_the_manual_is_framed_by_two_full_width_rules(
+def test_the_manual_prints_only_its_body(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     body: str,
 ) -> None:
-    """The dispatched manual is framed by two full-width rules."""
+    """The dispatched manual prints its body with no rules of its own."""
     manual = tmp_path / "src" / "nucleus_macos" / "host" / "MANUAL.md"
     manual.parent.mkdir(parents=True)
     manual.write_text(body, encoding="utf-8")
     post_apply.manual(tmp_path, "MacBook")
     out = capsys.readouterr().out
-    assert out == (f"{_MANUAL_OPEN_RULE}\nmanual body\n{_MANUAL_CLOSE_RULE}\n")
+    assert out == "manual body\n"
+    assert "━" not in out
 
 
-def test_an_empty_manual_prints_no_rules(
+def test_an_empty_manual_prints_nothing(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An empty manual prints neither rule nor body."""
+    """An empty manual prints no body."""
     manual = tmp_path / "src" / "nucleus_macos" / "host" / "MANUAL.md"
     manual.parent.mkdir(parents=True)
     manual.write_text("", encoding="utf-8")
     post_apply.manual(tmp_path, "MacBook")
-    out = capsys.readouterr().out
-    assert _MANUAL_OPEN_RULE not in out
-    assert _MANUAL_CLOSE_RULE not in out
+    assert capsys.readouterr().out == ""
+
+
+def test_a_missing_manual_prints_nothing(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A host without a manual file prints nothing."""
+    post_apply.manual(tmp_path, "MacBook")
+    assert capsys.readouterr().out == ""
 
 
 def test_each_post_apply_step_prints_its_result_line(

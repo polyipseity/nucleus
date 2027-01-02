@@ -24,11 +24,20 @@ from typing import cast
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import output, post_activation, process, space, stream, sudo, users
+from nucleus.core import (
+    frames,
+    output,
+    post_activation,
+    process,
+    space,
+    stream,
+    sudo,
+    users,
+)
 from nucleus.core.cli import CommandSpec, Option, Parsed, UsageError
 from nucleus.core.jsonio import JSON
 from nucleus.core.output import Level
-from nucleus_apply import STATUS_SUBCOMMAND, history, runlog
+from nucleus_apply import STATUS_SUBCOMMAND, history, post_apply, runlog, stages
 from nucleus_svc import log_management
 from nucleus_windows import (
     config_deploy,
@@ -55,10 +64,13 @@ _COMMAND = "apply"
 """The host name the apply records and passes to the host-keyed steps."""
 _HOST = "Windows"
 
+"""The phase status line the manual portion opens with."""
+_MANUAL_MESSAGE = "reading the host manual"
+
 """The usage text ``-h`` and ``--help`` print."""
 
 """The verbose stages an apply run selects between."""
-_STAGES = ("pre-apply", "apply", "post-apply")
+_STAGES = tuple(identity.id for identity in stages.APPLY_PHASES)
 
 """The maximum child lines the hidden failure tail carries."""
 _TAIL_LINES = 20
@@ -703,11 +715,25 @@ def _apply(
         _user_surfaces(paths, options, selected, report=report, stage="apply")
         _set_phase(record, state, "apply", "services")
         _services(paths, options, selected, cleared, report=report, stage="apply")
-        _set_phase(record, state, "post-apply", "post-apply")
-        _post_apply(paths, options, report=report, stage="post-apply")
     except BaseException:
         record.record_failure()
         raise
+    failed: BaseException | None = None
+    _set_phase(record, state, "post-apply", "post-apply")
+    try:
+        _post_apply(paths, options, report=report, stage="post-apply")
+    except BaseException as error:  # noqa: BLE001 - manual still runs after it
+        failed = error
+        record.record_failure()
+    try:
+        _manual(paths, record=record, state=state)
+    except BaseException:
+        if failed is None:
+            record.record_failure()
+        raise
+    _set_phase(record, state, "post-apply", "post-apply")
+    if failed is not None:
+        raise failed
     record.record_success()
     _emit("done", None)
 
@@ -1764,6 +1790,16 @@ def _services(
         report=report,
         stage=stage,
     )
+
+
+def _manual(paths: _Paths, *, record: _History, state: _RunState | None) -> None:
+    """Print the Windows manual as the fourth top-level phase's only step."""
+    _set_phase(record, state, "manual", "manual-steps")
+    with (
+        frames.Phase(stages.MANUAL, _MANUAL_MESSAGE) as progress,
+        frames.Step(stages.MANUAL_STEPS, progress),
+    ):
+        post_apply.manual(paths.repo_root, _HOST)
 
 
 def _post_apply(

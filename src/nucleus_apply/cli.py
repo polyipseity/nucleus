@@ -388,6 +388,14 @@ class _RunState:
     history: _HistoryState | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class _PostApplyOutcome:
+    """What the post-apply phase recorded: its step outcome and any failure."""
+
+    outcome: post_apply.PostApply
+    failure: ApplyError | post_activation.PostActivationError | OSError | None
+
+
 @dataclass(slots=True)
 class _HistoryState:
     """The record endpoint: the phase in flight and whether a record exists."""
@@ -960,17 +968,17 @@ def _darwin(
         _set_stage(run, state, stages.POST_APPLY.id)
         with frames.Phase(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
             session.verify(stage=stages.POST_APPLY.id)
-            _post_rebuild(
+            result = _post_rebuild(
                 run,
                 options,
                 "sudo",
-                "MacBook",
                 session.prefix,
                 report=report,
                 stage=stages.POST_APPLY.id,
                 state=state,
                 progress=progress,
             )
+        _finish_apply(run, result, "MacBook", state=state)
     finally:
         if started:
             preflight.stop_linux_builder(
@@ -1062,17 +1070,17 @@ def _linux(
             _set_stage(run, state, stages.POST_APPLY.id)
             with frames.Phase(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
                 session.verify(stage=stages.POST_APPLY.id)
-                _post_rebuild(
+                result = _post_rebuild(
                     run,
                     options,
                     "sudo",
-                    "NixOS",
                     session.prefix,
                     report=report,
                     stage=stages.POST_APPLY.id,
                     state=state,
                     progress=progress,
                 )
+            _finish_apply(run, result, "NixOS", state=state)
         finally:
             session.stop()
         return
@@ -1133,17 +1141,17 @@ def _linux(
         _set_stage(run, state, stages.POST_APPLY.id)
         with frames.Phase(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
             session.verify(stage=stages.POST_APPLY.id)
-            _post_rebuild(
+            result = _post_rebuild(
                 run,
                 options,
                 "user",
-                "NixOS",
                 session.prefix,
                 report=report,
                 stage=stages.POST_APPLY.id,
                 state=state,
                 progress=progress,
             )
+        _finish_apply(run, result, "NixOS", state=state)
     finally:
         session.stop()
 
@@ -1193,15 +1201,14 @@ def _post_rebuild(
     run: _HistoryState,
     options: _Options,
     trust: str,
-    manual_host: str,
     prefix: tuple[str, ...],
     *,
     report: stream.Report,
     stage: str,
     state: _RunState | None,
     progress: Progress | None = None,
-) -> None:
-    """Run the phases that follow the rebuild, ending with the success record."""
+) -> _PostApplyOutcome:
+    """Run the phases that follow the rebuild and return the post-apply outcome."""
     failed_post_rebuild: (
         post_activation.PostActivationError | OSError | ApplyError | None
     ) = None
@@ -1247,17 +1254,33 @@ def _post_rebuild(
         stage=stage,
         progress=progress,
     )
-    with frames.Phase(stages.MANUAL, _MANUAL_MESSAGE):
+    return _PostApplyOutcome(outcome, failed_post_rebuild)
+
+
+def _finish_apply(
+    run: _HistoryState,
+    result: _PostApplyOutcome,
+    manual_host: str,
+    *,
+    state: _RunState | None,
+) -> None:
+    """Run the manual phase, then raise the recorded failure or record success."""
+    _set_stage(run, state, stages.MANUAL.id)
+    with (
+        frames.Phase(stages.MANUAL, _MANUAL_MESSAGE) as progress,
+        frames.Step(stages.MANUAL_STEPS, progress),
+    ):
         post_apply.manual(run.root, manual_host)
-    if not outcome.ok:
-        # WHY the phase stays ``post-apply``: the record and the summary below
-        # both name the phase, and every failed step belongs in the detail once.
-        failed = ", ".join(identity.name for identity in outcome.failed)
+    # WHY the stage returns to post-apply: a failing post-apply step owns the
+    # record and the summary, and the manual phase only ran after it closed.
+    _set_stage(run, state, stages.POST_APPLY.id)
+    if not result.outcome.ok:
+        failed = ", ".join(identity.name for identity in result.outcome.failed)
         raise ApplyError(f"failed at {failed}", 1)
-    if failed_post_rebuild is not None:
+    if result.failure is not None:
         # WHY the error's own text: it already names every failed job or the registry
         # that could not supply them, so the run reports it rather than a second text.
-        raise ApplyError(str(failed_post_rebuild), 1)
+        raise ApplyError(str(result.failure), 1)
     run.record_success()
 
 
