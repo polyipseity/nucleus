@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import activation, process
+from nucleus.core import activation, process, stream
 from nucleus_macos import _support as macos_support
 from nucleus_nixos import _support as nixos_support
 
@@ -216,3 +216,37 @@ def test_core_activation_writers_flush_under_a_pipe(tmp_path: Path) -> None:
         child.stdout.close()
         child.stderr.close()
     assert child.returncode == 0
+
+
+def test_core_activation_hidden_run_captures_without_streaming(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A hidden probe returns both streams and prints nothing to the console."""
+    completed = activation.run(
+        (
+            sys.executable,
+            "-c",
+            (
+                "import sys; sys.stdout.write('probe-out\\n'); "
+                "sys.stderr.write('probe-err\\n')"
+            ),
+        ),
+        label="probe",
+        display=stream.Display.HIDDEN,
+        reason=stream.HiddenReason.BACKGROUND,
+    )
+    assert completed.returncode == 0
+    assert completed.stdout == "probe-out\n"
+    assert completed.stderr == "probe-err\n"
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_core_activation_hidden_run_requires_a_reason() -> None:
+    """A hidden display without a hidden reason is refused before spawning."""
+    with pytest.raises(ValueError, match="hidden display needs a hidden reason"):
+        activation.run(
+            (sys.executable, "-c", "pass"),
+            display=stream.Display.HIDDEN,
+        )

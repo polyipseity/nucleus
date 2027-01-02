@@ -80,8 +80,9 @@ def run(argv: Sequence[str]) -> int:
 
 def _console_home(name: str) -> Path:
     """Return the console user's home as the directory service records it."""
-    recorded = _support.run(
-        ("/usr/bin/dscl", ".", "-read", f"/Users/{name}", "NFSHomeDirectory")
+    recorded = _support.capture(
+        ("/usr/bin/dscl", ".", "-read", f"/Users/{name}", "NFSHomeDirectory"),
+        label=_LABEL,
     )
     if recorded.returncode == 0:
         fields = recorded.stdout.split()
@@ -96,7 +97,7 @@ def _console_group(name: str) -> str:
     WHY an empty string is tolerated: ``id -gn`` fails once the console session
     has ended, and the ownership write then changes only the owner.
     """
-    named = _support.run(("/usr/bin/id", "-gn", name))
+    named = _support.capture(("/usr/bin/id", "-gn", name), label=_LABEL)
     return named.stdout.strip() if named.returncode == 0 else ""
 
 
@@ -109,13 +110,14 @@ def _version_branch() -> str:
     """
     if not _BUNDLE.is_dir():
         return ""
-    version = _support.run(
+    version = _support.capture(
         (
             _support.DEFAULTS,
             "read",
             str(_BUNDLE / "Contents/Info"),
             "CFBundleShortVersionString",
-        )
+        ),
+        label=_LABEL,
     )
     if version.returncode != 0:
         return ""

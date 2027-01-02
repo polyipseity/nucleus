@@ -134,8 +134,9 @@ def _prune(services: Path, workflows: Sequence[Workflow], defaults: str) -> None
             continue
         # WHY a missing identifier keeps the bundle: a bundle whose
         # CFBundleIdentifier cannot be read is not provably ours.
-        read = _support.run(
-            (defaults, "read", str(installed / "Contents/Info"), "CFBundleIdentifier")
+        read = _support.capture(
+            (defaults, "read", str(installed / "Contents/Info"), "CFBundleIdentifier"),
+            label=_LABEL,
         )
         if read.returncode != 0:
             continue

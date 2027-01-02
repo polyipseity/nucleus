@@ -1101,10 +1101,10 @@ def test_daemonize_fails_without_a_builder(
     assert "create-builder not found" in capsys.readouterr().err
 
 
-def test_battery_policy_streams_each_pmset_command(
+def test_battery_policy_hides_the_capability_probe_and_streams_writes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The capability probe forwards its output live and every pmset write runs."""
+    """The capability probe stays hidden while every pmset write streams live."""
     pmset = tmp_path / "pmset"
     pmset.write_text(
         "#!/bin/sh\n"
@@ -1119,8 +1119,8 @@ def test_battery_policy_streams_each_pmset_command(
     assert configure_battery_policy.run(()) == 0
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert "pmset: -g cap\n" in captured.out
-    assert "pmset:  displaysleep" in captured.out
+    assert "pmset: -g cap\n" not in captured.out
+    assert "pmset:  displaysleep" not in captured.out
     streamed = "\n".join(
         line for line in captured.out.splitlines() if line.startswith("pmset: -")
     )

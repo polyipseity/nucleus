@@ -95,7 +95,9 @@ def _loaded() -> bool:
 
 def _wi_fi_interface() -> str:
     """Return the Wi-Fi device name, or an empty string when the host has none."""
-    completed = _support.run(("/usr/sbin/networksetup", "-listallhardwareports"))
+    completed = _support.capture(
+        ("/usr/sbin/networksetup", "-listallhardwareports"), label=_LABEL
+    )
     lines = completed.stdout.splitlines()
     for position, line in enumerate(lines[:-1]):
         if _HARDWARE_PORTS.search(line):
@@ -105,6 +107,8 @@ def _wi_fi_interface() -> str:
 
 def _hardware_address(interface: str) -> str:
     """Return the third field of ``networksetup -getmacaddress``."""
-    completed = _support.run(("/usr/sbin/networksetup", "-getmacaddress", interface))
+    completed = _support.capture(
+        ("/usr/sbin/networksetup", "-getmacaddress", interface), label=_LABEL
+    )
     fields = completed.stdout.split()
     return fields[2] if len(fields) > 2 else ""

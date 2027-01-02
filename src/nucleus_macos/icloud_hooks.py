@@ -123,13 +123,17 @@ def _mark_target(
 ) -> Literal["changed", "unchanged", "error"]:
     """Mark one eligible directory and report its plain and target outcome."""
     attribute = icloud_exclusions.ATTRIBUTE
-    probe = _support.capture((_support.XATTR, "-p", attribute, str(path)))
+    probe = _support.capture(
+        (_support.XATTR, "-p", attribute, str(path)), label=_INTEGRATION
+    )
     if probe.stdout.strip() == "1":
         message = f"unchanged {path}"
         record = reporter.target(str(path), "unchanged", message=message)
         reporter.record(record, message=message, show=False)
         return "unchanged"
-    written = _support.capture((_support.XATTR, "-w", attribute, "1", str(path)))
+    written = _support.capture(
+        (_support.XATTR, "-w", attribute, "1", str(path)), label=_INTEGRATION
+    )
     if written.returncode == 0:
         message = f"marked {path}"
         record = reporter.target(str(path), "changed", message=message)

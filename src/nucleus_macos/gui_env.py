@@ -104,7 +104,7 @@ def _current_path(launchctl: str) -> str:
     WHY the fallback: the login agent can run before any ``launchctl setenv``,
     where launchd has no value to return and the inherited PATH is the truth.
     """
-    completed = _support.run((launchctl, "getenv", PATH_NAME))
+    completed = _support.capture((launchctl, "getenv", PATH_NAME), label=NAME)
     value = completed.stdout.strip()
     if completed.returncode == 0 and value:
         return value
@@ -113,13 +113,14 @@ def _current_path(launchctl: str) -> str:
 
 def _user_config_path() -> str:
     """Return the persistent PATH launchd currently records, if any."""
-    completed = _support.run(
+    completed = _support.capture(
         (
             _support.PLISTBUDDY,
             "-c",
             "Print PathEnvironmentVariable",
             str(_LAUNCHCTL_CONFIG),
-        )
+        ),
+        label=NAME,
     )
     if completed.returncode != 0:
         return ""

@@ -1,9 +1,9 @@
 """Shared activation-step helpers for the host packages.
 
-Every host activation step observes child output live, writes F1 lines, and
-turns a reported failure into status 1. Those rules live here once so the
-NixOS and macOS packages expose one implementation instead of each carrying its
-own.
+Every host activation step observes mutation child output live, hides probe
+output, writes F1 lines, and turns a reported failure into status 1. Those
+rules live here once so the NixOS and macOS packages expose one implementation
+instead of each carrying its own.
 """
 
 import sys
@@ -43,11 +43,14 @@ def run(
     env: Mapping[str, str] | None = None,
     *,
     label: str | None = None,
+    display: stream.Display = stream.Display.LIVE,
+    reason: stream.HiddenReason | None = None,
 ) -> process.Completed:
-    """Run ``argv`` with immediate unbuffered labeled output, capturing both streams."""
+    """Run ``argv`` with the requested display, capturing both streams."""
     return stream.run(
         argv,
-        display=stream.Display.LIVE,
+        display=display,
+        reason=reason,
         label=label or Path(argv[0]).name,
         env=env,
         check=False,

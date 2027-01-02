@@ -23,7 +23,9 @@ class _System:
         self.group = group
         self.calls: list[tuple[str, ...]] = []
 
-    def run(self, argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, argv: Sequence[str], **_options: object
+    ) -> subprocess.CompletedProcess[str]:
         """Answer one command, or refuse it."""
         command = tuple(argv)
         self.calls.append(command)
@@ -190,7 +192,9 @@ def test_a_refused_ownership_write_fails_the_step(
     monkeypatch.setattr(gimp, "_BUNDLE", bundle)
     system = _system(tmp_path, monkeypatch, "3.2.4")
 
-    def refusing(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    def refusing(
+        argv: Sequence[str], **_options: object
+    ) -> subprocess.CompletedProcess[str]:
         """Answer every command normally, and refuse the ownership write."""
         completed = _System.run(system, argv)
         if argv[0] == "/usr/sbin/chown":

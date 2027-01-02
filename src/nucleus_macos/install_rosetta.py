@@ -9,9 +9,9 @@ pre-installed on all Apple Silicon Macs. Homebrew casks declare
 ``requires_rosetta`` for x86_64 apps, but Rosetta itself is OS-managed and cannot
 be installed that way.
 
-WHY the probe streams: ``pkgutil`` prints "No receipt for '...' found" when the
-receipt is absent, so the output is visible for diagnosis while the exit code
-alone determines presence; a real pkgutil failure surfaces as a failed
+WHY the receipt probe is hidden: ``pkgutil`` prints "No receipt for '...' found"
+when the receipt is absent, which is steady state rather than a failure, and the
+exit code alone determines presence; a real pkgutil failure surfaces as a failed
 ``softwareupdate`` call.
 """
 
@@ -44,7 +44,9 @@ def run(argv: Sequence[str]) -> int:
     if argv:
         _support.error(_LABEL, f"unexpected argument {argv[0]!r}")
         return 2
-    installed = _support.run(("/usr/sbin/pkgutil", "--pkg-info", PACKAGE_ID))
+    installed = _support.capture(
+        ("/usr/sbin/pkgutil", "--pkg-info", PACKAGE_ID), label=_LABEL
+    )
     if installed.returncode == 0:
         return 0
     # WHY live: the download prints its progress to the activation log for
