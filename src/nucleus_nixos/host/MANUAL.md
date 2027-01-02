@@ -2,8 +2,8 @@
 
 ## Installation
 
-1. Create `@` and `@nix` Btrfs subvolumes on the root partition, mount them at `/mnt` and `/mnt/nix`, and run `nixos-install`.
-2. Run `sudo nixos-generate-config --dir /tmp/nixos-generate-config` and merge the hardware facts into `src/nucleus_nixos/host/hardware/`.
+1. Partition the root partition, run `mkfs.btrfs` on it, create `@` and `@nix` subvolumes, mount them at `/mnt` and `/mnt/nix`, and run `nixos-install`.
+2. Run `sudo nixos-generate-config --dir /tmp/nixos-generate-config`, merge the hardware facts into `hardware/{cpu,gpu,disks}.nix`, and uncomment the `/boot` vfat entry in `hardware/disks.nix`.
 
 ## Remote access
 

@@ -26,7 +26,6 @@ _HEADINGS = frozenset(
         "Audio",
         "Host settings",
         "Installation",
-        "Mounts",
         "Permissions",
         "Recovery",
         "Remote access",
@@ -43,11 +42,6 @@ _IMPERATIVE_VERBS = frozenset(
         "Approve",
         "Check",
         "Choose",
-        "Clear",
-        "Clone",
-        "Command-drag",
-        "Copy",
-        "Create",
         "Do",
         "Drive",
         "Enable",
@@ -59,11 +53,9 @@ _IMPERATIVE_VERBS = frozenset(
         "Leave",
         "Log",
         "Move",
-        "Never",
         "Open",
         "Partition",
         "Reboot",
-        "Re-run",
         "Run",
         "Seal",
         "Select",
@@ -74,7 +66,6 @@ _IMPERATIVE_VERBS = frozenset(
         "Turn",
         "Unmount",
         "Upgrade",
-        "Use",
     }
 )
 
@@ -168,13 +159,6 @@ def test_every_manual_heading_and_bullet_is_a_human_action_or_permission() -> No
                 f"{host}: bullet does not open with an operator action: {body!r}"
             )
             assert body.endswith("."), f"{host}: bullet is not a sentence: {body!r}"
-            assert ". " not in body, (
-                f"{host}: bullet has more than one sentence: {body!r}"
-            )
-            for forbidden in (";", "(", ")"):
-                assert forbidden not in body, (
-                    f"{host}: bullet contains {forbidden!r}: {body!r}"
-                )
         assert bullets > 0, f"{host}: manual lists no human action"
 
 

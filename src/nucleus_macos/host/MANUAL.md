@@ -4,7 +4,7 @@
 
 1. Grant Accessibility to BetterDisplay, Chrome Remote Desktop Host, and MiddleClick, and Screen Recording to BetterDisplay and Chrome Remote Desktop Host.
 2. Grant Automation to the terminal that runs `nucleus vm setup`.
-3. Allow full disk access for remote users in System Settings > General > Sharing > Remote Login.
+3. Allow full disk access for remote users in System Settings > General > Sharing > Remote Login > (i).
 4. Open Equaliser once and approve its audio driver in System Settings > Privacy & Security > Extensions > Audio Extensions.
 5. Run `camilladsp --version`, then approve BlackHole and Microphone in System Settings > Privacy & Security.
 6. Start the OBS virtual camera once, then approve its Driver Extension and Camera access in System Settings > Privacy & Security.
