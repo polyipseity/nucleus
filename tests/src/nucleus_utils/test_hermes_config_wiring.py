@@ -169,17 +169,15 @@ def test_prepare_precedes_sops_nix_and_seed_follows_prepare_and_link_generation(
     )
 
 
-def test_both_config_files_are_linked_and_soul_is_not_seeded() -> None:
-    """Activation writes two writable config links and leaves SOUL to Hermes."""
+def test_both_config_files_are_deployed_and_soul_is_not_seeded() -> None:
+    """Activation deploys two local config files and leaves SOUL to Hermes."""
     text = _module_text()
     blocks = _activation_blocks(text)
     seed = blocks.get("seedHermesUserConfig")
     assert seed is not None, "no seedHermesUserConfig activation entry"
-    assert seed.count("symlinks seed-writable") == 2, (
-        "expected two writable-symlink seeds"
-    )
+    assert "hermesConfigShell" in seed, "seed does not run the config deployment block"
     for rel in ("config.yaml", "profiles/gateway/config.yaml"):
-        assert f'"$HOME/.hermes/{rel}"' in seed, f"no writable-symlink seed for {rel}"
+        assert f'"$HOME/.hermes/{rel}"' in seed, f"no deployment argument for {rel}"
     for rel in ("SOUL.md", "profiles/gateway/SOUL.md"):
         assert f'_seed_local "$HOME/.hermes/{rel}"' not in seed, (
             f"activation seeds Hermes-owned {rel}"

@@ -1,5 +1,7 @@
 """The POSIX supervisor backends, exercised against a recorded manager."""
 
+from collections.abc import Sequence
+
 import pytest
 
 from nucleus.core import process, stream
@@ -153,6 +155,41 @@ def test_launchd_reads_a_never_exited_job_as_zero(
     )
 
     assert backend.last_exit("local.redis") == 0
+
+
+def test_launchd_start_addresses_the_bare_gui_domain(
+    launchd: Recording, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recovery takes the gui domain, never the composed gui/<uid> domain target."""
+    recorded: list[tuple[str, str, int]] = []
+
+    def fake_recover(
+        domain: str,
+        label: str,
+        prefix: Sequence[str],
+        uid: int,
+        **_options: object,
+    ) -> bool:
+        """Record the addressed domain and report a converged reload."""
+        del prefix
+        recorded.append((domain, label, uid))
+        return True
+
+    monkeypatch.setattr(supervisor, "recover", fake_recover)
+    backend = supervisors.adapter(
+        {
+            "type": "macos-launchctl",
+            "service": "local.redis",
+            "scope": "user",
+            "launchdDomain": "gui",
+        },
+        sudo_prefix=(),
+    )
+
+    assert backend.enabled("local.redis") is True
+    assert backend.start("local.redis") is True
+    assert recorded == [("gui", "local.redis", 501)]
+    assert ("launchctl", "print-disabled", "gui/501") in launchd.calls
 
 
 def test_launchd_enabled_requires_the_plist(
