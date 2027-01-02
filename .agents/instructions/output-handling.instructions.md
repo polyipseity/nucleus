@@ -19,7 +19,7 @@ Phase rules carry the name; results show a tick or cross, elapsed time, and bold
 
 `nucleus apply` shows warnings, errors, and one failure summary; POSIX frames phases and steps, Windows only the manual phase. Every host runs `pre-apply`, `apply`, `post-apply`, then `manual` with one `manual steps` step. Progress frames never print skip wording: an idle step still closes done, and a missing tool for a requested action fails its step. A transient row and 15-second heartbeat name the running step. POSIX log path prints at open, close, failure. `--verbose` streams every phase or `--verbose=<id>`. `nucleus gc` runs each step individually and runs on past failures.
 
-Every phase and step has one `Identity` in `nucleus.core.identity` or the command's phase table: a kebab-case id only as specific as the concept, a natural-sentence-case name capitalizing only proper nouns and acronyms (`AI`, `GC`, `Jellyfin`, `Caddy`), never an automatic first-word capital. The run log holds plain lines only, no transient rows or ANSI. The manual body prints verbatim in its step.
+Every phase and step id and name form an `Identity` validated at registration: a kebab-case id only as specific as the concept, a natural-sentence-case name capitalizing only proper nouns and acronyms (`AI`, `GC`, `Jellyfin`, `Caddy`), never an automatic first-word capital. The run log holds plain lines only, no transient rows or ANSI. The manual body prints verbatim in its step.
 
 Every nucleus-owned message says what happened and what to do; child text is not one. No semicolons or parentheses. One fact per line. Never restate the closing line or failure summary. A probe's text is an answer, not a message. Suppress a justified exception with `# check-suppress:message_wording: <reason>`.
 
