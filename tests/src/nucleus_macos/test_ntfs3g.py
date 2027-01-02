@@ -8,6 +8,7 @@ which these tests must never touch. The stage cases replace the process runner, 
 no compiler, patch, or make ever runs.
 """
 
+import hashlib
 import io
 import json
 import os
@@ -605,6 +606,46 @@ def test_a_patch_content_change_reports_build_configuration_changed(
     _record(record, _fingerprint(document, digest), digest)
     with Path(document[key]).open("a", encoding="utf-8") as out:
         out.write("--- changed patch content\n")
+    assert _fingerprint(document, digest) != build_ntfs3g.record_field(1, record)
+    stages = Stage()
+    monkeypatch.setattr(build_ntfs3g, "_exec", stages)
+    assert build_ntfs3g.run((json.dumps(document),)) == 0
+    assert (
+        "building from source: build configuration changed, log "
+        in capsys.readouterr().out
+    )
+    assert stages.calls
+
+
+def test_the_recipe_hash_is_the_module_file_content(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The build recipe input is content-addressed over this module's bytes."""
+    original = Path(build_ntfs3g.__file__).read_bytes()
+    assert build_ntfs3g._recipe_hash() == hashlib.sha256(original).hexdigest()
+    changed = tmp_path / "build_ntfs3g.py"
+    changed.write_text("# changed recipe\n", encoding="utf-8")
+    monkeypatch.setattr(build_ntfs3g, "__file__", str(changed))
+    assert (
+        build_ntfs3g._recipe_hash() == hashlib.sha256(changed.read_bytes()).hexdigest()
+    )
+    assert build_ntfs3g._recipe_hash() != hashlib.sha256(original).hexdigest()
+
+
+def test_a_recipe_change_reports_build_configuration_changed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    provider: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An edit to the build recipe changes the fingerprint and rebuilds."""
+    record = _state(monkeypatch, tmp_path, provider)
+    digest = build_ntfs3g.provider_digest(provider)
+    document = _document(tmp_path)
+    _record(record, _fingerprint(document, digest), digest)
+    recipe = tmp_path / "build_ntfs3g.py"
+    recipe.write_text("# changed recipe\n", encoding="utf-8")
+    monkeypatch.setattr(build_ntfs3g, "__file__", str(recipe))
     assert _fingerprint(document, digest) != build_ntfs3g.record_field(1, record)
     stages = Stage()
     monkeypatch.setattr(build_ntfs3g, "_exec", stages)

@@ -2,10 +2,10 @@
 
 The build rebuilds when the installed binary or the build record is missing or
 when the fingerprint of the stable semantic build inputs changed. The stable
-inputs are the source revision and content hash, the patch content hashes, the
-configure and compile flags, the SDK identity string, and the observed fuse-t
-provider digest; Nix store paths of build tools are build environment only and
-never gate a rebuild. ``CC``/``CXX``/``CPPFLAGS``/``CFLAGS``/``CXXFLAGS``/``LDFLAGS``
+inputs are the source revision and content hash, the build recipe hash, the
+patch content hashes, the configure and compile flags, the SDK identity string,
+and the observed fuse-t provider digest; Nix store paths of build tools are
+build environment only and never gate a rebuild. ``CC``/``CXX``/``CPPFLAGS``/``CFLAGS``/``CXXFLAGS``/``LDFLAGS``
 reach ``./configure`` and ``make`` through the environment, with ``LDFLAGS`` set
 per stage.
 
@@ -205,20 +205,15 @@ def run(
 
 
 def build_fingerprint(build: Build, digest: str) -> str:
-    """Return the content fingerprint of the stable semantic build inputs and provider."""
+    """Return the content fingerprint of the build recipe, semantic inputs, and provider."""
     # WHY only semantic values: Nix store paths for build tools, the SDK, and the
-    # source tree change on a nixpkgs update without changing the built bytes, so
-    # they belong in the build environment and not in the fingerprint.
-    patches = (
-        ("crypto", build.crypto_patch),
-        ("rootbindir", build.rootbindir_patch),
-        ("install-hook", build.install_hook_patch),
-        ("fuse-provider", build.fuse_provider_patch),
-    )
+    # source tree change on every nixpkgs update, so they are excluded to avoid a
+    # rebuild on each update; toolchain upgrades are not gated.
     inputs = [
         f"source-revision {build.source_revision}",
         f"source-hash {build.source_hash}",
-        *(f"patch-{name} {_patch_hash(path)}" for name, path in patches),
+        f"recipe {_recipe_hash()}",
+        *(f"patch-{name} {_patch_hash(path)}" for name, path in _patches(build)),
         f"cpp-flags {build.cpp_flags}",
         f"link-flags {build.link_flags}",
         f"configure-flags {build.configure_flags}",
@@ -228,6 +223,26 @@ def build_fingerprint(build: Build, digest: str) -> str:
         f"provider-digest {digest}",
     ]
     return hashlib.sha256("\n".join(inputs).encode()).hexdigest()
+
+
+def _recipe_hash() -> str:
+    """Return the content SHA-256 of this build recipe module."""
+    try:
+        return _sha256(Path(__file__))
+    except OSError as cause:
+        raise BuildError(
+            f"cannot fingerprint the build recipe {__file__}: {cause}"
+        ) from cause
+
+
+def _patches(build: Build) -> tuple[tuple[str, Path], ...]:
+    """Return the named build patches in the order the stages apply them."""
+    return (
+        ("crypto", build.crypto_patch),
+        ("rootbindir", build.rootbindir_patch),
+        ("install-hook", build.install_hook_patch),
+        ("fuse-provider", build.fuse_provider_patch),
+    )
 
 
 def _patch_hash(path: Path) -> str:
@@ -464,8 +479,9 @@ def _build(
         if code != 0:
             return code
         _support.create_directory(FINGERPRINT_FILE.parent, _LABEL, False)
-        # Line 1 is the semantic build fingerprint and line 2 the provider digest;
-        # line 1 includes line 2 and both gate the next rebuild. Line 3 names the
+        # Line 1 is the semantic build fingerprint and includes the provider
+        # digest. Line 2 is kept for older and hand-written records and for
+        # diagnostics, not as the normal digest-drift gate. Line 3 names the
         # provider for diagnostics and never gates anything.
         FINGERPRINT_FILE.write_text(
             f"{fingerprint}\n{digest}\n{identity}\n", encoding="utf-8"
@@ -541,13 +557,7 @@ def _stages(
     with LOG_FILE.open("a", encoding="utf-8") as log:
         _status(log, f"build started, provider {identity}, digest {digest}")
         _status(log, "patching...")
-        patches = (
-            build.crypto_patch,
-            build.rootbindir_patch,
-            build.install_hook_patch,
-            build.fuse_provider_patch,
-        )
-        for patch in patches:
+        for _name, patch in _patches(build):
             if code := _exec(
                 ("patch", "-p1"),
                 tree,
