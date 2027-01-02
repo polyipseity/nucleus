@@ -315,6 +315,26 @@ def _scheduler_actions(loaded: dsc_document.DscDocument) -> tuple[str, ...]:
     return tuple(actions)
 
 
+def _scheduler_tasks(loaded: dsc_document.DscDocument) -> dict[str, str]:
+    """Return each TaskScheduler ``Action`` keyed by its ``TaskName``."""
+    tasks: dict[str, str] = {}
+    for resource in loaded.resources:
+        nested = resource.properties.get("resources")
+        if not isinstance(nested, list):
+            continue
+        for raw in cast("list[JSON]", nested):
+            item = cast("Mapping[str, JSON]", raw)
+            properties = item.get("properties")
+            if not isinstance(properties, Mapping):
+                continue
+            fields = cast("Mapping[str, JSON]", properties)
+            name = fields.get("TaskName")
+            action = fields.get("Action")
+            if isinstance(name, str) and isinstance(action, str):
+                tasks[name] = action
+    return tasks
+
+
 def test_every_scheduled_task_embeds_the_checkout_root(tmp_path: Path) -> None:
     """The applied scheduler documents carry the concrete root, not the env var."""
     host = _ROOT / "src" / "nucleus_windows" / "host"
@@ -382,6 +402,29 @@ def test_every_scheduler_handover_sets_strict_mode(tmp_path: Path) -> None:
         assert "Invoke-NucleusPythonHandover" in action
         assert env_line in action
         assert action.index(env_line) < action.index("Invoke-NucleusPythonHandover")
+
+
+def test_weekly_gc_task_disables_every_daily_owned_slice(tmp_path: Path) -> None:
+    """The Windows weekly sweep leaves the daily-owned GC slices to their tasks."""
+    source = _ROOT / "src" / "nucleus_windows" / "host" / "system" / "scheduler.dsc.yml"
+    resolved = dsc_apply.apply_configuration(
+        source,
+        repo_root=r"C:\repo",
+        user_root=_PRIMARY_USER_ROOT,
+        temp_dir=tmp_path,
+        run=False,
+    )
+    weekly = _scheduler_tasks(dsc_document.load(resolved))["gc-weekly"]
+    assert "Invoke-NucleusPythonHandover -Command 'gc'" in weekly
+    arguments = re.search(r"-Arguments @\(([^)]*)\)", weekly)
+    assert arguments is not None
+    flags = set(re.findall(r"'([^']+)'", arguments.group(1)))
+    assert flags == {
+        "--no-system-gc",
+        "--no-nix-gc",
+        "--no-log-gc",
+        "--no-sccache-gc",
+    }
 
 
 def test_nested_powershell_commands_escape_their_literals(tmp_path: Path) -> None:

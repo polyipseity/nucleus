@@ -48,7 +48,9 @@ def test_pruned_directories_and_real_directories_are_untouched(
     artifacts.nix_build_symlinks(tree, dry_run=False)
     names = {path.relative_to(tree).as_posix() for path in removal.paths}
     assert names == {"result", "result-build", "sub/result"}
-    assert "not a Nix build artifact" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "left untouched, not a Nix build artifact" in err
+    assert "skipping" not in err
 
 
 def test_real_run_reports_each_removal(
@@ -138,7 +140,9 @@ def test_vm_step_reports_a_missing_manifest(
 ) -> None:
     """A missing manifest fails the step without deleting anything."""
     assert artifacts.vm_artifacts(tmp_path, dry_run=False, data=False) == 1
-    assert "manifest" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "VM artifact gc cannot run" in err
+    assert "skipping" not in err
 
 
 def test_vm_step_refuses_an_empty_keep_set(

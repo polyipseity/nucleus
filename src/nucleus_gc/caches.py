@@ -227,7 +227,7 @@ def journald(expiry: str) -> int:
     """Vacuum the journal to ``expiry``, returning journalctl's status.
 
     A container or a non-systemd host has no journal to vacuum, so a host
-    without journalctl skips instead of failing.
+    without journalctl is a no-op instead of failing.
     """
     if not journald_available():
         return 0

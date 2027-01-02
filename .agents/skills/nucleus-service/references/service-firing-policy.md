@@ -25,7 +25,7 @@ Everything not in the oneshot list below fires this way, so a new service defaul
 
 | Service | Cadence | Why not a daemon |
 | --- | --- | --- |
-| `gc-weekly` | `StartInterval=86400`, Sun 12:00, `Persistent=true` | full `nucleus gc` as root plus the user homedir via `sudo -u` |
+| `gc-weekly` | `StartInterval` seven days on macOS, Sun 12:00 on NixOS and Windows, `Persistent=true` | weekly `nucleus gc --no-system-gc --no-nix-gc --no-log-gc --no-sccache-gc` as root plus the user homedir via `sudo -u`, disabling the daily-owned steps |
 | `hermes-backup-full` | `StartCalendarInterval` daily 12:00, no `KeepAlive` | daily full archive; timer/oneshot, needs no crash recovery |
 | `hermes-backup-quick` | `StartCalendarInterval` daily 12:00, no `KeepAlive` | daily native snapshot; timer/oneshot, needs no crash recovery |
 | `log-gc-system` | `StartInterval=86400`, daily 12:00 | system log rotation of root-owned logs |
@@ -37,7 +37,7 @@ Everything not in the oneshot list below fires this way, so a new service defaul
 | `icloud-exclusions` | `StartInterval=3600` | macOS iCloud xattr drift |
 | `gui-env` | `RunAtLoad` | login one-shot; the values it exports are what login needs, not a process |
 
-`gc-weekly` overlapping the daily log GCs is intentional and idempotent. `duperemove` is NixOS-only and runs weekly over `/nix/store`.
+`gc-weekly` runs every seven days and disables the daily-owned steps (`--no-system-gc --no-nix-gc --no-log-gc --no-sccache-gc`), so one scheduler owns each GC slice. `duperemove` is NixOS-only and runs weekly over `/nix/store`.
 
 ## Internal loop pattern
 

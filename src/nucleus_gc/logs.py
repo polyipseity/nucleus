@@ -29,7 +29,7 @@ def rotate_and_expire(
     """Rotate and expire the USER and SYSTEM logs, returning the last failure."""
     services = root / "src" / "nucleus_svc" / "services.json"
     if not services.is_file():
-        console.say("services.json not found, skipping log rotation")
+        console.say("services.json not found, log rotation is a no-op")
         return 0
     max_size = options.log_max_size or _default(root, "maxSize")
     if max_size is None:
@@ -64,7 +64,7 @@ def rotate_and_expire(
         return status
     if context.is_root():
         console.warn(
-            f"system log dir '{system_dir}' is not writable and sudo is unavailable, skipping"
+            f"system log dir '{system_dir}' is not writable and sudo is unavailable, system log rotation is a no-op"
         )
         return status
     if not sudo_prefix:

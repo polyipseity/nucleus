@@ -182,15 +182,15 @@ def duperemove(*, dry_run: bool) -> int:
     """Deduplicate ``/nix/store`` in blocks, on the hosts that can.
 
     Applicability is decided here and nowhere else: a non-Linux host, a host with
-    no ``/nix/store``, and a store on any filesystem but btrfs are all "not
-    applicable" and exit 0, so a macOS or tmpfs run never reports a false
-    failure. A btrfs store without an executable duperemove is the one real
-    error, because there the weekly pass is expected to deduplicate.
+    no ``/nix/store``, and a store on any filesystem but btrfs are all no-ops and
+    exit 0, so a macOS or tmpfs run never reports a false failure. A btrfs store
+    without an executable duperemove is the one real error, because there the
+    weekly pass is expected to deduplicate.
 
     WHY the filesystem comes from ``findmnt``: it reads the mount table the
     running host provides, and this process inherits the scheduler's PATH, so no
     second copy of the mountinfo grammar lives here. A probe that cannot run
-    reads as undeterminable and skips.
+    reads as undeterminable and is a no-op.
 
     WHY the hashfile: duperemove is incremental only through it, so a weekly run
     that reused nothing would rescan the whole store.

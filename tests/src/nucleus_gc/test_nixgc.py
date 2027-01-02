@@ -593,7 +593,7 @@ def _btrfs_host(
 def test_duperemove_skips_every_host_it_cannot_deduplicate(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A non-Linux host is not applicable rather than a failure."""
+    """A non-Linux host is a no-op rather than a failure."""
     monkeypatch.setattr(nixgc, "current_host", lambda: Host.MACOS)
     assert nixgc.duperemove(dry_run=False) == 0
     assert capsys.readouterr().out == ""
@@ -611,7 +611,7 @@ def test_duperemove_skips_a_store_that_is_not_btrfs(
 def test_duperemove_skips_a_store_it_cannot_inspect(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An undeterminable filesystem is not applicable, not a failure."""
+    """An undeterminable filesystem is a no-op, not a failure."""
     _btrfs_host(monkeypatch, tmp_path, filesystem="")
     assert nixgc.duperemove(dry_run=False) == 0
     assert capsys.readouterr().out == ""
