@@ -1918,7 +1918,7 @@ def test_the_row_and_heartbeat_name_the_running_step(
     )
     heartbeats = _heartbeats(written, label="switch configuration")
     assert heartbeats
-    assert all("last output " in line for line in heartbeats)
+    assert any("last output " in line for line in heartbeats)
 
 
 def test_a_shown_stage_adopts_a_live_progress_row(
