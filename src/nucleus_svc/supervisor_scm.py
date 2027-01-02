@@ -23,6 +23,7 @@ import time
 from dataclasses import dataclass
 
 from nucleus.core import process, stream
+from nucleus.core.identity import SVC
 
 """Public API of this module."""
 __all__ = (
@@ -201,7 +202,7 @@ def _powershell(script: str, *, check: bool = True) -> str:
     completed = stream.run(
         (process.executable("powershell"), "-NoProfile", "-Command", script),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=check,

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import SVC
 from nucleus_svc import entries, registry, supervisor
 
 """Public API of this module."""
@@ -314,7 +315,7 @@ def _launchctl_print(
     return stream.run(
         (*bound.prefix, "launchctl", "print", bound.target),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,

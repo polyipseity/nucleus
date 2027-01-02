@@ -13,6 +13,7 @@ from pathlib import Path
 
 from nucleus.core import cli as core_cli
 from nucleus.core import jsonio, logs_settings, stream
+from nucleus.core.identity import SVC
 from nucleus_svc import console, context, entries
 from nucleus_svc import registry as registry_module
 
@@ -189,7 +190,7 @@ def _show_files(
     completed = stream.run(
         ("tail", "-n", lines, *files),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -226,7 +227,7 @@ def _show_journald(
     completed = stream.run(
         tuple(argv),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -277,7 +278,7 @@ def has_logs(
         ),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.BACKGROUND,
-        label="svc",
+        label=SVC.name,
         check=False,
     )
     return completed.ok

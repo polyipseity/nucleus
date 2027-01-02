@@ -11,6 +11,7 @@ import sys
 from collections.abc import Mapping, Sequence
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import SVC
 
 """Public API of this module."""
 __all__ = (
@@ -82,7 +83,7 @@ def autostart_command(name: str) -> str:
             name,
         ),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -171,7 +172,7 @@ def _native_status(entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON]:
     completed = stream.run(
         ("sc.exe", "queryex", service),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -206,7 +207,7 @@ def _schtask_status(entry: Mapping[str, jsonio.JSON]) -> dict[str, jsonio.JSON]:
             "list",
         ),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -338,7 +339,7 @@ def _sc_enabled(service: str) -> bool | None:
     completed = stream.run(
         ("sc.exe", "qc", service),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -369,7 +370,7 @@ def _sc_accepted(program: Sequence[str]) -> bool:
     completed = stream.run(
         tuple(program),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -382,7 +383,7 @@ def _accepted(program: Sequence[str]) -> bool:
     completed = stream.run(
         tuple(program),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,

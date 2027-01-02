@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, process, stream, users
+from nucleus.core.identity import SVC
 from nucleus.core.jsonio import JSON
 from nucleus_svc import entries
 
@@ -202,7 +203,7 @@ def scheduled_tasks(
             ),
         ),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=True,

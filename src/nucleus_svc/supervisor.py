@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from nucleus.core import jsonio, process, stream
+from nucleus.core.identity import SVC
 from nucleus.core.progress import Progress
 from nucleus_svc import (
     console,
@@ -61,7 +62,7 @@ def session_uid(*, report: stream.Report | None = None, stage: str = "apply") ->
     completed = stream.run(
         ("/usr/bin/stat", "-f%u", "/dev/console"),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -119,7 +120,7 @@ def job_loaded(
     completed = stream.run(
         (*prefix, "launchctl", "print", service_target),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -141,7 +142,7 @@ def service_enabled(
     completed = stream.run(
         (*prefix, "launchctl", "print-disabled", domain_target),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -166,7 +167,7 @@ def service_enable(service_target: str, prefix: Sequence[str]) -> tuple[bool, st
     completed = stream.run(
         (*prefix, "launchctl", "enable", service_target),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -179,7 +180,7 @@ def service_disable(service_target: str, prefix: Sequence[str]) -> tuple[bool, s
     completed = stream.run(
         (*prefix, "launchctl", "disable", service_target),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -219,7 +220,7 @@ def bootout_wait(
         stream.run(
             (*prefix, "launchctl", "bootout", "--wait", service_target),
             display=stream.Display.HIDDEN,
-            label="svc",
+            label=SVC.name,
             reason=stream.HiddenReason.BACKGROUND,
             check=False,
             report=report,
@@ -230,7 +231,7 @@ def bootout_wait(
         stream.run(
             (*prefix, "launchctl", "bootout", service_target),
             display=stream.Display.HIDDEN,
-            label="svc",
+            label=SVC.name,
             reason=stream.HiddenReason.BACKGROUND,
             check=False,
             report=report,
@@ -271,7 +272,7 @@ def bootstrap_plist(
         completed = stream.run(
             (*prefix, "launchctl", "bootstrap", domain, plist),
             display=stream.Display.HIDDEN,
-            label="svc",
+            label=SVC.name,
             reason=stream.HiddenReason.BACKGROUND,
             check=False,
             report=report,
@@ -308,7 +309,7 @@ def recover(
     completed = stream.run(
         (*prefix, "launchctl", "print", service_target),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -441,7 +442,7 @@ def diagnostic(
             completed = stream.run(
                 (*prefix, "launchctl", "print", service_target),
                 display=stream.Display.HIDDEN,
-                label="svc",
+                label=SVC.name,
                 reason=stream.HiddenReason.BACKGROUND,
                 check=False,
             )
@@ -467,7 +468,7 @@ def diagnostic(
                     svc_id,
                 ),
                 display=stream.Display.HIDDEN,
-                label="svc",
+                label=SVC.name,
                 reason=stream.HiddenReason.BACKGROUND,
                 check=False,
             )
@@ -498,7 +499,7 @@ def systemd_state(
     completed = stream.run(
         (*sudo_prefix, "systemctl", *scope_flag, verb, unit),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -520,7 +521,7 @@ def systemd_show(
     completed = stream.run(
         (*sudo_prefix, "systemctl", *scope_flag, "show", "-p", prop, unit),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -543,7 +544,7 @@ def systemd_run(
     return stream.run(
         (*sudo_prefix, "systemctl", *scope_flag, verb, unit),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -578,7 +579,7 @@ def _macos_status(
         completed = stream.run(
             (*domain_prefix, "launchctl", "print", service_target),
             display=stream.Display.HIDDEN,
-            label="svc",
+            label=SVC.name,
             reason=stream.HiddenReason.PROTOCOL,
             check=False,
         )
@@ -618,7 +619,7 @@ def _macos_status(
                     resolve_target(scope, domain, svc_id),
                 ),
                 display=stream.Display.HIDDEN,
-                label="svc",
+                label=SVC.name,
                 reason=stream.HiddenReason.PROTOCOL,
                 check=False,
             )
@@ -738,7 +739,7 @@ def _launchd_instances(
     completed = stream.run(
         argv,
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.PROTOCOL,
         check=False,
         report=report,
@@ -781,7 +782,7 @@ def _systemd_instances(
             "--no-legend",
         ),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -802,7 +803,7 @@ def _launchctl_list_line(argv: Sequence[str], label: str) -> str:
     completed = stream.run(
         argv,
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.PROTOCOL,
         check=False,
     )

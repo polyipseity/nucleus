@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, platform_, process, repo, roots, services, stream
+from nucleus.core.identity import SVC
 from nucleus_svc import console
 
 """Public API of this module."""
@@ -230,7 +231,7 @@ def _boot_probe(argv: Sequence[str]) -> process.Completed:
         argv,
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.BACKGROUND,
-        label="svc",
+        label=SVC.name,
         check=False,
     )
 
