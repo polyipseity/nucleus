@@ -370,9 +370,9 @@ def _rewrap(runner: Runner, sops: str, secret: Path) -> None:
 
 
 def _sops_line(message: str, level: output.Level | None = None) -> None:
-    """Write one ``sops``-labelled F1 line."""
+    """Write one ``SOPS``-labelled F1 line."""
     output.emit(
-        "sops",
+        SOPS.name,
         message,
         level=level,
         palette=output.palette(),

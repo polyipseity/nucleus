@@ -424,6 +424,28 @@ def test_an_already_registered_recipient_is_a_skip(
     assert "already registered in .sops.yaml" in capsys.readouterr().out
 
 
+def test_every_sops_status_line_carries_the_sops_label(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A stdout status line and a stderr warning both open with ``SOPS:``."""
+    sops.register_machine_age_key(
+        _registration_repo(tmp_path),
+        host_public_key=_host_key(tmp_path),
+        run=_Registration(),
+    )
+    registered = capsys.readouterr()
+    sops.register_machine_age_key(
+        _registration_repo(tmp_path / "absent"),
+        host_public_key=tmp_path / "absent.pub",
+        run=_Registration(),
+    )
+    skipped = capsys.readouterr()
+    assert registered.out.splitlines()
+    assert skipped.err.splitlines()
+    for line in (*registered.out.splitlines(), *skipped.err.splitlines()):
+        assert line.startswith("SOPS: "), line
+
+
 def test_a_failed_derivation_raises(tmp_path: Path) -> None:
     """A derivation the child refuses is a hard failure."""
 

@@ -2,6 +2,7 @@
 
 import ast
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 from nucleus.core import identity as identity_module
@@ -112,6 +113,7 @@ _COMMAND_LABELS = frozenset(
         "rclone-mount",
         "rdp",
         "repo",
+        "resolve-user-homedir",
         "rosetta",
         "run-nix",
         "rustup",
@@ -211,12 +213,38 @@ def _string_constants(tree: ast.Module) -> dict[str, str]:
     return constants
 
 
-def _identity_calls() -> tuple[tuple[str, str, str], ...]:
-    """Return the path, id, and name of every ``Identity`` call with literal arguments.
+def _identity_arguments(node: ast.AST) -> tuple[str, str] | None:
+    """Return the literal id and name of one ``Identity`` call, mixed forms included.
 
-    Positional ``Identity(id, name)``, keyword ``Identity(id=..., name=...)``, and
-    attribute ``identity.Identity(...)`` calls are all read.
+    Positional ``Identity(id, name)``, keyword ``Identity(id=..., name=...)``,
+    mixed ``Identity(id, name=...)``, and attribute ``identity.Identity(...)``
+    calls are read; anything else answers ``None``.
     """
+    if not isinstance(node, ast.Call):
+        return None
+    if isinstance(node.func, ast.Name):
+        if node.func.id != "Identity":
+            return None
+    elif isinstance(node.func, ast.Attribute):
+        if node.func.attr != "Identity":
+            return None
+    else:
+        return None
+    keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+    id_node = node.args[0] if node.args else keywords.get("id")
+    name_node = node.args[1] if len(node.args) > 1 else keywords.get("name")
+    if not (
+        isinstance(id_node, ast.Constant)
+        and isinstance(id_node.value, str)
+        and isinstance(name_node, ast.Constant)
+        and isinstance(name_node.value, str)
+    ):
+        return None
+    return id_node.value, name_node.value
+
+
+def _identity_calls() -> tuple[tuple[str, str, str], ...]:
+    """Return the path, id, and name of every ``Identity`` call with literal arguments."""
     found: list[tuple[str, str, str]] = []
     for path in _source_modules():
         tree = _module_tree(path)
@@ -224,39 +252,71 @@ def _identity_calls() -> tuple[tuple[str, str, str], ...]:
             continue
         relative = path.relative_to(_REPO_ROOT).as_posix()
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
+            arguments = _identity_arguments(node)
+            if arguments is None:
                 continue
-            if isinstance(node.func, ast.Name):
-                if node.func.id != "Identity":
-                    continue
-            elif isinstance(node.func, ast.Attribute):
-                if node.func.attr != "Identity":
-                    continue
-            else:
-                continue
-            if len(node.args) == 2:
-                id_node, name_node = node.args
-            else:
-                keywords = {keyword.arg: keyword.value for keyword in node.keywords}
-                id_node = keywords.get("id")
-                name_node = keywords.get("name")
-            if not (
-                isinstance(id_node, ast.Constant)
-                and isinstance(id_node.value, str)
-                and isinstance(name_node, ast.Constant)
-                and isinstance(name_node.value, str)
-            ):
-                continue
-            found.append((relative, id_node.value, name_node.value))
+            found.append((relative, *arguments))
     return tuple(found)
 
 
-def _module_labels(tree: ast.Module, *, emits_console: bool) -> tuple[str, ...]:
+def _identity_variables() -> dict[str, str]:
+    """Return the display name of every module-level name bound to an ``Identity``."""
+    found: dict[str, str] = {}
+    for path in _source_modules():
+        tree = _module_tree(path)
+        if not _declares_identity(path, tree):
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                targets, value = node.targets, node.value
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                targets, value = [node.target], node.value
+            else:
+                continue
+            arguments = _identity_arguments(value)
+            if arguments is None:
+                continue
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    found[target.id] = arguments[1]
+    return found
+
+
+def _emit_command(node: ast.Call, identity_variables: Mapping[str, str]) -> str | None:
+    """Return the label an ``output.emit`` call passes as its first positional argument.
+
+    A non-empty string literal and the ``.name`` of a module-level ``Identity``
+    are read; a parameter, variable, or computed expression is not a label here.
+    """
+    if not (
+        isinstance(node.func, ast.Attribute)
+        and node.func.attr == "emit"
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "output"
+        and node.args
+    ):
+        return None
+    first = node.args[0]
+    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+        return first.value or None
+    if (
+        isinstance(first, ast.Attribute)
+        and first.attr == "name"
+        and isinstance(first.value, ast.Name)
+    ):
+        return identity_variables.get(first.value.id)
+    return None
+
+
+def _module_labels(
+    tree: ast.Module, *, emits_console: bool, identity_variables: Mapping[str, str]
+) -> tuple[str, ...]:
     """Return the displayed label values one module declares.
 
     A label is a non-empty ``label=`` string literal, a ``label=`` name that
-    resolves to a module-level string constant, or the ``_PROGRAM`` constant of a
-    module that writes console lines itself.
+    resolves to a module-level string constant, the first positional argument of
+    an ``output.emit`` call when it is a literal or an identity's ``.name``, or
+    the ``_PROGRAM`` constant of a module that writes console lines itself.
     """
     found: list[str] = []
     constants = _string_constants(tree)
@@ -265,6 +325,9 @@ def _module_labels(tree: ast.Module, *, emits_console: bool) -> tuple[str, ...]:
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
+        command = _emit_command(node, identity_variables)
+        if command is not None:
+            found.append(command)
         for keyword in node.keywords:
             if keyword.arg != "label":
                 continue
@@ -280,11 +343,16 @@ def _module_labels(tree: ast.Module, *, emits_console: bool) -> tuple[str, ...]:
 def _displayed_labels() -> tuple[tuple[str, str], ...]:
     """Return the path and value of every displayed label under ``src/``."""
     found: list[tuple[str, str]] = []
+    identity_variables = _identity_variables()
     for path in _source_modules():
         tree = _module_tree(path)
         relative = path.relative_to(_REPO_ROOT).as_posix()
-        for value in _module_labels(tree, emits_console=_emits_console(tree)):
-            found.append((relative, value))
+        labels = _module_labels(
+            tree,
+            emits_console=_emits_console(tree),
+            identity_variables=identity_variables,
+        )
+        found.extend((relative, value) for value in labels)
     return tuple(found)
 
 
@@ -294,21 +362,52 @@ def _identity_names() -> frozenset[str]:
 
 
 def test_the_label_scan_reads_inline_literals_and_assigned_constants() -> None:
-    """A ``label=`` literal, an assigned label constant, and ``_PROGRAM`` are all read."""
+    """A ``label=`` literal, an assigned constant, ``_PROGRAM``, and ``emit`` are read."""
     tree = ast.parse(
         '"""A synthetic console module."""\n'
         '_LABEL = "synthetic"\n'
         '_PROGRAM = "synthetic-program"\n'
-        "def run(call, child):\n"
+        "def run(call, child, output):\n"
         '    call(label="inline")\n'
         "    child(label=_LABEL)\n"
+        '    output.emit("emitted", "message")\n'
+        '    output.emit(SOUP.name, "message")\n'
     )
-    assert sorted(_module_labels(tree, emits_console=False)) == ["inline", "synthetic"]
-    assert sorted(_module_labels(tree, emits_console=True)) == [
-        "inline",
-        "synthetic",
-        "synthetic-program",
+    variables = {"SOUP": "soup"}
+    assert sorted(
+        _module_labels(tree, emits_console=False, identity_variables=variables)
+    ) == ["emitted", "inline", "soup", "synthetic"]
+    assert sorted(
+        _module_labels(tree, emits_console=True, identity_variables=variables)
+    ) == ["emitted", "inline", "soup", "synthetic", "synthetic-program"]
+
+
+def test_the_identity_scan_reads_positional_keyword_and_mixed_calls() -> None:
+    """Positional, keyword, mixed, and attribute ``Identity`` calls are all read."""
+    calls = [
+        node
+        for node in ast.walk(
+            ast.parse(
+                'Identity("one", "One")\n'
+                'Identity(id="two", name="Two")\n'
+                'Identity("three", name="Three")\n'
+                'identity.Identity(id="four", name="Four")\n'
+                'Identity("five")\n'
+            )
+        )
+        if isinstance(node, ast.Call)
     ]
+    assert [_identity_arguments(node) for node in calls] == [
+        ("one", "One"),
+        ("two", "Two"),
+        ("three", "Three"),
+        ("four", "Four"),
+        None,
+    ]
+    variables = _identity_variables()
+    assert variables, "no Identity variable was found under src/"
+    for path, _id_value, name_value in _identity_calls():
+        assert name_value in variables.values(), f"{path}: unread name {name_value!r}"
 
 
 def test_every_identity_id_is_kebab_case_and_only_as_specific_as_its_concept() -> None:
