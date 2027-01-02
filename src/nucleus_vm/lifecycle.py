@@ -21,9 +21,6 @@ from nucleus_vm.options import Options
 """Public API of this module."""
 __all__ = ("start", "stop")
 
-"""Where UTM installs itself, which decides whether ``utmctl`` is usable."""
-_UTMCTL = "utmctl"
-
 """The label every VM child line carries."""
 _LABEL = VM.name
 
@@ -101,18 +98,17 @@ def _start_macos(resolved: context.Context, vm: Vm) -> None:
                 vm.id,
             )
         )
-    if tools.which(_UTMCTL):
+    utmctl = manifest.utmctl_path()
+    if tools.which(utmctl):
         completed = stream.run(
-            (_UTMCTL, "start", vm.name),
+            (utmctl, "start", vm.name),
             display=stream.Display.LIVE,
             label=_LABEL,
             check=False,
         )
         if completed.ok:
             return
-        console.warn(
-            f"{_UTMCTL} start failed for {vm.name}, opening the bundle instead"
-        )
+        console.warn(f"{utmctl} start failed for {vm.name}, opening the bundle instead")
     bundle = resolved.vm_dir / f"{vm.id}.utm"
     if bundle.is_dir():
         _exec(("open", str(bundle)))
@@ -155,8 +151,9 @@ def _stop_macos(vm: Vm) -> NoReturn:
     if vm.type == "macOS":
         tools.require("tart")
         _exec(("tart", "stop", vm.id))
-    tools.require(_UTMCTL)
-    _exec((_UTMCTL, "stop", vm.name))
+    utmctl = manifest.utmctl_path()
+    tools.require(utmctl)
+    _exec((utmctl, "stop", vm.name))
 
 
 def _stop_linux(vm_id: str) -> None:

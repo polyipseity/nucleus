@@ -295,7 +295,32 @@ def test_a_utm_guest_is_started_by_its_display_name(
         lambda argv, **_: (ran.append(tuple(argv)), _completed(tuple(argv)))[1],
     )
     lifecycle._start_macos(_context(tmp_path, vm), vm)
-    assert ran == [("utmctl", "start", "NixOS VM")]
+    assert ran == [(manifest.utmctl_path(), "start", "NixOS VM")]
+    assert capsys.readouterr().err == ""
+
+
+def test_every_utm_caller_shares_the_one_manifest_locator(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The manifest locator owns the default and the override lifecycle runs."""
+    monkeypatch.delenv("UTMCTL", raising=False)
+    assert manifest.utmctl_path() == "/Applications/UTM.app/Contents/MacOS/utmctl"
+    utmctl = tmp_path / "utmctl"
+    utmctl.write_text("", encoding="utf-8")
+    monkeypatch.setenv("UTMCTL", str(utmctl))
+    vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
+    ran: list[tuple[str, ...]] = []
+    monkeypatch.setattr(lifecycle.tools, "which", lambda name: True)
+    monkeypatch.setattr(
+        lifecycle.stream,
+        "run",
+        lambda argv, **_: (ran.append(tuple(argv)), _completed(tuple(argv)))[1],
+    )
+    lifecycle._start_macos(_context(tmp_path, vm), vm)
+    assert ran == [(str(utmctl), "start", "NixOS VM")]
+    assert ran == [(manifest.utmctl_path(), "start", "NixOS VM")]
     assert capsys.readouterr().err == ""
 
 

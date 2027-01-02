@@ -92,6 +92,30 @@ def test_status_projection_reports_an_unreadable_gate_as_null(
     assert status["status"] == "inactive"
 
 
+def test_elevated_user_status_addresses_the_target_user_domain(
+    macos: None, runner: Runner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Elevated status probes the resolved target uid, not the current uid."""
+    monkeypatch.setattr(context, "elevated", lambda: True)
+    monkeypatch.setenv("NUCLEUS_USERNAME", "tester")
+    monkeypatch.setattr(
+        context, "_named_uid", lambda name: 502 if name == "tester" else None
+    )
+    runner.rule(
+        ("launchctl", "asuser", "502", "launchctl", "list"),
+        out=_running_list(),
+    )
+    runner.rule(
+        ("launchctl", "print-disabled", "gui/501"),
+        out='disabled services = {\n\t"local.demo" => enabled\n}\n',
+    )
+    status = supervisor._macos_status(dict(_PERSISTENT), "local.demo")
+    assert status["running"] is True
+    assert status["status"] == "active"
+    assert runner.ran("launchctl", "asuser", "502", "launchctl", "list")
+    assert not runner.ran("launchctl", "asuser", "501", "launchctl", "list")
+
+
 def test_status_projection_ignores_a_label_missing_from_the_database(
     macos: None, runner: Runner
 ) -> None:

@@ -553,6 +553,22 @@ def systemd_run(
     )
 
 
+def _invoking_user_list_argv(label: str) -> tuple[str, ...]:
+    """Return the elevated ``launchctl list`` argv for the invoking user's domain.
+
+    Raises:
+        SvcError: When an elevated run cannot name the invoking user, so no root
+            or nobody domain is probed instead.
+    """
+    invoking = context.invoking_user()
+    if invoking is None:
+        raise console.SvcError(
+            f"{label} — cannot resolve the invoking user while elevated, "
+            "run as that user or with sudo so SUDO_USER and SUDO_UID are set"
+        )
+    return ("launchctl", "asuser", str(invoking.uid), "launchctl", "list")
+
+
 def _macos_status(
     entry: Mapping[str, jsonio.JSON],
     svc_id: str,
@@ -570,10 +586,7 @@ def _macos_status(
     definitive = True
 
     if scope == "user" and context.elevated():
-        list_line = _launchctl_list_line(
-            ("launchctl", "asuser", str(context.real_uid()), "launchctl", "list"),
-            svc_id,
-        )
+        list_line = _launchctl_list_line(_invoking_user_list_argv(svc_id), svc_id)
     elif scope == "system":
         service_target = resolve_target(scope, domain, svc_id)
         completed = stream.run(
@@ -719,20 +732,7 @@ def _launchd_instances(
         # WHY: root owns no user-scope launchd domain, so the elevated probe
         # addresses the invoking user's domain and reports a run that cannot
         # name that user instead of listing root's or nobody's.
-        invoking = context.invoking_user()
-        if invoking is None:
-            console.error_line(
-                f"{prefix} — cannot resolve the invoking user while elevated, "
-                "run as that user or with sudo so SUDO_USER and SUDO_UID are set"
-            )
-            return ()
-        argv: tuple[str, ...] = (
-            "launchctl",
-            "asuser",
-            str(invoking.uid),
-            "launchctl",
-            "list",
-        )
+        argv: tuple[str, ...] = _invoking_user_list_argv(prefix)
     else:
         privilege = sudo_prefix if scope == "system" else ()
         argv = (*privilege, "launchctl", "list")

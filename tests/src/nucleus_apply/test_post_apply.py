@@ -128,6 +128,29 @@ def test_a_failed_vm_step_records_the_step_without_a_second_warning(
     assert "vm failed: nucleus vm sync" not in capsys.readouterr().err
 
 
+def test_a_vm_child_that_cannot_spawn_records_the_step_and_runs_gc(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A VM probe error while starting is recorded and later GC steps still run."""
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+
+    def fake_run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Fail the VM child by raising, and succeed every other child."""
+        if "vm" in argv:
+            raise OSError("cannot spawn the VM child")
+        return _result()
+
+    monkeypatch.setattr(post_apply.stream, "run", fake_run)
+    outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=True)
+    assert outcome.ok is False
+    assert outcome.failed == (stages.VM,)
+    out = capsys.readouterr().out
+    assert "✗ VM cannot start the VM child: cannot spawn the VM child" in out
+    assert out.index("✗ VM cannot start the VM child") < out.index("✓ logs done in ")
+
+
 def test_a_successful_post_apply_run_prints_one_result_per_step(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

@@ -146,7 +146,14 @@ class _Steps:
             else:
                 console.say("post-apply VM config refresh: sync", label=stages.VM.name)
                 arguments = ("sync",)
-            if not self._child(self._command("vm", *arguments)):
+            try:
+                ok = self._child(self._command("vm", *arguments))
+            except OSError as error:
+                # WHY caught: a VM child the runner cannot spawn raises instead of
+                # returning a status, and this step owns it so the GC steps run.
+                self.failed.append(stages.VM)
+                step.fail(f"cannot start the VM child: {error}")
+            if not ok:
                 self.failed.append(stages.VM)
                 step.fail()
 

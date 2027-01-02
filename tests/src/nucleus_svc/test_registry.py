@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import jsonio, process
-from nucleus_svc import registry
+from nucleus_svc import console, registry
 
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
@@ -400,9 +400,8 @@ def test_a_prefix_entry_resolves_its_instances_without_sudo_variables(
 def test_an_elevated_prefix_entry_names_the_unresolved_invoking_user(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An elevated run with no sudo pair reports it instead of probing root's domain."""
+    """An elevated run with no sudo pair fails instead of probing root's domain."""
     _checkout(tmp_path, mounts=_CLOUD_MOUNTS)
     _services(tmp_path, _cloud_drive_registry())
     monkeypatch.setattr(registry.context, "repository_root", lambda: tmp_path)
@@ -416,15 +415,14 @@ def test_an_elevated_prefix_entry_names_the_unresolved_invoking_user(
 
     monkeypatch.setattr(registry.supervisor.stream, "run", record)
 
-    rows = registry.Registry.load("MacBook", sudo_prefix=()).resolve(("cloud-drive",))
+    with pytest.raises(console.SvcError) as raised:
+        registry.Registry.load("MacBook", sudo_prefix=()).resolve(("cloud-drive",))
 
-    assert calls == []
-    assert capsys.readouterr().err == (
-        "svc: error: local.cloud-mount. — cannot resolve the invoking user while "
-        "elevated, run as that user or with sudo so SUDO_USER and SUDO_UID are set\n"
+    assert str(raised.value) == (
+        "local.cloud-mount. — cannot resolve the invoking user while elevated, "
+        "run as that user or with sudo so SUDO_USER and SUDO_UID are set"
     )
-    assert [row.instance for row in rows] == ["cloud-drive"]
-    assert rows[0].row_class == "pseudo"
+    assert calls == []
 
 
 def test_an_elevated_prefix_entry_uses_the_explicit_target_user(
