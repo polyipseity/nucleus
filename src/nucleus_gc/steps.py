@@ -408,12 +408,17 @@ def _logs(ctx: StepContext) -> int:
         if ctx.options.dry_run:
             console.dry_run("would rotate managed logs")
         else:
-            status = (
-                logs.rotate_and_expire(
-                    ctx.root, ctx.options, sudo_prefix=ctx.sudo_prefix
+            try:
+                status = (
+                    logs.rotate_and_expire(
+                        ctx.root, ctx.options, sudo_prefix=ctx.sudo_prefix
+                    )
+                    or 0
                 )
-                or 0
-            )
+            except console.GcError as error:
+                if not error.reported:
+                    console.error_line(str(error))
+                status = error.code or 1
             if status:
                 step.fail(f"logs exited {status}")
     return status

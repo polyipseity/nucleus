@@ -3,6 +3,7 @@
 import ast
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from nucleus.core import identity as identity_module
@@ -473,3 +474,308 @@ def test_no_retired_display_label_remains() -> None:
         assert not name_value.startswith(_RETIRED_PREFIX), (
             f"{path}: prefixed name {name_value!r}"
         )
+
+
+@dataclass(frozen=True, slots=True)
+class _StageModule:
+    """One parsed module's import aliases and top-level assignments."""
+
+    tree: ast.Module
+    imports: Mapping[str, tuple[str, str, str]]
+    assignments: Mapping[str, ast.expr]
+
+
+def _stage_modules(sources: Mapping[str, str]) -> dict[str, _StageModule]:
+    """Return the import and assignment view of every source module."""
+    modules: dict[str, _StageModule] = {}
+    for relative, text in sorted(sources.items()):
+        tree = ast.parse(text, filename=relative)
+        imports: dict[str, tuple[str, str, str]] = {}
+        assignments: dict[str, ast.expr] = {}
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom):
+                module_path = (
+                    _imported_module(node.module, sources)
+                    if node.module is not None
+                    else None
+                )
+                if node.level or module_path is None:
+                    continue
+                for alias in node.names:
+                    if alias.name == "*":
+                        continue
+                    local = alias.asname or alias.name
+                    submodule = _imported_module(f"{node.module}.{alias.name}", sources)
+                    if submodule is not None:
+                        imports[local] = ("module", submodule, "")
+                    else:
+                        imports[local] = ("symbol", module_path, alias.name)
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.asname is None:
+                        continue
+                    module_path = _imported_module(alias.name, sources)
+                    if module_path is not None:
+                        imports[alias.asname] = ("module", module_path, "")
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        assignments[target.id] = node.value
+            elif (
+                isinstance(node, ast.AnnAssign)
+                and node.value is not None
+                and isinstance(node.target, ast.Name)
+            ):
+                assignments[node.target.id] = node.value
+        modules[relative] = _StageModule(tree, imports, assignments)
+    return modules
+
+
+def _imported_module(dotted: str, sources: Mapping[str, str]) -> str | None:
+    """Return the source path a dotted module name resolves to, if present."""
+    stem = dotted.replace(".", "/")
+    for candidate in (f"src/{stem}.py", f"src/{stem}/__init__.py"):
+        if candidate in sources:
+            return candidate
+    return None
+
+
+def _identity_from_binding(
+    module: str,
+    name: str,
+    modules: Mapping[str, _StageModule],
+    seen: frozenset[tuple[str, str]],
+) -> tuple[str, str] | None:
+    """Return the literal id and name a module binding carries, following aliases."""
+    key = (module, name)
+    if key in seen:
+        return None
+    data = modules.get(module)
+    if data is None:
+        return None
+    next_seen = seen | {key}
+    if name in data.assignments:
+        return _identity_from_expression(
+            data.assignments[name], module, modules, next_seen, allow_call=True
+        )
+    imported = data.imports.get(name)
+    if imported is None or imported[0] != "symbol":
+        return None
+    return _identity_from_binding(imported[1], imported[2], modules, next_seen)
+
+
+def _identity_from_expression(
+    expression: ast.expr,
+    module: str,
+    modules: Mapping[str, _StageModule],
+    seen: frozenset[tuple[str, str]],
+    *,
+    allow_call: bool,
+) -> tuple[str, str] | None:
+    """Return the canonical identity record an expression names, if it names one."""
+    if allow_call:
+        arguments = _identity_arguments(expression)
+        if arguments is not None:
+            return arguments
+    if isinstance(expression, ast.Name):
+        return _identity_from_binding(module, expression.id, modules, seen)
+    if isinstance(expression, ast.Attribute) and isinstance(expression.value, ast.Name):
+        imported = modules[module].imports.get(expression.value.id)
+        if imported is not None and imported[0] == "module":
+            return _identity_from_binding(imported[1], expression.attr, modules, seen)
+    return None
+
+
+def _is_identity_call(node: ast.AST) -> bool:
+    """Return whether ``node`` calls the shared ``Identity`` constructor."""
+    if not isinstance(node, ast.Call):
+        return False
+    if isinstance(node.func, ast.Name):
+        return node.func.id == "Identity"
+    return isinstance(node.func, ast.Attribute) and node.func.attr == "Identity"
+
+
+def _is_named_call(node: ast.AST, name: str) -> bool:
+    """Return whether ``node`` calls ``name`` as a name or module attribute."""
+    if not isinstance(node, ast.Call):
+        return False
+    if isinstance(node.func, ast.Name):
+        return node.func.id == name
+    return isinstance(node.func, ast.Attribute) and node.func.attr == name
+
+
+def _identity_argument(node: ast.Call) -> ast.expr | None:
+    """Return a frame or step call's identity argument, positional or keyword."""
+    if node.args:
+        return node.args[0]
+    for keyword in node.keywords:
+        if keyword.arg == "identity":
+            return keyword.value
+    return None
+
+
+def _is_frame_call(node: ast.AST, imports: Mapping[str, tuple[str, str, str]]) -> bool:
+    """Return whether ``node`` opens a phase or step frame from apply or GC."""
+    if not isinstance(node, ast.Call):
+        return False
+    if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+        imported = imports.get(node.func.value.id)
+        if imported is None or imported[0] != "module":
+            return False
+        target, name = imported[1], node.func.attr
+    elif isinstance(node.func, ast.Name):
+        imported = imports.get(node.func.id)
+        if imported is None or imported[0] != "symbol":
+            return False
+        target, name = imported[1], imported[2]
+    else:
+        return False
+    return (target == "src/nucleus/core/frames.py" and name in {"Phase", "Step"}) or (
+        target == "src/nucleus_gc/console.py" and name == "step"
+    )
+
+
+def _is_roster_field_expression(expression: ast.expr) -> bool:
+    """Return whether ``expression`` reads a roster object's ``identity`` field."""
+    return (
+        isinstance(expression, ast.Attribute)
+        and expression.attr == "identity"
+        and isinstance(expression.value, ast.Name)
+    )
+
+
+def _stage_identity_scan(sources: Mapping[str, str]) -> tuple[tuple[str, ...], int]:
+    """Return offenders and checked count for canonical phase and step identities."""
+    modules = _stage_modules(sources)
+    offenders: list[str] = []
+    checked = 0
+    for relative, data in modules.items():
+        if relative in {"src/nucleus_apply/stages.py", "src/nucleus_gc/steps.py"}:
+            for name, value in data.assignments.items():
+                if _is_identity_call(value) and _identity_arguments(value) is None:
+                    offenders.append(
+                        f"{relative}:{value.lineno}: module-level {name} builds an Identity"
+                        " without isolated literal id and display name"
+                    )
+        for node in ast.walk(data.tree):
+            if _is_named_call(node, "GcStep"):
+                assert isinstance(node, ast.Call)
+                argument = _identity_argument(node)
+                resolved = (
+                    _identity_from_expression(
+                        argument, relative, modules, frozenset(), allow_call=False
+                    )
+                    if argument is not None
+                    else None
+                )
+                if resolved is None:
+                    offenders.append(
+                        f"{relative}:{node.lineno}: GcStep identity is not a canonical"
+                        " module-level Identity record with a literal display name"
+                    )
+                else:
+                    checked += 1
+        has_gc_step = any(
+            _is_named_call(node, "GcStep") for node in ast.walk(data.tree)
+        )
+        for node in ast.walk(data.tree):
+            if not _is_frame_call(node, data.imports):
+                continue
+            assert isinstance(node, ast.Call)
+            argument = _identity_argument(node)
+            if argument is None:
+                offenders.append(
+                    f"{relative}:{node.lineno}: frame call has no identity"
+                )
+                continue
+            if _is_roster_field_expression(argument):
+                if not has_gc_step:
+                    offenders.append(
+                        f"{relative}:{node.lineno}: roster identity field has no GcStep"
+                    )
+                else:
+                    checked += 1
+                continue
+            resolved = _identity_from_expression(
+                argument, relative, modules, frozenset(), allow_call=False
+            )
+            if resolved is None:
+                offenders.append(
+                    f"{relative}:{node.lineno}: frame identity {ast.unparse(argument)}"
+                    " is not a canonical module-level Identity record with a literal"
+                    " display name"
+                )
+            else:
+                checked += 1
+    stages = modules.get("src/nucleus_apply/stages.py")
+    if stages is None:
+        offenders.append("src/nucleus_apply/stages.py: missing phase roster module")
+    else:
+        for roster in ("APPLY_PHASES", "HEALTH_PHASES", "APPLY_STEPS"):
+            value = stages.assignments.get(roster)
+            if not isinstance(value, ast.Tuple):
+                offenders.append(
+                    f"src/nucleus_apply/stages.py: {roster} is not a literal tuple"
+                )
+                continue
+            for element in value.elts:
+                resolved = _identity_from_expression(
+                    element,
+                    "src/nucleus_apply/stages.py",
+                    modules,
+                    frozenset(),
+                    allow_call=False,
+                )
+                if resolved is None:
+                    offenders.append(
+                        f"src/nucleus_apply/stages.py:{value.lineno}: {roster} element"
+                        f" {ast.unparse(element)} is not a canonical module-level Identity"
+                        " record with a literal display name"
+                    )
+                else:
+                    checked += 1
+    return tuple(offenders), checked
+
+
+def test_every_phase_and_step_identity_has_a_default_name_source() -> None:
+    """Every apply phase and step identity resolves to one canonical literal record."""
+    sources = {
+        path.relative_to(_REPO_ROOT).as_posix(): path.read_text(encoding="utf-8")
+        for path in _source_modules()
+    }
+    offenders, checked = _stage_identity_scan(sources)
+    assert checked > 0, "stage identity scan checked no phase or step identities"
+    assert offenders == (), "\n".join(offenders)
+
+
+def test_the_stage_identity_scan_rejects_an_inline_or_nonliteral_identity() -> None:
+    """An inline frame identity and a nonliteral module Identity are both offenders."""
+    sources = {
+        "src/nucleus/core/__init__.py": "",
+        "src/nucleus/core/frames.py": "",
+        "src/nucleus_apply/__init__.py": "",
+        "src/nucleus_apply/stages.py": (
+            "from nucleus.core.identity import Identity\n"
+            'PHASE = Identity("phase", "phase")\n'
+            "BROKEN = Identity(name, name)\n"
+            "APPLY_PHASES = (PHASE,)\n"
+            "HEALTH_PHASES = (PHASE,)\n"
+            "APPLY_STEPS = (PHASE,)\n"
+        ),
+        "src/nucleus_apply/use.py": (
+            "from nucleus.core import frames\n"
+            "from nucleus_apply import stages\n"
+            "def run(progress):\n"
+            '    frames.Step(Identity("new-step", "new step"), progress)\n'
+            "    frames.Step(stages.PHASE, progress)\n"
+        ),
+    }
+    offenders, checked = _stage_identity_scan(sources)
+    assert checked >= 1
+    assert len(offenders) == 2, offenders
+    assert any(
+        "use.py:4" in offender and "new-step" in offender for offender in offenders
+    )
+    assert any(
+        "stages.py:3" in offender and "BROKEN" in offender for offender in offenders
+    )

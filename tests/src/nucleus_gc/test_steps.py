@@ -260,6 +260,34 @@ def test_a_failing_step_does_not_stop_later_steps(
     assert "GC: done" not in captured.out
 
 
+def test_a_logs_gc_error_records_the_step_and_later_steps_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A GcError from the logs body fails that step instead of aborting the run."""
+    _without_root(monkeypatch)
+    later: list[str] = []
+
+    def broken(_root: Path, _flags: options.Options, **_kw: object) -> int:
+        """Raise the error a missing services registry root produces."""
+        raise console.GcError("services registry unreadable")
+
+    monkeypatch.setattr(logs, "rotate_and_expire", broken)
+    monkeypatch.setattr(caches, "journald_available", lambda: True)
+    monkeypatch.setattr(caches, "journald", lambda expiry: later.append(expiry) or 0)
+    failed = steps.run_steps(tmp_path, _options(log_gc=True, journald_gc=True))
+    assert [identity.id for identity in failed] == ["logs"]
+    assert later == ["7d"]
+    captured = capsys.readouterr()
+    assert "logs: error: services registry unreadable" in captured.err.splitlines()
+    assert captured.err.count("services registry unreadable") == 1
+    assert any(
+        line.startswith("✓ journald done in ") for line in captured.out.splitlines()
+    )
+    assert captured.err.splitlines()[-1] == "GC: error: failed steps: logs"
+
+
 def test_a_child_status_other_than_one_still_records_its_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

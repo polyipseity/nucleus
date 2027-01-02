@@ -10,6 +10,7 @@
 #   - the litellm overlay keeps the Darwin stripExclude fix scoped to Darwin
 #   - both OpenCode Go deployments use the first-class provider without api_base,
 #     carry the static session-id fallback, and match the Windows uv pin
+#   - the recorded pinned nixpkgs sccache version matches the pinned nixpkgs package
 #
 # Run with:
 #   NIX_PATH="nixpkgs=/nix/store/pnb7zm1bb7a7i5005i7h5r1gh45p554i-source" \
@@ -24,6 +25,16 @@ let
   hasRepoPath = path: builtins.pathExists (repoRoot + "/${path}");
 
   overrides = readRepo "src/nucleus_packages/nixpkgs-overrides.nix";
+  pkgsLinux = import <nixpkgs> { system = "x86_64-linux"; };
+  sccacheRecord = lib.findFirst (line: lib.hasPrefix "# sccache: pinned nixpkgs version " line) null (
+    lib.splitString "\n" overrides
+  );
+  sccacheRecorded =
+    if sccacheRecord == null then
+      null
+    else
+      lib.removePrefix "# sccache: pinned nixpkgs version " sccacheRecord;
+  sccacheRecordedText = if sccacheRecorded == null then "<missing>" else sccacheRecorded;
   recipe = readRepo "src/nucleus_packages/litellm-1.109.nix";
   config = readRepo "src/nucleus_ai/configs/litellm/config.yml";
   lockfile = builtins.fromJSON (readRepo "src/lockfiles/lockfile.json");
@@ -92,6 +103,12 @@ let
     (assert' (
       commentCount "x-opencode-session" == 0
     ) "opencode_go deployments must not declare a literal session header")
+    (assert' (sccacheRecorded != null)
+      "nixpkgs-overrides.nix must record the pinned nixpkgs sccache version as '# sccache: pinned nixpkgs version <version>'"
+    )
+    (assert' (pkgsLinux.sccache.version == sccacheRecorded)
+      "recorded sccache version ${sccacheRecordedText} differs from pinned nixpkgs sccache ${pkgsLinux.sccache.version}"
+    )
     (assert' (
       lockfile.uv.litellm == "1.109.0"
       && lib.hasInfix "opencode_go/deepseek-v4.1-flash" config
@@ -104,5 +121,5 @@ in
 {
   inherit tests;
   success = builtins.all (test: test == null) tests;
-  message = "litellm 1.109 override, docs, Darwin fix, and provider config";
+  message = "litellm 1.109 override, sccache version record, docs, Darwin fix, and provider config";
 }
