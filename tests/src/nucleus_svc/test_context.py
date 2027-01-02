@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -155,6 +156,42 @@ def test_an_elevated_unresolvable_target_is_unresolved(
     monkeypatch.setattr(context, "_named_uid", lambda name: None, raising=False)
 
     assert context.invoking_user() is None
+
+
+def test_an_empty_explicit_target_is_treated_as_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty NUCLEUS_USERNAME falls back to the sudo pair like an absent one."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "")
+    monkeypatch.setenv("SUDO_USER", "caller")
+    monkeypatch.setenv("SUDO_UID", "1000")
+    monkeypatch.setattr(context, "elevated", lambda: True)
+
+    assert context.invoking_user() == context.InvokingUser("caller", 1000)
+
+
+def test_the_named_uid_lookup_reads_the_account_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real lookup accepts a known account and rejects a missed or empty name."""
+
+    def getpwnam(name: str) -> SimpleNamespace:
+        """Return one fake account entry for ``tester`` and miss every other name."""
+        if name != "tester":
+            raise KeyError(name)
+        return SimpleNamespace(pw_uid=501)
+
+    monkeypatch.setattr(context.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        context,
+        "pwd",
+        SimpleNamespace(getpwnam=getpwnam),
+        raising=False,
+    )
+
+    assert context._named_uid("tester") == 501
+    assert context._named_uid("ghost") is None
+    assert context._named_uid("") is None
 
 
 def test_boot_probe_failure_returns_no_value(

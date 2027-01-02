@@ -292,7 +292,7 @@ def _console_user_home() -> tuple[str, str] | None:
 
 def _export_username(paths: ActivationPaths) -> None:
     """Export the activation target user for steps that resolve user state."""
-    if paths.username is not None:
+    if paths.username is not None and paths.username != "":
         os.environ[_USERNAME_ENV] = paths.username
         return
     resolved = _console_user_home()

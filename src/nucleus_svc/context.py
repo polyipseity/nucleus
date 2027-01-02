@@ -116,8 +116,8 @@ def invoking_user() -> InvokingUser | None:
     sudo_name = os.environ.get("SUDO_USER", "")
     sudo_uid = os.environ.get("SUDO_UID", "")
     if elevated():
-        explicit = os.environ.get(_USERNAME_ENV)
-        if explicit is not None:
+        explicit = os.environ.get(_USERNAME_ENV, "")
+        if explicit:
             target_uid = _named_uid(explicit)
             if target_uid is None:
                 return None

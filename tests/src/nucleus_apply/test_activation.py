@@ -17,6 +17,7 @@ from nucleus.core import output, process, stream, sudo
 from nucleus.core.cli import Parsed
 from nucleus.core.platform_ import Host
 from nucleus_apply import activation, cli
+from tests import conftest as tests_conftest
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -1344,6 +1345,31 @@ def test_a_macos_hook_exports_nothing_for_a_root_console_user(
 
     assert activation.run("postActivation", _activate_paths_file(tmp_path)) == 0
     assert seen == [None]
+
+
+def test_the_environment_guard_restores_the_activation_username(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A NUCLEUS_USERNAME published by activation is restored, never leaked."""
+    monkeypatch.delenv("NUCLEUS_USERNAME", raising=False)
+    original = tests_conftest._read_published_environment()
+    monkeypatch.setattr(
+        activation, "_console_user_home", lambda: ("alice", "/Users/alice")
+    )
+
+    def succeed(_paths: activation.ActivationPaths) -> int:
+        """Succeed without touching the host."""
+        return 0
+
+    monkeypatch.setattr(activation, "_STEPS", MappingProxyType({"succeed": succeed}))
+    monkeypatch.setattr(
+        activation, "_HOOKS", MappingProxyType({"postActivation": ("succeed",)})
+    )
+
+    assert activation.run("postActivation", _activate_paths_file(tmp_path)) == 0
+    assert os.environ.get("NUCLEUS_USERNAME") == "alice"
+    tests_conftest._set_published_environment(original)
+    assert "NUCLEUS_USERNAME" not in os.environ
 
 
 def test_every_activation_step_announces_its_lower_case_display_name(

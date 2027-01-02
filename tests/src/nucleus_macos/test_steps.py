@@ -342,7 +342,7 @@ def test_finder_sidebar_lists_once_and_applies_only_the_delta(
 def test_finder_sidebar_hides_every_mysides_probe_and_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A matching sidebar runs no change and every mysides child stays hidden."""
+    """A differing sidebar changes only the delta and every mysides child stays hidden."""
     monkeypatch.setenv("HOME", str(tmp_path))
     mysides = _fake_mysides(tmp_path)
     document = json.dumps(
@@ -354,13 +354,13 @@ def test_finder_sidebar_hides_every_mysides_probe_and_change(
     seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def fake(argv: Sequence[str], **options: object) -> object:
-        """Record one child invocation and answer the matching sidebar listing."""
+        """Record one child invocation and answer a sidebar missing one favorite."""
         seen.append((tuple(argv), dict(options)))
         if tuple(argv[:2]) == (str(mysides), "list"):
             return answer(
                 argv,
                 0,
-                "Projects -> file:///tmp/projects/\nNotes -> file:///tmp/notes/\n",
+                "Projects -> file:///tmp/projects/\n/ -> file:///\n",
             )
         return answer(argv)
 
@@ -371,7 +371,11 @@ def test_finder_sidebar_hides_every_mysides_probe_and_change(
     mysides_calls = [
         (argv, options) for argv, options in seen if argv[0] == str(mysides)
     ]
-    assert [argv for argv, _options in mysides_calls] == [(str(mysides), "list")]
+    assert [argv for argv, _options in mysides_calls] == [
+        (str(mysides), "list"),
+        (str(mysides), "remove", "/"),
+        (str(mysides), "add", "Notes", "file:///tmp/notes"),
+    ]
     for _argv, options in mysides_calls:
         assert options["display"] is stream.Display.HIDDEN
         assert options["label"] == finder_sidebar.NAME

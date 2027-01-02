@@ -134,6 +134,7 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "NUCLEUS_HOST",
         "NUCLEUS_LOG_DIR",
         "NUCLEUS_SYSTEM_LOG_DIR",
+        "NUCLEUS_USERNAME",
         "NUCLEUS_USER_ROOT",
         "NUCLEUS_TEST_POLL_INTERVAL",
         "SUDO_UID",

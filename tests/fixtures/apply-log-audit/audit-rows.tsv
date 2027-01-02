@@ -1,0 +1,15 @@
+22, 174	upstream nixpkgs deprecation, no nucleus change
+23, 175	upstream nixpkgs deprecation, no nucleus change
+28, 177	upstream nix-darwin activation-script derivation, no nucleus change
+30	consequence of concurrent Nix work during apply, fixed by moving store GC out of apply into the daily schedule
+326	fixed in Task 9: manual-only menu-bar guidance is a notice, not a warning
+336	fixed in Task 9: manual guidance is a notice, genuine failures stay errors
+373	fixed in Task 9: elevated svc resolves the activation target user
+374, 376, 377	fixed in Task 8: three genuine inactive services repaired, live apply still verifies them
+436, 440	third-party source warning by design, no nucleus change
+822, 823	third-party source warning by design, no nucleus change
+756, 759, 762, 765, 807, 810, 813, 863, 872, 883, 928, 950, 991, 1033, 1045	third-party source warnings by design, no nucleus change
+1774	fixed in Task 6: .DS_Store no longer counts as an uncleared cache entry
+1785	fixed in Task 6: .DS_Store no longer counts as an uncleared cache entry
+1795	consequence, fixed by Task 6
+1776, 1796, 1898, 1899	consequences, fixed by Task 6
