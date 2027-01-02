@@ -80,7 +80,11 @@ def test_a_removed_action_flag_is_an_unknown_option(capsys):
     (
         ((("user", "alice"),), "users", ("alice",)),
         ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
-        ((("verbose", True),), "verbose", ("pre-apply", "apply", "post-apply")),
+        (
+            (("verbose", True),),
+            "verbose",
+            ("pre-apply", "apply", "post-apply", "manual"),
+        ),
         (
             (("verbose", "pre-apply"), ("verbose", "apply")),
             "verbose",

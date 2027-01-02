@@ -88,9 +88,6 @@ _APPLY_MESSAGE = "switching host configuration..."
 """The phase status line the post-apply portion opens with."""
 _POST_APPLY_MESSAGE = "syncing models, Jellyfin, VMs, and caches"
 
-"""The phase status line the manual portion opens with."""
-_MANUAL_MESSAGE = "reading the host manual"
-
 """The status a SIGINT reports."""
 _SIGINT_STATUS = 130
 
@@ -125,7 +122,7 @@ _APPLY_OPTIONS = (
         short=None,
         dest="no_ai_sync",
         takes_value=False,
-        help="Skip the post-apply model sync.",
+        help="Disable the post-apply model sync.",
     ),
     Option(
         long="--replica-sync",
@@ -146,7 +143,7 @@ _APPLY_OPTIONS = (
         short=None,
         dest="no_vm_sync",
         takes_value=False,
-        help="Skip the post-apply VM config refresh.",
+        help="Disable the post-apply VM config refresh.",
     ),
     Option(
         long="--no-health-check",
@@ -386,6 +383,14 @@ class _RunState:
     report: stream.Report | None = None
     stage: str = stages.PRE_APPLY.id
     history: _HistoryState | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _PostApplyOutcome:
+    """What the post-apply phase recorded: its step outcome and any failure."""
+
+    outcome: post_apply.PostApply
+    failure: ApplyError | post_activation.PostActivationError | OSError | None
 
 
 @dataclass(slots=True)
@@ -960,17 +965,16 @@ def _darwin(
         _set_stage(run, state, stages.POST_APPLY.id)
         with frames.Phase(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
             session.verify(stage=stages.POST_APPLY.id)
-            _post_rebuild(
+            result = _post_rebuild(
                 run,
                 options,
                 "sudo",
-                "MacBook",
                 session.prefix,
                 report=report,
                 stage=stages.POST_APPLY.id,
-                state=state,
                 progress=progress,
             )
+        _finish_apply(run, result, "MacBook", state=state)
     finally:
         if started:
             preflight.stop_linux_builder(
@@ -1062,17 +1066,16 @@ def _linux(
             _set_stage(run, state, stages.POST_APPLY.id)
             with frames.Phase(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
                 session.verify(stage=stages.POST_APPLY.id)
-                _post_rebuild(
+                result = _post_rebuild(
                     run,
                     options,
                     "sudo",
-                    "NixOS",
                     session.prefix,
                     report=report,
                     stage=stages.POST_APPLY.id,
-                    state=state,
                     progress=progress,
                 )
+            _finish_apply(run, result, "NixOS", state=state)
         finally:
             session.stop()
         return
@@ -1133,17 +1136,16 @@ def _linux(
         _set_stage(run, state, stages.POST_APPLY.id)
         with frames.Phase(stages.POST_APPLY, _POST_APPLY_MESSAGE) as progress:
             session.verify(stage=stages.POST_APPLY.id)
-            _post_rebuild(
+            result = _post_rebuild(
                 run,
                 options,
                 "user",
-                "NixOS",
                 session.prefix,
                 report=report,
                 stage=stages.POST_APPLY.id,
-                state=state,
                 progress=progress,
             )
+        _finish_apply(run, result, "NixOS", state=state)
     finally:
         session.stop()
 
@@ -1193,15 +1195,13 @@ def _post_rebuild(
     run: _HistoryState,
     options: _Options,
     trust: str,
-    manual_host: str,
     prefix: tuple[str, ...],
     *,
     report: stream.Report,
     stage: str,
-    state: _RunState | None,
     progress: Progress | None = None,
-) -> None:
-    """Run the phases that follow the rebuild, ending with the success record."""
+) -> _PostApplyOutcome:
+    """Run the phases that follow the rebuild and return the post-apply outcome."""
     failed_post_rebuild: (
         post_activation.PostActivationError | OSError | ApplyError | None
     ) = None
@@ -1226,7 +1226,7 @@ def _post_rebuild(
         run.record_failure()
     with frames.Step(stages.GIT_HOOKS, progress):
         _prek_hooks(run.root, report=report, stage=stage, progress=progress)
-    with frames.Step(stages.CADDY_TRUST, progress):
+    with frames.Step(stages.CADDY, progress):
         # WHY no status check: the step writes its own failure line, and apply
         # succeeds without local CA trust.
         caddy_trust.run(
@@ -1247,17 +1247,43 @@ def _post_rebuild(
         stage=stage,
         progress=progress,
     )
-    with frames.Phase(stages.MANUAL, _MANUAL_MESSAGE):
-        post_apply.manual(run.root, manual_host)
-    if not outcome.ok:
-        # WHY the phase stays ``post-apply``: the record and the summary below
-        # both name the phase, and every failed step belongs in the detail once.
-        failed = ", ".join(identity.name for identity in outcome.failed)
+    return _PostApplyOutcome(outcome, failed_post_rebuild)
+
+
+def _finish_apply(
+    run: _HistoryState,
+    result: _PostApplyOutcome,
+    manual_host: str,
+    *,
+    state: _RunState | None,
+) -> None:
+    """Run the manual phase, then raise the recorded failure or record success."""
+    _set_stage(run, state, stages.MANUAL.id)
+    manual_failure: Exception | None = None
+    try:
+        with (
+            frames.Phase(stages.MANUAL, post_apply.MANUAL_MESSAGE) as progress,
+            frames.Step(stages.MANUAL_STEPS, progress),
+        ):
+            post_apply.manual(run.root, manual_host)
+    except _Interrupted:
+        raise
+    except Exception as error:  # noqa: BLE001 - the post-apply failure wins
+        manual_failure = error
+    finally:
+        # WHY only a failed post-apply restores its stage: it owns the record and
+        # the summary, while a manual-only failure stays attributed to manual.
+        if not result.outcome.ok or result.failure is not None:
+            _set_stage(run, state, stages.POST_APPLY.id)
+    if not result.outcome.ok:
+        failed = ", ".join(identity.name for identity in result.outcome.failed)
         raise ApplyError(f"failed at {failed}", 1)
-    if failed_post_rebuild is not None:
+    if result.failure is not None:
         # WHY the error's own text: it already names every failed job or the registry
         # that could not supply them, so the run reports it rather than a second text.
-        raise ApplyError(str(failed_post_rebuild), 1)
+        raise ApplyError(str(result.failure), 1)
+    if manual_failure is not None:
+        raise manual_failure
     run.record_success()
 
 

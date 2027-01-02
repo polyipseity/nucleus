@@ -21,14 +21,12 @@ from types import MappingProxyType
 from typing import NoReturn
 
 from nucleus.core import output, stream, terminal_state
+from nucleus.core.identity import USER_JOBS
 from nucleus.core.output import Level
 from nucleus.core.progress import Progress
 
 """Public API of this module."""
 __all__ = ("Job", "PostActivationError", "run")
-
-"""The command name every line reports under."""
-_COMMAND = "post-activation-user-jobs"
 
 """The environment variable that puts the package parent on the child's path."""
 _PATH_ENV = "PYTHONPATH"
@@ -184,7 +182,7 @@ def _run_job(
     return stream.run(
         (sys.executable, "-m", package, job.module, *job.args),
         display=stream.Display.LIVE,
-        label=_COMMAND,
+        label=USER_JOBS.name,
         env=_environment(source),
         # WHY empty input: it hands the child a pipe the parent closes at once,
         # so a child that reads stdin sees EOF instead of the apply's terminal.
@@ -227,9 +225,9 @@ def _fail(message: str, *, failures: Mapping[str, int] | None = None) -> NoRetur
 
 
 def _emit(message: str, level: Level | None = None) -> None:
-    """Write one console line under this module's command name."""
+    """Write one console line under the shared user-jobs identity."""
     output.emit(
-        _COMMAND,
+        USER_JOBS.name,
         message,
         level=level,
         palette=output.palette(),

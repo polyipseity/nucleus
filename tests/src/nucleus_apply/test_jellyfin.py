@@ -243,12 +243,15 @@ def test_a_missing_sops_skips_the_sync(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A host without ``sops`` cannot read the credentials, so the step skips."""
+    """A host without ``sops`` cannot read the credentials and says what to install."""
     monkeypatch.setattr(jellyfin.shutil, "which", lambda name: None)
     server = _Jellyfin()
     _patched(monkeypatch, server)
     jellyfin.sync(_checkout(tmp_path), wait=lambda _s: None)
-    assert "jellyfin: sops is not available, skipping sync" in capsys.readouterr().out
+    assert (
+        "Jellyfin: sops not found in PATH, install sops to sync Jellyfin"
+        in capsys.readouterr().out
+    )
     assert server.calls == []
     assert secrets == []
 
@@ -504,7 +507,7 @@ def test_the_posix_reader_uses_sudo_only_after_a_permission_error(
     assert argv == ("sudo", "-n", "cat", str(pin_file))
     assert options["display"] is stream.Display.HIDDEN
     assert options["reason"] is stream.HiddenReason.SECRET
-    assert options["label"] == "jellyfin"
+    assert options["label"] == "Jellyfin"
     assert options["report"] is report
     assert options["stage"] == "post-apply"
     assert options["progress"] is progress
@@ -558,13 +561,13 @@ def test_the_sync_threads_the_apply_prefix_and_reset_to_both_passes(
     )
 
 
-def test_the_host_manuals_document_the_automatic_password_convergence() -> None:
-    """Every host manual says passwords converge and names the unreadable root."""
+def test_the_host_manuals_document_the_jellyfin_data_directory_recovery() -> None:
+    """Every host manual names the Jellyfin data root and its human recovery act."""
     for host, (relative, root) in _MANUALS.items():
         text = (_REPO_ROOT / relative).read_text(encoding="utf-8")
-        assert "PIN reset" in text, host
         assert root in text, host
-        assert "host reader could not read the Jellyfin data directory" in text, host
+        assert "PIN file" in text, host
+        assert "re-run `nucleus apply`" in text, host
         assert "admin sign-in failing" not in text, host
         assert "system.xml" not in text, host
         assert "setup wizard" not in text.lower(), host

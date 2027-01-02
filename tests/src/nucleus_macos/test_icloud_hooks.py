@@ -100,8 +100,11 @@ def _xattr_runner(
     calls: list[tuple[str, ...]] = []
     existing = {} if marks is None else dict(marks)
 
-    def fake(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    def fake(
+        argv: Sequence[str], *, label: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         """Record one xattr call and answer probe or write deterministically."""
+        del label
         call = tuple(argv)
         calls.append(call)
         if len(call) == 4 and call[1] == "-p":
@@ -126,8 +129,11 @@ def _run_runner(
     calls: list[tuple[str, ...]] = []
     existing = {} if marks is None else dict(marks)
 
-    def fake(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    def fake(
+        argv: Sequence[str], *, label: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         """Record one xattr call and answer probe or write deterministically."""
+        del label
         call = tuple(argv)
         calls.append(call)
         if len(call) == 4 and call[1] == "-p":
@@ -909,7 +915,7 @@ def test_activation_scan_failure_hard_fails_with_icloud_error(
 def test_support_capture_hides_xattr_children_without_running_trace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """xattr capture runs hidden with a background reason while normal runs stay live."""
+    """xattr capture runs hidden with a protocol reason while normal runs stay live."""
     calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     def fake(argv: Sequence[str], **options: object) -> process.Completed:
@@ -919,11 +925,15 @@ def test_support_capture_hides_xattr_children_without_running_trace(
 
     monkeypatch.setattr(_support.stream, "run", fake)
 
-    assert _support.capture((_support.XATTR, "-p", "a", "/x")).returncode == 0
+    assert (
+        _support.capture((_support.XATTR, "-p", "a", "/x"), label="iCloud").returncode
+        == 0
+    )
     assert calls[0][1] == {
         "display": stream.Display.HIDDEN,
-        "reason": stream.HiddenReason.BACKGROUND,
+        "reason": stream.HiddenReason.PROTOCOL,
         "label": "iCloud",
+        "env": None,
         "check": False,
     }
     assert _support.run(("/bin/echo",)).returncode == 0

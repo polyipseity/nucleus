@@ -167,7 +167,7 @@ def test_run_without_names_builds_each_type_and_each_android(
 
     assert built == ["NixOS"]
     assert android == expected
-    assert capsys.readouterr().out.endswith("vm: done\n")
+    assert capsys.readouterr().out.endswith("VM: done\n")
 
 
 def test_run_with_names_builds_only_the_named_type(

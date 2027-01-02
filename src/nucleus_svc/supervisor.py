@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import cast
 
 from nucleus.core import jsonio, process, stream
+from nucleus.core.identity import SVC
 from nucleus.core.progress import Progress
 from nucleus_svc import (
     console,
@@ -61,7 +62,7 @@ def session_uid(*, report: stream.Report | None = None, stage: str = "apply") ->
     completed = stream.run(
         ("/usr/bin/stat", "-f%u", "/dev/console"),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -119,7 +120,7 @@ def job_loaded(
     completed = stream.run(
         (*prefix, "launchctl", "print", service_target),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -141,7 +142,7 @@ def service_enabled(
     completed = stream.run(
         (*prefix, "launchctl", "print-disabled", domain_target),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -166,7 +167,7 @@ def service_enable(service_target: str, prefix: Sequence[str]) -> tuple[bool, st
     completed = stream.run(
         (*prefix, "launchctl", "enable", service_target),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -179,7 +180,7 @@ def service_disable(service_target: str, prefix: Sequence[str]) -> tuple[bool, s
     completed = stream.run(
         (*prefix, "launchctl", "disable", service_target),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -219,7 +220,7 @@ def bootout_wait(
         stream.run(
             (*prefix, "launchctl", "bootout", "--wait", service_target),
             display=stream.Display.HIDDEN,
-            label="svc",
+            label=SVC.name,
             reason=stream.HiddenReason.BACKGROUND,
             check=False,
             report=report,
@@ -230,7 +231,7 @@ def bootout_wait(
         stream.run(
             (*prefix, "launchctl", "bootout", service_target),
             display=stream.Display.HIDDEN,
-            label="svc",
+            label=SVC.name,
             reason=stream.HiddenReason.BACKGROUND,
             check=False,
             report=report,
@@ -271,7 +272,7 @@ def bootstrap_plist(
         completed = stream.run(
             (*prefix, "launchctl", "bootstrap", domain, plist),
             display=stream.Display.HIDDEN,
-            label="svc",
+            label=SVC.name,
             reason=stream.HiddenReason.BACKGROUND,
             check=False,
             report=report,
@@ -308,7 +309,7 @@ def recover(
     completed = stream.run(
         (*prefix, "launchctl", "print", service_target),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -441,7 +442,7 @@ def diagnostic(
             completed = stream.run(
                 (*prefix, "launchctl", "print", service_target),
                 display=stream.Display.HIDDEN,
-                label="svc",
+                label=SVC.name,
                 reason=stream.HiddenReason.BACKGROUND,
                 check=False,
             )
@@ -467,7 +468,7 @@ def diagnostic(
                     svc_id,
                 ),
                 display=stream.Display.HIDDEN,
-                label="svc",
+                label=SVC.name,
                 reason=stream.HiddenReason.BACKGROUND,
                 check=False,
             )
@@ -498,7 +499,7 @@ def systemd_state(
     completed = stream.run(
         (*sudo_prefix, "systemctl", *scope_flag, verb, unit),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -520,7 +521,7 @@ def systemd_show(
     completed = stream.run(
         (*sudo_prefix, "systemctl", *scope_flag, "show", "-p", prop, unit),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -543,13 +544,29 @@ def systemd_run(
     return stream.run(
         (*sudo_prefix, "systemctl", *scope_flag, verb, unit),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
         report=report,
         stage=stage,
     )
+
+
+def _invoking_user_list_argv(label: str) -> tuple[str, ...]:
+    """Return the elevated ``launchctl list`` argv for the invoking user's domain.
+
+    Raises:
+        SvcError: When an elevated run cannot name the invoking user, so no root
+            or nobody domain is probed instead.
+    """
+    invoking = context.invoking_user()
+    if invoking is None:
+        raise console.SvcError(
+            f"{label} — cannot resolve the invoking user while elevated, "
+            "run as that user or with sudo so SUDO_USER and SUDO_UID are set"
+        )
+    return ("launchctl", "asuser", str(invoking.uid), "launchctl", "list")
 
 
 def _macos_status(
@@ -569,16 +586,13 @@ def _macos_status(
     definitive = True
 
     if scope == "user" and context.elevated():
-        list_line = _launchctl_list_line(
-            ("launchctl", "asuser", str(context.real_uid()), "launchctl", "list"),
-            svc_id,
-        )
+        list_line = _launchctl_list_line(_invoking_user_list_argv(svc_id), svc_id)
     elif scope == "system":
         service_target = resolve_target(scope, domain, svc_id)
         completed = stream.run(
             (*domain_prefix, "launchctl", "print", service_target),
             display=stream.Display.HIDDEN,
-            label="svc",
+            label=SVC.name,
             reason=stream.HiddenReason.PROTOCOL,
             check=False,
         )
@@ -618,7 +632,7 @@ def _macos_status(
                     resolve_target(scope, domain, svc_id),
                 ),
                 display=stream.Display.HIDDEN,
-                label="svc",
+                label=SVC.name,
                 reason=stream.HiddenReason.PROTOCOL,
                 check=False,
             )
@@ -718,27 +732,14 @@ def _launchd_instances(
         # WHY: root owns no user-scope launchd domain, so the elevated probe
         # addresses the invoking user's domain and reports a run that cannot
         # name that user instead of listing root's or nobody's.
-        invoking = context.invoking_user()
-        if invoking is None:
-            console.error_line(
-                f"{prefix} — cannot resolve the invoking user while elevated, "
-                "run as that user or with sudo so SUDO_USER and SUDO_UID are set"
-            )
-            return ()
-        argv: tuple[str, ...] = (
-            "launchctl",
-            "asuser",
-            str(invoking.uid),
-            "launchctl",
-            "list",
-        )
+        argv: tuple[str, ...] = _invoking_user_list_argv(prefix)
     else:
         privilege = sudo_prefix if scope == "system" else ()
         argv = (*privilege, "launchctl", "list")
     completed = stream.run(
         argv,
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.PROTOCOL,
         check=False,
         report=report,
@@ -781,7 +782,7 @@ def _systemd_instances(
             "--no-legend",
         ),
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.BACKGROUND,
         check=False,
         report=report,
@@ -802,7 +803,7 @@ def _launchctl_list_line(argv: Sequence[str], label: str) -> str:
     completed = stream.run(
         argv,
         display=stream.Display.HIDDEN,
-        label="svc",
+        label=SVC.name,
         reason=stream.HiddenReason.PROTOCOL,
         check=False,
     )

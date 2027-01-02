@@ -67,18 +67,23 @@ def is_idle_oneshot(row: registry_module.Row) -> bool:
     return row.firing_kind == "timer"
 
 
-def _idles_between_runs(row: registry_module.Row) -> bool:
+def _idles_between_runs(
+    row: registry_module.Row, status: Mapping[str, jsonio.JSON]
+) -> bool:
     """Return whether ``row`` is healthy while it is not running.
 
-    WHY these three together: a scheduled oneshot, a socket-activated job, and
-    an on-demand job are each absent by design until something asks for them,
-    so an idle exit is never an inactivity finding. A non-zero exit still is.
+    WHY these three: a scheduled oneshot and an on-demand job are absent by
+    design until something asks for them, so their idle exit is never an
+    inactivity finding. A socket-activated job counts only with a clean last
+    exit, because an absent job reports no exit at all. A non-zero exit is
+    always inactivity.
     """
-    return (
-        is_idle_oneshot(row)
-        or row.entry.get("socketActivated") is True
-        or row.entry.get("onDemand") is True
-    )
+    if status.get("status") == "unknown":
+        return False
+    exit_code = status.get("exitCode")
+    if is_idle_oneshot(row) or row.entry.get("onDemand") is True:
+        return exit_code is None or exit_code == 0
+    return row.entry.get("socketActivated") is True and exit_code == 0
 
 
 def status_json(
@@ -249,14 +254,7 @@ def render_verify(
             inactive += 1
             continue
         status = supervisor.status(row.instance, row.entry, sudo_prefix)
-        exit_code = status.get("exitCode")
-        # WHY: a timer between runs, a socket-activated job between connections,
-        # and an on-demand job report no exit yet or exit 0 after a clean run,
-        # and all three are their steady state, never a verify failure.
-        idle = status.get("status") != "unknown" and (
-            exit_code is None or exit_code == 0
-        )
-        if status.get("running") is True or (_idles_between_runs(row) and idle):
+        if status.get("running") is True or _idles_between_runs(row, status):
             active += 1
             continue
         any_inactive = True

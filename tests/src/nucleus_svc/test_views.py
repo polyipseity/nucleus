@@ -391,6 +391,26 @@ def test_verify_keeps_a_scheduled_oneshot_active_between_runs(
     assert "verify summary: 0 inactive, 1 active" in captured.out
 
 
+def test_verify_fails_when_elevation_cannot_name_the_invoking_user(
+    macos: None,
+    repo: Path,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An elevated verify that cannot resolve the invoking user exits nonzero."""
+    del runner
+    monkeypatch.setattr("nucleus_svc.context.elevated", lambda: True)
+    assert _run("verify", "cloud-drive") == 1
+    captured = capsys.readouterr()
+    assert (
+        "svc: error: local.cloud-mount. — cannot resolve the invoking user while "
+        "elevated, run as that user or with sudo so SUDO_USER and SUDO_UID are set"
+        in captured.err
+    )
+    assert "verify summary" not in captured.out
+
+
 def test_verify_reports_a_real_exit_as_inactive(
     macos: None, repo: Path, runner: Runner, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -1,6 +1,7 @@
 """Behaviour of the ``nucleus apply internal`` activation hook dispatch."""
 
 import json
+import os
 import re
 import sys
 import threading
@@ -1276,6 +1277,111 @@ def test_hook_announces_each_step_in_order(
         "activation: second",
         "step-second",
     ]
+
+
+def test_a_nixos_hook_exports_the_target_username_for_steps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A NixOS hook hands its declared username to the steps as NUCLEUS_USERNAME."""
+    monkeypatch.delenv("NUCLEUS_USERNAME", raising=False)
+    seen: list[str | None] = []
+
+    def capture(_paths: activation.ActivationPaths) -> int:
+        """Record the exported username and succeed."""
+        seen.append(os.environ.get("NUCLEUS_USERNAME"))
+        return 0
+
+    monkeypatch.setattr(activation, "_STEPS", MappingProxyType({"capture": capture}))
+    monkeypatch.setattr(
+        activation, "_HOOKS", MappingProxyType({"nixosExample": ("capture",)})
+    )
+
+    assert activation.run("nixosExample", _nixos_paths_file(tmp_path)) == 0
+    assert seen == ["alice"]
+
+
+def test_a_macos_hook_exports_the_console_user_for_steps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A macOS hook hands its console user to the steps as NUCLEUS_USERNAME."""
+    monkeypatch.delenv("NUCLEUS_USERNAME", raising=False)
+    monkeypatch.setattr(
+        activation, "_console_user_home", lambda: ("alice", "/Users/alice")
+    )
+    seen: list[str | None] = []
+
+    def capture(_paths: activation.ActivationPaths) -> int:
+        """Record the exported username and succeed."""
+        seen.append(os.environ.get("NUCLEUS_USERNAME"))
+        return 0
+
+    monkeypatch.setattr(activation, "_STEPS", MappingProxyType({"capture": capture}))
+    monkeypatch.setattr(
+        activation, "_HOOKS", MappingProxyType({"postActivation": ("capture",)})
+    )
+
+    assert activation.run("postActivation", _activate_paths_file(tmp_path)) == 0
+    assert seen == ["alice"]
+
+
+def test_a_macos_hook_exports_nothing_for_a_root_console_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A root-only console exports no target, leaving the unresolved case honest."""
+    monkeypatch.delenv("NUCLEUS_USERNAME", raising=False)
+    monkeypatch.setattr(activation, "_console_user_home", lambda: ("root", "/var/root"))
+    seen: list[str | None] = []
+
+    def capture(_paths: activation.ActivationPaths) -> int:
+        """Record the exported username and succeed."""
+        seen.append(os.environ.get("NUCLEUS_USERNAME"))
+        return 0
+
+    monkeypatch.setattr(activation, "_STEPS", MappingProxyType({"capture": capture}))
+    monkeypatch.setattr(
+        activation, "_HOOKS", MappingProxyType({"postActivation": ("capture",)})
+    )
+
+    assert activation.run("postActivation", _activate_paths_file(tmp_path)) == 0
+    assert seen == [None]
+
+
+def _restore_username(original: str | None) -> None:
+    """Restore ``NUCLEUS_USERNAME`` to ``original``, removing it when absent."""
+    if original is None:
+        os.environ.pop("NUCLEUS_USERNAME", None)
+    else:
+        os.environ["NUCLEUS_USERNAME"] = original
+
+
+def test_the_environment_guard_restores_the_activation_username(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A NUCLEUS_USERNAME published by activation is restored, never leaked."""
+    original = os.environ.get("NUCLEUS_USERNAME")
+    monkeypatch.delenv("NUCLEUS_USERNAME", raising=False)
+    monkeypatch.setattr(
+        activation, "_console_user_home", lambda: ("alice", "/Users/alice")
+    )
+
+    def succeed(_paths: activation.ActivationPaths) -> int:
+        """Succeed without touching the host."""
+        return 0
+
+    monkeypatch.setattr(activation, "_STEPS", MappingProxyType({"succeed": succeed}))
+    monkeypatch.setattr(
+        activation, "_HOOKS", MappingProxyType({"postActivation": ("succeed",)})
+    )
+
+    try:
+        assert activation.run("postActivation", _activate_paths_file(tmp_path)) == 0
+        assert os.environ.get("NUCLEUS_USERNAME") == "alice"
+    finally:
+        _restore_username(original)
+    if original is None:
+        assert "NUCLEUS_USERNAME" not in os.environ
+    else:
+        assert os.environ.get("NUCLEUS_USERNAME") == original
 
 
 def test_every_activation_step_announces_its_lower_case_display_name(

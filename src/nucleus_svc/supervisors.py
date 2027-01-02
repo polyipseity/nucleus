@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import SVC
 from nucleus_svc import entries, registry, supervisor
 
 """Public API of this module."""
@@ -48,6 +49,7 @@ class _Target:
     prefix: tuple[str, ...]
     uid: int
     domain: str
+    bootstrap: str
 
 
 class Supervisor:
@@ -135,15 +137,20 @@ def launchd(
 ) -> Supervisor:
     """Return the launchd backend for one declared job."""
     uid = supervisor.session_uid(report=report, stage=stage)
+    # WHY both spellings: the reload verbs take the bare domain name and compose
+    # their own service target, while the enable probe takes the domain target,
+    # so the composed target cannot serve both callers.
+    named = "system" if scope == "system" else (domain or "gui")
     bound = _Target(
         scope=scope,
         unit=label,
         target=supervisor.resolve_target(
-            scope, domain, label, report=report, stage=stage
+            scope, named, label, report=report, stage=stage
         ),
         prefix=tuple(sudo_prefix) if scope == "system" else (),
         uid=uid,
-        domain=supervisor.bootstrap_domain(domain, uid),
+        domain=named,
+        bootstrap=supervisor.bootstrap_domain(named, uid),
     )
 
     return Supervisor(
@@ -246,7 +253,7 @@ def _launchd_enabled(
         return False
     return (
         supervisor.service_enabled(
-            bound.domain, bound.unit, bound.prefix, report=report, stage=stage
+            bound.bootstrap, bound.unit, bound.prefix, report=report, stage=stage
         )
         == "enabled"
     )
@@ -314,7 +321,7 @@ def _launchctl_print(
     return stream.run(
         (*bound.prefix, "launchctl", "print", bound.target),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,

@@ -135,13 +135,17 @@ def _mark_directory(
     path: Path, reporter: activity.Reporter
 ) -> tuple[Literal["changed", "unchanged", "error"], str]:
     """Mark one matching directory and report its plain outcome without terminal output."""
-    probe = _support.capture((_support.XATTR, "-p", ATTRIBUTE, str(path)))
+    probe = _support.capture(
+        (_support.XATTR, "-p", ATTRIBUTE, str(path)), label=_INTEGRATION
+    )
     if probe.stdout.strip() == "1":
         message = f"unchanged {path}"
         record = reporter.target(str(path), "unchanged", message=message)
         reporter.record(record, message=message, show=False)
         return "unchanged", message
-    written = _support.capture((_support.XATTR, "-w", ATTRIBUTE, "1", str(path)))
+    written = _support.capture(
+        (_support.XATTR, "-w", ATTRIBUTE, "1", str(path)), label=_INTEGRATION
+    )
     if written.returncode == 0:
         message = f"marked {path}"
         record = reporter.target(str(path), "changed", message=message)

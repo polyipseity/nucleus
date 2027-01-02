@@ -63,7 +63,7 @@ class Probe:
 
 def app_running() -> bool:
     """Report whether a BetterDisplay process is running."""
-    return _support.run((PGREP, "-x", "BetterDisplay")).returncode == 0
+    return _support.capture((PGREP, "-x", "BetterDisplay")).returncode == 0
 
 
 def start_app() -> bool:
@@ -83,7 +83,7 @@ def start_app() -> bool:
 
 def probe() -> Probe:
     """Read the virtual screen's connected state and classify it."""
-    completed = _support.run(
+    completed = _support.capture(
         (BIN, "get", f"-name={DISPLAY_NAME}", "-connected"),
     )
     observed = completed.stdout.strip()
@@ -96,7 +96,7 @@ def probe() -> Probe:
 
 def tag_ids() -> list[str]:
     """Return the sorted, unique tag identifiers the screen currently owns."""
-    completed = _support.run(
+    completed = _support.capture(
         (BIN, "get", "-identifiers", f"-name={DISPLAY_NAME}"),
     )
     if completed.returncode != 0:
@@ -158,7 +158,7 @@ def verify() -> bool:
 
 def _value(flag: str) -> str | None:
     """Return one screen property, or ``None`` when the app rejects the read."""
-    completed = _support.run((BIN, "get", f"-name={DISPLAY_NAME}", flag))
+    completed = _support.capture((BIN, "get", f"-name={DISPLAY_NAME}", flag))
     if completed.returncode != 0:
         return None
     return completed.stdout.strip()

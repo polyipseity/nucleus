@@ -10,13 +10,14 @@ from pathlib import Path
 
 from nucleus.core import stream
 from nucleus.core.deletion import DELETION_TRANSPORTS
+from nucleus.core.identity import VM
 from nucleus_vm import console
 
 """Public API of this module."""
 __all__ = ("remove",)
 
 """The label every VM child line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 
 def remove(path: Path, *, recursive: bool = False) -> bool:

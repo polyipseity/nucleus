@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -100,6 +101,97 @@ def test_boot_probes_are_hidden_with_the_background_reason(
         assert options["reason"] is stream.HiddenReason.BACKGROUND
         assert options["label"] == "svc"
         assert options["check"] is False
+
+
+def test_an_elevated_invoking_user_honors_the_explicit_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """NUCLEUS_USERNAME names the target user during an elevated run."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "tester")
+    monkeypatch.delenv("SUDO_USER", raising=False)
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    monkeypatch.setattr(context, "elevated", lambda: True)
+    monkeypatch.setattr(
+        context,
+        "_named_uid",
+        lambda name: 501 if name == "tester" else None,
+        raising=False,
+    )
+
+    assert context.invoking_user() == context.InvokingUser("tester", 501)
+
+
+def test_the_explicit_target_wins_over_a_sudo_pair(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The activation target outranks the sudo pair naming its caller."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "tester")
+    monkeypatch.setenv("SUDO_USER", "caller")
+    monkeypatch.setenv("SUDO_UID", "1000")
+    monkeypatch.setattr(context, "elevated", lambda: True)
+    monkeypatch.setattr(context, "_named_uid", lambda name: 501, raising=False)
+
+    assert context.invoking_user() == context.InvokingUser("tester", 501)
+
+
+def test_an_elevated_invoking_user_without_a_target_is_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Elevation with no target user stays unresolved instead of guessing root."""
+    for name in ("NUCLEUS_USERNAME", "SUDO_USER", "SUDO_UID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(context, "elevated", lambda: True)
+
+    assert context.invoking_user() is None
+
+
+def test_an_elevated_unresolvable_target_is_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit target the account database cannot resolve stays unresolved."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "ghost")
+    monkeypatch.delenv("SUDO_USER", raising=False)
+    monkeypatch.delenv("SUDO_UID", raising=False)
+    monkeypatch.setattr(context, "elevated", lambda: True)
+    monkeypatch.setattr(context, "_named_uid", lambda name: None, raising=False)
+
+    assert context.invoking_user() is None
+
+
+def test_an_empty_explicit_target_is_treated_as_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty NUCLEUS_USERNAME falls back to the sudo pair like an absent one."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "")
+    monkeypatch.setenv("SUDO_USER", "caller")
+    monkeypatch.setenv("SUDO_UID", "1000")
+    monkeypatch.setattr(context, "elevated", lambda: True)
+
+    assert context.invoking_user() == context.InvokingUser("caller", 1000)
+
+
+def test_the_named_uid_lookup_reads_the_account_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real lookup accepts a known account and rejects a missed or empty name."""
+
+    def getpwnam(name: str) -> SimpleNamespace:
+        """Return one fake account entry for ``tester`` and miss every other name."""
+        if name != "tester":
+            raise KeyError(name)
+        return SimpleNamespace(pw_uid=501)
+
+    monkeypatch.setattr(context.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        context,
+        "pwd",
+        SimpleNamespace(getpwnam=getpwnam),
+        raising=False,
+    )
+
+    assert context._named_uid("tester") == 501
+    assert context._named_uid("ghost") is None
+    assert context._named_uid("") is None
 
 
 def test_boot_probe_failure_returns_no_value(

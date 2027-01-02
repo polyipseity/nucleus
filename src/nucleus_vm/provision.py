@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path
 
 from nucleus.core import stream
+from nucleus.core.identity import VM
 from nucleus_vm import (
     console,
     context,
@@ -27,7 +28,7 @@ from nucleus_vm.options import Options
 __all__ = ("setup",)
 
 """The label every VM child line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 """Where the applied macOS config renders each guest's ``config.plist``."""
 _UTM_TEMPLATE_DIR = sync._UTM_TEMPLATE_DIR

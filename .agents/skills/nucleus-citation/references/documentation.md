@@ -33,7 +33,9 @@ WinGet DSC YAML: `metadata.description:` on every resource, stating reason and p
 
 Shell: header after the shebang covering purpose, args, env vars, and exit conditions. Per function: what, args, outputs, preconditions (`scripts/bootstrap.sh`). `#` for non-obvious branches, conditionals, env reads, and tool or flag choices.
 
-`src/nucleus_*/host/MANUAL.md`: ongoing operations only, never migration runbooks. Title, bullets, backticked names, `command shortcuts` and `nucleus commands` sections, permissions grouped by category. Delete a step once automatable.
+## Manuals
+
+**Human motivation** is the test for every `src/nucleus_*/host/MANUAL.md` line: name the human action, permission, or host-only decision that cannot be automated, assume implicit context, prefer fewer lines, and omit everything else. Write each item as one imperative sentence under an operator category and omit transcripts, command output, and statements about what nucleus automates. Delete a step once automatable.
 
 ## UI labels and citations
 

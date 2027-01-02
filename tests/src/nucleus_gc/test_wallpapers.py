@@ -139,5 +139,5 @@ def test_failed_removal_reports_an_error_and_count(
     stale.write_text("")
     assert wallpapers.stale(tmp_path) == 1
     captured = capsys.readouterr()
-    assert f"gc: error: failed to remove stale wallpaper '{stale}'" in captured.err
+    assert f"GC: error: failed to remove stale wallpaper '{stale}'" in captured.err
     assert "warning:" not in captured.err

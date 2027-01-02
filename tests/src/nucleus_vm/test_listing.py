@@ -95,9 +95,9 @@ def test_a_failed_tart_probe_is_reported_and_reads_as_unknown(
     monkeypatch.setenv("TART_LIST_FAIL", "1")
     assert _run(*_repo(tree), "list") == 0
     captured = capsys.readouterr()
-    assert "vm: running" not in captured.err
+    assert "VM: running" not in captured.err
     assert (
-        "vm: error: tart list --format json failed, upgrade Tart to a release "
+        "VM: error: tart list --format json failed, upgrade Tart to a release "
         "that supports --format json"
     ) in captured.err
     assert "unknown" in captured.out
@@ -113,7 +113,7 @@ def test_a_failed_utmctl_probe_reports_once_and_lists_unknown_state(
     monkeypatch.setenv("UTMCTL_STATUS", "134")
     assert _run(*_repo(tree), "list", "--json") == 0
     captured = capsys.readouterr()
-    assert captured.err.count("vm: error: utmctl list failed with status 134") == 1
+    assert captured.err.count("VM: error: utmctl list failed with status 134") == 1
     states = [entry["state"] for entry in json.loads(captured.out)]
     assert states == ["unknown", "unknown"]
 

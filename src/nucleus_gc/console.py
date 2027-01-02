@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import NoReturn
 
 from nucleus.core import output, stream
-from nucleus.core.identity import Identity
+from nucleus.core.identity import GC, Identity
 from nucleus.core.output import Level
 from nucleus.core.progress import Progress
 
@@ -34,7 +34,7 @@ __all__ = (
 )
 
 """The label every line carries outside a step."""
-_PROGRAM = "gc"
+_PROGRAM = GC.name
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,11 +61,16 @@ def step(
     identity: Identity,
     progress: Progress | None = None,
     report: stream.Report | None = None,
+    stage: str = "",
 ) -> Generator[StepState]:
-    """Label the lines and child streams of the enclosed work with ``identity``."""
+    """Label the lines and child streams of the enclosed work with ``identity``.
+
+    ``stage`` names the run stage the step's children report under, and defaults
+    to the step's own id; an apply step passes its phase stage instead.
+    """
     global _STATE
     previous = _STATE
-    active = StepState(identity.name, progress, report, identity.id)
+    active = StepState(identity.name, progress, report, stage or identity.id)
     _STATE = active
     try:
         yield active

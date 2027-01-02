@@ -18,7 +18,7 @@ Two invariants are invisible in those configs and `space-policy.json`. `keep-der
 
 Generation retention keeps the newest `generationsKeep` (default 7) and anything newer than `expiry` (default 7d), configured in [`gc-options.nix`](../../../../src/nucleus_gc/gc-options.nix) and overridable through `NUCLEUS_GC_GENERATIONS_KEEP` / `NUCLEUS_GC_EXPIRY` or the `nucleus gc` flags.
 
-Scheduling: daily `nixStoreGc` runs `nucleus gc nix-store`; weekly `gc-weekly` runs `nucleus gc` as root plus the user homedir via `sudo -u`.
+Scheduling: daily `nixStoreGc` runs `nucleus gc nix-store`; weekly `gc-weekly` runs every seven days (`StartInterval` seven days on macOS) and disables the daily-owned steps with `nucleus gc --no-system-gc --no-nix-gc --no-log-gc --no-sccache-gc` as root plus the user homedir via `sudo -u`.
 
 `NUCLEUS_STORE_LOCK_DEADLINE` (default 600 seconds, `0` or negative disables) bounds only the interval after Nix prints `waiting for the big garbage collector lock`; `NUCLEUS_STORE_LOCK_PROGRESS_INTERVAL` (default 30 seconds) prints elapsed wait notices while the wait continues. Apply's rebuild watch ends when a line no longer carries the marker and reports the acquired wait; the daily gc watch ends at `finding garbage collector roots`. On expiry the child tree gets SIGTERM, then SIGKILL after 1 s, and the caller reports the command, waited seconds, deadline, and last-output age: apply exits 124 and `nucleus gc nix-store` warns and returns 1. Nothing in nucleus reclaims a store lock.
 

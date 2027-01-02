@@ -100,7 +100,7 @@ def test_gc_dry_run_reports_every_orphan_and_removes_nothing(
     assert str(seeded["data"]) not in out
     assert all(path.exists() for path in seeded.values())
     assert not any(call[0] == "safe-rm" for call in tree.calls())
-    assert out.splitlines()[-2:] == ["vm: GC — done", "vm: done"]
+    assert out.splitlines()[-2:] == ["VM: GC — done", "VM: done"]
 
 
 @posix_double

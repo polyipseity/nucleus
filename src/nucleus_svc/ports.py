@@ -10,6 +10,7 @@ import sys
 from collections.abc import Mapping
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import SVC
 from nucleus_svc import console, context, timing
 
 """Public API of this module."""
@@ -59,7 +60,7 @@ def terminate(port: str) -> bool:
     stream.run(
         ("kill", "-TERM", *pids),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -72,7 +73,7 @@ def terminate(port: str) -> bool:
     stream.run(
         ("kill", "-KILL", *pids),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,
@@ -90,7 +91,7 @@ def wait_for_port(port: str, timeout: float = 5.0) -> bool:
             ("lsof", "-i", f":{port}"),
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.BACKGROUND,
-            label="svc",
+            label=SVC.name,
             check=False,
         )
         if "LISTEN" in completed.stdout:
@@ -111,7 +112,7 @@ def _listeners(port: str) -> tuple[str, ...]:
         ("lsof", "-ti", f":{port}"),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.BACKGROUND,
-        label="svc",
+        label=SVC.name,
         check=False,
     )
     if not completed.ok:

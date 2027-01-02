@@ -23,7 +23,9 @@ def run(argv: Sequence[str]) -> int:
         _support.fail(NAME, "NIX_STORE_BIN is not set")
     if domains is None:
         _support.fail(NAME, "MANAGED_PREF_DOMAINS is not set")
-    completed = _support.run((store_bin, "--verify", "--check-contents"))
+    completed = _support.capture(
+        (store_bin, "--verify", "--check-contents"), label=NAME
+    )
     if completed.returncode != 0:
         _support.warn(
             NAME,

@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import VM
 from nucleus_vm import console, context, deletion, disk, files, manifest, scripts
 from nucleus_vm.options import Options
 
@@ -32,7 +33,7 @@ _PACKER = "Packer"
 _DESCRIPTOR_GLOB = "*.vm.json"
 
 """The label every VM child line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 """The ``uname -s`` word for a macOS host."""
 _DARWIN = "Darwin"

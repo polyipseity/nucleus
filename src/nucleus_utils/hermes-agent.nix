@@ -254,6 +254,50 @@ let
     # hermes-skills-shell-end
   '';
 
+  # Plain sh, passed to sh -s so the deployment is testable against a temp
+  # Hermes home. The layout test extracts this block and runs it.
+  #
+  # WHY a local file and not a symlink into the checkout: the gateway reads
+  # config.yaml with a plain open() (hermes-agent 0.21.5 hermes_cli/config.py:2287
+  # _load_config_impl) from a launchd agent, and a File Provider read that has to
+  # materialize an iCloud Drive file returns EDEADLK from that context
+  # (hermes_cli/config_read_errors.py:64; the same failure is documented in
+  # src/nucleus_svc/camilladsp_heartbeat.py:216-219 and
+  # src/nucleus_macos/host/service-watchdog.nix:15-16). The deployed file is a
+  # real local file, and the repo overlay mirrors it: a deployed file newer than
+  # the overlay is copied back first, so Hermes runtime edits survive, and an
+  # overlay edited in the repo wins over an older deployed copy.
+  hermesConfigShell = ''
+    # hermes-config-shell-begin
+    # shellcheck shell=sh
+    # Args: <cli-config.yaml> <gateway-config.yaml> <cli-overlay> <gateway-overlay>
+    set -eu
+    cli_deployed=$1
+    gateway_deployed=$2
+    cli_overlay=$3
+    gateway_overlay=$4
+
+    seed_config() {
+      local deployed overlay temp
+      deployed=$1
+      overlay=$2
+      if [ ! -f "$overlay" ]; then
+        printf '%s\n' "hermes-agent: repo overlay is missing: $overlay" >&2
+        exit 1
+      fi
+      if [ ! -L "$deployed" ] && [ -f "$deployed" ] && [ -n "$(find "$deployed" -newer "$overlay" -print)" ]; then
+        cp -- "$deployed" "$overlay"
+      fi
+      temp="$deployed.nucleus-new"
+      install -m 0600 -- "$overlay" "$temp"
+      mv -f -- "$temp" "$deployed"
+    }
+
+    seed_config "$cli_deployed" "$cli_overlay"
+    seed_config "$gateway_deployed" "$gateway_overlay"
+    # hermes-config-shell-end
+  '';
+
   # Plain sh, passed to sh -s so activation needs no extra script file. The
   # layout test extracts this block and runs it against a temp Hermes home.
   hermesRestoreShell = ''
@@ -372,12 +416,15 @@ in
     settings.plugins.enabled = [ "harness-bridge" ];
 
     # Upstream builds `hermes gateway` and appends extraArgs
-    # (nix/moduleCommon.nix gatewayArgv). `--profile` is consumed before argparse
-    # wherever it appears in argv (hermes_cli/_parser.py, main.py), so this argv
-    # runs `gateway run --replace` against profiles/gateway.
+    # (nix/moduleCommon.nix gatewayArgv). The host gateway is the ONE process per
+    # host and it serves every profile, the default included
+    # (hermes_cli/profiles.py:1050 profiles_to_serve, hermes_cli/
+    # gateway_multiplex_mode.py:1-16 multiplex-only, no opt-out). Starting it from
+    # a named profile is refused with exit 78 EX_CONFIG
+    # (hermes_cli/gateway.py:3716 _named_profile_refused_under_multiplexer), which
+    # launchd respawns forever, so this argv runs `gateway run --replace` on the
+    # default profile.
     extraArgs = [
-      "--profile"
-      "gateway"
       "run"
       "--replace"
     ];
@@ -412,26 +459,27 @@ in
   );
 
   # WHY: Hermes reads config.yaml at these upstream paths; the repo sources
-  # are config.yml. The deployed names stay writable symlinks into the live
-  # repo so Hermes edits land in the per-user overlay. Hermes owns SOUL.md and
-  # seeds it when absent.
+  # are config.yml. Activation deploys a real local file from the repo overlay
+  # and copies a newer deployed file back over the overlay first, because the
+  # launchd gateway cannot read an iCloud Drive path (see hermesConfigShell).
+  # Hermes owns SOUL.md and seeds it when absent.
   # hermesAgentSetup still merges the Nix settings into config.yaml afterward.
   home.activation.seedHermesUserConfig = lib.mkIf config.programs.hermes-agent.enable (
     lib.hm.dag.entryBetween [ "hermesAgentSetup" ] [ "prepareHermesProfileDirs" "linkGeneration" ] ''
       printf '%s\n' ${lib.escapeShellArg hermesRestoreShell} |
         sh -s -- "$HOME/.hermes" "${nucleusApps.nucleus}/bin/nucleus"
 
-      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
-        "$HOME/.hermes/config.yaml" \
-        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "config.yml")}" "${hostName}"
-      "${nucleusApps.nucleus}/bin/nucleus" utils symlinks seed-writable \
-        "$HOME/.hermes/profiles/gateway/config.yaml" \
-        "${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yml")}" "${hostName}"
-
       # WHY the store path: this activation body has no script of its own, so the
       # resolver is called on its own path and sees no SCRIPT_DIR to walk.
       _hermes_live_root="$("${nucleusApps.nucleus}/bin/nucleus" utils shell repo-root)" || exit 1
       export NUCLEUS_REPO_ROOT="$_hermes_live_root"
+
+      printf '%s\n' ${lib.escapeShellArg hermesConfigShell} |
+        sh -s -- \
+          "$HOME/.hermes/config.yaml" \
+          "$HOME/.hermes/profiles/gateway/config.yaml" \
+          "$_hermes_live_root/${overlay.toRepoRelPath (overlay.selectFile "hermes" "config.yml")}" \
+          "$_hermes_live_root/${overlay.toRepoRelPath (overlay.selectFile "hermes" "profiles/gateway/config.yml")}"
 
       # check-suppress:config-method: method 4 (runtime direct read) -- the registry is read from the live checkout at activation so both profiles see edits without a rebuild
       printf '%s\n' ${lib.escapeShellArg hermesSkillsShell} |

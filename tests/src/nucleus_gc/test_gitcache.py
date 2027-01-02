@@ -132,19 +132,19 @@ def test_dry_run_removes_nothing(
     gitcache.sweep(home, dry_run=True)
     out = capsys.readouterr().out
     assert removal.calls == []
-    assert f"gc: [dry-run] would remove '.git/gitk.cache' in '{checkout}'" in out
+    assert f"GC: [dry-run] would remove '.git/gitk.cache' in '{checkout}'" in out
     assert (
-        f"gc: [dry-run] would remove lock file '.git/other.lock' in '{checkout}'" in out
+        f"GC: [dry-run] would remove lock file '.git/other.lock' in '{checkout}'" in out
     )
     assert (
-        f"gc: [dry-run] would remove stale state file '.git/ORIG_HEAD' in '{checkout}'"
+        f"GC: [dry-run] would remove stale state file '.git/ORIG_HEAD' in '{checkout}'"
         in out
     )
     assert (
-        f"gc: [dry-run] would remove empty deprecated directory '.git/branches' in '{checkout}'"
+        f"GC: [dry-run] would remove empty deprecated directory '.git/branches' in '{checkout}'"
         in out
     )
-    assert f"gc: [dry-run] would run 'git gc --auto' in '{checkout}'" in out
+    assert f"GC: [dry-run] would run 'git gc --auto' in '{checkout}'" in out
     assert git_children == []
 
 
@@ -197,7 +197,7 @@ def test_original_refs_dry_run(
     (checkout / ".git" / "refs" / "original").mkdir(parents=True)
     gitcache.sweep(home, dry_run=True)
     assert (
-        f"gc: [dry-run] would remove refs/original/ in '{checkout}'"
+        f"GC: [dry-run] would remove refs/original/ in '{checkout}'"
         in capsys.readouterr().out
     )
     assert removal.calls == []
@@ -231,7 +231,7 @@ def test_failed_removals_report_errors_and_count(
     assert gitcache.sweep(home, dry_run=False) == 5
     captured = capsys.readouterr()
     assert (
-        f"gc: error: failed to remove '.git/gitk.cache' in '{checkout}'" in captured.err
+        f"GC: error: failed to remove '.git/gitk.cache' in '{checkout}'" in captured.err
     )
     assert "warning:" not in captured.err
 
@@ -254,8 +254,9 @@ def test_failed_git_cache_removal_fails_its_step_and_later_steps_run(
     )
     later: list[str] = []
     monkeypatch.setattr(caches, "ollama", lambda _root: later.append("ai") or 0)
-    assert steps.run_steps(home, only(git_cache_gc=True, ollama_gc=True)) == 1
+    failed = steps.run_steps(home, only(git_cache_gc=True, ollama_gc=True))
+    assert [identity.name for identity in failed] == ["git cache"]
     assert later == ["ai"]
     captured = capsys.readouterr()
     assert "✗ git cache failed to remove 5 stale Git files" in captured.out.splitlines()
-    assert captured.err.splitlines()[-1] == ("gc: error: failed steps: git cache")
+    assert captured.err.splitlines()[-1] == ("GC: error: failed steps: git cache")

@@ -19,7 +19,7 @@ _PREFLIGHT = Identity("preflight", "preflight")
 _REBUILD = "rebuild"
 
 """The step identity the failed result names."""
-_JELLYFIN = Identity("jellyfin", "jellyfin")
+_JELLYFIN = Identity("jellyfin", "Jellyfin")
 
 """A palette that colours both streams."""
 _COLOUR = output.Palette(stdout_enabled=True, stderr_enabled=True)
@@ -103,7 +103,7 @@ _EXPECTED_COLOUR = (
     "\x1b[2m⠋\x1b[0m \x1b[1m\x1b[36mrebuild\x1b[0m"
     "\x1b[2m  2m00s  last output 13s ago\x1b[0m\n"
     "\x1b[32m✓\x1b[0m \x1b[1m\x1b[32mpreflight\x1b[0m done in 1m17s\n"
-    "\x1b[31m✗\x1b[0m \x1b[1m\x1b[31mjellyfin\x1b[0m cannot sign in as operator\n"
+    "\x1b[31m✗\x1b[0m \x1b[1m\x1b[31mJellyfin\x1b[0m cannot sign in as operator\n"
     "\x1b[1m\x1b[36m━━━━━━━━━━━━━━━━━━━━━━━━ manual: steps apply cannot run"
     " ━━━━━━━━━━━━━━━━━━━━━━━━\x1b[0m\n"
     "\x1b[1m\x1b[36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ end of manual"
@@ -117,7 +117,7 @@ _EXPECTED_PLAIN = (
     "preflight: checking disk space\n"
     "⠋ rebuild  2m00s  last output 13s ago\n"
     "✓ preflight done in 1m17s\n"
-    "✗ jellyfin cannot sign in as operator\n"
+    "✗ Jellyfin cannot sign in as operator\n"
     "━━━━━━━━━━━━━━━━━━━━━━━━ manual: steps apply cannot run"
     " ━━━━━━━━━━━━━━━━━━━━━━━━\n"
     "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ end of manual"
@@ -130,7 +130,7 @@ _EXPECTED_40 = (
     "preflight: checking disk space\n"
     "⠋ rebuild  2m00s  last output 13s ago\n"
     "✓ preflight done in 1m17s\n"
-    "✗ jellyfin cannot sign in as operator\n"
+    "✗ Jellyfin cannot sign in as operator\n"
     "━━━━ manual: steps apply cannot run ━━━━\n"
     "━━━━━━━━━━━━ end of manual ━━━━━━━━━━━━━\n"
 )
@@ -142,7 +142,7 @@ _EXPECTED_ASCII = (
     "preflight: checking disk space\n"
     "| rebuild  2m00s  last output 13s ago\n"
     "+ preflight done in 1m17s\n"
-    "x jellyfin cannot sign in as operator\n"
+    "x Jellyfin cannot sign in as operator\n"
     "------------------------ manual: steps apply cannot run"
     " ------------------------\n"
     "-------------------------------- end of manual"

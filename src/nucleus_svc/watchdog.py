@@ -14,7 +14,8 @@ because a block is never auto-cleared and only a reboot or an explicit
 3. live and looping: block and stop
 5. live and broken (exit 78, EX_CONFIG): repair in place
 6. live but failing its liveness probe: repair in place
-4. not live and not blocked: start, the only revival path
+4. not live and not blocked: start, the only revival path; a refused start is
+   recorded as a restart, and the tick continues with the next instance
 """
 
 import os
@@ -86,12 +87,13 @@ def _host() -> str:
 """The status that means the bound elapsed before the repair finished."""
 _TIMED_OUT = 124
 
-"""The failures a supervisor adapter may raise at runtime."""
-ProcessError = (OSError, process.CommandFailed, LookupError)
-
 
 class WatchdogError(RuntimeError):
-    """A registry entry names a service kind no supervisor adapter owns."""
+    """A registry entry names a service kind no supervisor adapter owns, or a verb failed."""
+
+
+"""The failures a supervisor adapter may raise at runtime."""
+ProcessError = (OSError, process.CommandFailed, LookupError, WatchdogError)
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,7 +258,15 @@ def test_instance(
     if firing == "timer":
         return "timer-idle"
     _notice(f"{instance} is not running, starting it")
-    adapter.start(target)
+    try:
+        adapter.start(target)
+    except ProcessError as error:
+        # WHY a recorded restart and not a block: the failure is one attempt, so
+        # a transient one retries on the next tick and a permanent one reaches the
+        # loop threshold through the same accounting as a restart.
+        store.add_restart(instance, "start-failed", report=report, stage=stage)
+        _warn(f"could not start {instance}: {error}")
+        return "start-failed"
     return "started"
 
 
@@ -399,7 +409,10 @@ def _while_live(
         store.set_blocked(
             instance, "crash-loop", "restart-loop", report=report, stage=stage
         )
-        adapter.stop(target)
+        try:
+            adapter.stop(target)
+        except ProcessError as error:
+            _warn(f"could not stop {instance}: {error}")
         return "looping"
     if last_exit == EX_CONFIG:
         _notice(f"{instance} exited {EX_CONFIG} with EX_CONFIG, repairing it")

@@ -14,10 +14,11 @@ import pytest
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
 from nucleus.core import frames, output, process, space, stream, sudo
-from nucleus.core.identity import Identity
+from nucleus.core.identity import Identity, validate_name
 from nucleus.core.post_activation import Job
 from nucleus.core.progress import Progress
 from nucleus_apply import cli, history, stages
+from nucleus_gc import steps as gc_steps
 from nucleus_integrations.console import IntegrationError
 from nucleus_macos import build_ntfs3g
 from nucleus_macos import post_activation as macos_post_activation
@@ -474,18 +475,18 @@ def test_a_nixos_post_rebuild_runs_the_nixos_job_list(
         ),
     )
     run_state = cli._HistoryState(root=root, host="NixOS", user="admin")
-    cli._post_rebuild(
+    result = cli._post_rebuild(
         run_state,
         cli._Options(),
         "sudo",
-        "NixOS",
         sudo.SUDO_PREFIX,
         report=stream.Report.for_command(("post-apply",), (), None),
         stage="post-apply",
-        state=None,
     )
     assert order == ["post-activation", "prek", "caddy", "post-apply"]
     assert runs == [(nixos_post_activation.JOBS, "nucleus_nixos")]
+    assert result.outcome == cli.post_apply.PostApply(True, ())
+    assert result.failure is None
 
 
 def test_each_host_selects_its_own_platforms_job_tuple(tmp_path: Path) -> None:
@@ -549,17 +550,16 @@ def test_a_host_registry_the_phase_cannot_use_still_runs_the_later_phases(
     run_state = cli._HistoryState(
         root=root, host="NixOS", user="admin", phase="post-apply"
     )
-    with pytest.raises(cli.ApplyError, match=pattern):
-        cli._post_rebuild(
-            run_state,
-            cli._Options(),
-            "sudo",
-            "NixOS",
-            sudo.SUDO_PREFIX,
-            report=stream.Report.for_command(("post-apply",), (), None),
-            stage="post-apply",
-            state=None,
-        )
+    result = cli._post_rebuild(
+        run_state,
+        cli._Options(),
+        "sudo",
+        sudo.SUDO_PREFIX,
+        report=stream.Report.for_command(("post-apply",), (), None),
+        stage="post-apply",
+    )
+    assert isinstance(result.failure, cli.ApplyError)
+    assert pattern in str(result.failure)
     # WHY no `post-activation`: the job list no longer resolves, and the phases after
     # it are still owed, so only those three run.
     assert order == ["prek", "caddy", "post-apply"]
@@ -719,17 +719,16 @@ def test_plain_linux_home_manager_starts_sudo_session(
         _run: object,
         _options: object,
         trust: str,
-        host: str,
         prefix: tuple[str, ...],
         *,
         report: object,
         stage: str,
-        state: object,
         progress: object = None,
-    ) -> None:
+    ) -> cli._PostApplyOutcome:
         """Record the post-rebuild arguments without touching the host."""
-        del _run, _options, report, state, progress
-        order.append(f"post:{trust}:{host}:{prefix}:{stage}")
+        del _run, _options, report, progress
+        order.append(f"post:{trust}:NixOS:{prefix}:{stage}")
+        return cli._PostApplyOutcome(cli.post_apply.PostApply(True, ()), None)
 
     monkeypatch.setattr(cli, "_post_rebuild", fake_post)
     monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
@@ -1689,8 +1688,8 @@ def test_the_summary_names_the_failed_post_apply_step_once(
     )
     assert cli.main(_invocation()) == 1
     err = capsys.readouterr().err.splitlines()
-    assert err[-1].startswith("apply: error: post-apply: failed at jellyfin, log: ")
-    assert err[-1].count("jellyfin") == 1
+    assert err[-1].startswith("apply: error: post-apply: failed at Jellyfin, log: ")
+    assert err[-1].count("Jellyfin") == 1
     assert ";" not in err[-1]
 
 
@@ -1709,6 +1708,27 @@ def test_a_post_apply_failure_names_the_step_display_name(
     assert cli.main(_invocation()) == 1
     err = capsys.readouterr().err.splitlines()
     assert "post-apply: failed at new step, log: " in err[-1]
+
+
+def test_the_summary_names_a_failed_gc_step_rather_than_the_gc_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed GC step is named in the final error line instead of the GC command."""
+    _root, _logs, _reports = _stream_stub(monkeypatch, tmp_path)
+    failed = next(
+        step.identity
+        for step in gc_steps.APPLY_GC_STEPS
+        if step.identity.id == "tool-caches"
+    )
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_args, **_options: cli.post_apply.PostApply(False, (failed,)),
+    )
+    assert cli.main(_invocation()) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert "post-apply: failed at tool caches, log: " in err[-1]
+    assert "post-apply: failed at GC" not in err[-1]
 
 
 def test_the_log_path_is_announced_before_the_first_phase_and_after_the_last(
@@ -1756,7 +1776,7 @@ def test_the_failure_summary_names_every_failed_post_apply_step_and_the_log(
     ]
     assert len(errors) == 1
     summary = errors[0]
-    assert "post-apply: failed at jellyfin, vm, log: " in summary
+    assert "post-apply: failed at Jellyfin, VM, log: " in summary
     assert summary.endswith(str(log))
     assert summary.count(str(log)) == 1
     assert "✓ manual done in " in captured.out
@@ -1785,26 +1805,185 @@ def test_install_repo_root_runs_once_per_apply(
     assert order.index("repo-root") < order.index("rebuild")
 
 
-def test_the_manual_phase_runs_nested_inside_the_post_apply_frame(
+"""The 80-column rule that opens the manual phase."""
+_MANUAL_RULE = f"{'━' * 36} manual {'━' * 36}"
+
+
+def _write_manual(root: Path, body: str = "manual body\n") -> None:
+    """Write the macOS host manual into the temporary checkout."""
+    manual = root / "src" / "nucleus_macos" / "host" / "MANUAL.md"
+    manual.parent.mkdir(parents=True, exist_ok=True)
+    manual.write_text(body, encoding="utf-8")
+
+
+def test_the_manual_phase_is_the_fourth_top_level_phase(
     empty_history: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The manual phase runs nested inside the post-apply frame before its result."""
+    """The four phases run in order, with the manual step and the final line last."""
     root = empty_history.parent / "repo"
     _stub_darwin(monkeypatch, root, empty_history)
-    manual = root / "src" / "nucleus_macos" / "host" / "MANUAL.md"
-    manual.parent.mkdir(parents=True)
-    manual.write_text("manual body\n", encoding="utf-8")
+    _write_manual(root)
     assert cli.main(_invocation()) == 0
     out = capsys.readouterr().out
-    assert out.index(
-        "post-apply: syncing models, Jellyfin, VMs, and caches"
-    ) < out.index("manual: reading the host manual")
-    assert "manual: steps apply cannot run" in out
-    assert "manual body" in out
-    assert out.index("end of manual") < out.index("✓ manual done in ")
-    assert out.index("✓ manual done in ") < out.index("✓ post-apply done in ")
+    pre_apply = out.index("pre-apply: checking pre-flight prerequisites...")
+    apply = out.index("apply: switching host configuration...")
+    post_apply = out.index("post-apply: syncing models, Jellyfin, VMs, and caches")
+    post_apply_done = out.index("✓ post-apply done in ")
+    manual_rule = out.index(f"{_MANUAL_RULE}\n")
+    manual_start = out.index("manual: reading the host manual")
+    manual_body = out.index("manual body")
+    manual_steps = out.index("✓ manual steps done in ")
+    manual_done = out.index("✓ manual done in ")
+    final_line = out.splitlines()[-1]
+    final = out.index(final_line)
+    assert (
+        pre_apply
+        < apply
+        < post_apply
+        < post_apply_done
+        < manual_rule
+        < manual_start
+        < manual_body
+        < manual_steps
+        < manual_done
+        < final
+    )
+    assert final_line.startswith("apply: done in ")
+    assert "manual: steps apply cannot run" not in out
+
+
+def test_a_post_apply_step_failure_closes_before_manual_and_summarizes_after(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed post-apply closes done before the manual phase, then the summary."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    _write_manual(root)
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_args, **_options: cli.post_apply.PostApply(False, (stages.JELLYFIN,)),
+    )
+    sink = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", sink)
+    monkeypatch.setattr(sys, "stderr", sink)
+    assert cli.main(_invocation()) == 1
+    written = sink.getvalue()
+    manual_rule = written.index(f"{_MANUAL_RULE}\n")
+    manual_steps = written.index("✓ manual steps done in ")
+    manual_done = written.index("✓ manual done in ")
+    summary = written.index("apply: error: post-apply: failed at Jellyfin, log: ")
+    assert written.index("✓ post-apply done in ") < manual_rule
+    assert manual_rule < manual_steps < manual_done < summary
+    assert "✗ post-apply" not in written
+
+
+def test_a_manual_phase_exception_does_not_mask_a_recorded_post_apply_failure(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A manual exception yields to the recorded post-apply failure and stage."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    _write_manual(root)
+    monkeypatch.setattr(
+        cli.post_apply,
+        "run",
+        lambda *_args, **_options: cli.post_apply.PostApply(False, (stages.JELLYFIN,)),
+    )
+
+    def fail_manual(*_args: object, **_options: object) -> None:
+        """Fail the manual print the way an unreadable manual does."""
+        raise OSError(5, "manual unavailable")
+
+    monkeypatch.setattr(cli.post_apply, "manual", fail_manual)
+    sink = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", sink)
+    monkeypatch.setattr(sys, "stderr", sink)
+    assert cli.main(_invocation()) == 1
+    written = sink.getvalue()
+    assert "apply: error: post-apply: failed at Jellyfin, log: " in written
+    assert "manual unavailable" not in written
+
+
+def test_a_manual_only_failure_reports_the_manual_phase(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A manual failure with post-apply success reports the manual phase."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    _write_manual(root)
+
+    def fail_manual(*_args: object, **_options: object) -> None:
+        """Fail the manual print the way an unreadable manual does."""
+        raise OSError(5, "manual unavailable")
+
+    monkeypatch.setattr(cli.post_apply, "manual", fail_manual)
+    sink = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", sink)
+    monkeypatch.setattr(sys, "stderr", sink)
+    assert cli.main(_invocation()) == 1
+    written = sink.getvalue()
+    assert (
+        "apply: error: manual: OSError: [Errno 5] manual unavailable, log: " in written
+    )
+    assert "apply: error: post-apply:" not in written
+
+
+def test_the_manual_phase_contains_exactly_one_manual_step(
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The manual phase frames the manual body in one manual steps step."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    _write_manual(root)
+    entered: list[str] = []
+    original = frames.Step.__init__
+
+    def record(
+        self: frames.Step,
+        identity: Identity,
+        progress: Progress | None = None,
+        *,
+        suppress: bool = False,
+    ) -> None:
+        """Record each step identity the frames enter."""
+        entered.append(identity.id)
+        original(self, identity, progress, suppress=suppress)
+
+    monkeypatch.setattr(frames.Step, "__init__", record)
+    assert cli.main(_invocation()) == 0
+    assert entered.count(stages.MANUAL_STEPS.id) == 1
+    assert entered[-1] == stages.MANUAL_STEPS.id
+    out = capsys.readouterr().out
+    assert out.index(f"{_MANUAL_RULE}\n") < out.index("✓ manual steps done in ")
+    assert out.index("✓ manual steps done in ") < out.index("✓ manual done in ")
+
+
+@pytest.mark.parametrize("body", (None, ""), ids=("missing", "empty"))
+def test_a_missing_or_empty_manual_still_closes_the_manual_step_done(
+    body: str | None,
+    empty_history: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An absent or empty manual still frames and closes the manual step done."""
+    root = empty_history.parent / "repo"
+    _stub_darwin(monkeypatch, root, empty_history)
+    if body is not None:
+        _write_manual(root, body)
+    assert cli.main(_invocation()) == 0
+    out = capsys.readouterr().out
+    assert "manual: reading the host manual" in out
+    assert "✓ manual steps done in " in out
+    assert "✓ manual done in " in out
+    assert "manual body" not in out
 
 
 def test_the_verbose_traceback_goes_through_the_shared_writer(
@@ -2705,13 +2884,14 @@ def test_apply_publishes_the_four_phases_in_order() -> None:
     )
 
 
-def test_every_step_has_a_unique_id_and_lower_case_name() -> None:
-    """Every apply step carries a unique kebab id and one plain display name."""
+def test_every_step_has_a_unique_id_and_a_valid_display_name() -> None:
+    """Every apply step carries a unique kebab id and one validated display name."""
     ids = [step.id for step in stages.APPLY_STEPS]
     assert len(ids) == len(set(ids))
     for step in stages.APPLY_STEPS:
         assert step.id == step.id.lower()
         assert ":" not in step.name and "(" not in step.name
+        validate_name(step.name)
 
 
 def test_the_phase_frame_prints_the_phase_name_and_elapsed(

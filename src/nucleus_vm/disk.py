@@ -11,13 +11,14 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import VM
 from nucleus_vm import console, tools
 
 """Public API of this module."""
 __all__ = ("create", "read_info", "resize", "validate", "virtual_size")
 
 """The label every VM child line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 
 def read_info(path: Path) -> Mapping[str, jsonio.JSON] | None:

@@ -26,7 +26,7 @@ Running state comes only from `vm_get_running_ids` (POSIX) and `Get-VMRunningPro
 
 ## Apply hook and commands
 
-Config sync is on by default (`--no-vm-sync` / `-NoVMSync`). Full provision is off (`--vm-setup` / `-VMSetup`, includes sync; do not run both). Both paths treat failure as best-effort without aborting apply.
+Config sync is on by default (`--no-vm-sync`). Full provision is off (`--vm-setup`, includes sync; do not run both). Both paths treat failure as best-effort without aborting apply.
 
 `sync` follows manifest changes on provisioned VMs and refreshes descriptors, scripts, UTM plists, and `virsh define`, never builds or GCs. `setup` handles first VM, missing images, drift, or new guest. `android-config` takes the flags above or the manual sequence: fastboot, `--gapps`, Enable ADB, sideload, reboot, Allow debugging, `--magisk`, `--root`, `--fake-wifi`. `gc` clears stale artifacts (`--gc-data` for orphaned disks, `--gc-disabled` for enabled guests only). `pack`/`unpack` copies a tree to another host. `start`/`stop` handles runtime; restart after sync when ports changed.
 

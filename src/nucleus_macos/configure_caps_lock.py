@@ -61,8 +61,8 @@ def run(argv: Sequence[str]) -> int:
         return 0
     # WHY sys.executable: the host installs no Command Line Tools, so
     # /usr/bin/python3 is a stub that prompts for them instead of running.
-    completed = _support.run(
-        _support.asuser(user, (sys.executable, "-c", _PROBE, state))
+    completed = _support.capture(
+        _support.asuser(user, (sys.executable, "-c", _PROBE, state)), label=_LABEL
     )
     probe = (completed.stdout + completed.stderr).strip()
     if completed.returncode != 0:

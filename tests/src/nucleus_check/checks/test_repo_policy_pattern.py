@@ -829,6 +829,21 @@ def test_message_wording_skips_a_label_first_argument(tmp_path: Path) -> None:
     assert [finding.line for finding in scanned.report.findings] == [2, 4]
 
 
+def test_message_wording_scans_a_step_fail_detail(tmp_path: Path) -> None:
+    """A step's failure detail is message text, so its punctuation is scanned."""
+    _write(
+        tmp_path,
+        "src/module.py",
+        'step.fail("detail; text")\n',
+    )
+
+    scanned = repo_policy_pattern._message_wording(
+        _tree(tmp_path), True, ("src/module.py",)
+    )
+
+    assert [finding.line for finding in scanned.report.findings] == [1]
+
+
 def test_message_wording_skips_a_definition_default(tmp_path: Path) -> None:
     """A default in a helper definition is not a call message."""
     _write(

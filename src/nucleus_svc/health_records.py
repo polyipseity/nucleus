@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Literal, cast
 
 from nucleus.core import fs, jsonio, process, stream
+from nucleus.core.identity import SVC
 from nucleus.core.jsonio import JSON
 from nucleus_svc import console, context
 
@@ -507,7 +508,7 @@ def boot_id(*, report: stream.Report | None = None, stage: str = "apply") -> str
                 ),
             ),
             display=stream.Display.LIVE,
-            label="svc",
+            label=SVC.name,
             out=sys.stderr,
             err=sys.stderr,
             check=True,

@@ -133,12 +133,13 @@ def _dispatch(
     """Route the parsed subcommand or run the default pipeline."""
     match parsed.command:
         case ():
-            return steps.run_steps(
+            failed = steps.run_steps(
                 context.repository_root(),
                 options.from_parsed(parsed),
                 arguments=arguments,
                 sudo_prefix=sudo_prefix,
             )
+            return 1 if failed else 0
         case ("cleanup-nix",):
             return _cleanup_nix(parsed)
         case ("ds-store",):
@@ -174,14 +175,16 @@ def _nix_store(sudo_prefix: Sequence[str]) -> int:
     ``min-free = 0`` keeps Nix from starting its own collection on a full disk,
     which would hold the store lock and stall every other Nix command.
     """
-    os.environ.setdefault("NIX_CONFIG", context.merge_nix_config())
+    os.environ["NIX_CONFIG"] = nixgc.collect_garbage_config(
+        os.environ.get("NIX_CONFIG")
+    )
     expiry = os.environ.get("NUCLEUS_GC_EXPIRY") or "7d"
     store_expiry = os.environ.get("NUCLEUS_GC_NIX_EXPIRY") or expiry
     keep = os.environ.get("NUCLEUS_GC_GENERATIONS_KEEP") or "7"
     system_keep = os.environ.get("NUCLEUS_GC_SYSTEM_GENERATIONS_KEEP") or keep
     profile = context.system_profile()
     if profile is None:
-        console.say("no system profile found, skipping system generation expiry")
+        console.say("no system profile is present, system generation expiry is a no-op")
     else:
         expired_prefix = (
             sudo_prefix if context.is_darwin() and not context.is_root() else ()

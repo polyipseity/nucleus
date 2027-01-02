@@ -1,6 +1,7 @@
 """Tests for the Nix store children: collection, generation expiry, deduplication."""
 
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -80,7 +81,7 @@ def test_collect_garbage_configures_a_labeled_merged_live_stream(
     assert seen[0][0] == ("fake-collector", "--delete-older-than", "7d")
     options = seen[0][1]
     assert options["display"] is stream.Display.LIVE
-    assert options["label"] == "gc"
+    assert options["label"] == "GC"
     assert options["merge"] is True
     assert options["check"] is False
     watch = options["watch"]
@@ -89,6 +90,49 @@ def test_collect_garbage_configures_a_labeled_merged_live_stream(
     assert watch.end_marker == "finding garbage collector roots"
     assert watch.deadline == 30
     assert watch.interval == 1
+
+
+def test_collect_garbage_sets_min_free_zero_and_keeps_other_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The explicit collector child sets min-free = 0 and keeps the caller's settings."""
+    captured: list[object] = []
+
+    def run(argv: tuple[str, ...], **options: object) -> process.Completed:
+        """Record the child environment and answer success."""
+        captured.append(options["env"])
+        return _completed(tuple(argv))
+
+    monkeypatch.setenv(
+        "NIX_CONFIG",
+        "sandbox = false\nmin-free = 16000000000\nexperimental-features = flakes",
+    )
+    monkeypatch.setattr(nixgc.stream, "run", run)
+    assert nixgc.collect_garbage("7d") == 0
+    env = captured[0]
+    assert isinstance(env, dict)
+    config = env["NIX_CONFIG"]
+    assert isinstance(config, str)
+    lines = config.splitlines()
+    assert "min-free = 0" in lines
+    assert "min-free = 16000000000" not in lines
+    assert "sandbox = false" in lines
+    assert any(
+        line.startswith("experimental-features = ") and "flakes" in line
+        for line in lines
+    )
+
+
+def test_collect_garbage_config_replaces_min_free_and_keeps_settings() -> None:
+    """The collector config replacement keeps every other inherited setting."""
+    config = nixgc.collect_garbage_config(
+        "sandbox = false\nmin-free = 16000000000\nexperimental-features = flakes"
+    )
+    assert config.splitlines() == [
+        "sandbox = false",
+        "min-free = 0",
+        "experimental-features = flakes dynamic-derivations nix-command",
+    ]
 
 
 def test_collect_garbage_exits_with_the_child_status(
@@ -100,7 +144,7 @@ def test_collect_garbage_exits_with_the_child_status(
     def run(argv: tuple[str, ...], **options: object) -> process.Completed:
         """Record the resolved argv and fail without spawning a child."""
         assert options["display"] is stream.Display.LIVE
-        assert options["label"] == "gc"
+        assert options["label"] == "GC"
         seen.append(tuple(argv))
         return _completed(tuple(argv), 3)
 
@@ -128,11 +172,11 @@ def test_gc_reports_elapsed_wait_zero_and_each_interval(
     assert nixgc.collect_garbage("7d") == 0
     out = capsys.readouterr().out
     assert (
-        "gc: waiting for the Nix garbage collector lock, "
+        "GC: waiting for the Nix garbage collector lock, "
         "elapsed 0s, deadline 30s" in out
     )
     assert (
-        "gc: waiting for the Nix garbage collector lock, "
+        "GC: waiting for the Nix garbage collector lock, "
         "elapsed 1s, deadline 30s" in out
     )
 
@@ -222,6 +266,9 @@ def test_collect_garbage_reassembles_split_cross_stream_markers(
         *,
         display: stream.Display,
         label: str,
+        reason: stream.HiddenReason | None,
+        cwd: Path | None,
+        env: Mapping[str, str] | None,
         merge: bool,
         watch: stream.LockWatch | None,
         check: bool,
@@ -233,6 +280,9 @@ def test_collect_garbage_reassembles_split_cross_stream_markers(
             marker_child,
             display=display,
             label=label,
+            reason=reason,
+            cwd=cwd,
+            env=env,
             merge=merge,
             watch=watch,
             check=check,
@@ -259,26 +309,32 @@ def test_collect_garbage_honours_the_binary_seam(
     assert recorded.read_text().splitlines() == ["--delete-older-than", "14d"]
 
 
-def test_expire_generations_skips_a_missing_profile(
+def test_expire_generations_reports_a_missing_profile_as_a_no_op(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A profile that does not exist is a skip, not an error."""
+    """A profile that does not exist is a no-op, not an error."""
     profile = tmp_path / "home-manager"
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
-    assert capsys.readouterr().out == (
-        f"gc: profile '{profile}' not found, skipping generation expiry\n"
+    out = capsys.readouterr().out
+    assert out == (
+        f"GC: profile '{profile}' is not present, generation expiry is a no-op\n"
     )
+    assert "skipping" not in out
 
 
-def test_expire_generations_skips_without_nix_env(
+def test_expire_generations_reports_nix_env_unavailable_as_a_no_op(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A host without ``nix-env`` says so instead of failing."""
+    """A host without ``nix-env`` reports a no-op instead of failing."""
     profile = tmp_path / "home-manager"
     profile.write_text("")
     monkeypatch.setattr(nixgc.shutil, "which", lambda _name: None)
     assert nixgc.expire_generations(profile, "7", "7d", dry_run=False) == 0
-    assert "nix-env unavailable" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert (
+        f"GC: nix-env unavailable, generation expiry for '{profile}' is a no-op" in out
+    )
+    assert "skipping" not in out
 
 
 @pytest.mark.parametrize(
@@ -310,7 +366,7 @@ def test_expire_generations_dry_run(
     )
     assert calls == []
     assert capsys.readouterr().out == (
-        f"gc: [dry-run] would expire generations on '{profile}', "
+        f"GC: [dry-run] would expire generations on '{profile}', "
         f"keep newest 7 AND newer than 7d{hint}\n"
     )
 
@@ -465,7 +521,8 @@ def test_generation_expiry_failure_fails_its_step_and_later_steps_run(
     monkeypatch.setattr(
         nixgc, "collect_garbage", lambda expiry: later.append(expiry) or 0
     )
-    assert steps.run_steps(tmp_path, only(system_gc=True, nix_gc=True)) == 1
+    failed = steps.run_steps(tmp_path, only(system_gc=True, nix_gc=True))
+    assert [identity.name for identity in failed] == ["system generations"]
     assert later == ["7d"]
     assert labels == ["system generations"]
     captured = capsys.readouterr()
@@ -476,7 +533,7 @@ def test_generation_expiry_failure_fails_its_step_and_later_steps_run(
     )
     assert "✗ system generations nix-env exited 4" in lines
     assert captured.err.splitlines()[-1] == (
-        "gc: error: failed steps: system generations"
+        "GC: error: failed steps: system generations"
     )
 
 
@@ -498,7 +555,8 @@ def test_home_generation_target_resolution_failure_fails_its_step(
     monkeypatch.setattr(caches, "journald_available", lambda: True)
     later: list[str] = []
     monkeypatch.setattr(caches, "journald", lambda expiry: later.append(expiry) or 0)
-    assert steps.run_steps(tmp_path, only(hm_gc=True, journald_gc=True)) == 1
+    failed = steps.run_steps(tmp_path, only(hm_gc=True, journald_gc=True))
+    assert [identity.name for identity in failed] == ["home generations"]
     assert later == ["7d"]
     captured = capsys.readouterr()
     lines = captured.out.splitlines()
@@ -509,7 +567,7 @@ def test_home_generation_target_resolution_failure_fails_its_step(
     assert "✗ home generations generation expiry failed 1" in lines
     assert any(line.startswith("✓ journald done in ") for line in lines)
     assert captured.err.splitlines()[-1] == (
-        "gc: error: failed steps: home generations"
+        "GC: error: failed steps: home generations"
     )
 
 
@@ -535,7 +593,7 @@ def _btrfs_host(
 def test_duperemove_skips_every_host_it_cannot_deduplicate(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A non-Linux host is not applicable rather than a failure."""
+    """A non-Linux host is a no-op rather than a failure."""
     monkeypatch.setattr(nixgc, "current_host", lambda: Host.MACOS)
     assert nixgc.duperemove(dry_run=False) == 0
     assert capsys.readouterr().out == ""
@@ -553,7 +611,7 @@ def test_duperemove_skips_a_store_that_is_not_btrfs(
 def test_duperemove_skips_a_store_it_cannot_inspect(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An undeterminable filesystem is not applicable, not a failure."""
+    """An undeterminable filesystem is a no-op, not a failure."""
     _btrfs_host(monkeypatch, tmp_path, filesystem="")
     assert nixgc.duperemove(dry_run=False) == 0
     assert capsys.readouterr().out == ""

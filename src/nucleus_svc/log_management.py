@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from nucleus.core import platform_registry, process, services, stream
+from nucleus.core.identity import SVC
 
 """Public API of this module."""
 __all__ = (
@@ -281,7 +282,7 @@ def _acl_allows_write(path: Path) -> bool:
             _ACL_SCRIPT.replace("__PATH__", str(path)),
         ),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,

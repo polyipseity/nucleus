@@ -4,8 +4,8 @@ The command diffs the manifest against ``ollama list`` and removes every model
 the manifest no longer names. One ``ollama list`` answers readiness and the
 installed set, and a pass that pulled reads the list once more to confirm the pull
 landed. A re-run after a partial failure completes only the remaining work, and a
-missing client or an unreachable server is a skip with status zero so a later
-apply converges instead of failing the run.
+missing client or an unreachable server leaves the sync disabled with status zero
+so a later apply converges instead of failing the run.
 """
 
 import sys
@@ -50,23 +50,23 @@ def run(
     removed: list[str] = []
 
     if not ollama.available():
-        _skip(
+        _disabled(
             profile,
             options,
             reason="ollama-not-found",
-            message="ollama not found, so skipping sync",
+            message="ollama not found, so model sync is disabled",
         )
         return 0
 
     installed = _await_installed(environment)
     if installed is None:
-        _skip(
+        _disabled(
             profile,
             options,
             reason="ollama-unavailable",
             message=(
                 "ollama server unavailable after waiting "
-                f"{environment.timeout_text}s, so skipping sync"
+                f"{environment.timeout_text}s, so model sync is disabled"
             ),
         )
         return 0
@@ -159,7 +159,8 @@ def _installed_or_none(environment: context.Environment) -> tuple[str, ...] | No
     """Return the models ``ollama list`` reports, or ``None`` when that probe failed.
 
     WHY the failure is not an error here: an unreachable server is the answer the
-    readiness loop polls for, and :func:`run` reports the exhausted wait as a skip.
+    readiness loop polls for, and :func:`run` reports the exhausted wait as a
+    disabled sync.
     """
     try:
         return ollama.installed(environment)
@@ -205,8 +206,8 @@ def _verify(
         console.say(f"digest verified for {model}")
 
 
-def _skip(profile: str, options: Options, *, reason: str, message: str) -> None:
-    """Report a skipped sync, as one line or as the documented JSON document."""
+def _disabled(profile: str, options: Options, *, reason: str, message: str) -> None:
+    """Report a disabled sync, as one line or as the documented JSON document."""
     if options.as_json:
         sys.stdout.write(
             document.pretty(
@@ -214,7 +215,7 @@ def _skip(profile: str, options: Options, *, reason: str, message: str) -> None:
                     "profile": profile,
                     "dry_run": options.dry_run,
                     "gc_only": options.gc_only,
-                    "status": "skipped",
+                    "status": "disabled",
                     "reason": reason,
                     "pulled": [],
                     "removed": [],

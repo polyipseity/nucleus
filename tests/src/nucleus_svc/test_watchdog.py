@@ -54,6 +54,9 @@ class _Adapter:
         self.last_exit_answer = last_exit
         self.calls: list[tuple[str, str]] = []
         self.repair_error = repair
+        self.start_error: Exception | None = None
+        self.start_error_target: str = ""
+        self.stop_error: Exception | None = None
 
     def enabled(self, target: str) -> bool:
         """Return the scripted enable answer."""
@@ -74,12 +77,16 @@ class _Adapter:
         return self.last_exit_answer
 
     def start(self, target: str) -> None:
-        """Record a start."""
+        """Record a start, raising the scripted error for its target when one is set."""
         self.calls.append(("start", target))
+        if self.start_error is not None and target == self.start_error_target:
+            raise self.start_error
 
     def stop(self, target: str) -> None:
-        """Record a stop."""
+        """Record a stop, raising the scripted error when one is set."""
         self.calls.append(("stop", target))
+        if self.stop_error is not None:
+            raise self.stop_error
 
     def repair(self, target: str) -> None:
         """Record a repair, raising the scripted error when one is set."""
@@ -193,6 +200,102 @@ def test_not_running_service_is_started(
 
     assert decision == "started"
     assert ("start", "nucleus-redis") in adapter.calls
+
+
+def test_a_failed_start_is_recorded_as_a_restart(
+    store: health_records.HealthStore, adapters: dict[str, _Adapter]
+) -> None:
+    """A start the supervisor refuses is recorded, never raised out of the tick."""
+    adapter = adapters["adapter"]
+    adapter.live_answer = False
+    adapter.start_error = watchdog.WatchdogError("start failed for nucleus-redis")
+    adapter.start_error_target = "nucleus-redis"
+
+    decision = watchdog.test_instance(
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
+    )
+
+    restarts = store.field("redis", "restarts")
+    assert decision == "start-failed"
+    assert ("start", "nucleus-redis") in adapter.calls
+    assert isinstance(restarts, list) and len(restarts) == 1
+
+
+def test_a_failed_start_leaves_the_remaining_services_checked(
+    store: health_records.HealthStore,
+    adapters: dict[str, _Adapter],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One refused start does not end the tick before the other services are read."""
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
+    adapter = adapters["adapter"]
+    adapter.start_error = watchdog.WatchdogError("start failed for nucleus-a")
+    adapter.start_error_target = "nucleus-a"
+    document = {
+        "alpha": {
+            "hosts": {
+                "Windows": {
+                    "type": "windows-native",
+                    "service": "nucleus-a",
+                    "scope": "user",
+                }
+            }
+        },
+        "beta": {
+            "hosts": {
+                "Windows": {
+                    "type": "windows-native",
+                    "service": "nucleus-b",
+                    "scope": "user",
+                }
+            }
+        },
+    }
+
+    decisions = watchdog.iteration(document)
+
+    assert decisions == ("alpha:start-failed", "beta:started")
+    assert ("start", "nucleus-a") in adapter.calls
+    assert ("start", "nucleus-b") in adapter.calls
+
+
+def test_run_keeps_ticking_after_a_failed_start(
+    store: health_records.HealthStore,
+    adapters: dict[str, _Adapter],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The watchdog loop survives a refused start instead of exiting one."""
+    monkeypatch.setenv("NUCLEUS_HOST", "Windows")
+    adapter = adapters["adapter"]
+    adapter.live_answer = False
+    adapter.start_error = watchdog.WatchdogError("start failed for nucleus-redis")
+    adapter.start_error_target = "nucleus-redis"
+    registry = tmp_path / "services.json"
+    registry.write_text(
+        jsonio.dumps(
+            {
+                "redis": {
+                    "hosts": {
+                        "Windows": {
+                            "type": "windows-native",
+                            "service": "nucleus-redis",
+                            "scope": "user",
+                        }
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("NUCLEUS_SERVICES_JSON", str(registry))
+
+    assert watchdog.run(oneshot=True) == 0
 
 
 def test_idle_timer_is_probed_but_not_started(
@@ -332,6 +435,32 @@ def test_looping_service_is_blocked_and_stopped(
     assert decision == "looping"
     assert ("stop", "nucleus-redis") in adapter.calls
     assert store.field("redis", "class") == "crash-loop"
+
+
+def test_a_failed_stop_after_a_looping_block_warns_and_keeps_the_tick(
+    store: health_records.HealthStore,
+    adapters: dict[str, _Adapter],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A refused stop warns, keeps the block recorded, and never ends the tick."""
+    adapter = adapters["adapter"]
+    adapter.live_answer = True
+    adapter.stop_error = watchdog.WatchdogError("stop refused")
+    store.initialize("redis")
+    store.set_field("redis", "restarts", [int(time.time())] * 10)
+
+    decision = watchdog.test_instance(
+        "redis",
+        "nucleus-redis",
+        store=store,
+        is_configured=False,
+        service=_NATIVE_SERVICE,
+        host_entry=_NATIVE,
+    )
+
+    assert decision == "looping"
+    assert store.field("redis", "class") == "crash-loop"
+    assert "could not stop redis: stop refused" in capsys.readouterr().out
 
 
 def test_generation_change_counts_one_restart(

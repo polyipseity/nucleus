@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import SVC
 from nucleus_svc import context
 
 """Public API of this module."""
@@ -135,7 +136,7 @@ def _http(url: str, timeout: int, health: Mapping[str, jsonio.JSON]) -> bool | N
                 url,
             ),
             display=stream.Display.LIVE,
-            label="svc",
+            label=SVC.name,
             out=sys.stderr,
             err=sys.stderr,
             check=False,

@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from nucleus.core import fs, output, platform_, process, roots, stream
+from nucleus.core.identity import SOPS
 from nucleus.core.progress import Progress
 
 """Public API of this module."""
@@ -32,7 +33,7 @@ __all__ = (
 )
 
 """The label every sops command line carries."""
-_LABEL = "sops"
+_LABEL = SOPS.name
 
 """A child runner: an argv sequence and a whole environment, returning the child."""
 type Runner = Callable[[Sequence[str], Mapping[str, str]], process.Completed]
@@ -276,7 +277,7 @@ def register_machine_age_key(
     WHY before a rebuild: the machine age key is written only after system
     activation, while sops-nix decrypts during it, so the recipient must already
     be listed. The SSH host public key is created by the OS at install time, and
-    an absent one is a skip rather than a failure.
+    an absent one warns rather than failing.
 
     The recipient is inserted before the machine-key marker, so the personal SSH
     backup key keeps its position below it. Every per-user secret file and every
@@ -295,7 +296,7 @@ def register_machine_age_key(
         runner = run
     if not host_public_key.is_file():
         _sops_line(
-            f"{host_public_key} not found; skipping machine age key auto-registration.",
+            f"{host_public_key} not found, machine age key cannot be registered.",
             output.Level.WARNING,
         )
         return
@@ -313,8 +314,8 @@ def register_machine_age_key(
     text = fs.read_text(sops_yaml)
     if recipient in text:
         _sops_line(
-            "machine age key already registered in .sops.yaml; skipping "
-            "auto-registration."
+            "machine age key already registered in .sops.yaml.",
+            output.Level.NOTICE,
         )
         return
     _sops_line("registering machine age key in .sops.yaml and rewrapping SOPS files...")
@@ -369,9 +370,9 @@ def _rewrap(runner: Runner, sops: str, secret: Path) -> None:
 
 
 def _sops_line(message: str, level: output.Level | None = None) -> None:
-    """Write one ``sops``-labelled F1 line."""
+    """Write one ``SOPS``-labelled F1 line."""
     output.emit(
-        "sops",
+        SOPS.name,
         message,
         level=level,
         palette=output.palette(),

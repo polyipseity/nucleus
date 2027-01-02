@@ -3,7 +3,7 @@
 The daily ``nucleus-nix-store-gc`` service runs this command. The lock wait is
 bounded only after the child reports waiting for the Nix garbage collector lock,
 so a collection that never sees the lock marker runs to completion, and the
-child's output passes through under the ``gc`` label.
+child's output passes through under the ``GC`` label.
 """
 
 import os
@@ -12,12 +12,24 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
-from nucleus.core import fs, process, stream
+from nucleus.core import fs, nixconf, process, stream
+from nucleus.core.identity import GC
 from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import console, context
 
 """Public API of this module."""
-__all__ = ("collect_garbage", "duperemove", "expire_generations")
+__all__ = (
+    "collect_garbage",
+    "collect_garbage_config",
+    "duperemove",
+    "expire_generations",
+)
+
+"""The Nix config key the explicit collector overrides."""
+_MIN_FREE_KEY = "min-free"
+
+"""The ``min-free`` line every explicit collector child receives."""
+_MIN_FREE_LINE = "min-free = 0"
 
 """The default deadline for the Nix GC lock wait, in seconds."""
 _DEFAULT_DEADLINE = 600
@@ -57,12 +69,22 @@ def _expired(wait: stream.WaitExpired) -> NoReturn:
     raise _LockWaitExpired
 
 
+def collect_garbage_config(inherited: str | None) -> str:
+    """Return ``inherited`` with the required Nix features and ``min-free = 0``."""
+    return "\n".join(
+        _MIN_FREE_LINE if line.partition("=")[0].strip() == _MIN_FREE_KEY else line
+        for line in nixconf.nix_config(inherited).splitlines()
+    )
+
+
 def collect_garbage(expiry: str) -> int:
     """Run ``nix-collect-garbage --delete-older-than <expiry>`` with a lock bound.
 
     Returns the child's status, or 1 when a wait after the lock marker outlived
     its deadline and the child was stopped. Progress names the elapsed wait from
-    the lock marker until the child reports finding the collector roots.
+    the lock marker until the child reports finding the collector roots. The
+    child config sets ``min-free = 0`` so the explicit collector cannot trigger
+    another collection that holds the same lock.
     """
     # WHY the clamp: a negative deadline disables the bound, matching a zero.
     deadline = max(
@@ -85,11 +107,16 @@ def collect_garbage(expiry: str) -> int:
         ),
         on_expire=_expired,
     )
+    env = {
+        **os.environ,
+        "NIX_CONFIG": collect_garbage_config(os.environ.get("NIX_CONFIG")),
+    }
     try:
         completed = context.child(
             (binary, "--delete-older-than", expiry),
             display=stream.Display.LIVE,
-            label="gc",
+            label=GC.name,
+            env=env,
             merge=True,
             watch=watch,
             check=False,
@@ -111,14 +138,16 @@ def expire_generations(
     """Delete generations older than ``age`` and beyond the newest ``keep``.
 
     The intersection is two ``nix-env`` calls. A missing profile or a missing
-    ``nix-env`` is a skip with a line, never an error.
+    ``nix-env`` reports a no-op line, never an error.
     """
     if not profile.exists():
-        console.say(f"profile '{profile}' not found, skipping generation expiry")
+        console.say(f"profile '{profile}' is not present, generation expiry is a no-op")
         return 0
     nix_env = shutil.which("nix-env")
     if nix_env is None:
-        console.say(f"nix-env unavailable, skipping generation expiry for '{profile}'")
+        console.say(
+            f"nix-env unavailable, generation expiry for '{profile}' is a no-op"
+        )
         return 0
     if dry_run:
         hint = " (via sudo)" if sudo_prefix else ""
@@ -153,15 +182,15 @@ def duperemove(*, dry_run: bool) -> int:
     """Deduplicate ``/nix/store`` in blocks, on the hosts that can.
 
     Applicability is decided here and nowhere else: a non-Linux host, a host with
-    no ``/nix/store``, and a store on any filesystem but btrfs are all "not
-    applicable" and exit 0, so a macOS or tmpfs run never reports a false
-    failure. A btrfs store without an executable duperemove is the one real
-    error, because there the weekly pass is expected to deduplicate.
+    no ``/nix/store``, and a store on any filesystem but btrfs are all no-ops and
+    exit 0, so a macOS or tmpfs run never reports a false failure. A btrfs store
+    without an executable duperemove is the one real error, because there the
+    weekly pass is expected to deduplicate.
 
     WHY the filesystem comes from ``findmnt``: it reads the mount table the
     running host provides, and this process inherits the scheduler's PATH, so no
     second copy of the mountinfo grammar lives here. A probe that cannot run
-    reads as undeterminable and skips.
+    reads as undeterminable and is a no-op.
 
     WHY the hashfile: duperemove is incremental only through it, so a weekly run
     that reused nothing would rescan the whole store.
@@ -208,7 +237,7 @@ def _filesystem(path: Path) -> str:
             ("findmnt", "-n", "-o", "FSTYPE", "-T", str(path)),
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.PROTOCOL,
-            label="gc",
+            label=GC.name,
             check=False,
         )
     except OSError:

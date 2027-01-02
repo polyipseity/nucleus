@@ -21,13 +21,10 @@ from typing import cast
 from nucleus.core import jsonio, sops, stream, users
 from nucleus.core.jsonio import JSON
 from nucleus.core.progress import Progress
-from nucleus_apply import console, env, jellyfin_accounts, jellyfin_libraries
+from nucleus_apply import console, env, jellyfin_accounts, jellyfin_libraries, stages
 
 """Public API of this module."""
 __all__ = ("data_root", "password_reset", "pin_reader", "sync")
-
-"""The label every line this command writes carries."""
-_COMMAND = "jellyfin"
 
 """The client identity Jellyfin records for this host."""
 _AUTHORIZATION = (
@@ -85,7 +82,7 @@ def pin_reader(
             completed = stream.run(
                 (*sudo_prefix, "cat", str(path)),
                 display=stream.Display.HIDDEN,
-                label=_COMMAND,
+                label=stages.JELLYFIN.name,
                 reason=stream.HiddenReason.SECRET,
                 check=False,
                 report=report,
@@ -146,7 +143,10 @@ def sync(
         return
     sops = shutil.which("sops")
     if sops is None:
-        console.say("sops is not available, skipping sync", label=_COMMAND)
+        console.say(
+            "sops not found in PATH, install sops to sync Jellyfin",
+            label=stages.JELLYFIN.name,
+        )
         return
     records = _records(_registry(root))
     decrypt = _decryption(root, sops, report=report, stage=stage, progress=progress)
@@ -170,7 +170,7 @@ def sync(
             server, declared, credentials, wait=wait, reset=reset
         )
     except jellyfin_accounts.JellyfinError as error:
-        console.error(str(error), label=_COMMAND)
+        console.error(str(error), label=stages.JELLYFIN.name)
 
 
 def _registry(root: Path) -> Mapping[str, JSON]:
@@ -178,7 +178,9 @@ def _registry(root: Path) -> Mapping[str, JSON]:
     try:
         return users.assemble(root, env.host_name())
     except (users.RegistryError, OSError, ValueError) as error:
-        console.error(f"failed to read the user registry: {error}", label=_COMMAND)
+        console.error(
+            f"failed to read the user registry: {error}", label=stages.JELLYFIN.name
+        )
 
 
 def _records(registry: Mapping[str, JSON]) -> tuple[Mapping[str, JSON], ...]:
@@ -205,7 +207,7 @@ def _base_url(root: Path) -> str:
     if not isinstance(host, str) or not isinstance(port, int) or isinstance(port, bool):
         console.error(
             "services.json declares no jellyfin network.http host and port",
-            label=_COMMAND,
+            label=stages.JELLYFIN.name,
         )
     return f"http://{host}:{port}"
 

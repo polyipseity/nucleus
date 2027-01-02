@@ -14,6 +14,7 @@ from nucleus.core.output import Level
 __all__ = (
     "IntegrationError",
     "error",
+    "notice",
     "say",
     "warn",
 )
@@ -29,6 +30,11 @@ class IntegrationError(Exception):
 def say(message: str, *, label: str | None = None) -> None:
     """Write one unlevelled line to stdout."""
     _emit(message, level=None, label=label)
+
+
+def notice(message: str, *, label: str | None = None) -> None:
+    """Write one ``notice`` line to stdout and continue."""
+    _emit(message, level=Level.NOTICE, label=label)
 
 
 def warn(message: str, *, label: str | None = None) -> None:

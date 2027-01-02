@@ -12,7 +12,7 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import process, stream
-from nucleus_vm import cli, context, lifecycle, manifest, sizes
+from nucleus_vm import cli, console, context, lifecycle, manifest, sizes
 
 from .conftest import Tree, child, posix_double, running_probe
 
@@ -131,7 +131,7 @@ def test_start_refuses_an_unknown_vm(
 ) -> None:
     """A VM absent from the manifest is named before any tool runs."""
     assert _run(*_repo(tree), "start", "Ghost") == 1
-    assert capsys.readouterr().err == "vm: error: VM 'Ghost' not found in manifest\n"
+    assert capsys.readouterr().err == "VM: error: VM 'Ghost' not found in manifest\n"
 
 
 def test_start_without_a_name_repeats_the_usage(
@@ -156,8 +156,8 @@ def test_resize_grows_the_checked_disk(
     assert ("qemu-img", f"resize {disk} 2000") in tree.calls()
     out = capsys.readouterr().out.splitlines()
     assert out == [
-        "vm: resized 'NixOS' disk: 1000 -> 2000 bytes",
-        "vm: done",
+        "VM: resized 'NixOS' disk: 1000 -> 2000 bytes",
+        "VM: done",
     ]
 
 
@@ -295,7 +295,32 @@ def test_a_utm_guest_is_started_by_its_display_name(
         lambda argv, **_: (ran.append(tuple(argv)), _completed(tuple(argv)))[1],
     )
     lifecycle._start_macos(_context(tmp_path, vm), vm)
-    assert ran == [("utmctl", "start", "NixOS VM")]
+    assert ran == [(manifest.utmctl_path(), "start", "NixOS VM")]
+    assert capsys.readouterr().err == ""
+
+
+def test_every_utm_caller_shares_the_one_manifest_locator(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The manifest locator owns the default and the override lifecycle runs."""
+    monkeypatch.delenv("UTMCTL", raising=False)
+    assert manifest.utmctl_path() == "/Applications/UTM.app/Contents/MacOS/utmctl"
+    utmctl = tmp_path / "utmctl"
+    utmctl.write_text("", encoding="utf-8")
+    monkeypatch.setenv("UTMCTL", str(utmctl))
+    vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
+    ran: list[tuple[str, ...]] = []
+    monkeypatch.setattr(lifecycle.tools, "which", lambda name: True)
+    monkeypatch.setattr(
+        lifecycle.stream,
+        "run",
+        lambda argv, **_: (ran.append(tuple(argv)), _completed(tuple(argv)))[1],
+    )
+    lifecycle._start_macos(_context(tmp_path, vm), vm)
+    assert ran == [(str(utmctl), "start", "NixOS VM")]
+    assert ran == [(manifest.utmctl_path(), "start", "NixOS VM")]
     assert capsys.readouterr().err == ""
 
 
@@ -320,6 +345,25 @@ def test_a_failed_utm_start_opens_the_bundle_instead(
         lifecycle._start_macos(_context(tmp_path, vm), vm)
     assert ran == [("open", str(bundle))]
     assert "utmctl start failed for NixOS VM" in capsys.readouterr().err
+
+
+def test_a_utm_start_without_utmctl_or_a_bundle_names_the_resolved_path(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The failure names the resolved utmctl path and the absent bundle."""
+    monkeypatch.delenv("UTMCTL", raising=False)
+    vm = _manifest_entry(tmp_path, vm_id="nv", name="NixOS VM")
+    monkeypatch.setattr(lifecycle.tools, "which", lambda name: False)
+    with pytest.raises(console.VmError) as failure:
+        lifecycle._start_macos(_context(tmp_path, vm), vm)
+    expected = (
+        f"cannot start 'nv': utmctl is not available at {manifest.utmctl_path()} "
+        f"and there is no UTM bundle at {tmp_path / 'vms' / 'nv.utm'}"
+    )
+    assert str(failure.value) == expected
+    assert expected in capsys.readouterr().err
 
 
 def test_a_libvirt_start_opens_a_console_when_virt_viewer_exists(
@@ -480,7 +524,7 @@ def test_vm_lifecycle_streams_child_output(
         assert thread.is_alive()
         assert ready.exists()
         assert "lifecycle-marker" in output
-        assert "vm: running" not in error
+        assert "VM: running" not in error
         gate.write_text("release", encoding="utf-8")
     finally:
         if thread.is_alive():
@@ -491,12 +535,12 @@ def test_vm_lifecycle_streams_child_output(
     error += captured.err
     assert not thread.is_alive()
     assert errors == []
-    assert "vm: lifecycle-marker" in output
-    assert "vm: lifecycle-error" in error
+    assert "VM: lifecycle-marker" in output
+    assert "VM: lifecycle-error" in error
     assert observed
     assert observed[0][0] == ("virsh", "start", "nv")
     assert observed[0][1]["display"] is stream.Display.LIVE
-    assert observed[0][1]["label"] == "vm"
+    assert observed[0][1]["label"] == "VM"
     assert "must-not-appear" not in output
     assert "must-not-appear" not in error
     assert "VM started: nv" in output

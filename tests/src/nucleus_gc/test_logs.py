@@ -84,15 +84,34 @@ def test_the_defaults_are_read_strictly_through_the_shared_reader(
     assert len(calls) == 2
 
 
-def test_missing_registry_skips_the_step(
+def test_missing_registry_reports_a_no_op(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A checkout without the registry says so instead of guessing a path."""
+    """A checkout without the registry reports a no-op instead of guessing a path."""
     assert logs.rotate_and_expire(tmp_path, options.Options(), sudo_prefix=()) == 0
+    out = capsys.readouterr().out
+    assert out == "GC: services.json not found, log rotation is a no-op\n"
+    assert "skipping" not in out
+
+
+def test_unwritable_system_scope_as_root_reports_a_no_op(
+    checkout: Path,
+    calls: list[tuple[str, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Root without sudo leaves unwritable SYSTEM logs alone as a no-op."""
+    monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "user-logs"))
+    monkeypatch.setenv("NUCLEUS_SYSTEM_LOG_DIR", str(checkout / "system-logs"))
+    monkeypatch.setattr(logs.os, "access", lambda _path, _mode: False)
+    monkeypatch.setattr(context, "is_root", lambda: True)
+    assert logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=()) == 0
+    captured = capsys.readouterr()
     assert (
-        capsys.readouterr().out
-        == "gc: services.json not found, skipping log rotation\n"
-    )
+        f"system log dir '{checkout / 'system-logs'}' is not writable and sudo is "
+        "unavailable, system log rotation is a no-op"
+    ) in captured.err
+    assert "skipping" not in captured.out + captured.err
 
 
 def test_user_scope_rotates_and_expires(
@@ -266,7 +285,7 @@ def test_missing_schema_default_returns_failure(
     monkeypatch.setenv("NUCLEUS_LOG_DIR", str(checkout / "logs"))
     assert logs.rotate_and_expire(checkout, options.Options(), sudo_prefix=()) == 1
     captured = capsys.readouterr()
-    assert "gc: error: maxSize default unreadable" in captured.err
+    assert "GC: error: maxSize default unreadable" in captured.err
     # WHY no fallback line: the step fails instead of rotating at a guessed size.
     assert "using the built-in" not in captured.err
 

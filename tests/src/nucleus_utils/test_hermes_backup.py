@@ -40,9 +40,6 @@ _KEEP20_FILES = (
     "src/nucleus_macos/platform/launchd-agents.nix",
     "src/nucleus_nixos/platform/default.nix",
     "src/nucleus_windows/host/system/scheduler.dsc.yml",
-    "src/nucleus_macos/host/MANUAL.md",
-    "src/nucleus_nixos/host/MANUAL.md",
-    "src/nucleus_windows/host/MANUAL.md",
 )
 
 """Stale wording the keep-20 check rejects."""
@@ -106,7 +103,7 @@ def _restore_env(
 
 
 def test_quick_keep_20_is_stated_without_stale_retention_wording() -> None:
-    """The owner, platform comments, and host MANUALs state upstream keep 20."""
+    """The owner and platform comments state upstream keep 20."""
     for rel in _KEEP20_FILES:
         text = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert "keep 20" in text, f"{rel} does not document upstream keep 20"
@@ -201,8 +198,8 @@ def test_windows_manual_names_the_one_restore_implementation() -> None:
     assert "def run_restore" in owner, "the restore verb has no implementation"
 
 
-def test_config_yaml_is_a_writable_symlink_and_soul_is_not_seeded() -> None:
-    """Provisioning links both config files and leaves SOUL to Hermes."""
+def test_config_yaml_is_a_local_file_and_soul_is_not_seeded() -> None:
+    """Provisioning deploys both local config files and leaves SOUL to Hermes."""
     text = _MODULE.read_text(encoding="utf-8")
     required = (
         '"$HOME/.hermes/config.yaml"',
@@ -225,8 +222,9 @@ def test_config_yaml_is_a_writable_symlink_and_soul_is_not_seeded() -> None:
         None,
     )
     assert seed is not None, "no seedHermesUserConfig activation entry"
-    assert seed.count("symlinks seed-writable") == 2, (
-        "expected two writable-symlink seeds"
+    assert "hermesConfigShell" in seed, "seed does not run the config deployment block"
+    assert "symlinks seed-writable" not in seed, (
+        "the gateway cannot read a checkout symlink through iCloud Drive"
     )
     assert not missing, "missing provisioning: " + ", ".join(missing)
     assert '_seed_local "$HOME/.hermes/config.yaml"' not in text, (

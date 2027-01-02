@@ -429,7 +429,7 @@ def test_vm_build_and_sync_stream_output(
         assert not thread.is_alive()
         assert errors == []
         if streamed:
-            assert f"vm: {marker}" in output + error
+            assert f"VM: {marker}" in output + error
         else:
             assert marker not in output + error
         assert observed
@@ -440,7 +440,7 @@ def test_vm_build_and_sync_stream_output(
                 options["reason"] is stream.HiddenReason.PROTOCOL
                 for _, options in observed
             )
-        assert all(options["label"] == "vm" for _, options in observed)
+        assert all(options["label"] == "VM" for _, options in observed)
         assert "must-not-appear" not in output
         assert "must-not-appear" not in error
         return results, output, error, observed
@@ -450,11 +450,11 @@ def test_vm_build_and_sync_stream_output(
         "build-marker", lambda: build._tart_names(), streamed=False
     )
     assert built
-    assert "vm: running" not in build_error
+    assert "VM: running" not in build_error
     assert build_options[0][0] == ("tart", "list")
     synced, _, sync_error, sync_options = phase(
         "sync-marker", lambda: sync._virsh("list"), streamed=True
     )
     assert synced == [True]
-    assert "vm: running" not in sync_error
+    assert "VM: running" not in sync_error
     assert sync_options[0][0] == ("virsh", "list")

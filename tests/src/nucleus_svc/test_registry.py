@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from nucleus.core import jsonio
-from nucleus_svc import registry
+from nucleus.core import jsonio, process
+from nucleus_svc import console, registry
 
 """Public API of this test module (empty)."""
 __all__: tuple[str, ...] = ()
@@ -28,6 +28,7 @@ def _invoking_user(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the invoking user the fixture's own, so no real identity is read."""
     monkeypatch.delenv("SUDO_USER", raising=False)
     monkeypatch.delenv("SUDO_UID", raising=False)
+    monkeypatch.delenv("NUCLEUS_USERNAME", raising=False)
     monkeypatch.setattr(registry.context, "elevated", lambda: False)
     monkeypatch.setattr(registry.context, "uid", lambda: 501)
     monkeypatch.setattr(registry.context.getpass, "getuser", lambda: "tester")
@@ -399,9 +400,8 @@ def test_a_prefix_entry_resolves_its_instances_without_sudo_variables(
 def test_an_elevated_prefix_entry_names_the_unresolved_invoking_user(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An elevated run with no sudo pair reports it instead of probing root's domain."""
+    """An elevated run with no sudo pair fails instead of probing root's domain."""
     _checkout(tmp_path, mounts=_CLOUD_MOUNTS)
     _services(tmp_path, _cloud_drive_registry())
     monkeypatch.setattr(registry.context, "repository_root", lambda: tmp_path)
@@ -415,12 +415,51 @@ def test_an_elevated_prefix_entry_names_the_unresolved_invoking_user(
 
     monkeypatch.setattr(registry.supervisor.stream, "run", record)
 
+    with pytest.raises(console.SvcError) as raised:
+        registry.Registry.load("MacBook", sudo_prefix=()).resolve(("cloud-drive",))
+
+    assert str(raised.value) == (
+        "local.cloud-mount. — cannot resolve the invoking user while elevated, "
+        "run as that user or with sudo so SUDO_USER and SUDO_UID are set"
+    )
+    assert calls == []
+
+
+def test_an_elevated_prefix_entry_uses_the_explicit_target_user(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An elevated activation exports its target user, so mounts and probes resolve."""
+    _checkout(tmp_path, mounts=_CLOUD_MOUNTS)
+    _services(tmp_path, _cloud_drive_registry())
+    monkeypatch.setattr(registry.context, "repository_root", lambda: tmp_path)
+    monkeypatch.setattr(registry.context, "elevated", lambda: True)
+    monkeypatch.setenv("NUCLEUS_USERNAME", "tester")
+    monkeypatch.setattr(
+        registry.context, "_named_uid", lambda name: 501 if name == "tester" else None
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def run(argv: Sequence[str], **_options: object) -> process.Completed:
+        """Record the launchd listing probe and return one loaded mount."""
+        calls.append(tuple(argv))
+        return process.Completed(
+            argv=tuple(argv),
+            returncode=0,
+            stdout="PID\tStatus\tLabel\n1\t0\tlocal.cloud-mount.iCloud\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr(registry.supervisor.stream, "run", run)
+
     rows = registry.Registry.load("MacBook", sudo_prefix=()).resolve(("cloud-drive",))
 
-    assert calls == []
-    assert capsys.readouterr().err == (
-        "svc: error: local.cloud-mount. — cannot resolve the invoking user while "
-        "elevated, run as that user or with sudo so SUDO_USER and SUDO_UID are set\n"
-    )
-    assert [row.instance for row in rows] == ["cloud-drive"]
-    assert rows[0].row_class == "pseudo"
+    assert calls == [("launchctl", "asuser", "501", "launchctl", "list")]
+    assert [row.instance for row in rows] == [
+        "local.cloud-mount.iCloud",
+        "local.cloud-mount.OneDrive",
+        "local.cloud-mount.GoogleDrive",
+    ]
+    assert {row.row_class for row in rows} == {"live", "configured"}
+    assert capsys.readouterr().err == ""

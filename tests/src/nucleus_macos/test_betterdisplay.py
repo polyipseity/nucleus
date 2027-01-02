@@ -388,14 +388,50 @@ def _heartbeat(
     return script, successes
 
 
-def test_heartbeat_exits_when_the_app_is_not_running(
+def test_heartbeat_records_idle_once_when_the_app_is_absent(
     heartbeat_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The watchdog owns restart accounting, so the loop reports and leaves."""
+    """An absent app is idle, so one cycle records success and exits zero."""
     script, successes = _heartbeat(heartbeat_home, monkeypatch, [answer(("pgrep",), 1)])
-    assert heartbeat_betterdisplay.run(()) == 1
+    assert heartbeat_betterdisplay.run(("--once",)) == 0
     assert script.calls == [(betterdisplay.PGREP, "-x", "BetterDisplay")]
-    assert successes.instances == []
+    assert successes.instances == [heartbeat_betterdisplay.INSTANCE]
+
+
+def test_heartbeat_records_idle_once_and_keeps_polling(
+    heartbeat_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Idle cycles record one success and keep polling for the app to appear."""
+    _script, successes = _heartbeat(
+        heartbeat_home,
+        monkeypatch,
+        [answer(("pgrep",), 1), answer(("pgrep",), 1)],
+    )
+    sleeper = Sleeper()
+    monkeypatch.setattr(heartbeat_betterdisplay.time, "sleep", sleeper)
+    with pytest.raises(AssertionError, match="unexpected call"):
+        heartbeat_betterdisplay.run(())
+    assert sleeper.sleeps == [
+        heartbeat_betterdisplay.INTERVAL,
+        heartbeat_betterdisplay.INTERVAL,
+    ]
+    assert successes.instances == [heartbeat_betterdisplay.INSTANCE]
+
+
+def test_heartbeat_returns_one_when_a_running_app_disappears(
+    heartbeat_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An app that was running and is gone is lost, so the loop reports a crash."""
+    _script, successes = _heartbeat(
+        heartbeat_home,
+        monkeypatch,
+        [answer(("pgrep",)), _HEALTHY, answer(("pgrep",), 1)],
+    )
+    sleeper = Sleeper()
+    monkeypatch.setattr(heartbeat_betterdisplay.time, "sleep", sleeper)
+    assert heartbeat_betterdisplay.run(()) == 1
+    assert sleeper.sleeps == [heartbeat_betterdisplay.INTERVAL]
+    assert successes.instances == [heartbeat_betterdisplay.INSTANCE]
 
 
 def test_heartbeat_records_one_success_for_a_healthy_screen(
@@ -405,7 +441,7 @@ def test_heartbeat_records_one_success_for_a_healthy_screen(
     script, successes = _heartbeat(
         heartbeat_home,
         monkeypatch,
-        [answer(("pgrep",)), answer(("pgrep",)), _HEALTHY],
+        [answer(("pgrep",)), _HEALTHY],
     )
     assert heartbeat_betterdisplay.run(("--once",)) == 0
     assert len(_calls(script, "discard")) == 0
@@ -423,7 +459,6 @@ def test_heartbeat_reports_an_anomaly_once(
         heartbeat_home,
         monkeypatch,
         [
-            answer(("pgrep",)),
             answer(("pgrep",)),
             answer(("connected",), 0, "on,on,on,on\n"),
         ],
@@ -446,7 +481,6 @@ def test_heartbeat_converges_a_missing_screen(
         monkeypatch,
         [
             answer(("pgrep",)),
-            answer(("pgrep",)),
             answer(("connected",), 1, "Failed.\n"),
             _ONE_TAG,
             answer(("discard",)),
@@ -466,7 +500,6 @@ def test_heartbeat_exits_when_convergence_fails(
         heartbeat_home,
         monkeypatch,
         [
-            answer(("pgrep",)),
             answer(("pgrep",)),
             answer(("connected",), 1, "Failed.\n"),
             answer(("identifiers",), 1),
@@ -491,7 +524,7 @@ def test_heartbeat_writes_user_scope_store(
     heartbeat_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The heartbeat resolves the user-scoped row and writes the USER store."""
-    script = Script([answer(("pgrep",)), answer(("pgrep",)), _HEALTHY])
+    script = Script([answer(("pgrep",)), _HEALTHY])
     monkeypatch.setattr(_support, "run", script)
 
     assert heartbeat_betterdisplay.run(("--once",)) == 0

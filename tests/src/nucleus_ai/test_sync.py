@@ -1,4 +1,4 @@
-"""Tests for ``sync``: skip conditions, dry runs, pulls, removals, and digests."""
+"""Tests for ``sync``: disabled conditions, dry runs, pulls, removals, and digests."""
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -18,12 +18,12 @@ _LIST_HEADER = "NAME  ID  SIZE  MODIFIED\n"
 """The status a failed ``ollama list`` reports."""
 _LIST_FAILURE_STATUS = 1
 
-"""The pretty JSON document a skipped sync writes when the client is missing."""
-SKIPPED_NOT_FOUND = """{
+"""The pretty JSON document a disabled sync writes when the client is missing."""
+DISABLED_NOT_FOUND = """{
   "profile": "MacBook",
   "dry_run": false,
   "gc_only": false,
-  "status": "skipped",
+  "status": "disabled",
   "reason": "ollama-not-found",
   "pulled": [],
   "removed": []
@@ -105,7 +105,7 @@ def test_one_ai_sync_lists_the_models_once(
     assert listed[0]["display"] is stream.Display.HIDDEN
     assert listed[0]["reason"] is stream.HiddenReason.PROTOCOL
     assert capsys.readouterr().out == (
-        "ai: 2 models installed\nai: sync completed for MacBook\n"
+        "AI: 2 models installed\nAI: sync completed for MacBook\n"
     )
 
 
@@ -123,9 +123,9 @@ def test_a_dry_run_does_not_read_the_list_again(
     assert listed[0]["display"] is stream.Display.HIDDEN
     assert listed[0]["reason"] is stream.HiddenReason.PROTOCOL
     assert capsys.readouterr().out == (
-        "ai: 1 model installed\n"
-        "ai: [dry-run] would pull devstral-small-2:24b\n"
-        "ai: sync completed for MacBook, not actually running due to --dry-run\n"
+        "AI: 1 model installed\n"
+        "AI: [dry-run] would pull devstral-small-2:24b\n"
+        "AI: sync completed for MacBook, not actually running due to --dry-run\n"
     )
 
 
@@ -146,10 +146,10 @@ def test_a_pulling_sync_confirms_the_pull_with_one_more_read(
         for options in listed
     )
     assert capsys.readouterr().out == (
-        "ai: 1 model installed\n"
-        "ai: pulling devstral-small-2:24b\n"
-        "ai: pulled devstral-small-2:24b\n"
-        "ai: sync completed for MacBook\n"
+        "AI: 1 model installed\n"
+        "AI: pulling devstral-small-2:24b\n"
+        "AI: pulled devstral-small-2:24b\n"
+        "AI: sync completed for MacBook\n"
     )
 
 
@@ -168,16 +168,16 @@ def test_a_host_with_no_models_pulls_them(
         ("ollama", "pull", "qwen2.5:1.5b"),
     ]
     assert capsys.readouterr().out == (
-        "ai: 0 models installed\n"
-        "ai: pulling devstral-small-2:24b\n"
-        "ai: pulling qwen2.5:1.5b\n"
-        "ai: pulled devstral-small-2:24b\n"
-        "ai: pulled qwen2.5:1.5b\n"
-        "ai: sync completed for MacBook\n"
+        "AI: 0 models installed\n"
+        "AI: pulling devstral-small-2:24b\n"
+        "AI: pulling qwen2.5:1.5b\n"
+        "AI: pulled devstral-small-2:24b\n"
+        "AI: pulled qwen2.5:1.5b\n"
+        "AI: sync completed for MacBook\n"
     )
 
 
-def test_a_missing_client_is_a_skip(
+def test_a_missing_client_disables_sync(
     invoke: Callable[[list[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -186,34 +186,34 @@ def test_a_missing_client_is_a_skip(
     FakeOllama(available=False).install(monkeypatch)
     assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
-    assert captured.out == "ai: ollama not found, so skipping sync\n"
+    assert captured.out == "AI: ollama not found, so model sync is disabled\n"
     assert captured.err == ""
 
 
-def test_the_json_skip_document_names_the_reason(
+def test_the_json_disabled_document_names_the_reason(
     invoke: Callable[[list[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``--json`` replaces the skip line with the versioned document."""
+    """``--json`` replaces the disabled line with the versioned document."""
     FakeOllama(available=False).install(monkeypatch)
     assert invoke(["sync", "--json"]) == 0
-    assert capsys.readouterr().out == SKIPPED_NOT_FOUND
+    assert capsys.readouterr().out == DISABLED_NOT_FOUND
 
 
-def test_an_unreachable_server_is_a_skip_after_the_wait(
+def test_an_unreachable_server_disables_sync_after_the_wait(
     invoke: Callable[[list[str]], int],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A zero timeout reports the wait it skipped and succeeds."""
+    """A zero timeout reports the wait and disables the sync."""
     monkeypatch.setenv("NUCLEUS_AI_SYNC_TIMEOUT", "0")
     FakeOllama().install(monkeypatch)
     _script_installed(monkeypatch, None)
     assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
-        "ai: ollama server unavailable after waiting 0s, so skipping sync\n"
+        "AI: ollama server unavailable after waiting 0s, so model sync is disabled\n"
     )
 
 
@@ -232,9 +232,9 @@ def test_a_cold_server_is_waited_for(
     assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
-        "ai: waiting up to 2s for ollama server readiness...\n"
-        "ai: 2 models installed\n"
-        "ai: sync completed for MacBook\n"
+        "AI: waiting up to 2s for ollama server readiness...\n"
+        "AI: 2 models installed\n"
+        "AI: sync completed for MacBook\n"
     )
     assert slept == [1]
 
@@ -250,10 +250,10 @@ def test_dry_run_reports_planned_pulls_and_removals(
     assert invoke(["sync", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
-        "ai: 2 models installed\n"
-        "ai: [dry-run] would pull devstral-small-2:24b\n"
-        "ai: [dry-run] would remove orphan:llama\n"
-        "ai: sync completed for MacBook, not actually running due to --dry-run\n"
+        "AI: 2 models installed\n"
+        "AI: [dry-run] would pull devstral-small-2:24b\n"
+        "AI: [dry-run] would remove orphan:llama\n"
+        "AI: sync completed for MacBook, not actually running due to --dry-run\n"
     )
     assert fake.pulls == []
     assert fake.removals == []
@@ -270,9 +270,9 @@ def test_gc_only_skips_every_pull(
     assert invoke(["sync", "--gc-only", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
-        "ai: 2 models installed\n"
-        "ai: [dry-run] would remove orphan:llama\n"
-        "ai: sync completed for MacBook, not actually running due to "
+        "AI: 2 models installed\n"
+        "AI: [dry-run] would remove orphan:llama\n"
+        "AI: sync completed for MacBook, not actually running due to "
         "--dry-run, gc-only mode, no pulls\n"
     )
     assert fake.pulls == []
@@ -289,9 +289,9 @@ def test_no_gc_only_cancels_gc_only(
     assert invoke(["sync", "--gc-only", "--no-gc-only", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
-        "ai: 1 model installed\n"
-        "ai: [dry-run] would pull devstral-small-2:24b\n"
-        "ai: sync completed for MacBook, not actually running due to --dry-run\n"
+        "AI: 1 model installed\n"
+        "AI: [dry-run] would pull devstral-small-2:24b\n"
+        "AI: sync completed for MacBook, not actually running due to --dry-run\n"
     )
 
 
@@ -319,11 +319,11 @@ def test_a_pull_is_verified_against_the_lockfile(
     assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
-        "ai: 1 model installed\n"
-        "ai: pulling devstral-small-2:24b\n"
-        "ai: pulled devstral-small-2:24b\n"
-        "ai: digest verified for devstral-small-2:24b\n"
-        "ai: sync completed for MacBook\n"
+        "AI: 1 model installed\n"
+        "AI: pulling devstral-small-2:24b\n"
+        "AI: pulled devstral-small-2:24b\n"
+        "AI: digest verified for devstral-small-2:24b\n"
+        "AI: sync completed for MacBook\n"
     )
     assert fake.pulls == ["devstral-small-2:24b"]
 
@@ -351,9 +351,9 @@ def test_a_digest_mismatch_is_a_warning(
     fake.install(monkeypatch)
     assert invoke(["sync"]) == 0
     captured = capsys.readouterr()
-    assert captured.out.endswith("ai: sync completed for MacBook\n")
+    assert captured.out.endswith("AI: sync completed for MacBook\n")
     assert captured.err == (
-        "ai: warning: digest mismatch for devstral-small-2:24b, "
+        "AI: warning: digest mismatch for devstral-small-2:24b, "
         "expected sha256:a, got sha256:b\n"
     )
 
@@ -368,9 +368,9 @@ def test_a_pull_that_installs_nothing_fails(
     fake.install(monkeypatch)
     assert invoke(["sync"]) == 1
     captured = capsys.readouterr()
-    assert captured.out == ("ai: 1 model installed\nai: pulling devstral-small-2:24b\n")
+    assert captured.out == ("AI: 1 model installed\nAI: pulling devstral-small-2:24b\n")
     assert captured.err == (
-        "ai: error: devstral-small-2:24b was pulled but is not in 'ollama list'\n"
+        "AI: error: devstral-small-2:24b was pulled but is not in 'ollama list'\n"
     )
 
 
@@ -393,9 +393,9 @@ def test_a_confirmation_probe_that_answers_nothing_fails(
     )
     assert invoke(["sync"]) == 1
     captured = capsys.readouterr()
-    assert captured.out == ("ai: 1 model installed\nai: pulling devstral-small-2:24b\n")
+    assert captured.out == ("AI: 1 model installed\nAI: pulling devstral-small-2:24b\n")
     assert captured.err == (
-        "ai: error: devstral-small-2:24b was pulled but is not in 'ollama list'\n"
+        "AI: error: devstral-small-2:24b was pulled but is not in 'ollama list'\n"
     )
     assert slept == []
 
@@ -411,7 +411,7 @@ def test_a_failed_pull_propagates_its_status(
     assert invoke(["sync"]) == 7
     captured = capsys.readouterr()
     assert captured.err == (
-        "ai: error: ollama pull devstral-small-2:24b exited with status 7\n"
+        "AI: error: ollama pull devstral-small-2:24b exited with status 7\n"
     )
 
 
@@ -428,7 +428,7 @@ def test_a_failed_removal_propagates_its_status(
     fake.install(monkeypatch)
     assert invoke(["sync"]) == 3
     captured = capsys.readouterr()
-    assert captured.err == "ai: error: ollama rm orphan:llama exited with status 3\n"
+    assert captured.err == "AI: error: ollama rm orphan:llama exited with status 3\n"
 
 
 def test_the_profile_flag_overrides_the_host(
@@ -442,9 +442,9 @@ def test_the_profile_flag_overrides_the_host(
     assert invoke(["sync", "--ollama-profile", "NixOS", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert captured.out == (
-        "ai: 0 models installed\n"
-        "ai: [dry-run] would pull qwen2.5:1.5b\n"
-        "ai: sync completed for NixOS, not actually running due to --dry-run\n"
+        "AI: 0 models installed\n"
+        "AI: [dry-run] would pull qwen2.5:1.5b\n"
+        "AI: sync completed for NixOS, not actually running due to --dry-run\n"
     )
 
 
@@ -470,7 +470,7 @@ def test_the_environment_selects_the_profile(
     fake = FakeOllama(installed_models=())
     fake.install(monkeypatch)
     assert invoke(["sync", "--dry-run"]) == 0
-    assert "ai: sync completed for Windows" in capsys.readouterr().out
+    assert "AI: sync completed for Windows" in capsys.readouterr().out
 
 
 def test_the_completed_json_document_lists_what_would_change(
@@ -520,7 +520,7 @@ def test_an_undeclared_profile_is_an_error(
     assert invoke(["sync", "--ollama-profile", "Bogus"]) == 1
     assert fake.pulls == []
     expected = (
-        f"ai: error: profile 'Bogus' is not declared in "
+        f"AI: error: profile 'Bogus' is not declared in "
         f"{checkout / 'src/nucleus_ai/configs/ollama/models.json'}\n"
     )
     assert capsys.readouterr().err == expected

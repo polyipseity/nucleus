@@ -84,8 +84,9 @@ in
 
     (lib.optionalAttrs hasLaunchdDaemonsOption (
       let
-        # Shared GC entry points, so every host names the same three commands.
+        # Shared GC entry points, so every host names the same scheduled commands.
         inherit (import ../../nucleus_gc/gc-activations.nix { inherit nucleusApps; })
+          gcWeekly
           logGcSystem
           nixStoreGc
           ;
@@ -159,18 +160,21 @@ in
           serviceConfig = {
             Label = "local.gc-weekly";
             ProgramArguments = [
-              "${nucleusApps.nucleus}/bin/nucleus"
-              "gc"
+              "/bin/sh"
+              "-c"
+              "exec ${gcWeekly}"
             ];
             EnvironmentVariables = {
               NUCLEUS_NONINTERACTIVE = "1";
               NUCLEUS_GC_EXPIRY = config.modules.gc.expiry;
-              NUCLEUS_LOG_EXPIRY = config.nucleus.logging.rotation.expiry;
               NUCLEUS_GC_GENERATIONS_KEEP = toString config.modules.gc.generationsKeep;
               NUCLEUS_USERNAME = username;
             };
             RunAtLoad = false;
-            StartInterval = 86400;
+            # WHY StartInterval: the weekly sweep runs every seven days because
+            # StartCalendarInterval does not fire on this system; see
+            # log-gc-system above.
+            StartInterval = 7 * 24 * 60 * 60;
           };
         };
       }

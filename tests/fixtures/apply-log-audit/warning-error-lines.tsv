@@ -1,0 +1,35 @@
+22	pre-build: evaluation warning: stdenv.isDarwin is deprecated, use stdenv.hostPlatform.isDarwin instead
+23	pre-build: evaluation warning: stdenv.isLinux is deprecated, use stdenv.hostPlatform.isLinux instead
+28	pre-build: warning: Using 'builtins.derivation' to create a derivation named 'activation-script' that references the store path '/nix/store/zm8fr8jnfhj3iq9ssihgxfs51328hjfh-source' without a proper context. The resulting derivation will not have a correct store reference, so this is unreliable and may stop working in the future.
+30	pre-build: warning: SQLite database '/nix/var/nix/db/db.sqlite' is busy
+174	switch configuration: evaluation warning: stdenv.isDarwin is deprecated, use stdenv.hostPlatform.isDarwin instead
+175	switch configuration: evaluation warning: stdenv.isLinux is deprecated, use stdenv.hostPlatform.isLinux instead
+177	switch configuration: warning: Using 'builtins.derivation' to create a derivation named 'activation-script' that references the store path '/nix/store/zm8fr8jnfhj3iq9ssihgxfs51328hjfh-source' without a proper context. The resulting derivation will not have a correct store reference, so this is unreliable and may stop working in the future.
+326	switch configuration: menu-bar: warning: 7 manual menu bar entries need setting: MiddleClick, Parsec, RimSort, Steam, Telegram, WeChat, WhatsApp
+336	switch configuration: autostart: warning: Chrome Remote Desktop Host: Not a system extension. Grant Accessibility and Screen Recording in System Settings → Privacy & Security, see MANUAL.md.
+373	switch configuration: svc: error: local.cloud-mount. — cannot resolve the invoking user while elevated, run as that user or with sudo so SUDO_USER and SUDO_UID are set
+374	switch configuration: svc: warning: betterdisplay-heartbeat — inactive, state=exited, exit=1, check 'nucleus svc status betterdisplay-heartbeat'
+376	switch configuration: svc: warning: hermes-agent — inactive, state=exited, exit=78: EX_CONFIG, check 'nucleus svc status hermes-agent'
+377	switch configuration: svc: warning: service-watchdog-user — inactive, state=exited, exit=1, check 'nucleus svc status service-watchdog-user'
+436	switch configuration: ntfs-3g: configure.ac:189: warning: The macro 'AC_GNU_SOURCE' is obsolete.
+440	switch configuration: ntfs-3g: configure.ac:438: warning: The macro 'AC_HEADER_STDC' is obsolete.
+756	switch configuration: ntfs-3g: collate.c:230:16: warning: taking address of packed member 'file_name' of class or structure 'FILE_NAME_ATTR' may result in an unaligned pointer value [-Waddress-of-packed-member]
+759	switch configuration: ntfs-3g: collate.c:232:16: warning: taking address of packed member 'file_name' of class or structure 'FILE_NAME_ATTR' may result in an unaligned pointer value [-Waddress-of-packed-member]
+762	switch configuration: ntfs-3g: attrib.c:1557:8: warning: variable 'n' set but not used [-Wunused-but-set-variable]
+765	switch configuration: ntfs-3g: attrib.c:1628:9: warning: variable 'n' set but not used [-Wunused-but-set-variable]
+807	switch configuration: ntfs-3g: dir.c:334:17: warning: taking address of packed member 'file_name' of class or structure 'FILE_NAME_ATTR' may result in an unaligned pointer value [-Waddress-of-packed-member]
+810	switch configuration: ntfs-3g: dir.c:455:17: warning: taking address of packed member 'file_name' of class or structure 'FILE_NAME_ATTR' may result in an unaligned pointer value [-Waddress-of-packed-member]
+813	switch configuration: ntfs-3g: ea.c:90:20: warning: variable 'dummy' is uninitialized when passed as a const pointer argument here [-Wuninitialized-const-pointer]
+822	switch configuration: ntfs-3g: ioctl.c:412:2: warning: Trimming not supported : FITRIM or BLKDISCARD not defined [-W#warnings]
+863	switch configuration: ntfs-3g: object_id.c:401:23: warning: variable 'dummy' is uninitialized when passed as a const pointer argument here [-Wuninitialized-const-pointer]
+872	switch configuration: ntfs-3g: reparse.c:1219:22: warning: variable 'dummy' is uninitialized when passed as a const pointer argument here [-Wuninitialized-const-pointer]
+883	switch configuration: ntfs-3g: unistr.c:432:31: warning: taking address of packed member 'file_name' of class or structure 'FILE_NAME_ATTR' may result in an unaligned pointer value [-Waddress-of-packed-member]
+928	switch configuration: ntfs-3g: utils.c:914:20: warning: variable 'col' set but not used [-Wunused-but-set-variable]
+950	switch configuration: ntfs-3g: utils.c:914:20: warning: variable 'col' set but not used [-Wunused-but-set-variable]
+991	switch configuration: ntfs-3g: ntfs-3g.c:2148:7: warning: variable 'ni' is used uninitialized whenever 'if' condition is true [-Wsometimes-uninitialized]
+1033	switch configuration: ntfs-3g: ntfs-3g.c:4301:7: warning: 'daemon' is deprecated: first deprecated in macOS 10.5 - Use posix_spawn APIs instead. [-Wdeprecated-declarations]
+1045	switch configuration: ntfs-3g: lowntfs-3g.c:4573:7: warning: 'daemon' is deprecated: first deprecated in macOS 10.5 - Use posix_spawn APIs instead. [-Wdeprecated-declarations]
+1774	tool caches: error: failed to clear bun install cache at '$HOME/.bun/install/cache', 1 of 330 entries not confirmed removed, remaining: .DS_Store
+1785	sccache: error: failed to clear sccache cache at '$HOME/Library/Caches/Mozilla.sccache', 1 of 18 entries not confirmed removed, remaining: .DS_Store
+1795	gc: error: failed steps: tool caches, sccache
+1899	apply: error: post-apply: failed at gc, log: $HOME/Library/Application Support/nucleus/logs/apply-20270101T234009Z.log

@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from nucleus.core import stream
+from nucleus.core.identity import GC
 from nucleus_gc import console, context, deletion
 
 """Public API of this module."""
@@ -119,7 +120,7 @@ def _clean_repository(repo: Path, *, dry_run: bool) -> int:
         context.child(
             ("git", "gc", "--auto"),
             display=stream.Display.LIVE,
-            label="gc",
+            label=GC.name,
             cwd=repo,
             check=False,
         )
@@ -134,7 +135,7 @@ def _drop_original_refs(repo: Path, *, dry_run: bool) -> int:
         ("git", "for-each-ref", "--format=%(refname)", _ORIGINAL_REFS),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.PROTOCOL,
-        label="gc",
+        label=GC.name,
         cwd=repo,
         check=False,
     )
@@ -150,7 +151,7 @@ def _drop_original_refs(repo: Path, *, dry_run: bool) -> int:
             context.child(
                 ("git", "update-ref", "-d", ref),
                 display=stream.Display.LIVE,
-                label="gc",
+                label=GC.name,
                 cwd=repo,
                 check=False,
             )

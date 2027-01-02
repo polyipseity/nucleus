@@ -7,6 +7,11 @@
 # same commit that bumps the `nixpkgs` pin far enough to satisfy its removal
 # condition. This file and the mechanism stay in the tree even when empty.
 
+# sccache: pinned nixpkgs version 0.18.0
+# The pinned nixpkgs `pkgs/by-name/sc/sccache/package.nix` provides the version POSIX
+# provisions, so no override is needed. The GC stop-server text match covers this
+# version and the 0.19.0 Windows WinGet pin.
+
 # TEMPORARY OVERRIDES
 # Each entry pins one package attribute because the pinned nixpkgs cannot
 # supply the version or behavior we need. Every entry states its reason, its

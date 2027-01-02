@@ -11,6 +11,7 @@ import time
 from collections.abc import Sequence
 
 from nucleus.core import stream
+from nucleus.core.identity import SVC
 from nucleus_svc import console, timing
 
 """Public API of this module."""
@@ -46,7 +47,7 @@ def state(
             completed = stream.run(
                 ("mount",),
                 display=stream.Display.LIVE,
-                label="svc",
+                label=SVC.name,
                 timeout=bound,
                 check=False,
                 out=sys.stderr,
@@ -56,7 +57,7 @@ def state(
             completed = stream.run(
                 ("mount",),
                 display=stream.Display.HIDDEN,
-                label="svc",
+                label=SVC.name,
                 reason=stream.HiddenReason.BACKGROUND,
                 timeout=bound,
                 check=False,
@@ -172,7 +173,7 @@ def remount_until(
             completed = stream.run(
                 (*prefix, "launchctl", "print", target),
                 display=stream.Display.LIVE,
-                label="svc",
+                label=SVC.name,
                 out=sys.stderr,
                 err=sys.stderr,
                 check=False,
@@ -181,7 +182,7 @@ def remount_until(
                 stream.run(
                     (*prefix, "launchctl", "kickstart", "-k", target),
                     display=stream.Display.LIVE,
-                    label="svc",
+                    label=SVC.name,
                     out=sys.stderr,
                     err=sys.stderr,
                     check=False,

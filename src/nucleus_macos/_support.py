@@ -3,7 +3,8 @@
 Every step lives in its own module and exposes ``run(argv) -> int``. The host
 entry point calls the package with ``python -m nucleus_macos <module>``, so this
 file owns the macOS-specific helpers; the shared process runner and F1 output
-grammar come from ``nucleus.core.activation``; :func:`capture` keeps iCloud xattr children hidden.
+grammar come from ``nucleus.core.activation``; :func:`capture` keeps probe
+children hidden from the run log.
 """
 
 import os
@@ -88,9 +89,6 @@ ACTIVATE_SETTINGS = (
     "/Resources/activateSettings"
 )
 
-"""The terminal label for hidden iCloud xattr children."""
-_ICLOUD_LABEL = "iCloud"
-
 
 @dataclass(frozen=True)
 class ConsoleUser:
@@ -102,12 +100,11 @@ class ConsoleUser:
 
 def capture(argv: Sequence[str], *, label: str | None = None) -> process.Completed:
     """Run one probe child hidden and return its captured output."""
-    return stream.run(
+    return run(
         argv,
+        label=label,
         display=stream.Display.HIDDEN,
-        reason=stream.HiddenReason.BACKGROUND,
-        label=label or _ICLOUD_LABEL,
-        check=False,
+        reason=stream.HiddenReason.PROTOCOL,
     )
 
 
@@ -119,14 +116,14 @@ def console_user() -> ConsoleUser | None:
     ordering. A root-owned or missing device means no session is attached.
     """
     try:
-        owned = run(("/usr/bin/stat", "-f%u", "/dev/console"))
+        owned = capture(("/usr/bin/stat", "-f%u", "/dev/console"))
     except OSError:
         return None
     uid = owned.stdout.strip()
     if owned.returncode != 0 or not uid or uid == "0":
         return None
     try:
-        named = run(("/usr/bin/id", "-un", uid))
+        named = capture(("/usr/bin/id", "-un", uid))
     except OSError:
         return None
     name = named.stdout.strip()

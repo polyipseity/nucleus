@@ -22,7 +22,7 @@ resources:
               $RepoRoot = '__NUCLEUS_REPO_ROOT__'
               . (Join-Path $RepoRoot 'src\nucleus_utils\shell\python-handover.ps1')
               $env:NUCLEUS_NONINTERACTIVE = '1'
-              Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' -RepoRoot $RepoRoot -Arguments @()
+              Invoke-NucleusPythonHandover -Command 'gc' -Module 'nucleus_gc' -RepoRoot $RepoRoot -Arguments @('--no-system-gc', '--no-nix-gc', '--no-log-gc', '--no-sccache-gc')
             Trigger: Weekly
             DaysOfWeek: Sunday
             AtTime: 12:00

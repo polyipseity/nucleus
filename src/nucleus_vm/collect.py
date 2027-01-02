@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus.core import stream
+from nucleus.core.identity import VM
 from nucleus_vm import console, context, deletion, manifest, tools
 from nucleus_vm.options import Options
 
@@ -27,7 +28,7 @@ _PROVISION_MARKER = ".vm-provision-sha256"
 _UTM_APP = Path("/Applications/UTM.app")
 
 """The label every VM child line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 
 def run(options: Options) -> int:

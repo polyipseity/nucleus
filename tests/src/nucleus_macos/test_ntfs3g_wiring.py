@@ -33,15 +33,42 @@ def test_the_build_tools_provide_gm4_gnused_and_gnugrep() -> None:
     assert {"gnum4", "gnugrep", "gnused"} <= tools
 
 
-def test_the_gnu_tool_paths_reach_the_build_environment_and_fingerprint() -> None:
-    """M4, SED, and GREP name the store tools and gate a rebuild when they change."""
+def test_the_gnu_tool_paths_reach_the_build_environment_only() -> None:
+    """M4, SED, and GREP name store tools for the build environment, not the fingerprint."""
     text = _NTFS3G_NIX.read_text(encoding="utf-8")
 
     assert 'm4 = "${pkgs.gnum4}/bin/m4";' in text
     assert 'sed = "${pkgs.gnused}/bin/sed";' in text
     assert 'grep = "${pkgs.gnugrep}/bin/grep";' in text
-    assert "      m4\n      sed\n      grep\n      clangBin" in text
     assert (
         "            m4\n            sed\n            grep\n            cppFlags"
         in text
     )
+    assert "buildFingerprint" not in text
+    assert "buildModulePath" not in text
+
+
+def test_the_nix_expression_exports_the_stable_semantic_inputs() -> None:
+    """The fingerprint inputs are source identity, SDK identity, flags, and patches."""
+    text = _NTFS3G_NIX.read_text(encoding="utf-8")
+
+    assert 'sourceRevision = "f0e5cb0274e30334dd03aefb4fd5a14c239e6756";' in text
+    assert 'sourceHash = "sha256-35c5H2q1/YsKiyFXC/nd5Ax3fngpcGL0J1TkX2Vk+5M=";' in text
+    assert "rev = sourceRevision;" in text
+    assert "hash = sourceHash;" in text
+    assert "sdkIdentity = pkgs.apple-sdk_27.name;" in text
+    assert (
+        "            sdkIdentity\n            sourceHash\n            sourceRevision\n"
+        in text
+    )
+    assert "builtins.hashString" not in text
+    assert "ntfs3gSrc.outPath" not in text
+
+
+def test_the_impure_fuse_t_link_why_comment_remains() -> None:
+    """The fork links fuse-t outside the store, so its WHY comment stays."""
+    text = _NTFS3G_NIX.read_text(encoding="utf-8")
+
+    assert "the fork links" in text
+    assert "impure dependency" in text
+    assert "patches/ntfs-3g-fuse-provider.patch" in text

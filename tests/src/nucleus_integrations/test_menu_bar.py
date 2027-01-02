@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from nucleus.core import jsonio, stream
-from nucleus_integrations import menu_bar
+from nucleus_integrations import console, menu_bar
 
 """Public API of this test module (empty)."""
 __all__ = ()
@@ -167,12 +167,15 @@ def test_manual_menu_bar_entries_print_one_line(
     )
 
     assert menu_bar.run(("apply",), root=root) == 0
-    lines = [line for line in capsys.readouterr().err.splitlines() if "manual" in line]
+    captured = capsys.readouterr()
+    lines = [line for line in captured.out.splitlines() if "manual" in line]
     assert len(lines) == 1
     assert lines[0].endswith(
-        "3 manual menu bar entries need setting: Hand, Parsec, WeChat"
+        "[notice] 3 manual menu bar entries need setting: Hand, Parsec, WeChat"
     )
     assert "(" not in lines[0] and ";" not in lines[0]
+    assert "[warning]" not in captured.out + captured.err
+    assert captured.err == ""
 
 
 def test_a_single_manual_menu_bar_entry_reads_as_one_entry(
@@ -185,9 +188,26 @@ def test_a_single_manual_menu_bar_entry_reads_as_one_entry(
     root = _registry(tmp_path, {"Hand": _manual_entry("Hand")})
 
     assert menu_bar.run(("apply",), root=root) == 0
-    assert capsys.readouterr().err.endswith(
-        "1 manual menu bar entry needs setting: Hand\n"
+    captured = capsys.readouterr()
+    assert captured.out.endswith(
+        "[notice] 1 manual menu bar entry needs setting: Hand\n"
     )
+    assert captured.err == ""
+
+
+def test_a_genuine_menu_bar_failure_stays_an_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A registry that cannot be read is still an error, never a notice."""
+    monkeypatch.setenv("NUCLEUS_HOST", "MacBook")
+
+    with pytest.raises(console.IntegrationError):
+        menu_bar.run(("apply",), root=tmp_path / "missing")
+    captured = capsys.readouterr()
+    assert captured.err.startswith("menu-bar: error: ")
+    assert captured.out == ""
 
 
 def test_verify_reports_drift_only_when_a_value_is_readable(

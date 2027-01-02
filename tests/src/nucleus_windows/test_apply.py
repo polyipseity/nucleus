@@ -11,11 +11,13 @@ import pytest
 
 from nucleus import Invocation
 from nucleus.core import cli as core_cli
-from nucleus.core import logs_settings, process, stream, sudo
+from nucleus.core import frames, logs_settings, process, stream, sudo
+from nucleus.core.identity import Identity
 from nucleus.core.jsonio import JSON
+from nucleus.core.progress import Progress
 from nucleus.dsc import apply as dsc_apply
 from nucleus.dsc import document as dsc_document
-from nucleus_apply import console, runlog
+from nucleus_apply import console, runlog, stages
 from nucleus_windows import apply as apply_module
 from nucleus_windows import user_registry
 
@@ -313,6 +315,26 @@ def _scheduler_actions(loaded: dsc_document.DscDocument) -> tuple[str, ...]:
     return tuple(actions)
 
 
+def _scheduler_tasks(loaded: dsc_document.DscDocument) -> dict[str, str]:
+    """Return each TaskScheduler ``Action`` keyed by its ``TaskName``."""
+    tasks: dict[str, str] = {}
+    for resource in loaded.resources:
+        nested = resource.properties.get("resources")
+        if not isinstance(nested, list):
+            continue
+        for raw in cast("list[JSON]", nested):
+            item = cast("Mapping[str, JSON]", raw)
+            properties = item.get("properties")
+            if not isinstance(properties, Mapping):
+                continue
+            fields = cast("Mapping[str, JSON]", properties)
+            name = fields.get("TaskName")
+            action = fields.get("Action")
+            if isinstance(name, str) and isinstance(action, str):
+                tasks[name] = action
+    return tasks
+
+
 def test_every_scheduled_task_embeds_the_checkout_root(tmp_path: Path) -> None:
     """The applied scheduler documents carry the concrete root, not the env var."""
     host = _ROOT / "src" / "nucleus_windows" / "host"
@@ -380,6 +402,29 @@ def test_every_scheduler_handover_sets_strict_mode(tmp_path: Path) -> None:
         assert "Invoke-NucleusPythonHandover" in action
         assert env_line in action
         assert action.index(env_line) < action.index("Invoke-NucleusPythonHandover")
+
+
+def test_weekly_gc_task_disables_every_daily_owned_slice(tmp_path: Path) -> None:
+    """The Windows weekly sweep leaves the daily-owned GC slices to their tasks."""
+    source = _ROOT / "src" / "nucleus_windows" / "host" / "system" / "scheduler.dsc.yml"
+    resolved = dsc_apply.apply_configuration(
+        source,
+        repo_root=r"C:\repo",
+        user_root=_PRIMARY_USER_ROOT,
+        temp_dir=tmp_path,
+        run=False,
+    )
+    weekly = _scheduler_tasks(dsc_document.load(resolved))["gc-weekly"]
+    assert "Invoke-NucleusPythonHandover -Command 'gc'" in weekly
+    arguments = re.search(r"-Arguments @\(([^)]*)\)", weekly)
+    assert arguments is not None
+    flags = set(re.findall(r"'([^']+)'", arguments.group(1)))
+    assert flags == {
+        "--no-system-gc",
+        "--no-nix-gc",
+        "--no-log-gc",
+        "--no-sccache-gc",
+    }
 
 
 def test_nested_powershell_commands_escape_their_literals(tmp_path: Path) -> None:
@@ -568,7 +613,11 @@ def test_preflight_reports_system_drive_space_errors_as_apply_errors(
     (
         ((("user", "alice"),), "users", ("alice",)),
         ((("min-free-bytes", "123"),), "min_free_bytes", "123"),
-        ((("verbose", True),), "verbose", ("pre-apply", "apply", "post-apply")),
+        (
+            (("verbose", True),),
+            "verbose",
+            ("pre-apply", "apply", "post-apply", "manual"),
+        ),
         (
             (("verbose", "pre-apply"), ("verbose", "apply")),
             "verbose",
@@ -632,16 +681,16 @@ def test_verbose_and_min_free_options_parse() -> None:
     """The Windows apply accepts --verbose, its stage list, and --min-free-bytes."""
     options = apply_module._options(("--verbose", "--min-free-bytes", "007"))
     assert options is not None
-    assert options.verbose == ("pre-apply", "apply", "post-apply")
+    assert options.verbose == ("pre-apply", "apply", "post-apply", "manual")
     assert options.min_free_bytes == "7"
     selected = apply_module._options(("--verbose=pre-apply,apply",))
     assert selected is not None
     assert selected.verbose == ("pre-apply", "apply")
 
 
-def test_windows_apply_publishes_the_three_phases_in_order() -> None:
-    """The Windows phases are pre-apply, apply, and post-apply, starting pre-apply."""
-    assert apply_module._STAGES == ("pre-apply", "apply", "post-apply")
+def test_windows_apply_publishes_the_four_phases_in_order() -> None:
+    """The Windows phases are pre-apply, apply, post-apply, and manual."""
+    assert apply_module._STAGES == ("pre-apply", "apply", "post-apply", "manual")
     record = apply_module._History(Path("/repo"), "admin")
     assert record.phase == "pre-apply"
 
@@ -659,7 +708,7 @@ def test_mixed_bare_and_valued_verbose_keeps_all_stages(
     """A bare --verbose mixed with a stage value still selects every stage."""
     options = apply_module._options(arguments)
     assert options is not None
-    assert options.verbose == ("pre-apply", "apply", "post-apply")
+    assert options.verbose == ("pre-apply", "apply", "post-apply", "manual")
 
 
 @pytest.mark.parametrize("value", ("", " ", "pre-apply,unknown", "unknown,unknown"))
@@ -672,8 +721,152 @@ def test_invalid_verbose_stage_is_refused_with_valid_stages(
         == 2
     )
     err = capsys.readouterr().err
-    assert "valid phases: pre-apply, apply, post-apply" in err
+    assert "valid phases: pre-apply, apply, post-apply, manual" in err
     assert "usage: nucleus apply" in err
+
+
+def test_a_windows_manual_failure_does_not_mask_a_post_apply_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A manual exception yields to the recorded post-apply failure and stage."""
+    post_apply_entry = apply_module._post_apply
+    _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
+    monkeypatch.setattr(apply_module, "_post_apply", post_apply_entry)
+    monkeypatch.setattr(apply_module.service_entries, "run", lambda *_a, **_k: 1)
+
+    def fail_manual(*_args: object, **_options: object) -> None:
+        """Fail the manual print the way an unreadable manual does."""
+        raise OSError(5, "manual unavailable")
+
+    monkeypatch.setattr(apply_module.post_apply, "manual", fail_manual)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert (
+        apply_module.main(
+            Invocation("apply", ("--verbose=post-apply",), frozenset(), {})
+        )
+        == 1
+    )
+    captured = capsys.readouterr()
+    log = next((tmp_path / "logs").glob("apply-*.log"))
+    assert f"apply: error: post-apply failed, log: {log}" in captured.err
+    assert "manual unavailable" not in captured.err
+
+
+def test_a_windows_manual_only_failure_names_the_manual_phase(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A manual failure after a successful post-apply reports the manual phase."""
+    _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
+
+    def fail_manual(*_args: object, **_options: object) -> None:
+        """Fail the manual print the way an unreadable manual does."""
+        raise OSError(5, "manual unavailable")
+
+    monkeypatch.setattr(apply_module.post_apply, "manual", fail_manual)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert (
+        apply_module.main(Invocation("apply", ("--verbose=manual",), frozenset(), {}))
+        == 1
+    )
+    captured = capsys.readouterr()
+    log = next((tmp_path / "logs").glob("apply-*.log"))
+    assert (
+        f"apply: error: manual: manual-steps: OSError: [Errno 5] manual unavailable, "
+        f"log: {log}"
+    ) in captured.err
+    assert "apply: error: post-apply" not in captured.err
+
+
+def test_a_windows_manual_interrupt_outranks_a_post_apply_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An interrupt during the manual phase propagates despite a post-apply failure."""
+    post_apply_entry = apply_module._post_apply
+    _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
+    monkeypatch.setattr(apply_module, "_post_apply", post_apply_entry)
+    monkeypatch.setattr(apply_module.service_entries, "run", lambda *_a, **_k: 1)
+
+    def interrupt_manual(*_args: object, **_options: object) -> None:
+        """Interrupt the manual print the way an operator Ctrl-C does."""
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(apply_module.post_apply, "manual", interrupt_manual)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    with pytest.raises(KeyboardInterrupt):
+        apply_module.main(
+            Invocation("apply", ("--verbose=post-apply",), frozenset(), {})
+        )
+    assert "apply: error: post-apply failed" not in capsys.readouterr().err
+
+
+def test_the_windows_manual_phase_runs_one_manual_step(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The manual phase prints the Windows manual through one manual steps step."""
+    _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
+    manual = tmp_path / "repo" / "src" / "nucleus_windows" / "host" / "MANUAL.md"
+    manual.parent.mkdir(parents=True)
+    manual.write_text("windows manual body\n", encoding="utf-8")
+    entered: list[str] = []
+    original = frames.Step.__init__
+
+    def record(
+        self: frames.Step,
+        identity: Identity,
+        progress: Progress | None = None,
+        *,
+        suppress: bool = False,
+    ) -> None:
+        """Record each step identity the frames enter."""
+        entered.append(identity.id)
+        original(self, identity, progress, suppress=suppress)
+
+    monkeypatch.setattr(frames.Step, "__init__", record)
+    assert apply_module.main(Invocation("apply", (), frozenset(), {})) == 0
+    assert entered == [stages.MANUAL_STEPS.id]
+    out = capsys.readouterr().out
+    rule = f"{'━' * 36} manual {'━' * 36}"
+    assert out.index(f"{rule}\n") < out.index("manual: reading the host manual")
+    assert out.index("manual: reading the host manual") < out.index(
+        "windows manual body"
+    )
+    assert out.index("windows manual body") < out.index("✓ manual steps done in ")
+    assert out.index("✓ manual steps done in ") < out.index("✓ manual done in ")
+    assert out.rstrip().endswith("apply: done")
+
+
+def test_a_failed_windows_post_apply_still_runs_the_manual_and_summarizes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed post-apply still closes before manual and keeps the failure summary."""
+    post_apply_entry = apply_module._post_apply
+    _failure_phases(monkeypatch, tmp_path, services=lambda *_a, **_k: None)
+    monkeypatch.setattr(apply_module, "_post_apply", post_apply_entry)
+    monkeypatch.setattr(apply_module.service_entries, "run", lambda *_a, **_k: 1)
+    monkeypatch.delenv(sudo.NONINTERACTIVE_ENV, raising=False)
+    assert (
+        apply_module.main(
+            Invocation("apply", ("--verbose=post-apply",), frozenset(), {})
+        )
+        == 1
+    )
+    captured = capsys.readouterr()
+    log = next((tmp_path / "logs").glob("apply-*.log"))
+    assert f"apply: error: post-apply failed, log: {log}" in captured.err
+    assert captured.out.index("✓ manual steps done in ") < captured.out.index(
+        "✓ manual done in "
+    )
+    assert "apply: done" not in captured.out
 
 
 def test_apply_threads_one_report_and_phase_stage_into_every_step(

@@ -1,10 +1,15 @@
-"""The post-apply steps: Jellyfin, model, replica, VM, and GC refreshes.
+"""The post-apply steps: Jellyfin, model, replica, and VM refreshes, then the GC steps.
 
 No step raises past its own phase, so one failure never hides the steps after
-it. A step whose child failed prints its own diagnosis inside the step result
-and records its identity, and the run reports every failed step once at the
-end. A required step reports its own diagnosis as an error and records its
-identity without a second line.
+it. Every step enters its own frame and closes with one elapsed result line,
+whether it ran an action or the flags left it with none to take. The
+user-scope maintenance steps of :data:`nucleus_gc.steps.APPLY_GC_STEPS` are
+top-level siblings of these refreshes, so each closes its own frame and the
+phase closes once. A step whose child failed prints its own diagnosis inside
+the step result and records its identity, a requested action whose tool is
+missing fails the step with what to do about it, and the run reports every
+failed step once at the end. A required step reports its own diagnosis as an
+error and records its identity without a second line.
 """
 
 import os
@@ -19,9 +24,11 @@ from nucleus.core.command import command_argv
 from nucleus.core.identity import Identity
 from nucleus.core.progress import Progress
 from nucleus_apply import console, jellyfin, stages
+from nucleus_gc import options as gc_options
+from nucleus_gc import steps as gc_steps
 
 """Public API of this module."""
-__all__ = ("PostApply", "manual", "run")
+__all__ = ("MANUAL_MESSAGE", "PostApply", "manual", "run")
 
 """The host manual path below the checkout root, keyed by host name."""
 _MANUAL_PATHS = {
@@ -29,6 +36,17 @@ _MANUAL_PATHS = {
     "NixOS": Path("src/nucleus_nixos/host/MANUAL.md"),
     "Windows": Path("src/nucleus_windows/host/MANUAL.md"),
 }
+
+"""The phase status line the manual portion opens with."""
+MANUAL_MESSAGE = "reading the host manual"
+
+"""What to do when a requested model sync finds no ``ollama`` on the path."""
+_MISSING_OLLAMA = "ollama not found in PATH, install ollama or pass --no-ai-sync"
+
+"""What to do when a requested replica sync finds no ``rclone`` on the path."""
+_MISSING_RCLONE = (
+    "rclone not found in PATH, install rclone or run without --replica-sync"
+)
 
 
 @dataclass(frozen=True)
@@ -95,70 +113,67 @@ class _Steps:
                 step.fail()
 
     def models(self, *, enabled: bool) -> None:
-        """Sync the local model catalog, when the operator asked and the tools exist."""
-        if not enabled:
-            console.say(
-                "--no-ai-sync set, skipping post-apply model sync", label=stages.AI.name
-            )
-            return
-        if shutil.which("ollama") is None:
-            console.say(
-                "ollama not found in PATH, skipping post-apply model sync",
-                label=stages.AI.name,
-            )
-            return
-        console.say("post-apply AI model sync", label=stages.AI.name)
+        """Sync the local model catalog, when the operator asked for it."""
         with frames.Step(stages.AI, self.progress, suppress=True) as step:
+            if not enabled:
+                return
+            if shutil.which("ollama") is None:
+                self.failed.append(stages.AI)
+                step.fail(_MISSING_OLLAMA)
+            console.say("post-apply AI model sync", label=stages.AI.name)
             if not self._child(self._command("ai", "sync")):
                 self.failed.append(stages.AI)
                 step.fail()
 
     def replica(self, *, enabled: bool) -> None:
-        """Create any missing replica trees, which needs ``--replica-sync``."""
-        if not enabled:
-            console.say(
-                "skipping post-apply replica sync, pass --replica-sync to run now",
-                label=stages.REPLICA_SYNC.name,
-            )
-            return
-        if shutil.which("rclone") is None:
-            console.say(
-                "rclone not found in PATH, skipping post-apply replica sync",
-                label=stages.REPLICA_SYNC.name,
-            )
-            return
-        console.say("post-apply replica sync", label=stages.REPLICA_SYNC.name)
+        """Create any missing replica trees, when ``--replica-sync`` asked for it."""
         with frames.Step(stages.REPLICA_SYNC, self.progress, suppress=True) as step:
+            if not enabled:
+                return
+            if shutil.which("rclone") is None:
+                self.failed.append(stages.REPLICA_SYNC)
+                step.fail(_MISSING_RCLONE)
+            console.say("post-apply replica sync", label=stages.REPLICA_SYNC.name)
             if not self._child(self._command("cloud", "sync")):
                 self.failed.append(stages.REPLICA_SYNC)
                 step.fail()
 
     def vm(self, *, setup: bool, sync: bool) -> None:
         """Provision the VMs, or refresh their shared config after a successful rebuild."""
-        if setup:
-            console.say("post-apply VM provisioning: setup", label=stages.VM.name)
-            arguments = ("setup", "--accept-gsi-license")
-        elif not sync:
-            console.say(
-                "--no-vm-sync set, skipping post-apply VM config refresh",
-                label=stages.VM.name,
-            )
-            return
-        else:
-            console.say("post-apply VM config refresh: sync", label=stages.VM.name)
-            arguments = ("sync",)
         with frames.Step(stages.VM, self.progress, suppress=True) as step:
-            if not self._child(self._command("vm", *arguments)):
+            if setup:
+                console.say("post-apply VM provisioning: setup", label=stages.VM.name)
+                arguments = ("setup", "--accept-gsi-license")
+            elif not sync:
+                return
+            else:
+                console.say("post-apply VM config refresh: sync", label=stages.VM.name)
+                arguments = ("sync",)
+            try:
+                ok = self._child(self._command("vm", *arguments))
+            except OSError as error:
+                # WHY caught: a VM child the runner cannot spawn raises instead of
+                # returning a status, and this step owns it so the GC steps run.
+                self.failed.append(stages.VM)
+                step.fail(f"cannot start the VM child: {error}")
+            if not ok:
                 self.failed.append(stages.VM)
                 step.fail()
 
     def gc(self) -> None:
-        """Collect caches and generations so a rebuild does not leave them to pile up."""
-        console.say("post-apply garbage collection", label=stages.GC.name)
-        with frames.Step(stages.GC, self.progress, suppress=True) as step:
-            if not self._child(self._command("gc")):
-                self.failed.append(stages.GC)
-                step.fail()
+        """Collect caches and generations as top-level steps of this phase."""
+        self.failed.extend(
+            gc_steps.run_steps(
+                self.root,
+                gc_options.parse(()),
+                apply_steps=gc_steps.APPLY_GC_STEPS,
+                sudo_prefix=self.sudo_prefix,
+                progress=self.progress,
+                report=self.report,
+                stage=self.stage,
+                announce=False,
+            )
+        )
 
     def _command(self, command: str, *arguments: str) -> tuple[str, ...]:
         """Return the child argv that runs one nucleus command from this checkout."""
@@ -177,7 +192,7 @@ class _Steps:
 
 
 def manual(root: Path, manual_host: str) -> None:
-    """Print the target host's manual instructions block after a cross-host apply."""
+    """Print the target host's manual body inside its caller's manual step."""
     relative = _MANUAL_PATHS.get(manual_host)
     if relative is None:
         return
@@ -188,12 +203,9 @@ def manual(root: Path, manual_host: str) -> None:
     if not text:
         return
     out = sys.stdout
-    paint = output.palette_for(out, sys.stderr)
-    output.write_rule(out, stages.MANUAL, "steps apply cannot run", paint=paint)
     output.write_text(out, text)
     if not text.endswith("\n"):
         output.write_text(out, "\n")
-    output.write_rule(out, stages.MANUAL, "", paint=paint)
 
 
 def run(
@@ -208,7 +220,11 @@ def run(
     stage: str = stages.POST_APPLY.id,
     progress: Progress | None = None,
 ) -> PostApply:
-    """Run every post-apply step in its fixed order and record the failures."""
+    """Run every post-apply step in its fixed order and record the failures.
+
+    Every step closes with its own result line, so a step the flags leave with no
+    work prints its tick instead of a note about being left out.
+    """
     steps = _Steps(root, report, progress, tuple(sudo_prefix), stage)
     steps.jellyfin()
     steps.models(enabled=ai_sync)

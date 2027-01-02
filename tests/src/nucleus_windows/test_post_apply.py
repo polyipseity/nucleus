@@ -31,25 +31,20 @@ def _run(
     failing: tuple[str, ...] = (),
     programs: tuple[str, ...] = ("ollama", "rclone"),
     gc_status: int = 0,
-    manual: bool = False,
 ) -> tuple[tuple[str, ...], list[str]]:
     """Run the sequence and return the failed steps and what it ran."""
     runner = _Runner(failing)
-    manual_path = tmp_path / "MANUAL.md"
-    if manual:
-        manual_path.write_text("# manual\n")
     failed = post_apply.post_apply(
         tmp_path,
         options=options if options is not None else post_apply.Options(),
         run=runner,
         available=lambda name: name in programs,
         gc=lambda _root: gc_status,
-        manual_path=manual_path if manual else None,
     )
     return failed, runner.calls
 
 
-def test_the_default_run_skips_the_two_opt_in_steps(
+def test_the_default_run_leaves_the_opt_in_steps_alone(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Replica sync and VM setup are opt-in, so a plain apply refreshes configs."""
@@ -57,9 +52,12 @@ def test_the_default_run_skips_the_two_opt_in_steps(
     assert calls == ["svc", "ai", "vm-sync"]
     assert failed == ()
     out = capsys.readouterr().out
-    assert "ai: post-apply AI model sync" in out
-    assert "vm-sync: post-apply VM config refresh" in out
-    assert "gc: post-apply garbage collection" in out
+    assert "AI: post-apply AI model sync" in out
+    assert "VM: post-apply VM config refresh" in out
+    assert "GC: post-apply garbage collection" in out
+    assert "replica sync" not in out
+    assert "skipping" not in out
+    assert "not applicable" not in out
     assert "running" not in out
 
 
@@ -73,27 +71,60 @@ def test_every_opted_in_step_runs(
     assert calls == ["svc", "ai", "replica-sync", "vm-setup"]
     assert failed == ()
     out = capsys.readouterr().out
-    assert "replica-sync: post-apply replica sync" in out
-    assert "vm-setup: post-apply VM provisioning: setup" in out
+    assert "replica sync: post-apply replica sync" in out
+    assert "VM: post-apply VM provisioning: setup" in out
+    assert "skipping" not in out
     assert "running" not in out
 
 
-def test_missing_programs_skip_their_steps(tmp_path: pathlib.Path) -> None:
-    """A host with neither runtime still converges everything else, failing nothing."""
+def test_missing_programs_fail_the_requested_steps(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A requested step whose program is missing fails naming the recovery."""
     failed, calls = _run(
         tmp_path, options=post_apply.Options(replica_sync=True), programs=()
     )
-    assert calls == ["svc", "vm-setup"] or calls == ["svc", "vm-sync"]
-    assert failed == ()
+    assert calls == ["svc", "vm-sync"]
+    assert failed == ("ai", "replica-sync")
+    captured = capsys.readouterr()
+    assert (
+        captured.out
+        == "VM: post-apply VM config refresh\nGC: post-apply garbage collection\n"
+    )
+    assert captured.err == (
+        "AI: warning: ollama not found in PATH, install ollama or pass --no-ai-sync\n"
+        "replica sync: warning: rclone not found in PATH, install rclone or run "
+        "without --replica-sync\n"
+    )
 
 
-def test_the_flags_skip_their_steps(tmp_path: pathlib.Path) -> None:
-    """Both skip flags are honoured without probing, and a skip is not a failure."""
+def test_the_disabled_steps_do_no_work_and_print_nothing(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--no-ai-sync`` and ``--no-vm-sync`` record nothing and print no skip line."""
     failed, calls = _run(
         tmp_path, options=post_apply.Options(no_ai_sync=True, no_vm_sync=True)
     )
     assert calls == ["svc"]
     assert failed == ()
+    captured = capsys.readouterr()
+    assert "AI" not in captured.out
+    assert "VM" not in captured.out
+    assert captured.err == ""
+
+
+def test_a_disabled_model_sync_never_probes_ollama(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--no-ai-sync`` with no ``ollama`` still converges and records no failure."""
+    failed, calls = _run(
+        tmp_path, options=post_apply.Options(no_ai_sync=True), programs=()
+    )
+    assert calls == ["svc", "vm-sync"]
+    assert failed == ()
+    captured = capsys.readouterr()
+    assert "ollama" not in captured.out
+    assert captured.err == ""
 
 
 def test_a_failing_step_is_reported_and_the_rest_still_run(
@@ -125,7 +156,7 @@ def test_a_failed_optional_step_warns_once_naming_its_cause(
     failed, _calls = _run(tmp_path, failing=("ai",))
     assert failed == ("ai",)
     err = capsys.readouterr().err
-    assert err == "ai: warning: ai failed: nucleus ai sync exited with an error\n"
+    assert err == "AI: warning: AI failed: nucleus ai sync exited with an error\n"
 
 
 def test_a_raising_step_is_one_warning_carrying_the_exception(
@@ -150,7 +181,7 @@ def test_a_raising_step_is_one_warning_carrying_the_exception(
     )
     assert raised == ["svc", "ai", "vm-sync"]
     assert failed == ("ai",)
-    assert capsys.readouterr().err == "ai: warning: ai failed: gateway unreachable\n"
+    assert capsys.readouterr().err == "AI: warning: AI failed: gateway unreachable\n"
 
 
 def test_a_non_zero_collector_status_is_named(
@@ -160,28 +191,5 @@ def test_a_non_zero_collector_status_is_named(
     failed, _calls = _run(tmp_path, gc_status=7)
     assert failed == ("gc",)
     assert capsys.readouterr().err == (
-        "gc: warning: gc failed: nucleus gc exited with status 7\n"
+        "GC: warning: GC failed: nucleus gc exited with status 7\n"
     )
-
-
-def test_the_windows_manual_uses_the_same_bracket(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The dispatched manual display is bracketed on its own lines, not by dash banners."""
-    _run(tmp_path, manual=True)
-    printed = capsys.readouterr().out.splitlines()
-    assert printed[-3:] == [
-        "manual: steps apply cannot run, everything else is converged",
-        "# manual",
-        "manual: end of manual steps",
-    ]
-    assert not any(line.startswith("---") for line in printed)
-
-
-def test_no_manual_prints_nothing(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A host without the file prints no empty section."""
-    _run(tmp_path)
-    printed = capsys.readouterr().out
-    assert "manual:" not in printed

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from nucleus.core import stream
 from nucleus.core.deletion import DELETION_TRANSPORTS
+from nucleus.core.identity import GC
 from nucleus_gc import console, context
 
 """Public API of this module."""
@@ -24,7 +25,7 @@ _ARG_BUDGET = 16 * 1024
 def remove(path: Path, *, recursive: bool = False) -> bool:
     """Move ``path`` to the recoverable graveyard, returning whether it left.
 
-    The transport's output streams live under the ``gc`` label, so a failure
+    The transport's output streams live under the ``GC`` label, so a failure
     keeps the transport's own reason before the caller's warning.
     """
     executable, name = _transport()
@@ -32,7 +33,7 @@ def remove(path: Path, *, recursive: bool = False) -> bool:
     completed = context.child(
         argv,
         display=stream.Display.LIVE,
-        label="gc",
+        label=GC.name,
         check=False,
     )
     return completed.ok
@@ -45,7 +46,7 @@ def remove_entries(paths: Sequence[Path]) -> tuple[int, tuple[Path, ...]]:
     exist. A transport child that exits nonzero confirms no removal for its
     chunk, so its entries stay unconfirmed even when they no longer exist, and a
     caller fails its step when the confirmed count falls short or any entry
-    remains. Transport output streams live under the ``gc`` label.
+    remains. Transport output streams live under the ``GC`` label.
     """
     entries = tuple(paths)
     if not entries:
@@ -57,7 +58,7 @@ def remove_entries(paths: Sequence[Path]) -> tuple[int, tuple[Path, ...]]:
         completed = context.child(
             (executable, *flags, "--", *(str(path) for path in chunk)),
             display=stream.Display.LIVE,
-            label="gc",
+            label=GC.name,
             check=False,
         )
         if completed.returncode != 0:

@@ -15,13 +15,14 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, sops, stream, users
+from nucleus.core.identity import VM
 from nucleus_vm import console
 
 """Public API of this module."""
 __all__ = ("Credentials", "FingerprintError", "resolve", "ssh_public_key")
 
 """The label every VM probe line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 """The environment variable that names the secret owner explicitly."""
 _OWNER_ENV = "NUCLEUS_VM_SECRET_OWNER"

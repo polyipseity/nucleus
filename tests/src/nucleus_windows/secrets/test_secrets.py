@@ -217,15 +217,15 @@ def test_a_missing_host_key_only_warns(
     assert paths["sops_yaml_path"].read_text(encoding="utf-8") == _SOPS_YAML
     err = capsys.readouterr().err
     assert (
-        f"sops: warning: {paths['host_key']} not found, "
-        "skipping machine age key auto-registration."
+        f"SOPS: warning: {paths['host_key']} not found, "
+        "machine age key cannot be registered."
     ) in err
 
 
-def test_an_already_registered_key_skips_rewrapping(
+def test_an_already_registered_key_reports_a_notice(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An idempotent second run inserts nothing and spawns no sops."""
+    """An idempotent second run inserts nothing, spawns no sops, and notes it."""
     registered = _SOPS_YAML.replace("age1otherhostrecipient", _RECIPIENT)
     paths = _tree(tmp_path, sops_yaml=registered)
     monkeypatch.setattr(
@@ -233,9 +233,9 @@ def test_an_already_registered_key_skips_rewrapping(
     )
     _register(paths)
     assert paths["sops_yaml_path"].read_text(encoding="utf-8") == registered
-    assert (
-        "machine age key already registered in .sops.yaml, skipping auto-registration."
-    ) in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "SOPS: [notice] machine age key already registered in .sops.yaml." in out
+    assert "skip" not in out.lower()
 
 
 def test_a_missing_marker_is_an_error(tmp_path: Path) -> None:
@@ -280,7 +280,7 @@ def test_a_failed_rewrap_reports_sops_output(
         f"sops: ERROR — sops updatekeys failed for {secret}.  "
         "Ensure the primary GPG key is imported first: gpg --import <backup-key-file>"
     )
-    assert "sops: error: no identity matched" in capsys.readouterr().err
+    assert "SOPS: error: no identity matched" in capsys.readouterr().err
 
 
 def test_no_files_to_rewrap_spawns_nothing(

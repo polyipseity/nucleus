@@ -469,6 +469,33 @@ def test_verify_treats_an_unconfigured_prefix_as_not_a_service(
     assert "verify summary: 2 inactive, 0 active" in captured.out
 
 
+def test_verify_reports_resolved_cloud_mount_instances_under_elevation(
+    macos: None,
+    repo: Path,
+    runner: Runner,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An elevated verify resolves the exported target user's mount instances."""
+    monkeypatch.setenv("NUCLEUS_USERNAME", "tester")
+    monkeypatch.setattr(context, "elevated", lambda: True)
+    monkeypatch.setattr(
+        context, "_named_uid", lambda name: 501 if name == "tester" else None
+    )
+    runner.rule(
+        ("launchctl", "asuser", "501", "launchctl", "list"),
+        out="PID\tStatus\tLabel\n",
+    )
+
+    assert _run("verify", "cloud-drive") == 1
+    captured = capsys.readouterr()
+    assert "local.cloud-mount.iCloud — configured but not loaded" in captured.err
+    assert "no instances found for prefix" not in captured.out
+    assert "cannot resolve the invoking user" not in captured.err
+    assert "verify summary: 1 inactive, 0 active" in captured.out
+    assert runner.ran("launchctl", "asuser", "501", "launchctl", "list")
+
+
 def _add_timer_service(repo: Path) -> None:
     """Add a timer-firing service to the fixture registry."""
     path = repo / "src" / "nucleus_svc" / "services.json"

@@ -407,7 +407,7 @@ def _run_slice(
             *(str(target.analyzed) for target in targets),
         ),
         display=stream.Display.LIVE,
-        label="pssa",
+        label="PSSA",
         cwd=context.repo_root,
         env=context.environment(),
         timeout=context.remaining(),

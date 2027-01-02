@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, stream
+from nucleus.core.identity import VM
 from nucleus.core.process import Completed
 from nucleus_vm import android, console, context, files, identity, tools
 from nucleus_vm.options import Options
@@ -205,7 +206,7 @@ def _execute(argv: Sequence[str], *, timeout: float | None = None) -> Completed:
         return stream.run(
             tuple(argv),
             display=stream.Display.LIVE,
-            label="vm",
+            label=VM.name,
             timeout=timeout,
             check=False,
         )
@@ -224,7 +225,7 @@ def _host_probe(argv: Sequence[str], *, timeout: float | None = None) -> Complet
             tuple(argv),
             display=stream.Display.HIDDEN,
             reason=stream.HiddenReason.PROTOCOL,
-            label="vm",
+            label=VM.name,
             timeout=timeout,
             check=False,
         )

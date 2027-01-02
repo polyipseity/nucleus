@@ -111,7 +111,7 @@ def test_setup_skips_a_disabled_guest_unless_it_is_named(
     assert provision.setup(named) == 0
     captured = capsys.readouterr()
     assert "Windows QEMU VM 'Windows'" in captured.out
-    assert captured.out.endswith("vm: done\n")
+    assert captured.out.endswith("VM: done\n")
 
 
 def test_an_usable_image_is_returned(

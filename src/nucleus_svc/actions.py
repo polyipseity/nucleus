@@ -11,6 +11,7 @@ import sys
 from collections.abc import Mapping, Sequence
 
 from nucleus.core import jsonio, process, stream
+from nucleus.core.identity import SVC
 from nucleus_svc import (
     console,
     context,
@@ -166,7 +167,7 @@ def _launchd(
                     stream.run(
                         (*prefix, "launchctl", "enable", service_target),
                         display=stream.Display.LIVE,
-                        label="svc",
+                        label=SVC.name,
                         out=sys.stderr,
                         err=sys.stderr,
                         check=False,
@@ -174,7 +175,7 @@ def _launchd(
                     started = stream.run(
                         (*prefix, "launchctl", "start", svc_id),
                         display=stream.Display.LIVE,
-                        label="svc",
+                        label=SVC.name,
                         out=sys.stderr,
                         err=sys.stderr,
                         check=False,
@@ -204,7 +205,7 @@ def _launchd(
             stopped = stream.run(
                 (*prefix, "launchctl", "kill", "SIGTERM", service_target),
                 display=stream.Display.LIVE,
-                label="svc",
+                label=SVC.name,
                 out=sys.stderr,
                 err=sys.stderr,
                 check=False,
@@ -218,7 +219,7 @@ def _launchd(
                 stream.run(
                     (*prefix, "launchctl", "kill", "SIGTERM", service_target),
                     display=stream.Display.LIVE,
-                    label="svc",
+                    label=SVC.name,
                     out=sys.stderr,
                     err=sys.stderr,
                     check=False,
@@ -229,7 +230,7 @@ def _launchd(
                 stream.run(
                     (*prefix, "launchctl", "kill", "SIGTERM", service_target),
                     display=stream.Display.LIVE,
-                    label="svc",
+                    label=SVC.name,
                     out=sys.stderr,
                     err=sys.stderr,
                     check=False,
@@ -261,7 +262,7 @@ def _launchd(
                     stream.run(
                         (*prefix, "launchctl", "enable", service_target),
                         display=stream.Display.LIVE,
-                        label="svc",
+                        label=SVC.name,
                         out=sys.stderr,
                         err=sys.stderr,
                         check=False,
@@ -269,7 +270,7 @@ def _launchd(
                     started = stream.run(
                         (*prefix, "launchctl", "start", svc_id),
                         display=stream.Display.LIVE,
-                        label="svc",
+                        label=SVC.name,
                         out=sys.stderr,
                         err=sys.stderr,
                         check=False,
@@ -436,7 +437,7 @@ def _print(prefix: Sequence[str], service_target: str) -> str:
     completed = stream.run(
         (*prefix, "launchctl", "print", service_target),
         display=stream.Display.LIVE,
-        label="svc",
+        label=SVC.name,
         out=sys.stderr,
         err=sys.stderr,
         check=False,

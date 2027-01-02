@@ -25,10 +25,10 @@ def run(argv: Sequence[str]) -> int:
     if len(argv) != 1:
         _support.fail(NAME, "usage: macos-configure-preflight-privacy <repo-root>")
     _support.say(NAME, "checking macOS privacy permissions before defaults writes...")
-    written = _support.run(
-        (_support.DEFAULTS, "write", _DOMAIN, _KEY, "-bool", "false")
+    written = _support.capture(
+        (_support.DEFAULTS, "write", _DOMAIN, _KEY, "-bool", "false"), label=NAME
     )
-    deleted = _support.run((_support.DEFAULTS, "delete", _DOMAIN, _KEY))
+    deleted = _support.capture((_support.DEFAULTS, "delete", _DOMAIN, _KEY), label=NAME)
     if deleted.returncode == 0:
         return 0
     detail = (written.stderr + written.stdout + deleted.stderr + deleted.stdout).strip()

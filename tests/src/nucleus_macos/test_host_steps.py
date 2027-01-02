@@ -252,7 +252,7 @@ def test_caps_lock_probes_the_private_hitoolbox_setter() -> None:
 def test_caps_lock_is_wired_to_its_declared_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The declarative default, the activation call, and the manual agree."""
+    """The declarative default and the activation call agree."""
     activation = (_REPO_ROOT / "src/nucleus_macos/host/activation.nix").read_text(
         encoding="utf-8"
     )
@@ -288,9 +288,6 @@ def test_caps_lock_is_wired_to_its_declared_default(
     assert calls == [("0",)]
     defaults = (_REPO_ROOT / "src/nucleus_macos/host/defaults.nix").read_text()
     assert "TISRomanSwitchState = 0;" in defaults
-    manual = (_REPO_ROOT / "src/nucleus_macos/host/MANUAL.md").read_text()
-    assert "nucleus apply internal macos configure_caps_lock" in manual
-    assert "TISSetRomanSwitchState" in manual
 
 
 def test_caps_lock_rejects_a_state_that_is_not_a_flag() -> None:
@@ -656,6 +653,34 @@ def test_spotlight_still_disables_indexing_without_a_session(
     assert disable_spotlight.run(()) == 0
     assert recorded.calls == [("/usr/bin/mdutil", "-i", "off", "/")]
     assert "skipped hotkey disable" in capsys.readouterr().out
+
+
+def test_spotlight_indexing_disable_is_a_live_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mdutil write runs live rather than through hidden probe capture."""
+    headless(monkeypatch)
+    monkeypatch.setattr(disable_spotlight, "SPOTLIGHT_CACHE", tmp_path / "absent")
+    calls: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def live(argv: Sequence[str], **options: object) -> process.Completed:
+        """Record one live write and report success."""
+        calls.append((tuple(argv), options))
+        return process.Completed(argv=tuple(argv), returncode=0, stdout="", stderr="")
+
+    def refuse_capture(*_args: object, **_options: object) -> process.Completed:
+        """Fail when a state write routes through hidden capture."""
+        raise AssertionError("mdutil is a state write, not a hidden probe")
+
+    monkeypatch.setattr(_support, "run", live)
+    monkeypatch.setattr(_support, "capture", refuse_capture)
+    assert disable_spotlight.run(()) == 0
+    assert calls == [
+        (
+            ("/usr/bin/mdutil", "-i", "off", "/"),
+            {"label": disable_spotlight._LABEL},
+        )
+    ]
 
 
 def test_spotlight_fails_when_a_hotkey_write_is_refused(
@@ -1104,10 +1129,10 @@ def test_daemonize_fails_without_a_builder(
     assert "create-builder not found" in capsys.readouterr().err
 
 
-def test_battery_policy_streams_each_pmset_command(
+def test_battery_policy_hides_the_capability_probe_and_streams_writes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The capability probe forwards its output live and every pmset write runs."""
+    """The capability probe stays hidden while every pmset write streams live."""
     pmset = tmp_path / "pmset"
     pmset.write_text(
         "#!/bin/sh\n"
@@ -1122,8 +1147,8 @@ def test_battery_policy_streams_each_pmset_command(
     assert configure_battery_policy.run(()) == 0
     captured = capsys.readouterr()
     assert captured.err == ""
-    assert "pmset: -g cap\n" in captured.out
-    assert "pmset:  displaysleep" in captured.out
+    assert "pmset: -g cap\n" not in captured.out
+    assert "pmset:  displaysleep" not in captured.out
     streamed = "\n".join(
         line for line in captured.out.splitlines() if line.startswith("pmset: -")
     )

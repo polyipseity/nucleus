@@ -15,6 +15,7 @@ from nucleus.core import jsonio, process
 
 # WHY the alias: this module exports its own ``stream`` command wrapper.
 from nucleus.core import stream as core_stream
+from nucleus.core.identity import AI
 from nucleus.core.jsonio import JSON
 from nucleus_ai import console, context
 
@@ -29,7 +30,7 @@ __all__ = (
 )
 
 """The label every AI command line carries."""
-_LABEL = "ai"
+_LABEL = AI.name
 
 
 def available() -> bool:

@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from nucleus.core import process, stream
+from nucleus.core.identity import VM
 from nucleus_vm import console, context, disk, manifest, provision_marker, tools
 from nucleus_vm.credentials import Credentials
 from nucleus_vm.options import Options
@@ -24,7 +25,7 @@ from nucleus_vm.options import Options
 __all__ = ("run",)
 
 """The label every VM child line carries."""
-_LABEL = "vm"
+_LABEL = VM.name
 
 """How many NBD devices the kernel may expose, numbered ``0`` to ``15``."""
 _NBD_COUNT = 16

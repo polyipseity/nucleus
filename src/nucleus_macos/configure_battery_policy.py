@@ -111,7 +111,7 @@ def _supports(capability: str) -> bool:
     """Report whether this hardware advertises ``capability``."""
     # WHY a failed probe reads as unsupported: ``pmset -g cap`` rarely fails on a
     # live system, and any real pmset failure surfaces when the value is written.
-    completed = _support.run((PMSET, "-g", "cap"))
+    completed = _support.capture((PMSET, "-g", "cap"), label=_LABEL)
     return completed.returncode == 0 and capability in completed.stdout.split()
 
 

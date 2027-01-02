@@ -100,7 +100,7 @@ def _executable(path: str) -> bool:
 
 def _list_displays() -> list[str] | None:
     """Return ``displayplacer list`` output, or ``None`` when it fails."""
-    completed = _support.run((DISPLAYPLACER, "list"))
+    completed = _support.capture((DISPLAYPLACER, "list"), label=_LABEL)
     if completed.returncode != 0:
         return None
     return completed.stdout.splitlines()

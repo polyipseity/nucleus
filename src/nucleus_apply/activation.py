@@ -116,6 +116,9 @@ _CONSOLE_DEVICE = "/dev/console"
 """The user name that means no console session is attached."""
 _ROOT_USER = "root"
 
+"""The environment variable that names the activation target user."""
+_USERNAME_ENV = "NUCLEUS_USERNAME"
+
 """The ``/usr/local`` directories the source-built ntfs-3g build consumes."""
 _LOCAL_INSTALL_DIRS = (Path("/usr/local/include"), Path("/usr/local/lib"))
 
@@ -227,7 +230,7 @@ class ActivationPaths:
 type Step = Callable[[ActivationPaths], int]
 
 
-def run(hook: str, paths: Path, *, label: str = "activation") -> int:
+def run(hook: str, paths: Path, *, label: str = stages.ACTIVATION.name) -> int:
     """Run ``hook``'s steps in order, stopping at the first non-zero exit code.
 
     ``paths`` is the JSON document the activation trampoline passed. Each step
@@ -244,6 +247,7 @@ def run(hook: str, paths: Path, *, label: str = "activation") -> int:
     except (OSError, TypeError, ValueError) as error:
         _error(f"cannot read activation paths {paths}: {error}")
         return 1
+    _export_username(resolved)
     for name in steps:
         macos_support.say(label, _display_name(name))
         step = _STEPS[name]
@@ -284,6 +288,19 @@ def _console_user_home() -> tuple[str, str] | None:
     except OSError, KeyError:
         return None
     return entry.pw_name, entry.pw_dir
+
+
+def _export_username(paths: ActivationPaths) -> None:
+    """Export the activation target user for steps that resolve user state."""
+    if paths.username is not None and paths.username != "":
+        os.environ[_USERNAME_ENV] = paths.username
+        return
+    resolved = _console_user_home()
+    if resolved is None:
+        return
+    user, _home = resolved
+    if user not in ("", _ROOT_USER):
+        os.environ[_USERNAME_ENV] = user
 
 
 def ensure_nucleus_roots(_paths: ActivationPaths) -> int:

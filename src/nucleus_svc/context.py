@@ -9,13 +9,18 @@ user's USER store; ``system_root`` has no override.
 
 import getpass
 import os
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 from nucleus.core import jsonio, platform_, process, repo, roots, services, stream
+from nucleus.core.identity import SVC
 from nucleus_svc import console
+
+if sys.platform != "win32":
+    import pwd
 
 """Public API of this module."""
 __all__ = (
@@ -43,6 +48,9 @@ _LOG_ENV = "NUCLEUS_LOG_DIR"
 
 """The environment variable that overrides the SYSTEM log root."""
 _SYSTEM_LOG_ENV = "NUCLEUS_SYSTEM_LOG_DIR"
+
+"""The environment variable that names the activation target user."""
+_USERNAME_ENV = "NUCLEUS_USERNAME"
 
 """The sentinel for a boot time the OS could not report."""
 _BOOT_UNKNOWN = "unknown"
@@ -99,19 +107,38 @@ def invoking_user() -> InvokingUser | None:
 
     WHY one resolver: the user registry lookup reads the login name while the
     launchd user domain needs the uid, and two independent guesses would
-    disagree about which user a prefix expansion stands for. ``SUDO_USER`` and
-    ``SUDO_UID`` name the real user under sudo, so they win when present; the
-    current uid answers otherwise. An elevated run that carries no ``SUDO_UID``
-    is unresolved rather than guessed at as root or as nobody.
+    disagree about which user a prefix expansion stands for. An elevated run
+    prefers the activation target named by ``NUCLEUS_USERNAME``, then the
+    ``SUDO_USER`` and ``SUDO_UID`` pair; the current uid answers otherwise. An
+    elevated run that carries no resolvable target is unresolved rather than
+    guessed at as root or as nobody.
     """
     sudo_name = os.environ.get("SUDO_USER", "")
     sudo_uid = os.environ.get("SUDO_UID", "")
+    if elevated():
+        explicit = os.environ.get(_USERNAME_ENV, "")
+        if explicit:
+            target_uid = _named_uid(explicit)
+            if target_uid is None:
+                return None
+            return InvokingUser(name=explicit, uid=target_uid)
+        if sudo_uid.isdigit():
+            return InvokingUser(name=sudo_name or _login_name(), uid=int(sudo_uid))
+        return None
     if sudo_uid.isdigit():
         return InvokingUser(name=sudo_name or _login_name(), uid=int(sudo_uid))
-    if elevated():
-        return None
     name = sudo_name or _login_name()
     return InvokingUser(name=name, uid=uid()) if name else None
+
+
+def _named_uid(name: str) -> int | None:
+    """Return the account uid for ``name``, or ``None`` when it cannot resolve."""
+    if not name or sys.platform == "win32" or not hasattr(pwd, "getpwnam"):
+        return None
+    try:
+        return pwd.getpwnam(name).pw_uid
+    except KeyError:
+        return None
 
 
 def _login_name() -> str:
@@ -230,7 +257,7 @@ def _boot_probe(argv: Sequence[str]) -> process.Completed:
         argv,
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.BACKGROUND,
-        label="svc",
+        label=SVC.name,
         check=False,
     )
 

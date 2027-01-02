@@ -5,6 +5,7 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
+from nucleus.core import process
 from nucleus_macos import _support
 
 """Public API of this module."""
@@ -19,9 +20,6 @@ __all__ = (
 
 """The activation step name."""
 NAME = "macos-configure-finder-sidebar"
-
-"""The default Finder entries that reappear after a daemon restart."""
-_DEFAULT_EXTRAS = ("/", ".Trash")
 
 
 def run(argv: Sequence[str]) -> int:
@@ -47,11 +45,9 @@ def run(argv: Sequence[str]) -> int:
         return 0
     entries = favorites(document)
     names = favorite_names(entries)
-    failed = False
     _ensure_directories(names)
-    failed |= not _reconcile_strict(entries, mysides)
-    listing = _list(mysides)
-    actual = "|".join(_listed_names(listing)[:count])
+    failed, resulting = _reconcile(entries, mysides, strict=True)
+    actual = "|".join(resulting[:count])
     if actual != expected_order:
         _support.warn(
             NAME,
@@ -97,39 +93,97 @@ def favorite_names(entries: Sequence[dict[str, str]]) -> list[str]:
 
 
 def reconcile_best_effort(entries: Sequence[dict[str, str]], mysides: str) -> None:
-    """Reconcile after the desktop restart, ignoring individual add failures."""
-    names = favorite_names(entries)
-    _pre_remove(names, mysides)
-    _clear_all(mysides)
-    for entry in entries:
-        _support.run((mysides, "add", entry["name"], entry["url"]))
-    _remove_default_extras(mysides, names)
+    """Reconcile after the desktop restart, ignoring individual change failures."""
+    _reconcile(entries, mysides, strict=False)
 
 
 def refresh_desktop_services() -> None:
     """Restart Finder and the menu-bar processes without ending the session."""
     uid = _id("-u")
     _support.run(("/bin/launchctl", "kickstart", "-k", f"gui/{uid}/com.apple.Finder"))
-    for process in ("SystemUIServer", "WindowManager"):
-        _support.run((_support.KILLALL, process))
+    for process_name in ("SystemUIServer", "WindowManager"):
+        _support.run((_support.KILLALL, process_name))
 
 
-def _reconcile_strict(entries: Sequence[dict[str, str]], mysides: str) -> bool:
-    """Replace the sidebar and return whether every managed add succeeded."""
-    names = favorite_names(entries)
-    _pre_remove(names, mysides)
-    _clear_all(mysides)
-    failed = False
-    for entry in entries:
-        completed = _support.run((mysides, "add", entry["name"], entry["url"]))
-        if completed.returncode != 0:
+def _reconcile(
+    entries: Sequence[dict[str, str]], mysides: str, *, strict: bool
+) -> tuple[bool, list[str]]:
+    """Apply only changed removes and adds and return the failure flag and resulting names."""
+    desired = [(entry["name"], entry["url"]) for entry in entries]
+    desired_urls = {name: _normalized_url(url) for name, url in desired}
+    listed, current = _read_listing(mysides)
+    matched_indices: list[int] = []
+    matched_names: list[str] = []
+    for index, (name, url) in enumerate(current):
+        if name in desired_urls and desired_urls[name] == _normalized_url(url):
+            matched_indices.append(index)
+            matched_names.append(name)
+    kept = 0
+    for name, (wanted, _url) in zip(matched_names, desired, strict=False):
+        if name != wanted:
+            break
+        kept += 1
+    kept_indices = set(matched_indices[:kept])
+    failed = not listed
+    for index, (name, _url) in enumerate(current):
+        if index in kept_indices:
+            continue
+        completed = _support.capture((mysides, "remove", name), label=NAME)
+        if completed.returncode != 0 and strict:
             _support.warn(
                 NAME,
-                f"failed to add Finder favorite '{entry['name']}', {entry['url']}",
+                f"failed to remove Finder favorite '{name}'{_detail(completed)}",
             )
             failed = True
-    _remove_default_extras(mysides, names)
-    return not failed
+    added: list[str] = []
+    for name, url in desired[kept:]:
+        completed = _support.capture((mysides, "add", name, url), label=NAME)
+        if completed.returncode == 0:
+            added.append(name)
+        elif strict:
+            _support.warn(
+                NAME,
+                f"failed to add Finder favorite '{name}', {url}{_detail(completed)}",
+            )
+            failed = True
+    resulting = [name for name, _url in desired[:kept]] + added
+    return failed, resulting
+
+
+def _read_listing(mysides: str) -> tuple[bool, list[tuple[str, str]]]:
+    """Return whether the listing succeeded and the parsed favorites."""
+    completed = _support.capture((mysides, "list"), label=NAME)
+    if completed.returncode == 0:
+        return True, _parse_listing(completed.stdout)
+    detail = completed.stderr.strip()
+    reason = f": {detail}" if detail else ""
+    _support.warn(
+        NAME,
+        f"mysides list failed, exit {completed.returncode}{reason}, "
+        "the current sidebar could not be read",
+    )
+    return False, []
+
+
+def _parse_listing(listing: str) -> list[tuple[str, str]]:
+    """Return each name and URL pair from a ``mysides list`` dump."""
+    entries: list[tuple[str, str]] = []
+    for line in listing.splitlines():
+        name, separator, url = line.partition(" -> ")
+        if separator and name:
+            entries.append((name, url))
+    return entries
+
+
+def _normalized_url(url: str) -> str:
+    """Return ``url`` without trailing slashes for comparison."""
+    return url.rstrip("/")
+
+
+def _detail(completed: process.Completed) -> str:
+    """Return the child stderr as a suffix when it is non-empty."""
+    stderr = completed.stderr.strip()
+    return f": {stderr}" if stderr else ""
 
 
 def _ensure_directories(names: Sequence[str]) -> None:
@@ -155,52 +209,6 @@ def _ensure_directories(names: Sequence[str]) -> None:
             emitted = _support.create_directory(path, NAME, emitted)
 
 
-def _pre_remove(names: Sequence[str], mysides: str) -> None:
-    """Remove managed names plus the defaults that a daemon restart recreates."""
-    for name in names:
-        _support.run((mysides, "remove", name))
-    _remove_default_extras(mysides, names)
-
-
-def _remove_default_extras(mysides: str, managed: Sequence[str]) -> None:
-    """Remove the root, user-home, and trash entries Finder always restores.
-
-    A managed favorite carrying one of those names is kept: the login user's
-    name is also a legal favorite name, and removing it would delete a
-    favorite this run just added.
-    """
-    for name in (*_DEFAULT_EXTRAS, _user_name()):
-        if name not in managed:
-            _support.run((mysides, "remove", name))
-
-
-def _clear_all(mysides: str) -> None:
-    """Remove every favorite currently listed."""
-    for name in _listed_names(_list(mysides)):
-        if name:
-            _support.run((mysides, "remove", name))
-
-
-def _list(mysides: str) -> str:
-    """Return ``mysides list`` output, reporting a failed probe as a warning."""
-    completed = _support.run((mysides, "list"))
-    if completed.returncode == 0:
-        return completed.stdout
-    detail = completed.stderr.strip()
-    reason = f": {detail}" if detail else ""
-    _support.warn(
-        NAME,
-        f"mysides list failed, exit {completed.returncode}{reason}, "
-        "the current sidebar could not be read",
-    )
-    return ""
-
-
-def _listed_names(listing: str) -> list[str]:
-    """Return the favorite name from each ``<name> -> <url>`` line."""
-    return [line.split(" -> ", 1)[0] for line in listing.splitlines()]
-
-
 def _managed_count(value: str) -> int:
     """Return the parsed favorite count, failing on anything not a whole number."""
     try:
@@ -212,14 +220,9 @@ def _managed_count(value: str) -> int:
     return count
 
 
-def _user_name() -> str:
-    """Return the invoking user's login name, as ``id -un`` does."""
-    return _id("-un")
-
-
 def _id(flag: str) -> str:
     """Return the trimmed ``/usr/bin/id <flag>`` output, failing on a bad result."""
-    completed = _support.run(("/usr/bin/id", flag))
+    completed = _support.capture(("/usr/bin/id", flag), label=NAME)
     value = completed.stdout.strip()
     if completed.returncode == 0 and value:
         return value

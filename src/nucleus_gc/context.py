@@ -21,6 +21,7 @@ from nucleus.core import (
     stream,
     sudo,
 )
+from nucleus.core.identity import GC
 from nucleus.core.platform_ import Host, current_host
 from nucleus_gc import console
 
@@ -81,8 +82,8 @@ def is_root() -> bool:
 
 
 def login_name() -> str:
-    """Return the invoking user's login name, as ``id -un`` reports it."""
-    return os.environ.get("USER") or _login_from_child()
+    """Return the invoking user's login name, preferring ``USER`` then ``USERNAME``."""
+    return os.environ.get("USER") or os.environ.get("USERNAME") or _login_from_child()
 
 
 def _login_from_child() -> str:
@@ -91,7 +92,7 @@ def _login_from_child() -> str:
         ("id", "-un"),
         display=stream.Display.HIDDEN,
         reason=stream.HiddenReason.PROTOCOL,
-        label="gc",
+        label=GC.name,
         check=True,
     ).stdout.strip()
 
@@ -107,7 +108,7 @@ def child(
     argv: Sequence[str],
     *,
     display: stream.Display,
-    label: str = "gc",
+    label: str = GC.name,
     reason: stream.HiddenReason | None = None,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,

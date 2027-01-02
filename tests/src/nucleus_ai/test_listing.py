@@ -82,7 +82,7 @@ def test_an_unknown_profile_is_an_error_in_text(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "ai: error: profile 'Bogus' is not declared in the manifest\n"
+        "AI: error: profile 'Bogus' is not declared in the manifest\n"
     )
 
 
@@ -95,7 +95,7 @@ def test_a_missing_manifest_is_an_error(
     (checkout / "src/nucleus_ai/configs/ollama/models.json").unlink()
     assert invoke(["list"]) == 1
     expected = (
-        f"ai: error: models manifest not found at "
+        f"AI: error: models manifest not found at "
         f"{checkout / 'src/nucleus_ai/configs/ollama/models.json'}\n"
     )
     assert capsys.readouterr().err == expected

@@ -2,7 +2,10 @@
 
 Every step is one :class:`GcStep` in :data:`GC_STEPS`, wrapped in a shared
 :class:`nucleus.core.frames.Step` so its elapsed result and live progress row
-name the step. Failures are recorded and the remaining steps still run.
+name the step. A step with no work in this pass still closes its frame as a
+no-op, failures are recorded, and the remaining steps still run.
+:data:`APPLY_GC_STEPS` is the user-safe subset ``nucleus apply`` runs as
+top-level post-apply steps.
 """
 
 import os
@@ -14,7 +17,7 @@ from types import MappingProxyType
 
 from nucleus.core import frames, stream, sudo
 from nucleus.core.command import command_argv
-from nucleus.core.identity import Identity
+from nucleus.core.identity import GC, Identity
 from nucleus.core.progress import Progress
 from nucleus_gc import (
     artifacts,
@@ -26,20 +29,18 @@ from nucleus_gc import (
     nixgc,
     wallpapers,
 )
-from nucleus_gc.options import Options, Schedule, disabling_flag
+from nucleus_gc.options import Options, Schedule
 from nucleus_gc.options import schedule as resolve
 
 """Public API of this module."""
 __all__ = (
+    "APPLY_GC_STEPS",
     "FLAG_STEPS",
     "GC_STEPS",
     "GcStep",
     "StepContext",
     "run_steps",
 )
-
-"""The shared identity of the whole pipeline's progress."""
-_GC = Identity("gc", "gc")
 
 """The identity of the system generation expiry step."""
 _SYSTEM_GENERATIONS = Identity("system-generations", "system generations")
@@ -48,10 +49,10 @@ _SYSTEM_GENERATIONS = Identity("system-generations", "system generations")
 _HOME_GENERATIONS = Identity("home-generations", "home generations")
 
 """The identity of the nix artifact cleanup step."""
-_NIX_ARTIFACTS = Identity("nix-artifacts", "nix artifacts")
+_NIX_ARTIFACTS = Identity("nix-artifacts", "Nix artifacts")
 
 """The identity of the Nix store garbage collection step."""
-_STORE_GC = Identity("store-gc", "store gc")
+_STORE_GC = Identity("store-gc", "store GC")
 
 """The identity of the store deduplication step."""
 _STORE_DEDUPE = Identity("store-dedupe", "store dedupe")
@@ -69,13 +70,13 @@ _TOOL_CACHES = Identity("tool-caches", "tool caches")
 _GIT_CACHE = Identity("git-cache", "git cache")
 
 """The identity of the AI model cleanup step."""
-_AI_MODELS = Identity("ai-models", "ai models")
+_AI_MODELS = Identity("ai-models", "AI models")
 
 """The identity of the sccache cleanup step."""
 _SCCACHE = Identity("sccache", "sccache")
 
 """The identity of the VM artifact cleanup step."""
-_VM_ARTIFACTS = Identity("vm-artifacts", "vm artifacts")
+_VM_ARTIFACTS = Identity("vm-artifacts", "VM artifacts")
 
 """The identity of the log cleanup step."""
 _LOGS = Identity("logs", "logs")
@@ -84,7 +85,7 @@ _LOGS = Identity("logs", "logs")
 _JOURNALD = Identity("journald", "journald")
 
 """The identity of the scoop cleanup step."""
-_SCOOP = Identity("scoop", "scoop")
+_SCOOP = Identity("scoop", "Scoop")
 
 """The steps only the root scheduler runs."""
 _ROOT_SCHEDULER_STEPS = frozenset({_STORE_DEDUPE.id, _USER_PASS.id})
@@ -141,7 +142,7 @@ def _expire_system(
     """Expire system generations, escalating through sudo on macOS."""
     profile = context.system_profile()
     if profile is None:
-        console.say("no system profile found, skipping system generation expiry")
+        console.say("no system profile is present, this step is a no-op")
         return 0
     return nixgc.expire_generations(
         profile,
@@ -171,7 +172,7 @@ def _expire_home_manager(
         username = target
     profile = _hm_profile(home, username)
     if profile is None:
-        console.say("no Home Manager profile found, skipping HM generation expiry")
+        console.say("no Home Manager profile is present, this step is a no-op")
         return 0
     return nixgc.expire_generations(
         profile,
@@ -407,12 +408,17 @@ def _logs(ctx: StepContext) -> int:
         if ctx.options.dry_run:
             console.dry_run("would rotate managed logs")
         else:
-            status = (
-                logs.rotate_and_expire(
-                    ctx.root, ctx.options, sudo_prefix=ctx.sudo_prefix
+            try:
+                status = (
+                    logs.rotate_and_expire(
+                        ctx.root, ctx.options, sudo_prefix=ctx.sudo_prefix
+                    )
+                    or 0
                 )
-                or 0
-            )
+            except console.GcError as error:
+                if not error.reported:
+                    console.error_line(str(error))
+                status = error.code or 1
             if status:
                 step.fail(f"logs exited {status}")
     return status
@@ -470,21 +476,52 @@ FLAG_STEPS: Mapping[str, str] = MappingProxyType(
     {flag: step.identity.id for step in GC_STEPS for flag in step.flags}
 )
 
+"""The steps only the standalone pipeline runs: root-only, delegated, and host-bound."""
+_STANDALONE_ONLY_STEPS = frozenset(
+    {_STORE_GC.id, _STORE_DEDUPE.id, _USER_PASS.id, _JOURNALD.id, _SCOOP.id}
+)
 
-def _skip_reason(step: GcStep, ctx: StepContext) -> str | None:
-    """Return why ``step`` is not applicable in this pass, or ``None`` when it runs."""
+"""The user-safe steps ``nucleus apply`` runs as top-level post-apply steps."""
+APPLY_GC_STEPS: tuple[GcStep, ...] = tuple(
+    step for step in GC_STEPS if step.identity.id not in _STANDALONE_ONLY_STEPS
+)
+
+
+def _inapplicable(step: GcStep, ctx: StepContext) -> bool:
+    """Return whether ``step`` has no work in this pass."""
     flag = step.flag
     if flag is not None and not bool(getattr(ctx.options, flag)):
-        return f"not applicable ({disabling_flag(flag)})"
+        return True
     if step.identity.id in _ROOT_SCHEDULER_STEPS and not ctx.root_scheduler:
-        return "not applicable (not the root scheduler)"
+        return True
     if step.identity.id in _USER_SCOPE_STEPS and ctx.root_scheduler:
-        return "not applicable (delegated to the user pass)"
-    if step.identity.id == _JOURNALD.id and not caches.journald_available():
-        return "not applicable (journald unavailable)"
-    if step.identity.id == _SCOOP.id and not context.is_windows():
-        return "not applicable (Windows only)"
-    return None
+        return True
+    if step.identity.id == _JOURNALD.id:
+        return not caches.journald_available()
+    if step.identity.id == _SCOOP.id:
+        return not context.is_windows()
+    return False
+
+
+def _run_step(step: GcStep, ctx: StepContext, *, apply_pass: bool) -> int:
+    """Run one step body, recording rather than raising a failure in an apply pass."""
+    try:
+        return step.run(ctx) or 0
+    except console.GcError as error:
+        # WHY only an apply pass records it: the standalone command unwinds to
+        # its own exit-code boundary, which owns the error line and the code.
+        if not apply_pass:
+            raise
+        if not error.reported:
+            console.error_line(str(error))
+        return error.code or 1
+    except Exception as error:
+        # WHY an apply pass catches it: a leaf's unexpected error must fail only
+        # its own step so the steps after it and the manual phase still run.
+        if not apply_pass:
+            raise
+        console.error_line(f"{type(error).__name__}: {error}")
+        return 1
 
 
 def run_steps(
@@ -493,14 +530,26 @@ def run_steps(
     *,
     arguments: Sequence[str] = (),
     sudo_prefix: Sequence[str] = sudo.SUDO_PREFIX,
-) -> int:
-    """Run every applicable GC step in order, record failures, and return the exit code.
+    apply_steps: Sequence[GcStep] | None = None,
+    progress: Progress | None = None,
+    report: stream.Report | None = None,
+    stage: str = "",
+    announce: bool = True,
+) -> tuple[Identity, ...]:
+    """Run a step roster in order, record every failure, and return its identities.
 
+    Without ``apply_steps`` the whole :data:`GC_STEPS` roster runs as the
+    standalone command, which owns its :class:`Progress` and closes with its one
+    summary. A caller that passes ``apply_steps`` with its own ``progress``,
+    ``report``, and ``stage`` runs those steps as top-level siblings of its
+    phase, so it owns the closing summary and passes ``announce=False``.
     ``arguments`` are the flags as typed, forwarded unchanged to the user pass a
     root scheduler dispatches.
     """
     started = time.monotonic()
-    user_only = os.environ.get("NUCLEUS_GC_USER_ONLY") == "true"
+    apply_pass = apply_steps is not None
+    roster = GC_STEPS if apply_steps is None else tuple(apply_steps)
+    user_only = not apply_pass and os.environ.get("NUCLEUS_GC_USER_ONLY") == "true"
     if user_only:
         options = replace(
             options,
@@ -511,38 +560,51 @@ def run_steps(
             duperemove_gc=False,
             journald_gc=False,
         )
+    # WHY `not apply_pass`: only the standalone pipeline delegates to a dispatched
+    # user pass, so an apply pass is never the root scheduler and never holds its
+    # own user-scope steps back for one.
     root_scheduler = (
-        not user_only and context.is_root() and bool(os.environ.get("NUCLEUS_USERNAME"))
+        not apply_pass
+        and not user_only
+        and context.is_root()
+        and bool(os.environ.get("NUCLEUS_USERNAME"))
     )
-    progress = Progress(_GC, live=True)
-    report = stream.Report(frozenset(step.identity.id for step in GC_STEPS), None)
+    owns_progress = progress is None
+    run_progress = Progress(GC, live=True) if progress is None else progress
+    run_report = (
+        report
+        if report is not None
+        else stream.Report(frozenset(step.identity.id for step in roster), None)
+    )
     ctx = StepContext(
         root=root,
         options=options,
         schedule=resolve(options),
-        progress=progress,
-        report=report,
+        progress=run_progress,
+        report=run_report,
         arguments=tuple(arguments),
         sudo_prefix=tuple(sudo_prefix),
         root_scheduler=root_scheduler,
     )
     failed: list[Identity] = []
     try:
-        for step in GC_STEPS:
-            reason = _skip_reason(step, ctx)
-            if reason is not None:
-                console.say(reason, label=step.identity.name)
-                continue
-            with console.step(step.identity, progress, report):
-                status = step.run(ctx)
+        for step in roster:
+            with console.step(step.identity, run_progress, run_report, stage=stage):
+                if _inapplicable(step, ctx):
+                    with frames.Step(step.identity, run_progress, suppress=True):
+                        status = 0
+                else:
+                    status = _run_step(step, ctx, apply_pass=apply_pass)
             if status:
                 failed.append(step.identity)
     finally:
-        progress.close()
-    if failed:
-        console.error_line(
-            f"failed steps: {', '.join(identity.name for identity in failed)}"
-        )
-        return 1
-    console.done(elapsed=time.monotonic() - started)
-    return 0
+        if owns_progress:
+            run_progress.close()
+    if announce:
+        if failed:
+            console.error_line(
+                f"failed steps: {', '.join(identity.name for identity in failed)}"
+            )
+        else:
+            console.done(elapsed=time.monotonic() - started)
+    return tuple(failed)

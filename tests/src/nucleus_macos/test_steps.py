@@ -289,14 +289,101 @@ def test_finder_sidebar_reconciles(
             {"name": "Notes", "url": "file:///tmp/notes"},
         ]
     )
-    recorded = record(
-        monkeypatch, {"mysides": answer(("mysides",), 0, "Projects -> x\nNotes -> y\n")}
-    )
+    recorded = record(monkeypatch, {"mysides": answer(("mysides",), 0, "")})
     assert (
         finder_sidebar.run((document, "jq", str(mysides), "Projects|Notes", "2")) == 0
     )
     assert (str(mysides), "add", "Projects", "file:///tmp/projects") in recorded.calls
     assert (str(mysides), "add", "Notes", "file:///tmp/notes") in recorded.calls
+    assert [call for call in recorded.calls if call[:2] == (str(mysides), "list")] == [
+        (str(mysides), "list")
+    ]
+
+
+def test_finder_sidebar_lists_once_and_applies_only_the_delta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Existing favorites survive, extras are removed, and only missing ones are added."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mysides = _fake_mysides(tmp_path)
+    document = json.dumps(
+        [
+            {"name": "Projects", "url": "file:///tmp/projects"},
+            {"name": "Notes", "url": "file:///tmp/notes"},
+        ]
+    )
+    listing = (
+        "Projects -> file:///tmp/projects/\n"
+        "/ -> file:///\n"
+        ".Trash -> file:///Users/tester/.Trash/\n"
+    )
+    recorded = record(monkeypatch, {"mysides": answer(("mysides",), 0, listing)})
+
+    assert (
+        finder_sidebar.run((document, "jq", str(mysides), "Projects|Notes", "2")) == 0
+    )
+
+    mysides_calls = [call for call in recorded.calls if call[0] == str(mysides)]
+    assert [call for call in mysides_calls if call[1] == "list"] == [
+        (str(mysides), "list")
+    ]
+    assert (str(mysides), "remove", "/") in mysides_calls
+    assert (str(mysides), "remove", ".Trash") in mysides_calls
+    assert (str(mysides), "add", "Notes", "file:///tmp/notes") in mysides_calls
+    assert (
+        str(mysides),
+        "add",
+        "Projects",
+        "file:///tmp/projects",
+    ) not in mysides_calls
+    assert (str(mysides), "remove", "Projects") not in mysides_calls
+
+
+def test_finder_sidebar_hides_every_mysides_probe_and_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A differing sidebar changes only the delta and every mysides child stays hidden."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    mysides = _fake_mysides(tmp_path)
+    document = json.dumps(
+        [
+            {"name": "Projects", "url": "file:///tmp/projects"},
+            {"name": "Notes", "url": "file:///tmp/notes"},
+        ]
+    )
+    seen: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    def fake(argv: Sequence[str], **options: object) -> object:
+        """Record one child invocation and answer a sidebar missing one favorite."""
+        seen.append((tuple(argv), dict(options)))
+        if tuple(argv[:2]) == (str(mysides), "list"):
+            return answer(
+                argv,
+                0,
+                "Projects -> file:///tmp/projects/\n/ -> file:///\n",
+            )
+        return answer(argv)
+
+    monkeypatch.setattr(stream, "run", fake)
+    assert (
+        finder_sidebar.run((document, "jq", str(mysides), "Projects|Notes", "2")) == 0
+    )
+    mysides_calls = [
+        (argv, options) for argv, options in seen if argv[0] == str(mysides)
+    ]
+    assert [argv for argv, _options in mysides_calls] == [
+        (str(mysides), "list"),
+        (str(mysides), "remove", "/"),
+        (str(mysides), "add", "Notes", "file:///tmp/notes"),
+    ]
+    for _argv, options in mysides_calls:
+        assert options["display"] is stream.Display.HIDDEN
+        assert options["label"] == finder_sidebar.NAME
+    captured = capsys.readouterr()
+    assert "Could not find" not in captured.out + captured.err
+    assert not any(
+        "mysides:" in line for line in (captured.out + captured.err).splitlines()
+    )
 
 
 def test_finder_sidebar_reports_a_failed_listing_probe(
@@ -324,15 +411,18 @@ def test_finder_sidebar_keeps_a_managed_user_named_favorite(
     document = json.dumps([{"name": "tester", "url": "file:///Users/tester"}])
     recorded = record(
         monkeypatch,
-        {"mysides": answer(("mysides",), 0, "tester -> file:///Users/tester\n")},
+        {
+            "mysides": answer(
+                ("mysides",),
+                0,
+                "/ -> file:///\ntester -> file:///Users/tester/\n",
+            )
+        },
     )
     assert finder_sidebar.run((document, "jq", str(mysides), "tester", "1")) == 0
-    added = recorded.calls.index(
-        (str(mysides), "add", "tester", "file:///Users/tester")
-    )
-    assert not any(
-        call[1:] == ("remove", "tester") for call in recorded.calls[added + 1 :]
-    )
+    assert (str(mysides), "remove", "/") in recorded.calls
+    assert (str(mysides), "remove", "tester") not in recorded.calls
+    assert (str(mysides), "add", "tester", "file:///Users/tester") not in recorded.calls
 
 
 def test_finder_sidebar_rejects_a_bad_managed_count(
