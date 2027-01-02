@@ -558,13 +558,13 @@ def test_the_sync_threads_the_apply_prefix_and_reset_to_both_passes(
     )
 
 
-def test_the_host_manuals_document_the_automatic_password_convergence() -> None:
-    """Every host manual says passwords converge and names the unreadable root."""
+def test_the_host_manuals_document_the_jellyfin_data_directory_recovery() -> None:
+    """Every host manual names the Jellyfin data root and its human recovery act."""
     for host, (relative, root) in _MANUALS.items():
         text = (_REPO_ROOT / relative).read_text(encoding="utf-8")
-        assert "PIN reset" in text, host
         assert root in text, host
-        assert "host reader could not read the Jellyfin data directory" in text, host
+        assert "PIN file" in text, host
+        assert "re-run `nucleus apply`" in text, host
         assert "admin sign-in failing" not in text, host
         assert "system.xml" not in text, host
         assert "setup wizard" not in text.lower(), host

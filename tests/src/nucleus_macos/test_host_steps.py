@@ -252,7 +252,7 @@ def test_caps_lock_probes_the_private_hitoolbox_setter() -> None:
 def test_caps_lock_is_wired_to_its_declared_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The declarative default, the activation call, and the manual agree."""
+    """The declarative default and the activation call agree."""
     activation = (_REPO_ROOT / "src/nucleus_macos/host/activation.nix").read_text(
         encoding="utf-8"
     )
@@ -288,9 +288,6 @@ def test_caps_lock_is_wired_to_its_declared_default(
     assert calls == [("0",)]
     defaults = (_REPO_ROOT / "src/nucleus_macos/host/defaults.nix").read_text()
     assert "TISRomanSwitchState = 0;" in defaults
-    manual = (_REPO_ROOT / "src/nucleus_macos/host/MANUAL.md").read_text()
-    assert "nucleus apply internal macos configure_caps_lock" in manual
-    assert "TISSetRomanSwitchState" in manual
 
 
 def test_caps_lock_rejects_a_state_that_is_not_a_flag() -> None:

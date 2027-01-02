@@ -40,9 +40,6 @@ _KEEP20_FILES = (
     "src/nucleus_macos/platform/launchd-agents.nix",
     "src/nucleus_nixos/platform/default.nix",
     "src/nucleus_windows/host/system/scheduler.dsc.yml",
-    "src/nucleus_macos/host/MANUAL.md",
-    "src/nucleus_nixos/host/MANUAL.md",
-    "src/nucleus_windows/host/MANUAL.md",
 )
 
 """Stale wording the keep-20 check rejects."""
@@ -106,7 +103,7 @@ def _restore_env(
 
 
 def test_quick_keep_20_is_stated_without_stale_retention_wording() -> None:
-    """The owner, platform comments, and host MANUALs state upstream keep 20."""
+    """The owner and platform comments state upstream keep 20."""
     for rel in _KEEP20_FILES:
         text = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert "keep 20" in text, f"{rel} does not document upstream keep 20"

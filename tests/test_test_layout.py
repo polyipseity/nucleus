@@ -35,6 +35,7 @@ _ROOT_ALLOWLIST = frozenset(
         "test_git_executable.py",
         "test_harness_capability_truth.py",
         "test_identity_contract.py",
+        "test_manual.py",
         "test_module_exports.py",
         "test_nucleus_app_layout.py",
         "test_package_registration.py",
