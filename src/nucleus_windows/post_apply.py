@@ -3,10 +3,10 @@
 The system configuration has already been applied by the time this runs, so a
 failure never aborts the sequence: the step reports its own cause once and the
 entry point fails at the end. The service verification is the exception, as it
-is on POSIX: it only warns, so it is neither named nor status-changing. Two
-steps decide from a probe rather than from a flag: the model sync needs
-``ollama`` on the path, and the replica sync needs ``rclone``, so a host that
-has neither skips them and says so.
+is on POSIX: it only warns, so it is neither named nor status-changing. A step
+the flags leave with no work to do prints nothing and records no failure, and a
+step the operator asked for whose program is missing fails naming what to do
+about it.
 """
 
 import sys
@@ -15,7 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nucleus.core import output
+from nucleus.core.identity import Identity
 from nucleus.core.output import Level
+from nucleus_apply import stages
 
 """Public API of this module."""
 __all__ = ("Options", "post_apply")
@@ -32,10 +34,27 @@ class Options:
     """Whether to provision the VMs fully instead of refreshing their config."""
 
     no_ai_sync: bool = False
-    """Whether to skip the model sync."""
+    """Whether the run leaves the model sync to its scheduled task."""
 
     no_vm_sync: bool = False
-    """Whether to skip the VM config refresh, which only matters without setup."""
+    """Whether the run leaves the VM config refresh alone without setup."""
+
+
+"""The canonical identity each named post-apply step reports under."""
+_IDENTITIES = {
+    "ai": stages.AI,
+    "gc": stages.GC,
+    "replica-sync": stages.REPLICA_SYNC,
+    "svc": stages.SVC,
+    "vm-setup": stages.VM,
+    "vm-sync": stages.VM,
+}
+
+"""What to do when a requested model sync finds no ``ollama`` on the path."""
+_MISSING_OLLAMA = "ollama not found in PATH, install ollama or pass -NoAISync"
+
+"""What to do when a requested replica sync finds no ``rclone`` on the path."""
+_MISSING_RCLONE = "rclone not found in PATH, install rclone or run without -ReplicaSync"
 
 
 def post_apply(
@@ -45,7 +64,6 @@ def post_apply(
     run: Callable[[str, Path], bool],
     available: Callable[[str], bool],
     gc: Callable[[Path], int],
-    manual_path: Path | None = None,
 ) -> tuple[str, ...]:
     """Run every post-apply step, returning the names of the ones that failed.
 
@@ -53,10 +71,10 @@ def post_apply(
     when it could not; ``available`` answers whether a program is on the path;
     and ``gc`` returns the collector's exit status. Injecting the three keeps
     every decision testable, because the steps themselves reach services this
-    host does not have. A step the flags or a missing program skip is not a
-    failure, so only the steps that ran and did not complete are named here.
-    The service verification is the warn-only exception, as it is neither named
-    nor status-changing.
+    host does not have. A step whose flag left it no work is not a failure, and
+    one the operator asked for whose program is missing is, so the steps that
+    did not complete are named here. The service verification is the warn-only
+    exception, as it is neither named nor status-changing.
     """
     failed: list[str] = []
     failed.extend(_verify_services(repo_root, run))
@@ -64,8 +82,6 @@ def post_apply(
     failed.extend(_sync_replica(repo_root, options, run, available))
     failed.extend(_sync_vms(repo_root, options, run))
     failed.extend(_collect(repo_root, gc))
-    if manual_path is not None and manual_path.is_file():
-        _print_manual(manual_path)
     return tuple(failed)
 
 
@@ -95,13 +111,12 @@ def _sync_models(
     run: Callable[[str, Path], bool],
     available: Callable[[str], bool],
 ) -> tuple[str, ...]:
-    """Sync the models, unless the flag or a missing runtime says to skip."""
+    """Sync the models, unless the flag leaves them to their scheduled task."""
     if options.no_ai_sync:
-        _report("ai", "-NoAISync set, skipping post-apply model sync")
         return ()
     if not available("ollama"):
-        _report("ai", "ollama not found in PATH, skipping post-apply model sync")
-        return ()
+        _report("ai", _MISSING_OLLAMA, Level.WARNING)
+        return ("ai",)
     _report("ai", "post-apply AI model sync")
     return (
         ()
@@ -116,18 +131,12 @@ def _sync_replica(
     run: Callable[[str, Path], bool],
     available: Callable[[str], bool],
 ) -> tuple[str, ...]:
-    """Sync the cloud replica, unless the flag or a missing runtime says to skip."""
+    """Sync the cloud replica, when the operator asked for it now."""
     if not options.replica_sync:
-        _report(
-            "replica-sync",
-            "skipping post-apply replica sync, pass -ReplicaSync to run now",
-        )
         return ()
     if not available("rclone"):
-        _report(
-            "replica-sync", "rclone not found in PATH, skipping post-apply replica sync"
-        )
-        return ()
+        _report("replica-sync", _MISSING_RCLONE, Level.WARNING)
+        return ("replica-sync",)
     _report("replica-sync", "post-apply replica sync")
     return (
         ()
@@ -158,7 +167,6 @@ def _sync_vms(
             else ("vm-setup",)
         )
     if options.no_vm_sync:
-        _report("vm-sync", "-NoVMSync set, skipping post-apply VM config refresh")
         return ()
     _report("vm-sync", "post-apply VM config refresh")
     return (
@@ -176,7 +184,11 @@ def _collect(repo_root: Path, gc: Callable[[Path], int]) -> tuple[str, ...]:
     status = gc(repo_root)
     if status == 0:
         return ()
-    _report("gc", f"gc failed: nucleus gc exited with status {status}", Level.WARNING)
+    _report(
+        "gc",
+        f"{_identity('gc').name} failed: nucleus gc exited with status {status}",
+        Level.WARNING,
+    )
     return ("gc",)
 
 
@@ -196,24 +208,22 @@ def _attempt(
     try:
         succeeded = run(name, repo_root)
     except (OSError, RuntimeError) as failure:
-        _report(name, f"{name} failed: {failure}", Level.WARNING)
+        _report(name, f"{_identity(name).name} failed: {failure}", Level.WARNING)
         return False
     if not succeeded:
-        _report(name, f"{name} failed: {reason}", Level.WARNING)
+        _report(name, f"{_identity(name).name} failed: {reason}", Level.WARNING)
     return succeeded
 
 
-def _print_manual(path: Path) -> None:
-    """Write the manual setup section to standard output between its own lines."""
-    _report("manual", "steps apply cannot run, everything else is converged")
-    print(path.read_text().rstrip("\n"))
-    _report("manual", "end of manual steps")
+def _identity(step: str) -> Identity:
+    """Return the canonical identity the named step reports under."""
+    return _IDENTITIES[step]
 
 
-def _report(command: str, message: str, level: Level | None = None) -> None:
-    """Write one console line for ``message`` at ``level``."""
+def _report(step: str, message: str, level: Level | None = None) -> None:
+    """Write one console line for ``message`` under the step's canonical identity."""
     output.emit(
-        command,
+        _identity(step).name,
         message,
         level=level,
         palette=output.palette(),

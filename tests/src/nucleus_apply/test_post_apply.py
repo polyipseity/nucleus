@@ -55,7 +55,9 @@ def test_absent_scripts_do_not_skip_a_step(
     assert "AI: post-apply AI model sync" in out
     assert "VM: post-apply VM config refresh: sync" in out
     assert "GC: post-apply garbage collection" in out
-    assert "replica sync: skipping post-apply replica sync" in out
+    assert "✓ replica sync done in " in out
+    assert "skipping" not in out
+    assert "not applicable" not in out
     assert "running" not in out
 
 
@@ -106,6 +108,8 @@ def test_a_successful_post_apply_run_prints_one_result_per_step(
     for name in ("Jellyfin", "AI", "replica sync", "VM", "GC"):
         assert captured.out.count(f"✓ {name} done in ") == 1
         assert f"✗ {name} failed after " not in captured.out
+    assert "skipping" not in captured.out
+    assert "not applicable" not in captured.out
     assert captured.err == ""
 
 
@@ -160,35 +164,106 @@ def test_vm_setup_replaces_the_sync_step(
     assert "running" not in out
 
 
-def test_disabled_syncs_report_their_flags(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The disabling flags print their skip lines."""
-    _script(tmp_path, "vm.sh")
-    post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
-    out = capsys.readouterr().out
-    assert "AI: --no-ai-sync set, skipping post-apply model sync" in out
-    assert "VM: --no-vm-sync set, skipping post-apply VM config refresh" in out
-
-
-def test_missing_tools_skip_the_sync(
+def test_the_default_run_closes_every_step_with_a_done_result(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A missing ``ollama`` or ``rclone`` skips that sync without spawning it."""
+    """Every post-apply step closes with a tick, the replica sync included."""
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: "/usr/bin/tool")
+    recorded: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        post_apply.stream, "run", lambda argv, **o: recorded.append(argv) or _result()
+    )
+    outcome = post_apply.run(tmp_path)
+    assert outcome.ok is True
+    assert command_argv(tmp_path / "src", "cloud", "sync") not in recorded
+    out = capsys.readouterr().out
+    for name in ("Jellyfin", "AI", "replica sync", "VM", "GC"):
+        assert out.count(f"✓ {name} done in ") == 1
+    assert "skipping" not in out
+    assert "not applicable" not in out
+    assert "--replica-sync" not in out
+
+
+def test_disabled_syncs_still_close_with_a_done_result(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--no-ai-sync`` and ``--no-vm-sync`` do no work and print no skip line."""
     monkeypatch.setattr(post_apply.shutil, "which", lambda name: None)
     recorded: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         post_apply.stream, "run", lambda argv, **o: recorded.append(argv) or _result()
     )
-    outcome = post_apply.run(tmp_path, replica_sync=True)
+    outcome = post_apply.run(tmp_path, ai_sync=False, vm_sync=False)
     assert outcome.ok is True
+    assert recorded == [command_argv(tmp_path / "src", "gc")]
     out = capsys.readouterr().out
-    assert "ollama not found in PATH" in out
-    assert "rclone not found in PATH" in out
+    for name in ("AI", "replica sync", "VM"):
+        assert out.count(f"✓ {name} done in ") == 1
+    assert "skipping" not in out
+    assert "not applicable" not in out
+    assert "--no-ai-sync" not in out
+    assert "--no-vm-sync" not in out
+
+
+def test_a_disabled_model_sync_never_probes_ollama(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--no-ai-sync`` with no ``ollama`` still succeeds and prints done."""
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: None)
+    monkeypatch.setattr(post_apply.stream, "run", lambda argv, **o: _result())
+    outcome = post_apply.run(tmp_path, ai_sync=False)
+    assert outcome.ok is True
+    assert outcome.failed == ()
+    out = capsys.readouterr().out
+    assert out.count("✓ AI done in ") == 1
+    assert "ollama" not in out
+
+
+def test_a_requested_model_sync_without_ollama_fails_its_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A requested model sync with no ``ollama`` fails naming the recovery."""
+    monkeypatch.setattr(post_apply.shutil, "which", lambda name: None)
+    recorded: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        post_apply.stream, "run", lambda argv, **o: recorded.append(argv) or _result()
+    )
+    outcome = post_apply.run(tmp_path)
+    assert outcome.ok is False
+    assert outcome.failed == (stages.AI,)
+    assert command_argv(tmp_path / "src", "ai", "sync") not in recorded
+    out = capsys.readouterr().out
+    assert "✗ AI ollama not found in PATH, install ollama or pass --no-ai-sync" in out
+    assert "skipping" not in out
+
+
+def test_a_requested_replica_sync_without_rclone_fails_its_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A requested replica sync with no ``rclone`` fails naming the recovery."""
+    monkeypatch.setattr(
+        post_apply.shutil,
+        "which",
+        lambda name: "/usr/bin/tool" if name == "ollama" else None,
+    )
+    recorded: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        post_apply.stream, "run", lambda argv, **o: recorded.append(argv) or _result()
+    )
+    outcome = post_apply.run(tmp_path, replica_sync=True)
+    assert outcome.ok is False
+    assert outcome.failed == (stages.REPLICA_SYNC,)
     assert recorded == [
+        command_argv(tmp_path / "src", "ai", "sync"),
         command_argv(tmp_path / "src", "vm", "sync"),
         command_argv(tmp_path / "src", "gc"),
     ]
+    out = capsys.readouterr().out
+    assert (
+        "✗ replica sync rclone not found in PATH, install rclone or run without "
+        "--replica-sync" in out
+    )
+    assert "skipping" not in out
 
 
 def test_a_required_post_apply_step_is_never_downgraded(

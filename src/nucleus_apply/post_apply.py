@@ -1,10 +1,13 @@
 """The post-apply steps: Jellyfin, model, replica, VM, and GC refreshes.
 
 No step raises past its own phase, so one failure never hides the steps after
-it. A step whose child failed prints its own diagnosis inside the step result
-and records its identity, and the run reports every failed step once at the
-end. A required step reports its own diagnosis as an error and records its
-identity without a second line.
+it. Every step enters its own frame and closes with one elapsed result line,
+whether it ran an action or the flags left it with none to take. A step whose
+child failed prints its own diagnosis inside the step result and records its
+identity, a requested action whose tool is missing fails the step with what to
+do about it, and the run reports every failed step once at the end. A required
+step reports its own diagnosis as an error and records its identity without a
+second line.
 """
 
 import os
@@ -29,6 +32,14 @@ _MANUAL_PATHS = {
     "NixOS": Path("src/nucleus_nixos/host/MANUAL.md"),
     "Windows": Path("src/nucleus_windows/host/MANUAL.md"),
 }
+
+"""What to do when a requested model sync finds no ``ollama`` on the path."""
+_MISSING_OLLAMA = "ollama not found in PATH, install ollama or pass --no-ai-sync"
+
+"""What to do when a requested replica sync finds no ``rclone`` on the path."""
+_MISSING_RCLONE = (
+    "rclone not found in PATH, install rclone or run without --replica-sync"
+)
 
 
 @dataclass(frozen=True)
@@ -95,59 +106,42 @@ class _Steps:
                 step.fail()
 
     def models(self, *, enabled: bool) -> None:
-        """Sync the local model catalog, when the operator asked and the tools exist."""
-        if not enabled:
-            console.say(
-                "--no-ai-sync set, skipping post-apply model sync", label=stages.AI.name
-            )
-            return
-        if shutil.which("ollama") is None:
-            console.say(
-                "ollama not found in PATH, skipping post-apply model sync",
-                label=stages.AI.name,
-            )
-            return
-        console.say("post-apply AI model sync", label=stages.AI.name)
+        """Sync the local model catalog, when the operator asked for it."""
         with frames.Step(stages.AI, self.progress, suppress=True) as step:
+            if not enabled:
+                return
+            if shutil.which("ollama") is None:
+                self.failed.append(stages.AI)
+                step.fail(_MISSING_OLLAMA)
+            console.say("post-apply AI model sync", label=stages.AI.name)
             if not self._child(self._command("ai", "sync")):
                 self.failed.append(stages.AI)
                 step.fail()
 
     def replica(self, *, enabled: bool) -> None:
-        """Create any missing replica trees, which needs ``--replica-sync``."""
-        if not enabled:
-            console.say(
-                "skipping post-apply replica sync, pass --replica-sync to run now",
-                label=stages.REPLICA_SYNC.name,
-            )
-            return
-        if shutil.which("rclone") is None:
-            console.say(
-                "rclone not found in PATH, skipping post-apply replica sync",
-                label=stages.REPLICA_SYNC.name,
-            )
-            return
-        console.say("post-apply replica sync", label=stages.REPLICA_SYNC.name)
+        """Create any missing replica trees, when ``--replica-sync`` asked for it."""
         with frames.Step(stages.REPLICA_SYNC, self.progress, suppress=True) as step:
+            if not enabled:
+                return
+            if shutil.which("rclone") is None:
+                self.failed.append(stages.REPLICA_SYNC)
+                step.fail(_MISSING_RCLONE)
+            console.say("post-apply replica sync", label=stages.REPLICA_SYNC.name)
             if not self._child(self._command("cloud", "sync")):
                 self.failed.append(stages.REPLICA_SYNC)
                 step.fail()
 
     def vm(self, *, setup: bool, sync: bool) -> None:
         """Provision the VMs, or refresh their shared config after a successful rebuild."""
-        if setup:
-            console.say("post-apply VM provisioning: setup", label=stages.VM.name)
-            arguments = ("setup", "--accept-gsi-license")
-        elif not sync:
-            console.say(
-                "--no-vm-sync set, skipping post-apply VM config refresh",
-                label=stages.VM.name,
-            )
-            return
-        else:
-            console.say("post-apply VM config refresh: sync", label=stages.VM.name)
-            arguments = ("sync",)
         with frames.Step(stages.VM, self.progress, suppress=True) as step:
+            if setup:
+                console.say("post-apply VM provisioning: setup", label=stages.VM.name)
+                arguments = ("setup", "--accept-gsi-license")
+            elif not sync:
+                return
+            else:
+                console.say("post-apply VM config refresh: sync", label=stages.VM.name)
+                arguments = ("sync",)
             if not self._child(self._command("vm", *arguments)):
                 self.failed.append(stages.VM)
                 step.fail()
@@ -205,7 +199,11 @@ def run(
     stage: str = stages.POST_APPLY.id,
     progress: Progress | None = None,
 ) -> PostApply:
-    """Run every post-apply step in its fixed order and record the failures."""
+    """Run every post-apply step in its fixed order and record the failures.
+
+    Every step closes with its own result line, so a step the flags leave with no
+    work prints its tick instead of a note about being left out.
+    """
     steps = _Steps(root, report, progress, tuple(sudo_prefix), stage)
     steps.jellyfin()
     steps.models(enabled=ai_sync)
